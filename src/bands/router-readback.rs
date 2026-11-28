@@ -1365,7 +1365,7 @@ fn agent_service_response(
 }
 
 async fn caduceus_agent_posture_route() -> Response {
-    let readback = caduceus_http("GET", "/api/v1/exousia/posture");
+    let readback = caduceus_http("POST", "/api/v1/appliance/exousia-attendance/read-exousia-posture-bound-or-unbound");
     let source = &readback.body;
     let mut body = serde_json::json!({
         "schema": "coronatio.exousia.agent.posture.v1",

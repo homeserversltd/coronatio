@@ -57,7 +57,7 @@ async fn health_route() -> impl IntoResponse {
 }
 
 async fn update_manager_appliance_stats(headers: axum::http::HeaderMap) -> impl IntoResponse {
-    update_manager_read(&headers, "/api/v1/appliance/stats")
+    update_manager_named_read(&headers, "/api/v1/appliance/appliance-stats-sampler/read-the-latest-appliance-stats-sample-with-model-lanes-and-last-update-check")
 }
 
 async fn api_root_route(State(state): State<AppState>) -> impl IntoResponse {
@@ -621,7 +621,7 @@ fn resolve_cartridge_door(method: &str, route: &str) -> Result<CartridgeResolved
         ("POST", "/api/v1/xenia/remove") => "/api/v1/xenia/remove",
         _ => return Err(CartridgeRouteFailure::Unmapped),
     };
-    let readback = caduceus_http("GET", "/api/v1/doors");
+    let readback = caduceus_http("POST", "/api/v1/appliance/caduceus-doors/read-the-door-route-list-of-the-active-profile");
     if !readback.ok {
         return Err(CartridgeRouteFailure::Unavailable);
     }
