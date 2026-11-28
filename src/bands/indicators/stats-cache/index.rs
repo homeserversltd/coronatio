@@ -1,6 +1,6 @@
-const CADUCEUS_STATS_PATH: &str = "/api/v1/appliance/stats";
+const CADUCEUS_STATS_PATH: &str = "/api/v1/appliance/appliance-stats-sampler/read-the-latest-appliance-stats-sample-with-model-lanes-and-last-update-check";
 const CADUCEUS_STATS_ADMIN_PATH: &str = "/api/v1/appliance/stats/admin";
-const CADUCEUS_STATS_HISTORY_PATH: &str = "/api/v1/appliance/stats/history?limit=60";
+const CADUCEUS_STATS_HISTORY_PATH: &str = "/api/v1/appliance/appliance-stats-sampler/list-the-appliance-stats-history-samples-by-tier-and-time-window";
 const STATS_SAMPLE_TTL: Duration = Duration::from_secs(1);
 const STATS_HISTORY_TTL: Duration = Duration::from_secs(5);
 const HOUSEHOLD_METADATA_TTL: Duration = Duration::from_secs(30);
@@ -243,7 +243,7 @@ pub(crate) fn invalidate_caduceus_stats_sample() {
 
 pub(crate) fn caduceus_stats_sample() -> CaduceusStatsReadback {
     cached_caduceus_readback(StatsReadCacheKind::Current, STATS_SAMPLE_TTL, || {
-        caduceus_http("GET", CADUCEUS_STATS_PATH)
+        caduceus_http("POST", CADUCEUS_STATS_PATH)
     })
 }
 
@@ -389,7 +389,7 @@ pub(crate) fn completed_stats_history_peek() -> Option<CaduceusStatsReadback> {
 
 pub(crate) fn caduceus_stats_history() -> CaduceusStatsReadback {
     cached_caduceus_readback(StatsReadCacheKind::History, STATS_HISTORY_TTL, || {
-        caduceus_http("GET", CADUCEUS_STATS_HISTORY_PATH)
+        caduceus_http_json("POST", CADUCEUS_STATS_HISTORY_PATH, serde_json::json!({"limit": 60}), None)
     })
 }
 
