@@ -317,7 +317,7 @@ fn caduceus_guest_star_set(headers: &axum::http::HeaderMap, value: serde_json::V
     }
     caduceus_http_json(
         "POST",
-        "/api/v1/config/set",
+        "/api/v1/appliance/household-config/set-one-household-config-value-by-its-path",
         serde_json::json!({"path": "tabs.starred", "value": value}),
         None,
     )

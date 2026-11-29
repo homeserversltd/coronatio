@@ -12,7 +12,7 @@ struct ElementVisibilityRequest {
 
 async fn element_visibility_route(headers: axum::http::HeaderMap, Json(request): Json<ElementVisibilityRequest>) -> impl IntoResponse {
     if let Some(refusal) = mutation_context_refusal(&headers) {
-        let readback = mutation_refusal_readback("/api/v1/config/set", refusal);
+        let readback = mutation_refusal_readback("/api/v1/appliance/household-config/set-one-household-config-value-by-its-path", refusal);
         return (
             mutation_response_status(&readback),
             Html(format!(

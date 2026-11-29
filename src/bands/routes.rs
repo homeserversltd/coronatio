@@ -424,7 +424,7 @@ struct TabVisibilityRequest {
 
 async fn tab_visibility_route(headers: axum::http::HeaderMap, Json(request): Json<TabVisibilityRequest>) -> impl IntoResponse {
     if let Some(refusal) = mutation_context_refusal(&headers) {
-        return caduceus_config_failure_response(mutation_refusal_readback("/api/v1/config/set", refusal));
+        return caduceus_config_failure_response(mutation_refusal_readback("/api/v1/appliance/household-config/set-one-household-config-value-by-its-path", refusal));
     }
     let tab = normalize_tab_id(&request.tab.or(request.tab_id).or(request.id).unwrap_or_default());
     let visible = request.visible.or(request.visibility).unwrap_or(true);

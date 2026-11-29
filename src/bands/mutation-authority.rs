@@ -500,7 +500,7 @@ fn mutation_config_set(
     let readback = caduceus_actuate_json(
         authority,
         headers,
-        "/api/v1/config/set",
+        "/api/v1/appliance/household-config/set-one-household-config-value-by-its-path",
         serde_json::json!({"path": path, "value": value}),
     );
     if readback.ok && path.starts_with("tabs.portals.visibility.") {
