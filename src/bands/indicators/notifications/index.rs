@@ -534,13 +534,22 @@ async fn notifications_action_route(
         url::form_urlencoded::parse(&body).filter(|(key, _)| key == "names").map(|(_, value)| value.into_owned()).collect::<Vec<_>>()
     };
     let forwarded_names: Vec<&str> = names.iter().map(|name| name.trim()).filter(|name| !name.is_empty()).collect();
-    let path = format!("{NOTIFICATIONS_PATH}/{}/{action}", notification_segment(&id));
-    let request_body = if action == "accept" { serde_json::json!({"names":forwarded_names}) } else { serde_json::json!({}) };
+    let path = match action.as_str() {
+        "hide" => "/api/v1/appliance/household-notification-ledger/set-one-household-notification-hidden-on-by-its-id".to_owned(),
+        "unhide" => "/api/v1/appliance/household-notification-ledger/set-one-household-notification-hidden-off-by-its-id".to_owned(),
+        "accept" => "/api/v1/appliance/household-notification-ledger/admit-one-house-link-up-notification-by-its-id".to_owned(),
+        _ => format!("{NOTIFICATIONS_PATH}/{}/dismiss", notification_segment(&id)),
+    };
+    let request_body = match action.as_str() {
+        "hide" | "unhide" => serde_json::json!({"id":id}),
+        "accept" => serde_json::json!({"id":id, "names":forwarded_names}),
+        _ => serde_json::json!({}),
+    };
     let request_headers = headers.clone();
     let request_path = path.clone();
     let unattended = matches!(action.as_str(), "hide" | "unhide");
     let readback = tokio::task::spawn_blocking(move || {
-        if unattended { caduceus_http("POST", &request_path) }
+        if unattended { caduceus_http_json("POST", &request_path, request_body, None) }
         else { caduceus_actuate_json(&mutation_authority(), &request_headers, &request_path, request_body) }
     }).await.unwrap_or_else(|_| mutation_task_failure_readback(&path));
     let ok = readback.ok && readback.body.get("ok").and_then(serde_json::Value::as_bool) == Some(true)
