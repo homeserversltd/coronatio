@@ -710,7 +710,7 @@ fn read_core_pulse_batch(live: &CoreLiveProjection) -> CorePulseBatch {
             Some(context) if context.generation == live.generation => {
                 let readback = scoped_caduceus_admin_stats_sample(&context.stats_cache, || {
                     caduceus_http_with_attendance_and_document(
-                        "GET",
+                        "POST",
                         CADUCEUS_STATS_ADMIN_PATH,
                         Some(&context.attendance),
                         Some(&context.document),
@@ -834,7 +834,7 @@ fn read_scoped_admin_stats_once(
         return failed_stats_readback(&call.receipt.code);
     }
     caduceus_http_with_attendance_and_document(
-        "GET",
+        "POST",
         CADUCEUS_STATS_ADMIN_PATH,
         Some(&parent),
         Some(parent_document),

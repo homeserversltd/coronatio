@@ -1,7 +1,8 @@
 const TRANSMISSION_KEYS_READ_TARGET: &str = "/api/v1/transmission/keys";
 const TRANSMISSION_KEYS_REPLACE_TARGET: &str = "/api/v1/transmission/keys/replace";
 const TRANSMISSION_KEYS_ROTATE_TARGET: &str = "/api/v1/transmission/keys/rotate";
-const TRANSMISSION_VPN_SETTINGS_TARGET: &str = "/api/v1/transmission/vpn/settings";
+const TRANSMISSION_VPN_SETTINGS_READ_TARGET: &str = "/api/v1/settings/transmission-vpn-settings/read-the-transmission-vpn-settings-from-the-appliance-config";
+const TRANSMISSION_VPN_SETTINGS_SET_TARGET: &str = "/api/v1/settings/transmission-vpn-settings/set-the-transmission-vpn-settings-in-the-appliance-config-atomically";
 
 async fn transmission_vpn_look_route() -> Response {
     let signal = match tokio::time::timeout(Duration::from_secs(3), relay_transmission_vpn_look()).await {
@@ -59,7 +60,7 @@ async fn transmission_vpn_settings_get_route(headers: axum::http::HeaderMap) -> 
             })),
         ).into_response();
     }
-    let readback = match tokio::task::spawn_blocking(|| caduceus_http("GET", TRANSMISSION_VPN_SETTINGS_TARGET)).await {
+    let readback = match tokio::task::spawn_blocking(|| caduceus_http("POST", TRANSMISSION_VPN_SETTINGS_READ_TARGET)).await {
         Ok(readback) => readback,
         Err(_) => return (
             StatusCode::SERVICE_UNAVAILABLE,
@@ -92,13 +93,13 @@ async fn transmission_vpn_settings_post_route(headers: axum::http::HeaderMap, bo
         caduceus_actuate_json_with_timeout(
             &mutation_authority(),
             &request_headers,
-            TRANSMISSION_VPN_SETTINGS_TARGET,
+            TRANSMISSION_VPN_SETTINGS_SET_TARGET,
             payload,
             std::time::Duration::from_secs(30),
         )
     })
     .await
-    .unwrap_or_else(|_| mutation_task_failure_readback(TRANSMISSION_VPN_SETTINGS_TARGET));
+    .unwrap_or_else(|_| mutation_task_failure_readback(TRANSMISSION_VPN_SETTINGS_SET_TARGET));
     let local_refusal = readback.body == serde_json::json!({"error": "caduceus-mutation-refused"});
     let status = if readback.ok {
         StatusCode::OK

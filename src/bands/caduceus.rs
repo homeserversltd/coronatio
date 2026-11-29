@@ -260,7 +260,7 @@ async fn caduceus_keyman_key_status_route(headers: axum::http::HeaderMap, Json(r
 }
 
 async fn caduceus_receipts_latest_route() -> impl IntoResponse {
-    let readback = caduceus_http("GET", "/api/v1/log/receipts");
+    let readback = caduceus_http("POST", "/api/v1/appliance/hyalos-appliance-log/read-the-latest-appliance-receipt-body");
     (
         if readback.ok {
             StatusCode::OK
@@ -588,7 +588,7 @@ fn caduceus_hyalos_reflect_best_effort(
                     }
                     let _ = caduceus_http_json_with_attendance_and_document_timeout(
                         "POST",
-                        "/api/v1/log/reflect",
+                        "/api/v1/appliance/hyalos-appliance-log/add-one-reflection-deed-to-the-appliance-log-by-offering-it",
                         body,
                         None,
                         None,

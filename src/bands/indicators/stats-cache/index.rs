@@ -1,5 +1,5 @@
 const CADUCEUS_STATS_PATH: &str = "/api/v1/appliance/appliance-stats-sampler/read-the-latest-appliance-stats-sample-with-model-lanes-and-last-update-check";
-const CADUCEUS_STATS_ADMIN_PATH: &str = "/api/v1/appliance/stats/admin";
+const CADUCEUS_STATS_ADMIN_PATH: &str = "/api/v1/appliance/appliance-stats-sampler/read-the-attended-appliance-stats-admin-sample";
 const CADUCEUS_STATS_HISTORY_PATH: &str = "/api/v1/appliance/appliance-stats-sampler/list-the-appliance-stats-history-samples-by-tier-and-time-window";
 const STATS_SAMPLE_TTL: Duration = Duration::from_secs(1);
 const STATS_HISTORY_TTL: Duration = Duration::from_secs(5);
