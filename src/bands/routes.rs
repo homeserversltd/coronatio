@@ -513,8 +513,8 @@ fn forward_tab_mutation(route: &str, body: serde_json::Value, attendance: &Mutat
        Err(CartridgeRouteFailure::Unavailable) => return mutation_refusal_readback(route, MutationRefusal { code: "caduceus-doors-unavailable".to_string(), status: 0 }),
    };
    let timeout = match door.path.as_str() {
-       "/api/v1/xenia/validate" => Some(Duration::from_secs(60)),
-       "/api/v1/xenia/admit" | "/api/v1/xenia/remove" => Some(Duration::from_secs(330)),
+       "/api/v1/appliance/xenia-guest-register/verify-one-guest-xenos-manifest-admissible-without-writing-by-its-manifest-id" => Some(Duration::from_secs(60)),
+       "/api/v1/appliance/xenia-guest-register/admit-one-guest-xenos-by-its-manifest-id" | "/api/v1/appliance/xenia-guest-register/uninstall-one-guest-xenos-and-drop-its-register-and-tab-rows-by-its-id" => Some(Duration::from_secs(330)),
        _ => None,
    };
    match timeout {
@@ -614,11 +614,11 @@ enum CartridgeRouteFailure {
 fn resolve_cartridge_door(method: &str, route: &str) -> Result<CartridgeResolvedRoute, CartridgeRouteFailure> {
     let advertised = match (method, route) {
         ("GET", "/api/v1/cartridges") => "/api/v1/cartridges/list",
-        ("POST", "/api/v1/cartridges/admit") => "/api/v1/cartridges/admit",
-        ("POST", "/api/v1/cartridges/remove") => "/api/v1/cartridges/remove",
-        ("POST", "/api/v1/xenia/validate") => "/api/v1/xenia/validate",
-        ("POST", "/api/v1/xenia/admit") => "/api/v1/xenia/admit",
-        ("POST", "/api/v1/xenia/remove") => "/api/v1/xenia/remove",
+        ("POST", "/api/v1/cartridges/admit") => "/api/v1/appliance/guest-cartridge-registry/add-one-guest-cartridge-by-its-id",
+        ("POST", "/api/v1/cartridges/remove") => "/api/v1/appliance/guest-cartridge-registry/remove-one-guest-cartridge-by-its-id",
+        ("POST", "/api/v1/xenia/validate") => "/api/v1/appliance/xenia-guest-register/verify-one-guest-xenos-manifest-admissible-without-writing-by-its-manifest-id",
+        ("POST", "/api/v1/xenia/admit") => "/api/v1/appliance/xenia-guest-register/admit-one-guest-xenos-by-its-manifest-id",
+        ("POST", "/api/v1/xenia/remove") => "/api/v1/appliance/xenia-guest-register/uninstall-one-guest-xenos-and-drop-its-register-and-tab-rows-by-its-id",
         _ => return Err(CartridgeRouteFailure::Unmapped),
     };
     let readback = caduceus_http("POST", "/api/v1/appliance/caduceus-doors/read-the-door-route-list-of-the-active-profile");
@@ -639,7 +639,7 @@ fn resolve_cartridge_door(method: &str, route: &str) -> Result<CartridgeResolved
     Ok(CartridgeResolvedRoute {
         method: method.to_string(),
         // Preserve the public GET transport after checking the current list advertisement.
-        path: route.to_string(),
+        path: if method == "GET" { route } else { advertised }.to_string(),
     })
 }
 
@@ -820,14 +820,14 @@ fn xenia_status(refresh: bool) -> serde_json::Value {
         cache.invalidation_generation
     };
 
-    let readback = caduceus_http("GET", "/api/v1/xenia/status");
+    let readback = caduceus_http_json("POST", "/api/v1/appliance/xenia-guest-register/list-all-guest-xenoi-with-runtime-status", serde_json::json!({}));
     let mut cache = xenia_status_cache().lock().unwrap_or_else(|error| error.into_inner());
     if !readback.ok {
         cache.stale = true;
         eprintln!("{}", serde_json::json!({
             "event": "coronatio.xenia.status.refresh.failed",
-            "method": "GET",
-            "route": "/api/v1/xenia/status",
+            "method": "POST",
+            "route": "/api/v1/appliance/xenia-guest-register/list-all-guest-xenoi-with-runtime-status",
             "status": readback.status,
             "first_missing_signal": crate::caduceus_access::safe_access_code(&readback.first_missing_signal),
         }));

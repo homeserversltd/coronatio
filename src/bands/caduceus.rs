@@ -750,20 +750,14 @@ fn caduceus_failure_readback(path: &str, signal: &str) -> CaduceusHttpReadback {
 }
 
 
-fn hyalos_tail_path(kind: Option<&str>, count: usize) -> String {
-    let count = count.clamp(1, 1000);
-    match kind {
-        Some(kind) => format!("/api/v1/log/tail?kind={kind}&count={count}"),
-        None => format!("/api/v1/log/tail?count={count}"),
-    }
-}
-
 fn hyalos_tail_readback(kind: Option<&str>, count: usize) -> CaduceusHttpReadback {
-    caduceus_http("GET", &hyalos_tail_path(kind, count))
+    let mut body = serde_json::json!({"count": count.clamp(1, 1000)});
+    if let Some(kind) = kind { body["kind"] = serde_json::json!(kind); }
+    caduceus_http_json("POST", "/api/v1/appliance/hyalos-appliance-log/read-the-newest-appliance-log-lines-filtered-by-kind-organ-world-level-and-ok", body)
 }
 
 fn hyalos_upload_history_readback() -> Option<Vec<serde_json::Value>> {
-    let readback = caduceus_http("GET", "/api/v1/log/tail?kind=upload&organ=file-ingress&count=100");
+    let readback = caduceus_http_json("POST", "/api/v1/appliance/hyalos-appliance-log/read-the-newest-appliance-log-lines-filtered-by-kind-organ-world-level-and-ok", serde_json::json!({"kind": "upload", "organ": "file-ingress", "count": 100}));
     if !readback.ok || !(200..300).contains(&readback.status) {
         return None;
     }
@@ -999,26 +993,26 @@ fn admin_logs_page_fragment(readback: &CaduceusHttpReadback, level: Option<u64>,
 
 async fn admin_logs_fragment_route(headers: axum::http::HeaderMap, uri: Uri) -> Response {
     let (offset, limit) = admin_log_pagination(&uri);
-    let path = format!("/api/v1/log/read?offset={offset}&limit={limit}");
+    let path = "/api/v1/appliance/hyalos-appliance-log/list-one-page-of-the-appliance-log-by-its-offset-and-limit";
     let context = MutationRequestContext::attended_document_from_headers(&headers);
     let (readback, level) = load_trace::spawn_blocking_with_trace(move || {
         let attendance = match mutation_authority().authorize(&context) {
             Ok(attendance) => attendance,
-            Err(refusal) => return (mutation_refusal_readback(&path, refusal), None),
+            Err(refusal) => return (mutation_refusal_readback(path, refusal), None),
         };
         let proof = Some(&attendance.proof);
         let document = Some(attendance.document.as_str());
-        let readback = caduceus_http_with_attendance_and_document("GET", &path, proof, document);
+        let readback = caduceus_http_json_with_attendance_and_document("POST", path, serde_json::json!({"offset": offset, "limit": limit}), proof, document);
         let level = readback.ok.then(|| {
             // The page waits for this optional level read for at most its timeout.
-            caduceus_http_with_attendance_and_document_timeout(
-                "GET", "/api/v1/log/level", proof, document, Duration::from_millis(750),
+            caduceus_http_json_with_attendance_and_document_timeout(
+                "POST", "/api/v1/appliance/hyalos-appliance-log/read-the-appliance-log-level", serde_json::json!({}), proof, document, Duration::from_millis(750),
             )
         }).filter(|reply| reply.ok && (200..300).contains(&reply.status))
             .and_then(|reply| reply.body.get("level").and_then(serde_json::Value::as_u64))
             .filter(|level| (1..=5).contains(level));
         (readback, level)
-    }).await.unwrap_or_else(|_| (caduceus_failure_readback("/api/v1/log/read", "caduceus-log-read-task-failed"), None));
+    }).await.unwrap_or_else(|_| (caduceus_failure_readback(path, "caduceus-log-read-task-failed"), None));
     log_admin_action_admission(&headers, "/admit/admin/action/view-logs", &readback, StatusCode::OK);
     admin_html_fragment_response(StatusCode::OK, admin_logs_page_fragment(&readback, level, offset, limit))
 }

@@ -529,8 +529,8 @@ fn stamp_if_changed(tab_id: &str, result: &Discovery) {
     tokio::task::spawn_blocking(move || {
         let _ = caduceus_http_json_with_attendance_and_document_timeout(
             "POST",
-            &format!("/api/v1/xenia/{tab_id}/observe"),
-            serde_json::json!({"discovered": discovered}),
+            "/api/v1/appliance/xenia-guest-register/set-one-guest-xenos-installed-or-discovered-snapshot-by-its-id",
+            serde_json::json!({"id": tab_id, "discovered": discovered}),
             None,
             None,
             Duration::from_secs(2),
