@@ -753,11 +753,11 @@ fn caduceus_failure_readback(path: &str, signal: &str) -> CaduceusHttpReadback {
 fn hyalos_tail_readback(kind: Option<&str>, count: usize) -> CaduceusHttpReadback {
     let mut body = serde_json::json!({"count": count.clamp(1, 1000)});
     if let Some(kind) = kind { body["kind"] = serde_json::json!(kind); }
-    caduceus_http_json("POST", "/api/v1/appliance/hyalos-appliance-log/read-the-newest-appliance-log-lines-filtered-by-kind-organ-world-level-and-ok", body)
+    caduceus_http_json("POST", "/api/v1/appliance/hyalos-appliance-log/read-the-newest-appliance-log-lines-filtered-by-kind-organ-world-level-and-ok", body, None)
 }
 
 fn hyalos_upload_history_readback() -> Option<Vec<serde_json::Value>> {
-    let readback = caduceus_http_json("POST", "/api/v1/appliance/hyalos-appliance-log/read-the-newest-appliance-log-lines-filtered-by-kind-organ-world-level-and-ok", serde_json::json!({"kind": "upload", "organ": "file-ingress", "count": 100}));
+    let readback = caduceus_http_json("POST", "/api/v1/appliance/hyalos-appliance-log/read-the-newest-appliance-log-lines-filtered-by-kind-organ-world-level-and-ok", serde_json::json!({"kind": "upload", "organ": "file-ingress", "count": 100}), None);
     if !readback.ok || !(200..300).contains(&readback.status) {
         return None;
     }

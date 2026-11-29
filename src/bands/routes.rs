@@ -820,7 +820,7 @@ fn xenia_status(refresh: bool) -> serde_json::Value {
         cache.invalidation_generation
     };
 
-    let readback = caduceus_http_json("POST", "/api/v1/appliance/xenia-guest-register/list-all-guest-xenoi-with-runtime-status", serde_json::json!({}));
+    let readback = caduceus_http_json("POST", "/api/v1/appliance/xenia-guest-register/list-all-guest-xenoi-with-runtime-status", serde_json::json!({}), None);
     let mut cache = xenia_status_cache().lock().unwrap_or_else(|error| error.into_inner());
     if !readback.ok {
         cache.stale = true;
