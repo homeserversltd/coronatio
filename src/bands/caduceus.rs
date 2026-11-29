@@ -224,7 +224,7 @@ async fn caduceus_keyman_create_key_route(headers: axum::http::HeaderMap, Json(r
     };
     keyman_response(caduceus_actuate_json(
         &mutation_authority(), &headers,
-        "/api/v1/keyman/create-key",
+        "/api/v1/storage/keyman-vault/add-a-new-key-to-a-named-target-of-vault-external-or-both-under-a-named-strategy",
         serde_json::json!({"target": target, "strategy": strategy, "password": password, "planned": request.planned}),
     ))
 }
@@ -235,7 +235,7 @@ async fn caduceus_keyman_update_key_route(headers: axum::http::HeaderMap, Json(r
     };
     keyman_response(caduceus_actuate_json(
         &mutation_authority(), &headers,
-        "/api/v1/keyman/update-key",
+        "/api/v1/storage/keyman-vault/rekey-the-named-device-under-a-named-strategy-with-the-current-password",
         serde_json::json!({"device": device, "strategy": strategy, "current_password": current_password, "planned": request.planned}),
     ))
 }
@@ -246,7 +246,7 @@ async fn caduceus_keyman_admin_password_route(headers: axum::http::HeaderMap, Js
     };
     keyman_response(caduceus_actuate_json(
         &mutation_authority(), &headers,
-        "/api/v1/keyman/admin-password",
+        "/api/v1/storage/keyman-vault/set-the-keyman-admin-password-from-an-old-password-to-a-new-password",
         serde_json::json!({"old_password": old_password, "new_password": new_password, "planned": request.planned}),
     ))
 }
@@ -254,7 +254,7 @@ async fn caduceus_keyman_admin_password_route(headers: axum::http::HeaderMap, Js
 async fn caduceus_keyman_key_status_route(headers: axum::http::HeaderMap, Json(request): Json<KeymanDoorRequest>) -> impl IntoResponse {
     keyman_response(caduceus_actuate_json(
         &mutation_authority(), &headers,
-        "/api/v1/keyman/key-status",
+        "/api/v1/storage/keyman-vault/status-the-keyman-vault-key-state",
         serde_json::json!({"planned": request.planned}),
     ))
 }
