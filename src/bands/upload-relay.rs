@@ -251,12 +251,18 @@ async fn upload_session_completion_body(
     metadata: Option<serde_json::Value>,
 ) -> axum::body::Body {
     let body = upload_completion_body_with_metadata(body, headers, metadata).await;
-    let (_, bytes) = capture_upload_body(body, UPLOAD_COMPLETION_BODY_CAPTURE_LIMIT).await;
-    let mut object = bytes
-        .as_deref()
-        .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(bytes).ok())
-        .and_then(|value| value.as_object().cloned())
-        .unwrap_or_default();
+    let (body, bytes) = capture_upload_body(body, UPLOAD_COMPLETION_BODY_CAPTURE_LIMIT).await;
+    let Some(bytes) = bytes else {
+        return body;
+    };
+    let mut object = if bytes.is_empty() {
+        serde_json::Map::new()
+    } else {
+        match serde_json::from_slice::<serde_json::Value>(&bytes) {
+            Ok(serde_json::Value::Object(object)) => object,
+            _ => return body,
+        }
+    };
     object.insert("upload_id".to_string(), serde_json::Value::String(upload_id.to_string()));
     headers.remove(axum::http::header::CONTENT_LENGTH);
     headers.insert(axum::http::header::CONTENT_TYPE, axum::http::HeaderValue::from_static("application/json"));
