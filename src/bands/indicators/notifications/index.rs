@@ -539,12 +539,12 @@ async fn notifications_action_route(
         "hide" => "/api/v1/appliance/household-notification-ledger/set-one-household-notification-hidden-on-by-its-id".to_owned(),
         "unhide" => "/api/v1/appliance/household-notification-ledger/set-one-household-notification-hidden-off-by-its-id".to_owned(),
         "accept" => "/api/v1/appliance/household-notification-ledger/admit-one-house-link-up-notification-by-its-id".to_owned(),
-        _ => format!("{NOTIFICATIONS_PATH}/{}/dismiss", notification_segment(&id)),
+        _ => "/api/v1/appliance/household-notification-ledger/retire-one-household-notification-from-view-by-its-id".to_owned(),
     };
     let request_body = match action.as_str() {
         "hide" | "unhide" => serde_json::json!({"id":id}),
         "accept" => serde_json::json!({"id":id, "names":forwarded_names}),
-        _ => serde_json::json!({}),
+        _ => serde_json::json!({"id":id}),
     };
     let request_headers = headers.clone();
     let request_path = path.clone();
