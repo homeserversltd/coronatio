@@ -53,28 +53,21 @@ fn read_portals_config() -> Result<PortalConfigResponse, String> {
     })
 }
 
-fn homeserver_factory_path() -> PathBuf {
-    PathBuf::from(APPLIANCE_FACTORY_CONFIG_JSON)
-}
-
-fn read_json(path: &PathBuf) -> Result<(PathBuf, serde_json::Value), String> {
-    match std::fs::read_to_string(path) {
-        Ok(text) => serde_json::from_str::<serde_json::Value>(&text)
-            .map(|value| (path.clone(), value))
-            .map_err(|error| format!("homeserver-config-invalid-json:{}:{error}", path.display())),
-        Err(_) => Err(format!("homeserver-config-missing:{}", path.display())),
-    }
-}
-
 fn read_factory_portal_names() -> (Option<String>, Vec<String>, String) {
-    match read_json(&homeserver_factory_path()) {
-        Ok((source, value)) => {
-            let names = extract_portals(&value).into_iter().map(|portal| portal.name).collect::<Vec<_>>();
-            (Some(source.display().to_string()), names, "none".to_string())
-        }
-        Err(signal) if signal.starts_with("homeserver-config-missing:") => (None, Vec::new(), "none".to_string()),
-        Err(signal) => (None, Vec::new(), signal),
+    let readback = caduceus_http_json(
+        "POST",
+        "/api/v1/appliance/portal-registry/list-the-factory-portal-names-from-the-birth-config",
+        serde_json::json!({}),
+        None,
+    );
+    if !readback.ok {
+        return (None, Vec::new(), readback.first_missing_signal);
     }
+    let source = readback.body.get("source").and_then(serde_json::Value::as_str).map(str::to_owned);
+    let names = readback.body.get("names").and_then(serde_json::Value::as_array)
+        .map(|names| names.iter().filter_map(serde_json::Value::as_str).map(str::to_owned).collect())
+        .unwrap_or_default();
+    (source, names, "none".to_string())
 }
 
 const PORTAL_ICON_MAX_EDGE: u32 = 240;
