@@ -1394,56 +1394,13 @@ fn project_service_rows(
                 .get("status")
                 .and_then(serde_json::Value::as_str)
                 .unwrap_or("unknown");
-            let declared_units = row
-                .get("units")
-                .and_then(serde_json::Value::as_array)
-                .into_iter()
-                .flatten()
-                .filter_map(serde_json::Value::as_str)
-                .map(str::to_owned)
-                .collect::<Vec<_>>();
-            let unit_names = if guest {
-                metadata
-                    .map(|portal| {
-                        portal
-                            .services
-                            .iter()
-                            .map(|service| super::normalize_systemd_unit(service))
-                            .collect::<Vec<_>>()
-                    })
-                    .unwrap_or_default()
-            } else {
-                declared_units
-            };
-            let systemd_name = if unit_names.is_empty() {
-                serde_json::Value::Null
-            } else {
-                serde_json::Value::String(unit_names.join(", "))
-            };
             let description = metadata
                 .map(|portal| serde_json::Value::String(portal.description.clone()))
                 .unwrap_or(serde_json::Value::Null);
-            let port = metadata
-                .and_then(|portal| portal.port)
-                .map(|port| serde_json::json!(port))
-                .unwrap_or(serde_json::Value::Null);
-            let script_managed = metadata.map(|portal| portal.r#type == "script");
             let mut projected = serde_json::Map::new();
             projected.insert("name".to_owned(), serde_json::Value::String(name.to_owned()));
             projected.insert("description".to_owned(), description);
-            projected.insert("systemdName".to_owned(), systemd_name);
-            projected.insert("isActive".to_owned(), serde_json::Value::Bool(status == "up"));
             projected.insert("status".to_owned(), serde_json::Value::String(status.to_owned()));
-            projected.insert("statusDetails".to_owned(), serde_json::Value::String(status.to_owned()));
-            projected.insert(
-                "isScriptManaged".to_owned(),
-                script_managed.map(serde_json::Value::Bool).unwrap_or(serde_json::Value::Null),
-            );
-            projected.insert("port".to_owned(), port);
-            projected.insert(
-                "needsReboot".to_owned(),
-                script_managed.map(serde_json::Value::Bool).unwrap_or(serde_json::Value::Null),
-            );
             projected.insert(
                 "firstMissingSignal".to_owned(),
                 row.get("firstMissingSignal")
@@ -1451,6 +1408,14 @@ fn project_service_rows(
                     .unwrap_or(serde_json::Value::Null),
             );
             if !guest {
+                let unit_names = row
+                    .get("units")
+                    .and_then(serde_json::Value::as_array)
+                    .into_iter()
+                    .flatten()
+                    .filter_map(serde_json::Value::as_str)
+                    .map(str::to_owned)
+                    .collect::<Vec<_>>();
                 let (enabled, enabled_signal) = service_row_enabled(&unit_names, admin_units);
                 projected.insert("enabled".to_owned(), enabled.clone());
                 projected.insert("isEnabled".to_owned(), enabled);
