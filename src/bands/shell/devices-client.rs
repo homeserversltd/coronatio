@@ -39,6 +39,8 @@ fn shell_devices_client() -> &'static str {
         list.appendChild(tile);
       });
       morphLivePane(host, list.outerHTML);
+      const open = binding.root.querySelector('[data-devices-window][open]');
+      if (open?.dataset.mac) refreshDevicesWindow(open.dataset.mac);
       identitySetControls(binding);
     }
     function hydrateDevices(options = {}) {
@@ -47,13 +49,34 @@ fn shell_devices_client() -> &'static str {
       return startIdentityReads(binding, options);
     }
     function closeDevicesWindow(pane = document.querySelector('[data-pane-panel="devices"]')) {
+      const confirm = pane?.querySelector('[data-devices-confirm]'); if (confirm) closeCrownDialog(confirm);
       const dialog = pane?.querySelector('[data-devices-window]'); if (dialog) closeCrownDialog(dialog);
     }
-    function openDevicesWindow(mac, opener) {
-      const binding = identityState.binding, row = identityState.roster.find(item => item.mac === mac);
-      if (!identityCurrent(binding) || binding.guest !== 'devices' || !row) return;
-      const dialog = binding.root.querySelector('[data-devices-window]'), template = binding.root.querySelector('template[data-device-sheet]');
-      if (!dialog || !template) return;
+    function numberFields(row) {
+      const reservation = identityReservation(row), lease = row.observed_lease;
+      if (reservation) return { address: reservation.ip, suffix: ' · pinned' + (lease ? '' : ' · not here'), sub: 'Always gets this number.', actions: [['Change number…', 'secondary', 'deviceChange'], ['Unpin', 'danger', 'deviceUnpin']] };
+      if (lease) return { address: lease.ip, suffix: ' · on a lease', sub: 'Takes any free number each time it connects.', actions: [['Pin it', 'primary', 'dhcpPin']] };
+      return { actions: [] };
+    }
+    function renderDeviceManage(row, sheet) {
+      const group = sheet.querySelector('[data-device-manage]'), template = identityState.binding.root.querySelector('template[data-device-rows]');
+      if (!group || !template) return;
+      const fields = numberFields(row); group.hidden = !fields.actions.length;
+      if (group.hidden) return;
+      const section = template.content.querySelector('.ui-utility-rows').cloneNode(true);
+      const label = section.querySelector('[data-device-row-label]'); label.textContent = 'Number';
+      const dot = document.createElement('button'); dot.type = 'button'; dot.dataset.explainDot = '';
+      dot.setAttribute('aria-label', 'About Number'); dot.setAttribute('aria-expanded', 'false');
+      dot.dataset.explainHint = 'Think of it like a deli counter. A pinned device always gets the same ticket number. Unpinning gives the number back.'; dot.textContent = 'ⓘ'; label.appendChild(dot);
+      section.querySelector('[data-device-row-state]').textContent = deviceMasked(fields.address, 'ip') + fields.suffix;
+      section.querySelector('[data-device-row-sub]').textContent = fields.sub;
+      const note = section.querySelector('[data-device-row-note]'); note.textContent = ''; note.hidden = true;
+      const actions = section.querySelector('[data-device-row-actions]');
+      fields.actions.forEach(([text, tone, key]) => { const button = document.createElement('button'); button.type = 'button'; button.className = `ui-button ui-button--${tone} ui-button--small`; button.dataset[key] = row.mac; button.textContent = text; actions.appendChild(button); });
+      group.appendChild(section);
+    }
+    function fillDevicesWindow(row, dialog) {
+      const template = identityState.binding.root.querySelector('template[data-device-sheet]'); if (!template) return;
       const f = deviceFields(row), sheet = template.content.cloneNode(true);
       sheet.querySelector('[data-device-sheet-name]').textContent = deviceMasked(f.name, 'hostname');
       sheet.querySelector('[data-device-sheet-subtitle]').textContent = deviceMasked(row.mac, 'mac');
@@ -61,10 +84,67 @@ fn shell_devices_client() -> &'static str {
       role.dataset.tone = f.tone; role.querySelector('.ui-status-mark__word').textContent = f.pinned ? (row.observed_lease ? 'Pinned · here now' : 'Pinned · not here') : (row.observed_lease ? 'On a lease' : 'Not here');
       const values = { using: row.observed_lease?.ip ? deviceMasked(row.observed_lease.ip, 'ip') : '—', saved: f.pinned && f.address ? deviceMasked(f.address, 'ip') : 'Not pinned', last: identityLastActivityView(row, Date.now()).text, names: f.names.length ? f.names.map(name => deviceMasked(name, 'hostname')).join(', ') : 'None yet' };
       sheet.querySelectorAll('[data-device-fact]').forEach(node => { node.textContent = values[node.dataset.deviceFact] ?? ''; });
-      dialog.replaceChildren(sheet); openCrownDialog(dialog, opener);
+      renderDeviceManage(row, sheet); dialog.dataset.mac = row.mac; dialog.replaceChildren(sheet);
     }
+    function refreshDevicesWindow(mac) {
+      const binding = identityState.binding, dialog = binding?.root.querySelector('[data-devices-window]');
+      const row = identityState.roster.find(item => item.mac === mac);
+      if (identityCurrent(binding) && dialog?.open && row) fillDevicesWindow(row, dialog);
+    }
+    function openDevicesWindow(mac, opener) {
+      const binding = identityState.binding, row = identityState.roster.find(item => item.mac === mac);
+      if (!identityCurrent(binding) || binding.guest !== 'devices' || !row) return;
+      const dialog = binding.root.querySelector('[data-devices-window]'); if (!dialog) return;
+      fillDevicesWindow(row, dialog); openCrownDialog(dialog, opener); identitySetControls(binding);
+    }
+    function openDeviceConfirm(mac, mode, opener) {
+      const binding = identityState.binding, row = identityState.roster.find(item => item.mac === mac), reservation = identityReservation(row);
+      if (!identityCurrent(binding) || !identityHas(binding, ['roster','reservations']) || identityState.writeBusy || !reservation) return;
+      const dialog = binding.root.querySelector('[data-devices-confirm]'); if (!dialog) return;
+      dialog.dataset.mac = mac; dialog.dataset.mode = mode; dialog.dataset.saved = reservation.ip;
+      dialog.querySelector('#devices-confirm-title').textContent = mode === 'edit' ? 'Change saved number' : 'Unpin device';
+      dialog.querySelector('[data-devices-confirm-words]').textContent = mode === 'edit' ? '' : 'Unpin this device? It takes any free number each time it connects.';
+      const input = dialog.querySelector('input[name="ip"]'); input.value = reservation.ip; input.closest('label').hidden = mode !== 'edit';
+      dialog.querySelector('[data-devices-confirm-save]').hidden = mode !== 'edit';
+      dialog.querySelector('[data-devices-confirm-save]').disabled = true;
+      dialog.querySelector('[data-devices-confirm-unpin]').hidden = mode === 'edit';
+      openCrownDialog(dialog, opener);
+    }
+    async function saveDeviceNumber(mode) {
+      const binding = identityState.binding, dialog = binding?.root.querySelector('[data-devices-confirm]');
+      if (!dialog?.open || dialog.dataset.mode !== mode || !identityCurrent(binding) || !identityHas(binding, ['roster','reservations']) || identityState.writeBusy) return;
+      const row = identityState.roster.find(item => item.mac === dialog.dataset.mac), reservation = identityReservation(row);
+      if (!reservation || reservation.ip !== dialog.dataset.saved) return;
+      const ip = dialog.querySelector('input[name="ip"]').value.trim(); if (mode === 'edit' && (!ip || ip === reservation.ip)) return;
+      identityState.writeBusy = true; identitySetControls(binding);
+      try {
+        const receipt = await identityWrite(binding, 'reservation', '/api/dhcp/reservations/' + encodeURIComponent(reservation.id), {method: mode === 'edit' ? 'PUT' : 'DELETE', body: mode === 'edit' ? JSON.stringify({ip}) : undefined}, ['roster','reservations']);
+        if (receipt && identityCurrent(binding)) { closeCrownDialog(dialog); showCoronatioToast(mode === 'edit' ? 'Saved number updated.' : 'Device unpinned.', 'success'); await startIdentityReads(binding, {supersede:true}); }
+      } catch (failure) {
+        if (identityCurrent(binding)) {
+          if (failure?.message === 'dhcp-reservation-held-by-firewall') {
+            closeCrownDialog(dialog); const note = binding.root.querySelector('[data-devices-window] [data-device-row-note]');
+            if (note) { note.textContent = 'Held by Internet access. Set it to Open first, then unpin it or change its number.'; note.hidden = false; }
+            const error = binding.root.querySelector('[data-dhcp-error]'); if (error) { error.hidden = true; error.textContent = ''; }
+          } else showCoronatioToast(failure?.message || 'DHCP request failed', 'error');
+        }
+      } finally { if (identityState.binding === binding) { identityState.writeBusy = false; identitySetControls(binding); } }
+    }
+    document.addEventListener('input', event => {
+      const input = event.target.closest?.('[data-devices-confirm] input[name="ip"]'); if (!input) return;
+      const dialog = input.closest('[data-devices-confirm]'); dialog.querySelector('[data-devices-confirm-save]').disabled = !input.value.trim() || input.value.trim() === dialog.dataset.saved;
+    }, true);
     document.addEventListener('click', event => {
       const target = event.target instanceof Element ? event.target : null; if (!target) return;
+      const binding = identityState.binding;
+      const change = target.closest('[data-device-change]'), unpin = target.closest('[data-device-unpin]');
+      if ((change || unpin) && binding?.root.contains(change || unpin)) { const button = change || unpin; openDeviceConfirm(change ? button.dataset.deviceChange : button.dataset.deviceUnpin, change ? 'edit' : 'remove', button); return; }
+      const confirm = target.closest('[data-devices-confirm]');
+      if (confirm && binding?.root.contains(confirm)) {
+        if (target.closest('[data-devices-confirm-cancel]')) { closeCrownDialog(confirm); return; }
+        if (target.closest('[data-devices-confirm-save]') && !target.closest('[data-devices-confirm-save]').disabled) { saveDeviceNumber('edit'); return; }
+        if (target.closest('[data-devices-confirm-unpin]')) { saveDeviceNumber('remove'); return; }
+      }
       const face = target.closest('[data-device-open]');
       if (face && identityState.binding?.root.contains(face)) { openDevicesWindow(face.dataset.deviceOpen, face); return; }
       const close = target.closest('[data-devices-close]'); if (close) closeDevicesWindow(close.closest('[data-pane-panel="devices"]'));
