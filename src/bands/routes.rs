@@ -756,11 +756,8 @@ async fn load_homeserver_json() -> Result<(String, serde_json::Value), String> {
         .map_err(|error| format!("homeserver.json unreadable: {error}"))?
 }
 
-const CARTRIDGE_REGISTRY_PATH: &str = "/etc/appliance/cartridges.json";
-
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct ApplianceCartridgeRegistry {
-    schema: String,
     #[serde(default, alias = "rows")]
     cartridges: Vec<ApplianceCartridge>,
 }
@@ -774,21 +771,16 @@ struct ApplianceCartridge {
     admin_only: bool,
 }
 
-fn cartridge_registry_path() -> PathBuf {
-    env::var("CORONATIO_CARTRIDGE_REGISTRY")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| PathBuf::from(CARTRIDGE_REGISTRY_PATH))
-}
-
 fn safe_cartridge_url(raw: &str) -> Option<String> {
     let parsed = url::Url::parse(raw).ok()?;
     matches!(parsed.scheme(), "http" | "https").then(|| raw.to_string())
 }
 
 fn load_appliance_cartridges() -> Vec<ApplianceCartridge> {
-    let Ok(raw) = std::fs::read_to_string(cartridge_registry_path()) else { return Vec::new(); };
-    let Ok(registry) = serde_json::from_str::<ApplianceCartridgeRegistry>(&raw) else { return Vec::new(); };
-    if registry.schema != "appliance.cartridges.v1" { return Vec::new(); }
+    let path = "/api/v1/appliance/guest-cartridge-registry/list-all-guest-cartridges-from-the-registry-file";
+    let readback = caduceus_http_json("POST", path, serde_json::json!({}), None);
+    if !readback.ok || !caduceus_receipt_matches_path(&readback.body, path) { return Vec::new(); }
+    let Ok(registry) = serde_json::from_value::<ApplianceCartridgeRegistry>(readback.body) else { return Vec::new(); };
     let mut seen = BTreeSet::new();
     registry.cartridges.into_iter().filter_map(|mut cartridge| {
         cartridge.id = normalize_tab_id(&cartridge.id);
