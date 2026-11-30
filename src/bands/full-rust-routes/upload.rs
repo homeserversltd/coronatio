@@ -61,45 +61,27 @@ fn upload_display_path(root: &FsPath, display_root: &str, real_path: &FsPath) ->
     }
 }
 
-fn upload_directory_readable(path: &FsPath) -> bool {
-    std::fs::read_dir(path).is_ok()
-}
-
-fn upload_directory_has_children(root: &FsPath, display_root: &str, path: &FsPath) -> bool {
-    std::fs::read_dir(path)
-        .ok()
-        .into_iter()
-        .flat_map(|entries| entries.filter_map(Result::ok))
-        .any(|entry| {
-            let child = entry.path();
-            entry.file_type().map(|kind| kind.is_dir()).unwrap_or(false)
-                && upload_directory_readable(&child)
-                && !upload_path_blacklisted(&upload_display_path(root, display_root, &child))
-        })
-}
-
-fn upload_immediate_children(root: &FsPath, display_root: &str, path: &FsPath) -> Vec<UploadDirectoryEntry> {
-    let mut entries = std::fs::read_dir(path)
-        .ok()
-        .into_iter()
-        .flat_map(|entries| entries.filter_map(Result::ok))
-        .filter(|entry| entry.file_type().map(|kind| kind.is_dir()).unwrap_or(false))
-        .filter(|entry| upload_directory_readable(&entry.path()))
-        .filter(|entry| !upload_path_blacklisted(&upload_display_path(root, display_root, &entry.path())))
-        .map(|entry| {
-            let real_path = entry.path();
-            UploadDirectoryEntry {
-                name: entry.file_name().to_string_lossy().to_string(),
-                path: upload_display_path(root, display_root, &real_path),
-                entry_type: "directory".to_string(),
-                has_children: upload_directory_has_children(root, display_root, &real_path),
-                is_expanded: false,
-                children: None,
-            }
-        })
-        .collect::<Vec<_>>();
+fn upload_public_folders(root: &FsPath, display_root: &str, path: &FsPath) -> Result<Vec<UploadDirectoryEntry>, String> {
+    let relative = path.strip_prefix(root).map_err(|_| "agathodaimon-nas-list-path-invalid".to_string())?;
+    let readback = caduceus_http_json(
+        "POST",
+        "/api/v1/storage/nas/list-the-public-nas-folders-under-one-path-with-whether-each-holds-more-and-without-the-blacklisted",
+        serde_json::json!({"path": relative.to_string_lossy()}),
+        None,
+    );
+    if !readback.ok { return Err(readback.first_missing_signal); }
+    let mut entries = readback.body.get("folders").and_then(serde_json::Value::as_array)
+        .into_iter().flatten().filter_map(|folder| {
+            let name = folder.get("name")?.as_str()?.to_string();
+            let has_children = folder.get("hasChildren")?.as_bool()?;
+            Some(UploadDirectoryEntry {
+                path: upload_display_path(root, display_root, &path.join(&name)),
+                name, entry_type: "directory".to_string(), has_children,
+                is_expanded: false, children: None,
+            })
+        }).collect::<Vec<_>>();
     entries.sort_by_key(|entry| entry.name.to_lowercase());
-    entries
+    Ok(entries)
 }
 
 fn upload_html_escape(value: &str) -> String {
@@ -199,12 +181,17 @@ fn render_upload_tree_rows_for_path(path: &str, depth: usize, selected: &str, ex
     let Some(real_path) = upload_resolve_path(&root, &display_root, path) else {
         return r#"<div class="directory-error" data-upload-tree-error="invalid-path">Invalid directory</div>"#.to_string();
     };
-    if !real_path.is_dir() {
-        return String::new();
-    }
-    upload_immediate_children(&root, &display_root, &real_path)
-        .iter()
-        .map(|entry| upload_tree_row_html(entry, depth, selected, expanded, &display_root))
+    let entries = match upload_public_folders(&root, &display_root, &real_path) {
+        Ok(entries) => entries,
+        Err(signal) if signal == "agathodaimon-nas-list-path-invalid" => return r#"<div class="directory-error" data-upload-tree-error="invalid-path">Invalid directory</div>"#.to_string(),
+        Err(_) => return String::new(),
+    };
+    upload_tree_rows(&entries, depth, selected, expanded, &display_root)
+}
+
+fn upload_tree_rows(entries: &[UploadDirectoryEntry], depth: usize, selected: &str, expanded: &BTreeSet<String>, display_root: &str) -> String {
+    entries.iter()
+        .map(|entry| upload_tree_row_html(entry, depth, selected, expanded, display_root))
         .collect::<Vec<_>>()
         .join("")
 }
@@ -218,23 +205,28 @@ fn render_upload_tree_fragment(selected: Option<&str>, expanded: Option<&str>) -
         .and_then(serde_json::Value::as_str)
         .unwrap_or(&display_root);
     let selected = selected.unwrap_or(configured_default);
-    if !upload_root_available(&root) {
+    let Ok(entries) = upload_public_folders(&root, &display_root, &root) else {
         return format!(
             r#"{}<div class="directory-error nas-unavailable" data-nas-unavailable="true" data-upload-directory-error>⚠️ NAS Storage Unavailable</div>"#,
             upload_tree_state_inputs(selected, &BTreeSet::new(), &display_root)
         );
-    }
+    };
     let mut expanded = upload_expanded_set(expanded);
     expanded.insert(display_root.clone());
     format!(
         r#"{}<div class="directory-error nas-unavailable" data-nas-unavailable="true" data-upload-directory-error hidden>⚠️ NAS Storage Unavailable</div>{}"#,
         upload_tree_state_inputs(selected, &expanded, &display_root),
-        render_upload_tree_rows_for_path(&display_root, 0, selected, &expanded)
+        upload_tree_rows(&entries, 0, selected, &expanded, &display_root)
     )
 }
 
 /// Canonical hypermedia exemplar: the DOM is the index, hx-* attributes are child pointers, and the server is the resolver.
 async fn upload_tree_fragment_route(headers: axum::http::HeaderMap, Query(query): Query<UploadTreeQuery>) -> impl IntoResponse {
+    tokio::task::spawn_blocking(move || upload_tree_fragment_response(headers, query)).await
+        .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+}
+
+fn upload_tree_fragment_response(headers: axum::http::HeaderMap, query: UploadTreeQuery) -> Response {
     let root = upload_root_path();
     let display_root = upload_display_root(&root);
     let path = query.path.as_deref().unwrap_or(&display_root);
@@ -262,17 +254,16 @@ async fn upload_tree_fragment_route(headers: axum::http::HeaderMap, Query(query)
 }
 
 async fn upload_browse_hierarchical_route(Query(query): Query<UploadBrowseQuery>) -> impl IntoResponse {
+    tokio::task::spawn_blocking(move || upload_browse_hierarchical_response(query)).await
+        .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+}
+
+fn upload_browse_hierarchical_response(query: UploadBrowseQuery) -> Response {
     let root = upload_root_path();
     let display_root = upload_display_root(&root);
     let requested = query.path.as_deref().unwrap_or(&display_root);
     let expand = query.expand.unwrap_or(false);
-    if upload_path_blacklisted(requested) {
-        return (StatusCode::FORBIDDEN, Json(serde_json::json!({
-            "schema":"coronatio.upload.browse_hierarchical.v1","ok":false,"success":false,
-            "entries":[],"firstMissingSignal":"upload-path-blacklisted"
-        }))).into_response();
-    }
-    let Some(real_path) = upload_resolve_path(&root, &display_root, requested) else {
+    let invalid = || {
         return (
             StatusCode::BAD_REQUEST,
             Json(serde_json::json!({
@@ -289,22 +280,27 @@ async fn upload_browse_hierarchical_route(Query(query): Query<UploadBrowseQuery>
         )
             .into_response();
     };
-    if !real_path.is_dir() {
-        return Json(serde_json::json!({
+    let Some(real_path) = upload_resolve_path(&root, &display_root, requested) else { return invalid(); };
+    let entries = match upload_public_folders(&root, &display_root, &real_path) {
+        Ok(entries) => entries,
+        Err(signal) if signal == "upload-path-blacklisted" => return (StatusCode::FORBIDDEN, Json(serde_json::json!({
+            "schema":"coronatio.upload.browse_hierarchical.v1","ok":false,"success":false,
+            "entries":[],"firstMissingSignal":"upload-path-blacklisted"
+        }))).into_response(),
+        Err(signal) if signal == "agathodaimon-nas-list-path-invalid" => return invalid(),
+        Err(signal) => return Json(serde_json::json!({
             "schema": "coronatio.upload.browse_hierarchical.v1",
             "ok": true,
             "success": true,
-            "nasUnavailable": !root.is_dir(),
+            "nasUnavailable": signal.starts_with("agathodaimon-nas-list-mount-"),
             "path": requested,
             "root": display_root,
             "entries": [],
             "parent": null,
             "hasChildren": false,
             "firstMissingSignal": "upload-path-absent"
-        }))
-        .into_response();
-    }
-    let entries = upload_immediate_children(&root, &display_root, &real_path);
+        })).into_response(),
+    };
     Json(serde_json::json!({
         "schema": "coronatio.upload.browse_hierarchical.v1",
         "ok": true,
