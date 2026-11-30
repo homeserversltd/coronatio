@@ -78,9 +78,10 @@ async fn backups_pair_copy_route(headers: axum::http::HeaderMap, Json(body): Jso
     backups_pair_forward(headers, "/api/v1/storage/backup/pair/copy-now", request, 45, true).await
 }
 async fn backups_box_drives_route() -> Response {
-    const PATH: &str = "/api/v1/ruyi/road?target=every&thing=backup-drive";
-    let reply = tokio::task::spawn_blocking(|| caduceus_http_timeout("GET", PATH, Duration::from_secs(75)))
-        .await.unwrap_or_else(|_| mutation_task_failure_readback(PATH));
+    const PATH: &str = "/api/v1/network/ruyi-road-relay/read-the-backup-drive-card-of-one-ruyi-seat-or-of-every-seat-by-its-mac-or-every";
+    let reply = tokio::task::spawn_blocking(|| caduceus_http_json_with_attendance_and_document_timeout(
+        "POST", PATH, serde_json::json!({"target": "every"}), None, None, Duration::from_secs(75)
+    )).await.unwrap_or_else(|_| mutation_task_failure_readback(PATH));
     backups_pair_response(reply)
 }
 async fn backups_folders_route(headers: axum::http::HeaderMap, Json(body): Json<serde_json::Value>) -> Response {
