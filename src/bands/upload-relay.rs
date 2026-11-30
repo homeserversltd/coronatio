@@ -1,5 +1,6 @@
 const UPLOAD_CHUNK_BODY_LIMIT: usize = 8_454_144;
 const UPLOAD_RELAY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(3);
+const UPLOAD_RELAY_ANSWER_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(300);
 const UPLOAD_PROJECTION_TTL: std::time::Duration = std::time::Duration::from_secs(30 * 60);
 const UPLOAD_START_BODY_LIMIT: usize = 2_097_152;
 const UPLOAD_COMPLETION_BODY_CAPTURE_LIMIT: usize = 2 * 1024;
@@ -448,9 +449,9 @@ async fn relay_upload_body(
         .parse()
         .map_err(|_| "caduceus-upload-relay-path-invalid".to_string())?;
     *request.headers_mut() = upload_relay_headers(source_headers, attendance);
-    let response = sender
-        .send_request(request)
+    let response = tokio::time::timeout(UPLOAD_RELAY_ANSWER_TIMEOUT, sender.send_request(request))
         .await
+        .map_err(|_| "caduceus-upload-relay-answer-timeout".to_string())?
         .map_err(|error| format!("caduceus-upload-relay-request:{error}"))?;
     let (parts, body) = response.into_parts();
     Ok(axum::http::Response::from_parts(
