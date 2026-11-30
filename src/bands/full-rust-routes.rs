@@ -156,6 +156,7 @@ fn full_rust_route_table() -> Router<AppState> {
         .route("/api/backups/ledger", post(backups_ledger_route))
         .route("/api/backups/drives", post(backups_drives_route))
         .route("/api/backups/pairs", post(backups_pairs_route))
+        .route("/api/backups/pairs/ask", post(backups_pair_ask_route))
         .route("/api/backups/pairs/accept", post(backups_pair_accept_route))
         .route("/api/backups/pairs/revoke", post(backups_pair_revoke_route))
         .route("/api/backups/pairs/copy-now", post(backups_pair_copy_route))

@@ -11,6 +11,7 @@ fn shell_backblaze_client() -> &'static str {
       drivesPending: false,
       pairs: [],
       boxDrives: new Map(),
+      boxCandidates: [],
       selectedPair: null,
       pairActing: false,
       summaryRows: [],
@@ -192,6 +193,7 @@ fn shell_backblaze_client() -> &'static str {
     function renderMain(binding = state.binding) {
       if (!current(binding)) return;
       renderPairRequests(binding);
+      renderPairWaiting(binding);
       renderDriveCards(binding);
       renderOffsiteCards(binding);
       renderRibbon(binding);
@@ -314,6 +316,11 @@ fn shell_backblaze_client() -> &'static str {
       const pending = state.pairs.filter(pair => pair.state === 'pending');
       host.innerHTML = pending.length ? `<strong>Asking to pair</strong>${pending.map(pair => `<p>${esc(pair.hostname || 'Box')} · ${esc(pair.mac)} · asked ${esc(formatDate(pair.requested_at))} <button type="button" data-pair-ask="${esc(pair.mac)}">Accept</button></p>`).join('')}` : '';
     }
+    function renderPairWaiting(binding = state.binding) {
+      const host = el('[data-backups-pair-waiting]', binding); if (!host) return;
+      const asked = state.pairs.filter(pair => pair.state === 'asked');
+      host.innerHTML = asked.length ? `<strong>Waiting for a yes</strong>${asked.map(pair => `<p>Waiting for ${esc(pair.hostname || pair.mac)} to say yes, asked ${esc(formatDate(pair.asked_at))} <button type="button" data-pair-cancel="${esc(pair.mac)}">Cancel</button></p>`).join('')}` : '';
+    }
     async function refreshPairs(binding = state.binding) {
       const controller = actionController(binding);
       try {
@@ -322,7 +329,7 @@ fn shell_backblaze_client() -> &'static str {
         state.pairs = body.pairs.filter(isRecord);
         const accepted = new Set(state.pairs.filter(pair => pair.state === 'accepted').map(pair => pair.mac));
         state.boxDrives = new Map([...state.boxDrives].filter(([mac]) => accepted.has(mac)));
-        renderPairRequests(binding); renderDriveCards(binding);
+        renderPairRequests(binding); renderPairWaiting(binding); renderDriveCards(binding);
       } finally { actions.delete(controller); }
     }
     async function loadBoxDrives(binding = state.binding) {
@@ -593,7 +600,7 @@ fn shell_backblaze_client() -> &'static str {
         state.activeModal = ledger && !ledger.hidden ? 'ledger' : null;
         return;
       }
-      if (name === 'pair-accept' || name === 'pair-remove') {
+      if (name === 'pair-accept' || name === 'pair-remove' || name === 'pair-ask') {
         modal?.querySelectorAll('input[type="password"]').forEach(input => { input.value = ''; });
         const submit = el('[data-pair-accept-submit]', binding); if (submit) submit.disabled = true;
         modalResult(name, '', binding); state.selectedPair = null;
@@ -1162,6 +1169,14 @@ fn shell_backblaze_client() -> &'static str {
     }
     function pairMessage(signal, name) {
       const messages = {
+        'nas-main-size-unknown': 'Plug in your NAS first.',
+        'backup-pair-invalid': 'That did not look right. Try again.',
+        'backup-pair-box-pin-required': `Type ${name}'s PIN.`,
+        'pin-required': `Type ${name}'s PIN.`,
+        'backup-pair-already-accepted': `${name} is already paired.`,
+        'backup-pair-alert-failed': `${name} could not be asked. Try again.`,
+        'backup-pair-unavailable': 'The list of boxes is not available right now.',
+        'backup-pair-inlet-name-invalid': "That box's name cannot be used. Rename it and try again.",
         'exousia-pin-wrong': "This HomeServer's PIN isn't right.",
         'backup-pair-box-pin-wrong': `${name}'s PIN isn't right.`,
         'backup-pair-box-unreachable': `${name} didn't answer.`,
@@ -1170,16 +1185,70 @@ fn shell_backblaze_client() -> &'static str {
         'pid2-schedule-fire-running': `${name} is already copying.`,
         'pin-inlet-missing': `This HomeServer no longer holds ${name}'s PIN. Remove it and pair again.`
       };
-      return messages[signal] || signal || 'Request unavailable.';
+      return messages[signal] || 'Request unavailable.';
+    }
+    async function openPairPicker(button, binding) {
+      if (!current(binding) || !roleAuthorized()) return;
+      state.selectedPair = null; state.boxCandidates = [];
+      el('[data-pair-picker-step]', binding).hidden = false;
+      el('[data-pair-pin-step]', binding).hidden = true;
+      setText('[data-pair-candidates]', 'Checking for other devices…', binding);
+      modalResult('pair-ask', '', binding); openModal('pair-ask', button, binding);
+      const controller = actionController(binding);
+      try {
+        await refreshPairs(binding);
+        const body = await getJson('/api/backups/box-drives', {method:'POST', signal:controller.signal}, binding);
+        if (!current(binding) || state.activeModal !== 'pair-ask') return;
+        const own = typeof body?.seat?.mac === 'string' ? body.seat.mac.toLowerCase() : '';
+        if (body?.ok === false || !own || !Array.isArray(body?.answers)) throw new Error('unavailable');
+        const occupied = new Set(state.pairs.map(pair => String(pair.mac || '').toLowerCase()));
+        state.boxCandidates = body.answers.filter(row => isRecord(row) && typeof row.mac === 'string' && row.mac && row.mac.toLowerCase() !== own && !occupied.has(row.mac.toLowerCase()) && !row.signal && isRecord(row.answer) && row.answer.ok !== false);
+        const host = el('[data-pair-candidates]', binding);
+        if (host) host.innerHTML = state.boxCandidates.length ? state.boxCandidates.map(row => `<p><button type="button" data-pair-choose="${esc(row.mac)}">${esc(row.hostname || row.mac)}</button> · ${row.answer.present === false ? 'No drive plugged in' : esc(row.answer.model || 'Model unavailable') + ' · ' + esc(formatBytes(row.answer.sizeBytes))}</p>`).join('') : '<p>No other device answered. Check that it is on and connected to your network, then try again.</p>';
+      } catch (_) {
+        if (current(binding) && state.activeModal === 'pair-ask') setText('[data-pair-candidates]', 'No other device answered. Check that it is on and connected to your network, then try again.', binding);
+      } finally { actions.delete(controller); }
+    }
+    function choosePair(mac, binding) {
+      if (!current(binding) || !roleAuthorized()) return;
+      const box = state.boxCandidates.find(row => row.mac === mac);
+      if (!box || state.pairs.some(row => String(row.mac || '').toLowerCase() === mac.toLowerCase())) return;
+      state.selectedPair = box;
+      const name = box.hostname || box.mac;
+      el('[data-pair-picker-step]', binding).hidden = true;
+      el('[data-pair-pin-step]', binding).hidden = false;
+      setText('[data-pair-ask-label]', `Type ${name}'s PIN`, binding);
+      setText('[data-pair-ask-submit]', `Ask ${name}`, binding);
+      el('[data-pair-ask-pin]', binding)?.focus();
+    }
+    async function askPair(binding) {
+      const pair = state.selectedPair, field = el('[data-pair-ask-pin]', binding);
+      if (!pair || !field || state.pairActing || !current(binding) || !roleAuthorized()) { if (field) field.value = ''; return; }
+      let boxPin = field.value; field.value = '';
+      const name = pair.hostname || pair.mac;
+      if (!boxPin) { modalResult('pair-ask', `Type ${name}'s PIN.`, binding); return; }
+      state.pairActing = true;
+      const submit = el('[data-pair-ask-submit]', binding); if (submit) submit.disabled = true;
+      const controller = actionController(binding);
+      try {
+        const body = await getJson('/api/backups/pairs/ask', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({mac:pair.mac, boxPin}), signal:controller.signal}, binding);
+        boxPin = ''; field.value = '';
+        if (!current(binding)) return;
+        if (body?.ok === true) { closeModal('pair-ask', binding); setMainResult(`Asked ${name}. Press Yes on ${name}.`, binding); }
+        else modalResult('pair-ask', pairMessage(body?.signal ?? body?.firstMissingSignal, name), binding);
+        try { await refreshPairs(binding); } catch (_) { /* The ask already has its own outcome. */ }
+      } catch (_) { if (current(binding)) modalResult('pair-ask', 'Request unavailable.', binding); }
+      finally { boxPin = ''; field.value = ''; state.pairActing = false; if (submit) submit.disabled = false; actions.delete(controller); }
     }
     function openPair(kind, button, binding) {
       if (!current(binding) || !roleAuthorized()) return;
-      const mac = kind === 'pair-accept' ? button.dataset.pairAsk : button.dataset.pairRemove;
-      const pair = state.pairs.find(row => row.mac === mac && row.state === (kind === 'pair-accept' ? 'pending' : 'accepted'));
+      const mac = kind === 'pair-accept' ? button.dataset.pairAsk : (button.dataset.pairCancel || button.dataset.pairRemove);
+      const expected = kind === 'pair-accept' ? 'pending' : button.dataset.pairCancel ? 'asked' : 'accepted';
+      const pair = state.pairs.find(row => row.mac === mac && row.state === expected);
       if (!pair) return;
       state.selectedPair = pair;
       setText('[data-pair-box-label]', `${pair.hostname || 'Box'}'s PIN`, binding);
-      setText('[data-pair-remove-question]', `Stop backing up to ${pair.hostname || 'Box'}'s drive? The copies already on it stay there.`, binding);
+      setText('[data-pair-remove-question]', pair.state === 'asked' ? `Stop asking ${pair.hostname || pair.mac} to hold a backup drive?` : `Stop backing up to ${pair.hostname || 'Box'}'s drive? The copies already on it stay there.`, binding);
       openModal(kind, button, binding);
     }
     async function pairAct(kind, pair, binding = state.binding) {
@@ -1188,13 +1257,13 @@ fn shell_backblaze_client() -> &'static str {
       const home = el(kind === 'accept' ? '[data-pair-home-pin]' : '[data-pair-remove-pin]', binding);
       const other = el('[data-pair-box-pin]', binding);
       const pin = home?.value || '', boxPin = kind === 'accept' ? other?.value || '' : '';
-      if (kind !== 'copy-now' && (!pin || (kind === 'accept' && !boxPin))) return;
+      if (kind === 'accept' && (!pin || !boxPin)) return;
       if (home) home.value = ''; if (other) other.value = '';
       const submit = el('[data-pair-accept-submit]', binding); if (submit) submit.disabled = true;
       state.pairActing = true;
       const controller = actionController(binding);
       try {
-        const payload = kind === 'copy-now' ? {mac:pair.mac} : kind === 'accept' ? {mac:pair.mac, pin, boxPin} : {mac:pair.mac, pin};
+        const payload = kind === 'accept' ? {mac:pair.mac, pin, boxPin} : {mac:pair.mac};
         const body = await getJson(`/api/backups/pairs/${kind}`, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload), signal:controller.signal}, binding);
         if (!current(binding)) return;
         const ok = body?.ok === true && (kind !== 'copy-now' || body.state === 'Queued');
@@ -1215,6 +1284,10 @@ fn shell_backblaze_client() -> &'static str {
       const target = event.target instanceof Element ? event.target : null;
       const binding = state.binding;
       if (!target || !binding || !root(binding)?.contains(target)) return;
+      if (target.closest('[data-pair-open-picker]')) { void openPairPicker(target.closest('[data-pair-open-picker]'), binding); return; }
+      if (target.closest('[data-pair-choose]')) { choosePair(target.closest('[data-pair-choose]').dataset.pairChoose, binding); return; }
+      if (target.closest('[data-pair-ask-submit]')) { void askPair(binding); return; }
+      if (target.closest('[data-pair-cancel]')) { openPair('pair-remove', target.closest('[data-pair-cancel]'), binding); return; }
       if (target.closest('[data-pair-ask]')) { openPair('pair-accept', target.closest('[data-pair-ask]'), binding); return; }
       if (target.closest('[data-pair-remove]')) { openPair('pair-remove', target.closest('[data-pair-remove]'), binding); return; }
       if (target.closest('[data-pair-accept-submit]')) { void pairAct('accept', state.selectedPair, binding); return; }
