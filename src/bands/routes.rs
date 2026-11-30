@@ -739,7 +739,7 @@ pub(crate) fn load_homeserver_json_sync() -> Result<(String, serde_json::Value),
     );
     if !readback.ok {
         if readback.first_missing_signal == "caduceus-household-config-missing" {
-            return Err(format!("homeserver.json unreadable at {}: {}", APPLIANCE_CONFIG_JSON, std::io::Error::from(std::io::ErrorKind::NotFound)));
+            return Err(format!("homeserver.json unreadable at {}: {}", APPLIANCE_CONFIG_JSON, std::io::Error::from_raw_os_error(2)));
         }
         return Err(format!("homeserver.json unreadable: {}", readback.first_missing_signal));
     }
