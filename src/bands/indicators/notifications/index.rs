@@ -1,5 +1,5 @@
 const NOTIFICATIONS_TOPIC: &str = "notifications.status";
-const NOTIFICATIONS_PATH: &str = "/api/v1/notifications";
+const NOTIFICATIONS_PATH: &str = "/api/v1/appliance/household-notification-ledger/list-the-pending-household-notifications-by-reading-the-ledger-or-asking-the-gateway";
 const NOTIFICATIONS_TTL: Duration = Duration::from_secs(30);
 const NOTIFICATIONS_ICON: &str = r#"<svg class="indicator-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a2 2 0 0 1 2 2v.3A7 7 0 0 1 19 11v5l2 2v1H3v-1l2-2v-5a7 7 0 0 1 5-6.7V4a2 2 0 0 1 2-2zm0 4a5 5 0 0 0-5 5v5.8L6.8 17h10.4l-.2-.2V11a5 5 0 0 0-5-5zm-2 14h4a2 2 0 0 1-4 0z"/></svg>"#;
 
@@ -73,7 +73,7 @@ fn notifications_snapshot(invalidate: bool) -> (NotificationsView, u64) {
             }
         }
     }
-    let readback = caduceus_http("GET", NOTIFICATIONS_PATH);
+    let readback = caduceus_http_json("POST", NOTIFICATIONS_PATH, serde_json::json!({}), None);
     let mut view = notifications_view(&readback);
     view.own_mac = notifications_own_mac();
     if cache.observed.as_ref().is_none_or(|(_, prior)| prior != &view) {
@@ -90,10 +90,7 @@ fn notifications_view(readback: &CaduceusHttpReadback) -> NotificationsView {
         return quiet();
     }
     if !readback.ok { return unavailable(); }
-    if readback.body.get("schema").and_then(serde_json::Value::as_str)
-        != Some("caduceus.notifications.v1")
-        && !caduceus_receipt_matches_path(&readback.body, &readback.path)
-    {
+    if !caduceus_receipt_matches_path(&readback.body, &readback.path) {
         return unavailable();
     }
     // Missing optional fields select the primitive empty view; unknown fields are ignored.
@@ -466,10 +463,10 @@ async fn notifications_update_route(headers: axum::http::HeaderMap, id: String, 
             let remote = view.own_mac.as_deref() != Some(target.as_str());
             let pin = pin.unwrap_or_default();
             let request_headers = headers.clone();
-            let path = if remote { "/api/v1/ruyi/road" } else { "/api/v1/appliance/harmonia-update-engine/converge-this-appliance-to-the-latest-harmonia-sources-now" };
+            let path = if remote { "/api/v1/network/ruyi-road-relay/update-one-ruyi-seat-now-by-its-mac-with-its-own-administrative-pin" } else { "/api/v1/appliance/harmonia-update-engine/converge-this-appliance-to-the-latest-harmonia-sources-now" };
             let readback = tokio::task::spawn_blocking(move || {
                 if remote {
-                    let payload = serde_json::json!({"schema":"caduceus.ruyi.v1", "target":target, "thing":"update-now", "flags":{"exousia":{"pin":pin}}});
+                    let payload = serde_json::json!({"target":target, "flags":{"exousia":{"pin":pin}}});
                     caduceus_actuate_json_with_timeout(&mutation_authority(), &request_headers, path, payload, Duration::from_secs(8))
                 } else {
                     caduceus_actuate_with_timeout(&mutation_authority(), &request_headers, path, Duration::from_secs(8))
