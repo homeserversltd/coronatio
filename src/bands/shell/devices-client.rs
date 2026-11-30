@@ -48,8 +48,15 @@ fn shell_devices_client() -> &'static str {
       if (!binding || !identityAdopt(binding)) return Promise.resolve(false);
       return startIdentityReads(binding, options);
     }
+    function clearDeviceConfirm(dialog) {
+      const input = dialog?.querySelector('input[name="ip"]'); if (input) input.value = '';
+      if (dialog) { delete dialog.dataset.mac; delete dialog.dataset.saved; delete dialog.dataset.mode; }
+    }
+    document.addEventListener('close', event => {
+      if (event.target.matches?.('[data-devices-confirm]') && !event.target.open) clearDeviceConfirm(event.target);
+    }, true);
     function closeDevicesWindow(pane = document.querySelector('[data-pane-panel="devices"]')) {
-      const confirm = pane?.querySelector('[data-devices-confirm]'); if (confirm) closeCrownDialog(confirm);
+      const confirm = pane?.querySelector('[data-devices-confirm]'); if (confirm) { closeCrownDialog(confirm); clearDeviceConfirm(confirm); }
       const dialog = pane?.querySelector('[data-devices-window]'); if (dialog) closeCrownDialog(dialog);
     }
     function numberFields(row) {
