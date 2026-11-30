@@ -217,6 +217,7 @@ fn notifications_modal_html(
     pin_view: Option<&str>,
 ) -> String {
     use maud::Render as _;
+    let hidden = hidden && session == Session::Admin;
     if let Some(id) = pin_view {
         if let Some(item) = view.items.iter().find(|item| item.id == id) {
             let path = notification_post_path(item, "update-now", hidden);
@@ -273,8 +274,6 @@ fn notifications_modal_html(
                     }
                 })
             } else { None }
-        } else if visible_act.is_some() && session != Session::Admin {
-            Some(maud::html! { p class="ui-notification-tile__hint" { "The owner can act on this in Admin Mode" } })
         } else { None };
         let mut seats = xenia_kit::composite::NotificationTileSeats::default();
         seats.tile.push(notification_seat("data-notification-id", item.id.clone()));
@@ -291,7 +290,9 @@ fn notifications_modal_html(
                 seats.act = notification_post_seats(item, &action.verb, hidden, action.verb == "accept");
             }
         }
-        seats.hide = notification_post_seats(item, if hidden { "unhide" } else { "hide" }, hidden, false);
+        if session == Session::Admin {
+            seats.hide = notification_post_seats(item, if hidden { "unhide" } else { "hide" }, hidden, false);
+        }
         xenia_kit::composite::NotificationTile {
             tag: item.hostname.clone(), tone: xenia_kit::composite::NoticeTone::from_color(&item.color),
             title: if item.title.is_empty() { "Notification".into() } else { item.title.clone() },
@@ -317,8 +318,9 @@ fn notifications_modal_html(
                     @if !view.available { p { "Notifications are unavailable right now" } }
                     @else if hidden { p { "Nothing is hidden." } }
                     @else { p { "No notifications" } }
-                } @else { (list.render()) }
-                @if !hidden { (button.render()) }
+                } @else if session == Session::Admin { (list.render()) }
+                @else { (list.render_display_only()) }
+                @if !hidden && session == Session::Admin { (button.render()) }
             }
         }
     }.into_string()
