@@ -92,17 +92,28 @@ async fn device_claim_route(
     payload: Option<Json<serde_json::Value>>,
 ) -> Response {
     let path = "/api/network/device/claim";
-    let direct_path = "/api/v1/network/device/claim";
+    let direct_path = "/api/v1/network/identity/claim";
     if let Some(refusal) = device_identity_admin(&headers, path) {
         return refusal;
+    }
+    let page = payload.map(|Json(v)| v).unwrap_or_else(|| serde_json::json!({}));
+    let mut claim = serde_json::Map::new();
+    for key in ["mac", "hostname"] {
+        if let Some(value) = page.get(key) {
+            claim.insert(key.to_owned(), value.clone());
+        }
+    }
+    if let Some(ip) = page.get("ip").filter(|ip| ip.as_str().is_some_and(|s| !s.is_empty())) {
+        claim.insert("ip".to_owned(), ip.clone());
+    }
+    if page.get("autoIp").and_then(|v| v.as_bool()) == Some(true) {
+        claim.insert("auto-ip".to_owned(), serde_json::json!(true));
     }
     let readback = caduceus_actuate_json(
         &mutation_authority(),
         &headers,
         direct_path,
-        payload
-            .map(|Json(v)| v)
-            .unwrap_or_else(|| serde_json::json!({})),
+        serde_json::Value::Object(claim),
     );
     if readback.ok {
         return (StatusCode::OK, Json(device_identity_payload(readback.body))).into_response();
