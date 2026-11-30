@@ -181,7 +181,7 @@ async fn tailscale_mutation_route(headers: axum::http::HeaderMap, uri: Uri, body
             let key = payload.get("authKey").or_else(|| payload.get("key")).and_then(serde_json::Value::as_str);
             let Some(key) = key.filter(|value| !value.is_empty()) else { return tailscale_mutation_refusal("tailscale-authkey-required"); };
             authkey_for_redaction = Some(key.to_owned());
-            ("authkey", "/api/v1/network/tailscale/authkey", Some(serde_json::json!({"key":key})))
+            ("authkey", "/api/v1/network/tailscaled/connect-the-tailscaled-link-to-the-tailnet-with-an-auth-key-read-from-stdin", Some(serde_json::json!({"key":key})))
         }
         "/api/status/tailscale/update-tailnet" | "/api/status/tailscale/config" => {
             let payload = match serde_json::from_slice::<serde_json::Value>(&body) {
