@@ -244,6 +244,33 @@ async fn upload_completion_body_with_metadata(
     axum::body::Body::from(enriched)
 }
 
+async fn upload_session_completion_body(
+    body: axum::body::Body,
+    headers: &mut axum::http::HeaderMap,
+    upload_id: &str,
+    metadata: Option<serde_json::Value>,
+) -> axum::body::Body {
+    let body = upload_completion_body_with_metadata(body, headers, metadata).await;
+    let (_, bytes) = capture_upload_body(body, UPLOAD_COMPLETION_BODY_CAPTURE_LIMIT).await;
+    let mut object = bytes
+        .as_deref()
+        .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(bytes).ok())
+        .and_then(|value| value.as_object().cloned())
+        .unwrap_or_default();
+    object.insert("upload_id".to_string(), serde_json::Value::String(upload_id.to_string()));
+    headers.remove(axum::http::header::CONTENT_LENGTH);
+    headers.insert(axum::http::header::CONTENT_TYPE, axum::http::HeaderValue::from_static("application/json"));
+    axum::body::Body::from(serde_json::Value::Object(object).to_string())
+}
+
+fn upload_session_chunk_path(upload_id: &str, index: &str) -> String {
+    let query = url::form_urlencoded::Serializer::new(String::new())
+        .append_pair("upload_id", upload_id)
+        .append_pair("index", index)
+        .finish();
+    format!("/api/v1/storage/nas-ingress-upload-session/send-one-indexed-chunk-into-an-upload-session-by-its-upload-id-and-by-its-index?{query}")
+}
+
 async fn capture_upload_response(
     response: axum::response::Response,
 ) -> (axum::response::Response, Option<serde_json::Value>) {
@@ -467,7 +494,7 @@ async fn upload_start_route(
     drop(captured_body);
     let response = match relay_upload_body(
         "POST",
-        "/api/v1/file/ingress/start",
+        "/api/v1/storage/nas-ingress-upload-session/start-a-chunked-upload-session-for-a-named-filename-total-size-and-target-directory",
         &headers,
         &attendance,
         body,
@@ -505,7 +532,7 @@ async fn upload_chunk_route(
     let Ok(index_number) = index.parse::<u64>() else {
         return upload_relay_response(
             "POST",
-            format!("/api/v1/file/ingress/{upload_id}/chunk/{index}"),
+            upload_session_chunk_path(&upload_id, &index),
             headers,
             attendance,
             body,
@@ -522,7 +549,7 @@ async fn upload_chunk_route(
     };
     let response = upload_relay_response(
         "POST",
-        format!("/api/v1/file/ingress/{upload_id}/chunk/{index}"),
+        upload_session_chunk_path(&upload_id, &index),
         headers,
         attendance,
         body,
@@ -552,10 +579,10 @@ async fn upload_complete_route(
     let metadata = upload_completion_projection(&upload_id)
         .as_ref()
         .and_then(upload_completion_metadata);
-    let body = upload_completion_body_with_metadata(body, &mut headers, metadata).await;
+    let body = upload_session_completion_body(body, &mut headers, &upload_id, metadata).await;
     let response = upload_relay_response(
         "POST",
-        format!("/api/v1/file/ingress/{upload_id}/complete"),
+        "/api/v1/storage/nas-ingress-upload-session/complete-an-upload-session-by-its-upload-id-and-install-its-spool-file-at-its-target".to_string(),
         headers,
         attendance,
         body,
@@ -570,17 +597,20 @@ async fn upload_complete_route(
 
 async fn upload_delete_route(
     axum::extract::Path(upload_id): axum::extract::Path<String>,
-    headers: axum::http::HeaderMap,
-    body: axum::body::Body,
+    mut headers: axum::http::HeaderMap,
+    _body: axum::body::Body,
 ) -> axum::response::Response {
     let attendance = match authorize_upload(&headers) {
         Ok(attendance) => attendance,
         Err(response) => return response,
     };
     clear_upload_digest_projection(&upload_id);
+    headers.remove(axum::http::header::CONTENT_LENGTH);
+    headers.insert(axum::http::header::CONTENT_TYPE, axum::http::HeaderValue::from_static("application/json"));
+    let body = axum::body::Body::from(serde_json::json!({"upload_id": upload_id}).to_string());
     upload_relay_response(
-        "DELETE",
-        format!("/api/v1/file/ingress/{upload_id}"),
+        "POST",
+        "/api/v1/storage/nas-ingress-upload-session/remove-an-upload-session-and-its-spool-file-by-its-upload-id".to_string(),
         headers,
         attendance,
         body,
