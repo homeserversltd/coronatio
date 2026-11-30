@@ -53,9 +53,14 @@ fn backups_pair_response(mut reply: CaduceusHttpReadback) -> Response {
     (status, Json(reply.body)).into_response()
 }
 async fn backups_pair_forward(headers: axum::http::HeaderMap, path: &'static str, body: serde_json::Value, seconds: u64, act: bool) -> Response {
-    let reply = tokio::task::spawn_blocking(move || caduceus_actuate_json_with_timeout(
+    let ask_pin = if path == "/api/v1/storage/backup-box-pairing/ask-one-lan-box-by-its-mac-to-hold-a-backup-drive-checking-its-pin" { body.pointer("/flags/inlet/pin").and_then(serde_json::Value::as_str).map(str::to_owned) } else { None };
+    let mut reply = tokio::task::spawn_blocking(move || caduceus_actuate_json_with_timeout(
         &mutation_authority(), &headers, path, body, Duration::from_secs(seconds)
     )).await.unwrap_or_else(|_| mutation_task_failure_readback(path));
+    if let Some(pin) = ask_pin.filter(|pin| !pin.is_empty()) {
+        backblaze_redact_credentials(&mut reply.body, &pin, &pin);
+        reply.first_missing_signal = reply.first_missing_signal.replace(&pin, "[redacted]");
+    }
     if act { eprintln!("coronatio {path} {}", if reply.ok { "ok" } else { "refused" }); }
     backups_pair_response(reply)
 }
@@ -70,9 +75,11 @@ async fn backups_pair_accept_route(headers: axum::http::HeaderMap, Json(body): J
     backups_pair_forward(headers, "/api/v1/storage/backup/pair/accept", request, 20, true).await
 }
 async fn backups_pair_ask_route(headers: axum::http::HeaderMap, Json(body): Json<serde_json::Value>) -> Response {
+    let mac = body.get("mac").and_then(serde_json::Value::as_str).unwrap_or("");
+    if mac.is_empty() { return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"ok":false,"signal":"backup-pair-invalid"}))).into_response(); }
     let box_pin = body.get("boxPin").and_then(serde_json::Value::as_str).unwrap_or("");
     if box_pin.is_empty() { return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"ok":false,"signal":"pin-required"}))).into_response(); }
-    let request = serde_json::json!({"mac":body.get("mac"),"flags":{"inlet":{"pin":box_pin}}});
+    let request = serde_json::json!({"mac":mac,"flags":{"inlet":{"pin":box_pin}}});
     backups_pair_forward(headers, "/api/v1/storage/backup-box-pairing/ask-one-lan-box-by-its-mac-to-hold-a-backup-drive-checking-its-pin", request, 30, true).await
 }
 async fn backups_pair_revoke_route(headers: axum::http::HeaderMap, Json(body): Json<serde_json::Value>) -> Response {
