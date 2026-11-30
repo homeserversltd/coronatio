@@ -87,16 +87,28 @@ async fn loaded_schema_seats() -> Result<Arc<SchemaSeats>, String> {
 }
 
 fn read_schema_seats() -> Result<SchemaSeats, String> {
-    let context = super::caduceus_http("GET", "/api/v1/schema/appliance.load.context.v1");
+    let context = super::caduceus_http_json(
+        "POST",
+        "/api/v1/appliance/caduceus-schema-registry/read-one-schema-seat-by-its-id",
+        json!({"id": CONTEXT_SCHEMA}),
+        None,
+    );
     if !context.ok {
         return Err("load-trace-context-schema-unavailable".to_owned());
     }
-    let benchmark = super::caduceus_http("GET", "/api/v1/schema/caduceus.benchmark.v1");
+    let benchmark = super::caduceus_http_json(
+        "POST",
+        "/api/v1/appliance/caduceus-schema-registry/read-one-schema-seat-by-its-id",
+        json!({"id": BENCHMARK_SCHEMA}),
+        None,
+    );
     if !benchmark.ok {
         return Err("load-trace-benchmark-schema-unavailable".to_owned());
     }
-    let context_schema = context.body;
-    let benchmark_schema = benchmark.body;
+    let context_schema = context.body.get("seat").filter(|seat| seat.is_object()).cloned()
+        .ok_or_else(|| "load-trace-context-schema-unavailable".to_owned())?;
+    let benchmark_schema = benchmark.body.get("seat").filter(|seat| seat.is_object()).cloned()
+        .ok_or_else(|| "load-trace-benchmark-schema-unavailable".to_owned())?;
     if schema_id(&context_schema) != Some(CONTEXT_SCHEMA)
         || schema_id(&benchmark_schema) != Some(BENCHMARK_SCHEMA)
     {
