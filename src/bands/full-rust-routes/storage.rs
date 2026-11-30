@@ -91,15 +91,17 @@ fn storage_project_local_mutation_refusal(readback: &mut CaduceusHttpReadback) {
 }
 
 async fn storage_disk_census_route(headers: axum::http::HeaderMap) -> Response {
-    let path = "/api/v1/storage/disk/census";
+    let path = "/api/v1/storage/disk-census/read-the-filtered-block-device-census-of-this-body-with-its-space-usage";
     let authority = mutation_authority();
     let context = MutationRequestContext::attended_document_from_headers(&headers);
     let mut readback = match authority.authorize(&context) {
-        Ok(attendance) => caduceus_http_with_attendance_and_document(
-                "GET",
+        Ok(attendance) => caduceus_http_json_with_attendance_and_document_timeout(
+                "POST",
                 path,
+                serde_json::json!({}),
                 Some(&attendance.proof),
                 Some(&attendance.document),
+                Duration::from_secs(4),
             ),
         Err(refusal) => mutation_refusal_readback(path, refusal),
     };
@@ -154,7 +156,7 @@ async fn storage_vault_unlock_route(
             )
                 .into_response();
         }
-        let path = "/api/v1/storage/vault/unlock";
+        let path = "/api/v1/storage/vault-unlock/open-the-vault-by-its-passphrase-and-mount-it";
         let mut readback = match face_stage() {
             FaceStage::Vault => caduceus_http_json_with_attendance_and_document_timeout(
                 "POST",

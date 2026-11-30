@@ -812,7 +812,7 @@ fn shell_document_4_tail() -> &'static str {
         const path = adminDiskSnapshotFamily.snapshotRoutes[0];
         const payload = await context.fetchJson(path);
         if (!adminDiskSnapshotCurrent(owner, context)) return true;
-        if (payload?.schema !== 'caduceus.disk.census.v1' && !caduceusReceiptMatchesPath(payload, path)) throw new Error('Available devices could not be read: unexpected response schema.');
+        if (payload?.schema !== 'caduceus.disk.census.v1' && !caduceusReceiptMatchesPath(payload, '/api/v1/storage/disk-census/read-the-filtered-block-device-census-of-this-body-with-its-space-usage')) throw new Error('Available devices could not be read: unexpected response schema.');
         const devices = diskCensusDevices(payload);
         await probeForeignDrives(devices);
         if (!adminDiskSnapshotCurrent(owner, context)) return true;
