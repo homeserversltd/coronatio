@@ -53,6 +53,7 @@ fn shell_backblaze_client() -> &'static str {
     const canUse = (binding = state.binding) => current(binding) && state.statusReady && !state.statusStale && isRecord(state.data);
     const buckets = () => Array.isArray(state.data?.buckets) ? state.data.buckets : [];
     const jobs = () => Array.isArray(state.data?.jobs) ? state.data.jobs : [];
+    const driveCopySchedulable = () => jobs().some(job => job.schedule_id === 'nas-sync' || job.kind === 'nas') || (state.drivesReady && state.drives.some(drive => drive.role === 'backup' && drive.present === true));
     const clone = value => JSON.parse(JSON.stringify(value));
     const stable = value => {
       if (Array.isArray(value)) return `[${value.map(stable).join(',')}]`;
@@ -199,10 +200,27 @@ fn shell_backblaze_client() -> &'static str {
       renderRibbon(binding);
       renderSnapshotPicker(binding);
       const sync = el('[data-backups-sync]', binding);
-      const hasNas = jobs().some(job => job.schedule_id === 'nas-sync' || job.kind === 'nas');
+      const nas = jobs().find(job => job.schedule_id === 'nas-sync' || job.kind === 'nas');
+      const hasNas = Boolean(nas);
+      const schedule = nas?.pid2?.schedule;
+      const calendar = schedule?.calendar;
+      const days = { Mon: 'Monday', Tue: 'Tuesday', Wed: 'Wednesday', Thu: 'Thursday', Fri: 'Friday', Sat: 'Saturday', Sun: 'Sunday' };
+      const validTime = typeof calendar?.time === 'string' && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(calendar.time);
+      let headline;
+      if (!state.statusReady || state.statusStale) headline = state.statusPending ? 'Checking your backup schedule…' : 'Your backup schedule is unavailable';
+      else if (!nas) headline = 'Backups to your backup drives are not scheduled yet';
+      else if (isRecord(schedule?.paused)) headline = 'Backups to your drives are paused after a drive swap';
+      else if (schedule?.enabled !== true) headline = 'Your files are copied to your backup drives when you press Sync now';
+      else if (validTime && calendar.frequency === 'daily') headline = `Your files are copied to your backup drives every day at ${calendar.time}`;
+      else if (validTime && calendar.frequency === 'weekly' && Object.hasOwn(days, calendar.weekday)) headline = `Your files are copied to your backup drives every ${days[calendar.weekday]} at ${calendar.time}`;
+      else headline = 'Backup drive copies are not on a schedule you chose';
+      setText('[data-backups-headline]', headline, binding);
       if (sync) { sync.hidden = !hasNas; sync.disabled = !canUse(binding) || state.data?.running === true; }
       const noNas = el('[data-backups-no-nas]', binding);
-      if (noNas) noNas.hidden = !state.statusReady || hasNas;
+      if (noNas) {
+        noNas.hidden = !state.statusReady || hasNas;
+        noNas.textContent = state.drivesReady && state.drives.some(drive => drive.role === 'backup' && drive.present === true) ? 'Copying to your backup drive is not scheduled yet. Press Schedule to choose when.' : 'This box has no backup drive to schedule yet.';
+      }
       root(binding)?.querySelectorAll('[data-backups-open]').forEach(button => { button.disabled = button.dataset.backupsOpen === 'add' ? !canRewriteConfig(binding) : false; });
       const labels = { status: 'Backup status', drives: 'Drive details', ledger: 'Ledger', pairs: 'Paired boxes' };
       const failures = Object.entries(state.readErrors).filter(([, reason]) => reason).map(([key, reason]) => `${labels[key]}: ${reason}`.slice(0, 119) + '.');
@@ -528,7 +546,7 @@ fn shell_backblaze_client() -> &'static str {
       if (verb === 'nas-rekey') return 'Drive unlocked for this HomeServer';
       if (verb === 'forgejo-nas-restore') return 'Git server restored from the main drive';
       if (verb === 'nas-sync-sync' || (target === 'nas-sync' && verb.endsWith('sync'))) return 'Backup drives mirrored';
-      if (verb.includes('sync-hold')) return 'Backup drives swapped · nightly mirror paused';
+      if (verb.includes('sync-hold')) return 'Backup drives swapped · scheduled mirror paused';
       if (verb.includes('sync-release')) return 'Backup drives turned back on';
       if (verb === 'pid2-fire-interrupted-by-boot') return 'Re-run after a restart or power loss';
       return verb ? verb.replaceAll('-', ' ') : 'Backup activity';
@@ -843,9 +861,9 @@ fn shell_backblaze_client() -> &'static str {
       const on = nas?.pid2?.schedule?.enabled === true;
       const source = scheduled.find(job => job === nas && isRecord(job.pid2.schedule.calendar)) || scheduled.find(job => isRecord(job.pid2.schedule.calendar));
       const calendar = source?.pid2?.schedule?.calendar;
-      let time = typeof calendar?.time === 'string' && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(calendar.time) ? calendar.time : '';
+      let time = typeof calendar?.time === 'string' && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(calendar.time) ? calendar.time : scheduled.length ? '' : '02:00';
       let weekday = typeof calendar?.weekday === 'string' ? calendar.weekday : 'Mon';
-      if (time && source !== nas) ({ time, weekday } = addMinutes(time, -1, weekday));
+      if (time && source && source !== nas) ({ time, weekday } = addMinutes(time, -1, weekday));
       const frequency = scheduled.length && scheduled.every(job => job.pid2.schedule.enabled !== true) ? 'manual' :
         isRecord(calendar) && ['daily', 'weekly'].includes(calendar.frequency) ? calendar.frequency : '';
       return { frequency, time, weekday, on, paused, nasPresent: Boolean(nas) };
@@ -867,11 +885,11 @@ fn shell_backblaze_client() -> &'static str {
       const frequency = el('[data-schedule-frequency]', binding)?.value || '';
       const time = el('[data-schedule-time]', binding)?.value || '';
       const weekday = el('[data-schedule-day]', binding)?.selectedOptions?.[0]?.textContent || 'Monday';
-      const nasPresent = jobs().some(job => job.schedule_id === 'nas-sync' || job.kind === 'nas');
+      const nasPresent = driveCopySchedulable();
       const lines = [];
       if (nasPresent) lines.push('<li>Backup drives: mirror the main drive to each backup drive</li>');
       buckets().forEach(bucket => lines.push(`<li>Off-site: ${esc(bucket.bucket)} at Backblaze B2</li>`));
-      const when = !frequency ? 'Choose when backups run' : frequency === 'manual' ? 'Only when I press Sync' : frequency === 'weekly' ? `Once a week on ${esc(weekday)}${time ? ` at ${esc(time)}` : ''}` : `Each night${time ? ` at ${esc(time)}` : ''}`;
+      const when = !frequency ? 'Choose when backups run' : frequency === 'manual' ? 'Only when I press Sync' : frequency === 'weekly' ? `Once a week on ${esc(weekday)}${time ? ` at ${esc(time)}` : ''}` : `Each day${time ? ` at ${esc(time)}` : ''}`;
       order.innerHTML = `<p>${when}${lines.length ? ', in this order:' : '.'}</p>${lines.length ? `<ol>${lines.join('')}</ol>` : ''}`;
     }
     function renderScheduleForm(binding = state.binding, initialize = true) {
@@ -896,7 +914,7 @@ fn shell_backblaze_client() -> &'static str {
       renderScheduleOrder(binding);
       modalResult('schedule', state.statusStale ? 'Current schedule details are unavailable; saving is disabled.' : '', binding);
       const save = root(binding)?.querySelector('[data-backups-modal="schedule"] [data-schedule-save]');
-      const hasSchedule = buckets().length > 0 || jobs().some(job => job.schedule_id === 'nas-sync' || job.kind === 'nas');
+      const hasSchedule = buckets().length > 0 || driveCopySchedulable();
       const values = { frequency: selected, time: time?.value || '', weekday: day?.value || '', on: on?.checked === true };
       if (save) save.disabled = !canUse(binding) || !hasSchedule || !state.scheduleBaseline || !selected || stable(values) === stable(state.scheduleOpened);
     }
@@ -1049,8 +1067,8 @@ fn shell_backblaze_client() -> &'static str {
           applyStatus(fresh); renderMain(binding); renderScheduleForm(binding);
           throw new Error('A schedule changed elsewhere. Review the current schedule before saving again.');
         }
-        if (nas) {
-          const nasEnabled = frequency !== 'manual' && (isRecord(nas.pid2?.schedule?.paused) ? on : true);
+        if (driveCopySchedulable()) {
+          const nasEnabled = frequency !== 'manual' && (isRecord(nas?.pid2?.schedule?.paused) ? on : true);
           const body = await getJson('/api/backblaze/run', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(schedulePayload('nas-sync', frequency, time, weekday, nasEnabled)), signal: controller.signal }, binding);
           if (!current(binding) || body?.ok !== true) throw new Error(body?.reason || 'The drive schedule could not be saved.');
         }
