@@ -1,6 +1,6 @@
-const TRANSMISSION_KEYS_READ_TARGET: &str = "/api/v1/transmission/keys";
-const TRANSMISSION_KEYS_REPLACE_TARGET: &str = "/api/v1/transmission/keys/replace";
-const TRANSMISSION_KEYS_ROTATE_TARGET: &str = "/api/v1/transmission/keys/rotate";
+const TRANSMISSION_KEYS_READ_TARGET: &str = "/api/v1/network/transmission-service-keys/read-which-transmission-service-keys-are-present-without-their-values";
+const TRANSMISSION_KEYS_REPLACE_TARGET: &str = "/api/v1/network/transmission-service-keys/set-the-username-and-password-of-a-transmission-service-other-than-the-daemon";
+const TRANSMISSION_KEYS_ROTATE_TARGET: &str = "/api/v1/network/transmission-service-keys/rotate-the-transmission-daemon-login-password-to-a-newly-generated-one";
 const TRANSMISSION_VPN_SETTINGS_READ_TARGET: &str = "/api/v1/settings/transmission-vpn-settings/read-the-transmission-vpn-settings-from-the-appliance-config";
 const TRANSMISSION_VPN_SETTINGS_SET_TARGET: &str = "/api/v1/settings/transmission-vpn-settings/set-the-transmission-vpn-settings-in-the-appliance-config-atomically";
 
@@ -30,7 +30,7 @@ async fn relay_transmission_vpn_look() -> Result<Response, &'static str> {
             .map_err(|_| "caduceus-vpn-look-transport-failed")?;
     let request = hyper::Request::builder()
         .method(Method::POST)
-        .uri("/api/v1/transmission/status/look")
+        .uri("/api/v1/network/transmission-vpn-tunnel/verify-the-transmission-vpn-tunnel-now-through-its-status-look")
         .header(header::HOST, "caduceus.local")
         .header(header::CONNECTION, "close")
         .header(header::CONTENT_LENGTH, "0")
@@ -151,7 +151,7 @@ fn transmission_vpn_settings_invalid_request_response() -> Response {
 }
 
 async fn transmission_keys_route() -> Response {
-    transmission_keys_read_response(caduceus_http("GET", TRANSMISSION_KEYS_READ_TARGET))
+    transmission_keys_read_response(caduceus_http("POST", TRANSMISSION_KEYS_READ_TARGET))
 }
 
 fn transmission_keys_read_response(readback: CaduceusHttpReadback) -> Response {
