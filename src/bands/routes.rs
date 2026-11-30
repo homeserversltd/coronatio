@@ -540,6 +540,31 @@ fn valid_xenia_repo(repo: &str) -> bool {
    matches!((parts.next(), parts.next(), parts.next()), (Some(owner), Some(name), None) if valid_part(owner) && valid_part(name))
 }
 
+fn reduce_xenia_repo(input: &str) -> Result<String, (&'static str, &'static str)> {
+   let foreign = ("That address is not on your HomeServer.", "Paste the repository's address from your HomeServer, like https://git.home.arpa/you/cartridge-weather.");
+   let invalid = ("That address does not name a repository.", "Use the address of the repository itself, like https://git.home.arpa/you/cartridge-weather.");
+   let input = input.trim();
+   let repo = if let Some((_, rest)) = input.split_once("://") {
+       let url = url::Url::parse(input).map_err(|_| invalid)?;
+       // Inspect the original authority too: Url normalizes default ports and empty userinfo.
+       let authority = rest.split(['/', '?', '#', '\\']).next().unwrap_or("");
+       if !matches!(url.scheme(), "http" | "https")
+           || url.host_str() != Some("git.home.arpa")
+           || !url.username().is_empty() || url.password().is_some() || url.port().is_some()
+           || authority.contains('@') || authority.contains(':')
+       {
+           return Err(foreign);
+       }
+       let mut parts = url.path_segments().ok_or(invalid)?;
+       let owner = parts.next().ok_or(invalid)?;
+       let name = parts.next().ok_or(invalid)?;
+       format!("{}/{}", owner, name.strip_suffix(".git").unwrap_or(name))
+   } else {
+       input.to_string()
+   };
+   if valid_xenia_repo(&repo) { Ok(repo) } else { Err(invalid) }
+}
+
 async fn xenia_tabs_list_route(headers: axum::http::HeaderMap) -> Response {
    if let Err(refusal) = admin_tab_attendance(&headers, "/api/v1/xenia-tabs") { return xenia_tab_refusal(refusal); }
    let tabs: Vec<_> = build_tab_contracts(&registry_config_value(), &xenia_status(true)).into_iter()
@@ -567,10 +592,11 @@ async fn xenia_tabs_admit_route(headers: axum::http::HeaderMap, Json(request): J
 
 fn xenia_repo_mutation(headers: axum::http::HeaderMap, request: XeniaTabRepoRequest, route: &str, poke: bool) -> Response {
    let attendance = match admin_tab_attendance(&headers, route) { Ok(attendance) => attendance, Err(refusal) => return xenia_tab_refusal(refusal) };
-   if !valid_xenia_repo(&request.repo) {
-       return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"ok": false, "firstMissingSignal": "xenia-tab-repo-invalid"}))).into_response();
-   }
-   let readback = forward_tab_mutation(route, serde_json::json!({"source": {"release_repo": request.repo, "ref": "main"}}), &attendance);
+   let repo = match reduce_xenia_repo(&request.repo) {
+       Ok(repo) => repo,
+       Err((message, suggestion)) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"ok": false, "firstMissingSignal": "xenia-tab-repo-invalid", "message": message, "suggestion": suggestion}))).into_response(),
+   };
+   let readback = forward_tab_mutation(route, serde_json::json!({"source": {"release_repo": repo, "ref": "main"}}), &attendance);
    if poke && readback.ok { pulse::poke(pulse::PokeTopic::TabsChanged); }
    if readback.status == 0 { return xenia_tab_refusal(readback); }
    xenia_tab_response(readback)
