@@ -1130,7 +1130,7 @@ fn shell_document_4() -> &'static str {
       const path = '/api/v1/cartridges';
       const [legacy, made] = await Promise.allSettled([read(path), read('/api/v1/xenia-tabs')]);
       const rows = [];
-      if (legacy.status === 'fulfilled') cartridgeRows(legacy.value, path).forEach(row => rows.push({ id: row.id, name: row.title || row.id, lane: 'web', source: 'web page' }));
+      if (legacy.status === 'fulfilled') cartridgeRows(legacy.value, '/api/v1/appliance/guest-cartridge-registry/list-all-guest-cartridges-from-the-registry-file').forEach(row => rows.push({ id: row.id, name: row.title || row.id, lane: 'web', source: 'web page' }));
       if (made.status === 'fulfilled' && Array.isArray(made.value.tabs)) made.value.tabs.forEach(row => rows.push({ id: row.id, name: row.displayName || row.id, lane: 'made', source: 'made for you' }));
       list.innerHTML = rows.length ? rows.map(row => `<li data-tab-lane="${row.lane}"><span>${escapeHtml(row.name)}</span> <small>${row.source}</small><button type="button" class="secondary" data-cartridge-remove="${escapeHtml(row.id)}">Remove</button></li>`).join('') : (legacy.status === 'fulfilled' && made.status === 'fulfilled' ? '<li class="ui-empty-state">No tabs added yet.</li>' : '');
       const failures = []; if (legacy.status === 'rejected') failures.push('Web page tabs could not be read.'); if (made.status === 'rejected' || (made.status === 'fulfilled' && !Array.isArray(made.value.tabs))) failures.push('Made-for-you tabs could not be read.');
