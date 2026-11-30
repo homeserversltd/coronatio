@@ -1077,9 +1077,7 @@ async fn load_theme_catalog() -> Result<(String, ThemeCatalog), String> {
         .get("global")
         .and_then(|global| global.get("theme"))
         .and_then(|theme| theme.get("name"))
-        .and_then(serde_json::Value::as_str)
-        .unwrap_or("light")
-        .to_string();
+        .and_then(serde_json::Value::as_str);
     let catalog = firmware_theme_catalog(default)?;
     validate_theme_catalog(&catalog)?;
     Ok((format!("{} global.theme.name; firmware catalog", source), catalog))
@@ -1087,14 +1085,12 @@ async fn load_theme_catalog() -> Result<(String, ThemeCatalog), String> {
 
 const FIRMWARE_THEME_CATALOG: &str = xenia_kit::style::THEME_CATALOG;
 
-fn firmware_theme_catalog(default: String) -> Result<ThemeCatalog, String> {
+fn firmware_theme_catalog(default: Option<&str>) -> Result<ThemeCatalog, String> {
     let mut catalog: ThemeCatalog = serde_json::from_str(FIRMWARE_THEME_CATALOG)
         .map_err(|error| format!("parse embedded firmware theme catalog: {error}"))?;
-    catalog.default = if catalog.themes.contains_key(&default) {
-        default
-    } else {
-        catalog.default
-    };
+    if let Some(name) = default.filter(|name| catalog.themes.contains_key(*name)) {
+        catalog.default = name.to_string();
+    }
     Ok(catalog)
 }
 
