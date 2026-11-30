@@ -1204,7 +1204,7 @@ fn shell_backblaze_client() -> &'static str {
         const occupied = new Set(state.pairs.map(pair => String(pair.mac || '').toLowerCase()));
         state.boxCandidates = body.answers.filter(row => isRecord(row) && typeof row.mac === 'string' && row.mac && row.mac.toLowerCase() !== own && !occupied.has(row.mac.toLowerCase()) && !row.signal && isRecord(row.answer) && row.answer.ok !== false);
         const host = el('[data-pair-candidates]', binding);
-        if (host) host.innerHTML = state.boxCandidates.length ? state.boxCandidates.map(row => `<p><button type="button" data-pair-choose="${esc(row.mac)}">${esc(row.hostname || row.mac)}</button> · ${row.answer.present === false ? 'No drive plugged in' : esc(row.answer.model || 'Model unavailable') + ' · ' + esc(formatBytes(row.answer.sizeBytes))}</p>`).join('') : '<p>No other device answered. Check that it is on and connected to your network, then try again.</p>';
+        if (host) host.innerHTML = state.boxCandidates.length ? state.boxCandidates.map(row => `<p><button type="button" data-pair-choose="${esc(row.mac)}">${esc(row.hostname || row.mac)}</button> · ${row.answer.present === false ? 'No backup drive on it yet' : esc(row.answer.model || 'Model unavailable') + ' · ' + esc(formatBytes(row.answer.sizeBytes))}</p>`).join('') : '<p>No other device answered. Check that it is on and connected to your network, then try again.</p>';
       } catch (_) {
         if (current(binding) && state.activeModal === 'pair-ask') setText('[data-pair-candidates]', 'No other device answered. Check that it is on and connected to your network, then try again.', binding);
       } finally { actions.delete(controller); }
@@ -1267,7 +1267,7 @@ fn shell_backblaze_client() -> &'static str {
         const body = await getJson(`/api/backups/pairs/${kind}`, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload), signal:controller.signal}, binding);
         if (!current(binding)) return;
         const ok = body?.ok === true && (kind !== 'copy-now' || body.state === 'Queued');
-        const message = ok ? (kind === 'copy-now' ? `Copy started on ${pair.hostname || 'Box'}.` : kind === 'accept' ? 'Pair accepted.' : 'Backup box removed.') : pairMessage(body?.signal ?? body?.firstMissingSignal, pair.hostname || 'Box');
+        const message = ok ? (kind === 'copy-now' ? `Copy started on ${pair.hostname || 'Box'}.` : kind === 'accept' ? 'Pair accepted.' : pair.state === 'asked' ? `Stopped asking ${pair.hostname || pair.mac}.` : 'Backup box removed.') : pairMessage(body?.signal ?? body?.firstMissingSignal, pair.hostname || 'Box');
         if (kind === 'copy-now') setMainResult(message, binding); else if (ok) { closeModal(modal, binding); setMainResult(message, binding); } else modalResult(modal, message, binding);
         try { await refreshPairs(binding); } catch (_) { /* The act already has its own outcome. */ }
         if (ok && kind === 'accept') void loadBoxDrives(binding);
