@@ -199,7 +199,17 @@ fn backup_schedule_save(headers: &axum::http::HeaderMap, body: &serde_json::Valu
     let weekday = if frequency == "weekly" { match body.get("weekday").and_then(serde_json::Value::as_str) { Some(day) if matches!(day, "Mon"|"Tue"|"Wed"|"Thu"|"Fri"|"Sat"|"Sun") => serde_json::json!(day), _ => return backblaze_error(StatusCode::BAD_REQUEST, "invalid weekday") } } else { serde_json::Value::Null };
     let calendar = serde_json::json!({"frequency":frequency, "time":time,"weekday":weekday});
     let (current,kernel) = match backup_schedule_fresh(id) { Ok(v) => v, Err(e) => return backblaze_readback_response(e) };
-    if is_nas && current.is_none() { return backblaze_error(StatusCode::NOT_FOUND, "NAS schedule is not registered"); }
+    if is_nas && current.is_none() {
+        let drives = caduceus_http_json_with_attendance_and_document_timeout(
+            "POST", "/api/v1/storage/nas/drives", serde_json::json!({}), None, None, Duration::from_secs(28)
+        );
+        let Some(rows) = drives.body.get("drives").and_then(serde_json::Value::as_array).filter(|_| drives.ok) else {
+            return backblaze_error(StatusCode::SERVICE_UNAVAILABLE, "The drives could not be read. Nothing was changed.");
+        };
+        if !rows.iter().any(|drive| drive.get("role").and_then(serde_json::Value::as_str) == Some("backup") && drive.get("present").and_then(serde_json::Value::as_bool) == Some(true)) {
+            return backblaze_error(StatusCode::CONFLICT, "There is no backup drive in this box to schedule. Nothing was changed.");
+        }
+    }
     let enabled = frequency != "manual" && body.get("enabled").and_then(serde_json::Value::as_bool).unwrap_or(true);
     let reseat = current.is_some() && kernel.as_ref().and_then(|v|v.get("intent_id")).and_then(serde_json::Value::as_str) != Some("coronatio-backups");
     if current.is_none() || reseat {
@@ -211,6 +221,8 @@ fn backup_schedule_save(headers: &axum::http::HeaderMap, body: &serde_json::Valu
             let Some(job) = valid else { return backblaze_error(StatusCode::BAD_REQUEST, "this backup's job could not be read; nothing was changed"); };
             schedule["job"] = job.clone();
             if let Some(needs) = kernel.as_ref().and_then(|v|v.pointer("/schedule/needs")) { schedule["needs"] = needs.clone(); }
+        } else if is_nas {
+            schedule["job"] = serde_json::json!({"band":"storage/backup/nas-sync","action":"sync"});
         } else {
             schedule["job"] = serde_json::json!({"band":"storage/backup/backblaze/bucket-run","action":"run","payload":{"bucket":bucket}});
         }
