@@ -90,6 +90,17 @@ fn native_crown_panes() -> Vec<CrownPane> {
             state_route: "/api/panes/firewall".to_string(),
         },
         CrownPane {
+            id: "devices".to_string(),
+            title: "Devices".to_string(),
+            role: "device roster".to_string(),
+            summary: "Every device the house knows, one tile each; a tap opens its window.".to_string(),
+            order: 79,
+            admin_only: true,
+            install_mode: InstallMode::FirstPartyNative,
+            route: "/#devices".to_string(),
+            state_route: "/api/panes/devices".to_string(),
+        },
+        CrownPane {
             id: "unbound".to_string(),
             title: "DNS".to_string(),
             role: "local DNS records".to_string(),

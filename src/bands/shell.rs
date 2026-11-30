@@ -10,6 +10,7 @@ include!("shell/linker-client.rs");
 include!("shell/document-4.rs");
 include!("shell/document-4-tail.rs");
 include!("shell/dhcp-client.rs");
+include!("shell/devices-client.rs");
 include!("shell/unbound-client.rs");
 include!("shell/backblaze-client.rs");
 include!("shell/firewall-client.rs");

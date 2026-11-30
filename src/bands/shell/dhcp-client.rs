@@ -13,7 +13,7 @@ fn shell_dhcp_client() -> &'static str {
     function identityResult(body) { const refusal = identityReadRefusal(body); if (refusal) throw new Error(refusal); if (!body || typeof body !== 'object') throw new Error('Network identity response is incomplete'); return body; }
     function identityArray(body) { const result = identityResult(body); if (!Array.isArray(result)) throw new Error('Network identity array is unavailable'); return result; }
     function identityJson(route, options = {}) { return fetch(route, { cache: 'no-store', headers: options.body ? {'content-type':'application/json'} : {}, ...options }).then(async response => { const body = await response.json().catch(() => ({})); if (!response.ok) throw new Error(body.first_failing_boundary || body.firstMissingSignal || body.error || `Request failed (${response.status})`); return body; }); }
-    function identityCurrent(binding = identityState.binding) { return Boolean(binding && identityState.binding === binding && headerState.isAdmin && ['dhcp', 'unbound'].includes(binding.guest) && window.scaffoldRegistry?.current(binding)); }
+    function identityCurrent(binding = identityState.binding) { return Boolean(binding && identityState.binding === binding && headerState.isAdmin && ['dhcp', 'unbound', 'devices'].includes(binding.guest) && window.scaffoldRegistry?.current(binding)); }
     function identityHas(binding, keys) { return identityCurrent(binding) && keys.every(key => identityState.ready[key] === true); }
     function identityMutationSlot(binding) { return binding?.root?.querySelector('[data-scaffold-slot="identity-mutation"]') || binding?.root?.querySelector('[data-scaffold-slot="identity-roster"]') || null; }
     function identitySetControls(binding = identityState.binding, preserveReadySlots = false) {
@@ -34,7 +34,7 @@ fn shell_dhcp_client() -> &'static str {
       identitySetControls(binding);
     }
     function identityAdopt(binding) {
-      if (!binding || !headerState.isAdmin || !['dhcp', 'unbound'].includes(binding.guest)) return false;
+      if (!binding || !headerState.isAdmin || !['dhcp', 'unbound', 'devices'].includes(binding.guest)) return false;
       if (identityState.binding === binding) return identityCurrent(binding);
       const previous=identityState.binding; if(previous&&previous!==binding)window.scaffoldRegistry?.retire(previous,'Identity binding replaced');
       identityState.binding = binding;
@@ -46,7 +46,7 @@ fn shell_dhcp_client() -> &'static str {
     }
     window.addEventListener('coronatio:native-pane-reset', event => {
       const detail = event.detail || {}, pane = detail.pane, binding = identityState.binding;
-      if (!['dhcp', 'unbound'].includes(detail.id) || !(pane instanceof Element) || !pane.isConnected || document.querySelector(`[data-pane-panel="${detail.id}"]`) !== pane) return;
+      if (!['dhcp', 'unbound', 'devices'].includes(detail.id) || !(pane instanceof Element) || !pane.isConnected || document.querySelector(`[data-pane-panel="${detail.id}"]`) !== pane) return;
       if (!binding || binding.guest !== detail.id || window.scaffoldRegistry?.current(binding)) return;
       identityState.roster = []; identityState.boundary = {}; identityState.dhcpBoundary = {}; identityState.dhcpBoundaryCommitted = null;
       identityState.leases = []; identityState.reservations = []; identityState.dns = {}; identityState.notes = {};
@@ -79,6 +79,7 @@ fn shell_dhcp_client() -> &'static str {
     function identityRender(binding) {
       if (!identityCurrent(binding)) return;
       if (binding.guest === 'dhcp') { const loading=binding.root.querySelector('[data-dhcp-loading]'),slot=binding.root.querySelector('[data-scaffold-slot="identity-roster"]'); if(loading)loading.hidden=identityState.ready.roster||Boolean(slot?.dataset.scaffoldUpdatedAt); renderIdentityRoster('address', binding); }
+      if (binding.guest === 'devices') renderDeviceTiles(binding);
       identitySetControls(binding);
     }
     function startIdentityReads(binding, options = {}) {
@@ -287,7 +288,7 @@ fn shell_dhcp_client() -> &'static str {
       return Promise.all([stats,pool]);
     }
     function hydrateDhcp(options = {}) { const binding=scaffoldRegistry.capture('dhcp'); if (!binding || !identityAdopt(binding)) return Promise.resolve(false); return Promise.all([startIdentityReads(binding,options),hydrateDhcpBoundary(options)]); }
-    function hydrateIdentity(options = {}) { const guest=viewportFamilyAdmitted('dhcp')?'dhcp':viewportFamilyAdmitted('unbound')?'unbound':null;const binding=guest && scaffoldRegistry.capture(guest);if(!binding||!identityAdopt(binding))return Promise.resolve(false);return startIdentityReads(binding,options); }
+    function hydrateIdentity(options = {}) { const guest=viewportFamilyAdmitted('dhcp')?'dhcp':viewportFamilyAdmitted('unbound')?'unbound':viewportFamilyAdmitted('devices')?'devices':null;const binding=guest && scaffoldRegistry.capture(guest);if(!binding||!identityAdopt(binding))return Promise.resolve(false);return startIdentityReads(binding,options); }
     document.addEventListener('change', event => { const anonymize=event.target.closest?.('[data-dhcp-anonymize]'); if(anonymize&&identityCurrent()&&identityState.binding.root.contains(anonymize)){identityState.anonymized=anonymize.checked;renderIdentityRoster('address',identityState.binding);const mac=identityState.binding.root.querySelector('[data-dhcp-device-modal].open')?.dataset.mac;if(mac)openDhcpDevice(mac);} },true);
     document.addEventListener('input', event => { const binding=identityState.binding;const slider=event.target.closest?.('[data-dhcp-boundary]');if(slider&&!slider.disabled&&identityCurrent(binding)&&binding.root.contains(slider)&&identityState.dhcpReady.statistics&&identityState.dhcpReady.pool&&!identityState.writeBusy){identityState.dhcpBoundaryChoice=dhcpNumber(Number(slider.value));dhcpText(binding.root,'[data-dhcp-boundary-value]',slider.value);identitySetControls(binding);} },true);
     document.addEventListener('click', async event => {

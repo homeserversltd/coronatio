@@ -154,7 +154,7 @@ fn shell_pane_structure_owner_client() -> &'static str {
       }
       return mutated;
     }
-    const nativeHeldPaneIds = new Set(['admin', 'upload', 'stats', 'backblaze', 'dhcp', 'firewall', 'unbound']);
+    const nativeHeldPaneIds = new Set(['admin', 'upload', 'stats', 'backblaze', 'dhcp', 'firewall', 'devices', 'unbound']);
     const nativePaneSkeletons = new Map();
     function nativePaneSkeletonMap(id) {
       let roles = nativePaneSkeletons.get(String(id));
@@ -675,6 +675,7 @@ fn shell_pane_structure_owner_client() -> &'static str {
       },
       dhcp: { root: '[data-dhcp-tablet]', required: ['[data-identity-roster-host="dhcp"]'], held: true },
       firewall: { root: '[data-firewall-tablet]', required: ['[data-firewall-refresh]', '[data-firewall-observed]', '[data-firewall-children]'], held: true },
+      devices: { root: '[data-devices-tablet]', required: ['[data-devices-tiles]'], held: true },
       unbound: { root: '[data-dns-tablet]', required: ['[data-dns-state]', '[data-dns-names]', '[data-dns-resolver-status]'], held: true }
     });
     function nativePanePayload(id, fragment) {

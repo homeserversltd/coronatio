@@ -900,13 +900,15 @@ fn render_og_pane_fragment(tab_id: &str, session: Session) -> String {
         let stats = if tab_id == "stats" { render_stats_elements_fragment(session) } else { String::new() };
         let upload = if tab_id == "upload" { render_upload_tree_placeholder() } else { "" };
         let unbound = if tab_id == "unbound" && session == Session::Admin { DNS_PANE } else { "" };
+        let devices = if tab_id == "devices" && session == Session::Admin { devices_pane() } else { String::new() };
         let shell = shell_document_2()
             .replace("__NAV__", "")
             .replace("__INDICATOR_SPINE__", "")
             .replace("__STATS_ELEMENTS_FRAGMENT__", &stats)
             .replace("__UPLOAD_TREE_FRAGMENT__", upload)
             .replace("__CARTRIDGE_PANES__", "")
-            .replace("__UNBOUND_PANE__", unbound);
+            .replace("__UNBOUND_PANE__", unbound)
+            .replace("__DEVICES_PANE__", &devices);
         let fragment = extract_pane_inner_html(&shell, tab_id).unwrap_or_else(|| {
             record_cartridge_fault(tab_id, CartridgeFaultKind::TabNotFound);
             format!(r#"<div hidden data-cartridge-fault="true" data-cartridge-fault-kind="tab-not-found" data-tab-id="{}"></div>"#, tab_id)

@@ -180,6 +180,7 @@ fn shell_document_2() -> &'static str {
         <dialog class="crown-dialog firewall-modal" data-size="small" data-firewall-confirm aria-labelledby="firewall-confirm-title"><h2 id="firewall-confirm-title" data-firewall-confirm-title></h2><div class="ui-modal-actions"><button type="button" class="ui-button ui-button--secondary ui-button--small" data-firewall-confirm-cancel data-modal-dismiss>Cancel</button><button type="button" class="ui-button ui-button--primary ui-button--small" data-firewall-confirm-save>Forget</button></div></dialog>
       </section>
       __UNBOUND_PANE__
+      __DEVICES_PANE__
       </div>
     </section>
   </main>
