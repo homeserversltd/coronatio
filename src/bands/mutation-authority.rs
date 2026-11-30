@@ -399,7 +399,7 @@ fn portal_mutation_readback_response(readback: CaduceusHttpReadback) -> Response
 
 fn castle_portal_slug_exists(slug: &str) -> Option<bool> {
     // Read the current store, not the filtered view used to render portal tiles.
-    let (_, config) = read_json(&homeserver_json_path()).ok()?;
+    let (_, config) = load_homeserver_json_sync().ok()?;
     let entries = config.pointer("/tabs/portals/data/portals")?.as_array()?;
     Some(entries.iter()
         .filter_map(|entry| entry.get("name")?.as_str())

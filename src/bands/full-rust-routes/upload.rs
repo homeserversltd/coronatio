@@ -323,7 +323,7 @@ async fn upload_browse_hierarchical_route(Query(query): Query<UploadBrowseQuery>
 
 
 fn upload_config_value() -> serde_json::Value {
-    read_json(&homeserver_json_path()).map(|(_, value)| value).unwrap_or_else(|_| serde_json::json!({}))
+    load_homeserver_json_sync().map(|(_, value)| value).unwrap_or_else(|_| serde_json::json!({}))
 }
 
 fn upload_data(value: &serde_json::Value) -> Option<&serde_json::Value> {

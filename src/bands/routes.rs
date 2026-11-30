@@ -730,29 +730,30 @@ fn tab_bar_html_response_with_active(session: Session, active: Option<&str>) -> 
     response
 }
 
-pub(crate) fn homeserver_json_path() -> PathBuf {
-    env::var("CORONATIO_HOMESERVER_JSON")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| PathBuf::from(APPLIANCE_CONFIG_JSON))
-}
-
 pub(crate) fn load_homeserver_json_sync() -> Result<(String, serde_json::Value), String> {
-    let path = homeserver_json_path();
-    let raw = std::fs::read_to_string(&path)
-        .map_err(|error| format!("homeserver.json unreadable at {}: {}", path.display(), error))?;
-    let value: serde_json::Value = serde_json::from_str(&raw)
-        .map_err(|error| format!("homeserver.json invalid at {}: {}", path.display(), error))?;
-    Ok((path.display().to_string(), value))
+    let readback = caduceus_http_json(
+        "POST",
+        "/api/v1/appliance/household-config/read-the-whole-public-household-config",
+        serde_json::json!({}),
+        None,
+    );
+    if !readback.ok {
+        if readback.first_missing_signal == "caduceus-household-config-missing" {
+            return Err(format!("homeserver.json unreadable at {}: {}", APPLIANCE_CONFIG_JSON, std::io::Error::from(std::io::ErrorKind::NotFound)));
+        }
+        return Err(format!("homeserver.json unreadable: {}", readback.first_missing_signal));
+    }
+    let path = readback.body.get("path").and_then(serde_json::Value::as_str)
+        .ok_or_else(|| "homeserver.json invalid: missing path".to_string())?;
+    let document = readback.body.get("document").cloned()
+        .ok_or_else(|| "homeserver.json invalid: missing document".to_string())?;
+    Ok((path.to_string(), document))
 }
 
 async fn load_homeserver_json() -> Result<(String, serde_json::Value), String> {
-    let path = homeserver_json_path();
-    let raw = fs::read_to_string(&path)
+    tokio::task::spawn_blocking(load_homeserver_json_sync)
         .await
-        .map_err(|error| format!("homeserver.json unreadable at {}: {}", path.display(), error))?;
-    let value: serde_json::Value = serde_json::from_str(&raw)
-        .map_err(|error| format!("homeserver.json invalid at {}: {}", path.display(), error))?;
-    Ok((path.display().to_string(), value))
+        .map_err(|error| format!("homeserver.json unreadable: {error}"))?
 }
 
 const CARTRIDGE_REGISTRY_PATH: &str = "/etc/appliance/cartridges.json";

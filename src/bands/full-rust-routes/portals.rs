@@ -7,7 +7,7 @@ async fn portals_config_route() -> impl IntoResponse {
                 schema: "coronatio.portals.config.v1".to_string(),
                 route: "/api/portals".to_string(),
                 success: false,
-                source: homeserver_json_path().display().to_string(),
+                source: APPLIANCE_CONFIG_JSON.to_string(),
                 factory_source: None,
                 portals: Vec::new(),
                 factory_portals: Vec::new(),
@@ -32,14 +32,20 @@ async fn portals_factory_route() -> impl IntoResponse {
 }
 
 fn read_portals_config() -> Result<PortalConfigResponse, String> {
-    let (source, value) = read_json(&homeserver_json_path())?;
+    let (source, value) = load_homeserver_json_sync().map_err(|error| {
+        if error.starts_with("homeserver.json unreadable at ") {
+            format!("homeserver-config-missing:{}", APPLIANCE_CONFIG_JSON)
+        } else {
+            error
+        }
+    })?;
     let portals = extract_portals(&value);
     let (factory_source, factory_portals, factory_signal) = read_factory_portal_names();
     Ok(PortalConfigResponse {
         schema: "coronatio.portals.config.v1".to_string(),
         route: "/api/portals".to_string(),
         success: true,
-        source: source.display().to_string(),
+        source,
         factory_source,
         portals,
         factory_portals,
