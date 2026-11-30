@@ -676,10 +676,19 @@ async fn clear_upload_history_route(headers: axum::http::HeaderMap) -> Response 
 }
 
 async fn uptime_route() -> impl IntoResponse {
-    let uptime_seconds = std::fs::read_to_string("/proc/uptime")
-        .ok()
-        .and_then(|raw| raw.split_whitespace().next().and_then(|value| value.parse::<f64>().ok()))
-        .map(|seconds| seconds.round() as u64);
+    let readback = load_trace::spawn_blocking_with_trace(indicators::caduceus_stats_sample).await;
+    let (uptime_seconds, first_missing_signal) = match readback {
+        Ok(sample) if sample.ok => {
+            let seconds = sample.body.get("uptime")
+                .and_then(|uptime| uptime.get("seconds"))
+                .and_then(serde_json::Value::as_f64)
+                .map(|seconds| seconds.round() as u64);
+            let signal = if seconds.is_some() { "none" } else { "uptime-unavailable" };
+            (seconds, signal.to_string())
+        }
+        Ok(sample) => (None, sample.first_missing_signal),
+        Err(_) => (None, "caduceus-stats-sample-task-failed".to_string()),
+    };
     let uptime = uptime_seconds
         .map(format_duration)
         .unwrap_or_else(|| "uptime unavailable".to_string());
@@ -691,7 +700,7 @@ async fn uptime_route() -> impl IntoResponse {
             "path": "/api/uptime",
             "uptime": uptime,
             "uptimeSeconds": uptime_seconds,
-            "firstMissingSignal": if uptime_seconds.is_some() { "none" } else { "/proc/uptime unavailable" }
+            "firstMissingSignal": first_missing_signal
         })),
     )
         .into_response()
