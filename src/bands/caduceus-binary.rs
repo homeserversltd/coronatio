@@ -50,8 +50,17 @@ struct HestiaBundleQuery {
 #[derive(Debug)]
 struct HestiaUpstreamResponse {
     status: u16,
-    headers: Vec<(&'static str, HeaderValue)>,
     body: Vec<u8>,
+}
+
+#[derive(Deserialize)]
+struct HestiaBundleReceipt {
+    ok: bool,
+    #[serde(rename = "firstMissingSignal")]
+    first_missing_signal: String,
+    filename: String,
+    mime_type: String,
+    content_base64: String,
 }
 
 fn hestia_public_failure(status: StatusCode, signal: &'static str) -> Response {
@@ -132,7 +141,7 @@ fn hestia_read_upstream(stream: &mut UnixStream) -> Result<HestiaUpstreamRespons
     if head_end > HESTIA_BUNDLE_HEADER_LIMIT {
         return Err("caduceus-response-headers-too-large");
     }
-    let (status, headers, content_length) = hestia_parse_head(&raw[..head_end])?;
+    let (status, _headers, content_length) = hestia_parse_head(&raw[..head_end])?;
     if content_length.is_some_and(|length| length > HESTIA_BUNDLE_BODY_LIMIT) {
         return Err("caduceus-response-too-large");
     }
@@ -164,22 +173,19 @@ fn hestia_read_upstream(stream: &mut UnixStream) -> Result<HestiaUpstreamRespons
     }
     Ok(HestiaUpstreamResponse {
         status,
-        headers,
         body,
     })
 }
 
-fn caduceus_hestia_bundle_get(
+fn caduceus_hestia_bundle_read(
     platform: HestiaPlatform,
 ) -> Result<HestiaUpstreamResponse, &'static str> {
     let mut stream = UnixStream::connect(caduceus_socket_path()).map_err(|_| "caduceus-unreachable")?;
     let _ = stream.set_read_timeout(Some(Duration::from_secs(4)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(4)));
-    let path = format!(
-        "/api/v1/cert/bundle/download?platform={}",
-        platform.as_str()
-    );
-    let request = format!("GET {path} HTTP/1.1\r\nHost: caduceus.local\r\nConnection: close\r\nAccept: application/x-x509-ca-cert\r\n\r\n");
+    let body = serde_json::json!({"platform": platform.as_str()}).to_string();
+    let path = "/api/v1/network/house-ca/read-the-house-ca-trust-bundle-for-one-platform-by-its-platform";
+    let request = format!("POST {path} HTTP/1.1\r\nHost: caduceus.local\r\nConnection: close\r\nAccept: application/x-x509-ca-cert\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}", body.len());
     stream
         .write_all(request.as_bytes())
         .map_err(|_| "caduceus-write-failed")?;
@@ -190,7 +196,7 @@ async fn hestia_bundle_download_route(Query(query): Query<HestiaBundleQuery>) ->
     let Some(platform) = HestiaPlatform::parse(query.platform.as_deref()) else {
         return hestia_public_failure(StatusCode::BAD_REQUEST, "certificate-platform-invalid");
     };
-    let upstream = match caduceus_hestia_bundle_get(platform) {
+    let upstream = match caduceus_hestia_bundle_read(platform) {
         Ok(upstream) => upstream,
         Err(signal) => {
             let status = if signal.starts_with("caduceus-response-") {
@@ -212,38 +218,33 @@ async fn hestia_bundle_download_route(Query(query): Query<HestiaBundleQuery>) ->
             "caduceus-bundle-refused",
         );
     }
-    let expected_disposition = format!("attachment; filename=\"{}\"", platform.filename());
-    let content_types: Vec<_> = upstream
-        .headers
-        .iter()
-        .filter(|(name, _)| *name == "content-type")
-        .collect();
-    let dispositions: Vec<_> = upstream
-        .headers
-        .iter()
-        .filter(|(name, _)| *name == "content-disposition")
-        .collect();
-    let Some((_, content_type)) = content_types.first() else {
+    let Ok(receipt) = serde_json::from_slice::<HestiaBundleReceipt>(&upstream.body) else {
         return hestia_public_failure(StatusCode::BAD_GATEWAY, "caduceus-response-invalid");
     };
-    let Some((_, disposition)) = dispositions.first() else {
-        return hestia_public_failure(StatusCode::BAD_GATEWAY, "caduceus-response-invalid");
-    };
-    // Do not let duplicate allowlisted headers smuggle an untrusted value into
-    // the browser response. The upstream contract is one exact CA type and one
-    // exact, platform-bound attachment name.
     if status != StatusCode::OK
-        || upstream.body.is_empty()
-        || content_types.len() != 1
-        || dispositions.len() != 1
-        || *content_type != "application/x-x509-ca-cert"
-        || *disposition != expected_disposition.as_str()
+        || !receipt.ok
+        || receipt.first_missing_signal != "none"
+        || receipt.mime_type != "application/x-x509-ca-cert"
+        || receipt.filename != platform.filename()
     {
         return hestia_public_failure(StatusCode::BAD_GATEWAY, "caduceus-response-invalid");
     }
-    let mut response = (status, upstream.body).into_response();
-    for (name, value) in upstream.headers {
-        response.headers_mut().insert(name, value);
+    use base64::Engine as _;
+    let Ok(body) = base64::engine::general_purpose::STANDARD.decode(&receipt.content_base64) else {
+        return hestia_public_failure(StatusCode::BAD_GATEWAY, "caduceus-response-invalid");
+    };
+    if body.is_empty() {
+        return hestia_public_failure(StatusCode::BAD_GATEWAY, "caduceus-response-invalid");
     }
+    let disposition = format!("attachment; filename=\"{}\"", platform.filename());
+    let mut response = (status, body).into_response();
+    response.headers_mut().insert(
+        "content-type",
+        HeaderValue::from_static("application/x-x509-ca-cert"),
+    );
+    response.headers_mut().insert(
+        "content-disposition",
+        HeaderValue::from_str(&disposition).expect("platform filename is a valid header"),
+    );
     response
 }
