@@ -340,17 +340,6 @@ fn upload_blacklist() -> Vec<String> {
         .map(|items| items.iter().filter_map(serde_json::Value::as_str).map(str::to_string).collect()).unwrap_or_default()
 }
 
-fn upload_path_blacklisted(path: &str) -> bool {
-    upload_blacklist().iter().any(|blocked| path == blocked || path.starts_with(&(blocked.trim_end_matches('/').to_string() + "/")))
-}
-
-fn upload_root_available(root: &std::path::Path) -> bool {
-    if !root.is_dir() { return false; }
-    if std::env::var("CORONATIO_UPLOAD_ROOT").is_ok() { return true; }
-    std::process::Command::new("mountpoint").args(["-q", root.to_string_lossy().as_ref()]).status().map(|status| status.success()).unwrap_or(false)
-}
-
-
 async fn upload_default_directory_route() -> impl IntoResponse {
     let value = upload_config_value();
     let path = upload_data(&value).and_then(|data| data.get("default-directory").or_else(|| data.get("defaultDirectory"))).and_then(serde_json::Value::as_str).unwrap_or("/mnt/nas");

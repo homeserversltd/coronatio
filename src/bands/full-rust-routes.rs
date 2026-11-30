@@ -484,24 +484,6 @@ async fn upload_file_route(headers: axum::http::HeaderMap, mut multipart: Multip
             .into_response();
     }
 
-    let root = upload_root_path();
-    let display_root = upload_display_root(&root);
-    let filename_path = FsPath::new(&filename);
-    if filename_path.file_name().and_then(|value| value.to_str()) != Some(filename.as_str())
-        || upload_resolve_path(&root, &display_root, &destination).is_none()
-        || upload_path_blacklisted(&destination)
-        || !upload_root_available(&root)
-    {
-        return (
-            StatusCode::BAD_REQUEST,
-            Json(serde_json::json!({
-                "schema":"coronatio.upload.error.v1", "ok":false,
-                "firstMissingSignal":"upload-validation-failed"
-            })),
-        )
-            .into_response();
-    }
-
     let start_body = serde_json::json!({
         "filename": filename,
         "total_size": byte_count,
