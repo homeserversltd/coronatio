@@ -51,6 +51,7 @@
     "packs/unbound.css",
     "packs/backblaze.css",
     "packs/headless.css",
+    "packs/add-tab.css",
     "shell/document-2-css.css"
   ],
   "artifacts": [

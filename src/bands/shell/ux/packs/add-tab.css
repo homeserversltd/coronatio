@@ -1,0 +1,31 @@
+[data-add-tab-modal] .modal-close {
+  top: calc(var(--modal-padding) + 4px);
+  right: calc(var(--modal-padding) + 5px);
+  width: 32px;
+  height: 32px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--secondary);
+  border-radius: 6px;
+  background: var(--background);
+  color: var(--text);
+  opacity: 1;
+}
+
+[data-add-tab-modal] .modal-close:hover {
+  background: var(--secondary);
+  color: var(--background);
+}
+
+[data-add-tab-modal] .modal-close:focus-visible {
+  outline: 2px solid var(--secondary);
+  outline-offset: 2px;
+}
+
+[data-add-tab-modal] .ui-tab-group.ui-tab-group {
+  padding-inline-end: 44px;
+}
