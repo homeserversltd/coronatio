@@ -92,6 +92,7 @@ async fn dns_caduceus_mutation_route(
         "/api/v1/network/dns/device-name/create" => "/api/v1/network/unbound-dns-device-name/add-one-device-name-by-its-hostname-and-ip",
         "/api/v1/network/dns/device-name/remove" => "/api/v1/network/unbound-dns-device-name/remove-one-device-name-by-its-hostname-and-ip",
         "/api/v1/network/identity/device/plan" => "/api/v1/network/lan-device-identity/verify-whether-a-device-identity-would-take-by-its-mac-hostname-and-ip-without-writing",
+        "/api/v1/network/dns/blocklist/update" => "/api/v1/network/unbound-dns-blocklist/converge-the-unbound-blocklist-from-its-declared-sources-now",
         "/api/v1/network/dns/blocklist/source/add" => "/api/v1/network/unbound-dns-blocklist/add-one-blocklist-source-by-its-url",
         "/api/v1/network/dns/blocklist/source/remove" => "/api/v1/network/unbound-dns-blocklist/remove-one-blocklist-source-by-its-url",
         "/api/v1/network/dns/upstream" => "/api/v1/network/unbound-resolver/set-the-unbound-upstream-resolvers-by-preset-or-custom-list-and-dns-over-tls",
@@ -112,7 +113,7 @@ async fn dns_caduceus_mutation_route(
     let readback = if let Some(timeout) = timeout {
         let target = target.to_owned();
         tokio::task::spawn_blocking(move || {
-            if target == "/api/v1/network/dns/blocklist/update" {
+            if target == "/api/v1/network/unbound-dns-blocklist/converge-the-unbound-blocklist-from-its-declared-sources-now" {
                 caduceus_actuate_with_timeout(&mutation_authority(), &headers, &target, timeout)
             } else {
                 caduceus_actuate_json_with_timeout(&mutation_authority(), &headers, &target, body, timeout)
