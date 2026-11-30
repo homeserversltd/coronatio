@@ -894,25 +894,9 @@ fn shell_document_3() -> &'static str {
         copyButton.addEventListener('click', () => { const href = modal.querySelector('[data-tailscale-login-url]')?.href; if (href) void navigator.clipboard?.writeText(href); });
       }
     }
-    function serviceBoolean(value) {
-      return typeof value === 'boolean' ? (value ? 'Yes' : 'No') : 'Unavailable';
-    }
-    function appendServiceFact(parent, label, value) {
-      const fact = document.createElement('span');
-      fact.className = 'service-status-fact';
-      fact.textContent = `${label}: ${projectionText(value)}`;
-      parent.appendChild(fact);
-    }
     function hydrateServicesModal(data) {
-      const status = typeof data?.status === 'string' ? data.status : 'unavailable';
-      const statusNode = infoBody.querySelector('[data-modal-kind-body="services"] [data-modal-status]');
       const signal = readSignal(data, 'firstMissingSignal');
       const successful = Boolean(data && (data.ok === true || data.success === true));
-      if (statusNode) {
-        const statusClass = status === 'up' ? 'ok' : (status === 'partial' ? 'warn' : (status === 'down' || status === 'unavailable' ? 'error' : 'loading'));
-        statusNode.className = 'loading-section ' + statusClass;
-        statusNode.textContent = String(status).toUpperCase() + (signal ? ' · ' + signal : '');
-      }
       const list = infoBody.querySelector('[data-modal-kind-body="services"] .service-status-list');
       const services = Array.isArray(data?.services) ? data.services : [];
       if (list) {
@@ -921,55 +905,38 @@ fn shell_document_3() -> &'static str {
           const item = document.createElement('li');
           item.textContent = !successful ? 'Services status unavailable: ' + (signal || 'services-status-unavailable') : 'No service rows returned.';
           list.appendChild(item);
-        }
-        services.forEach(service => {
+        } else services.forEach(service => {
           const item = document.createElement('li');
           const serviceStatus = ['up', 'down', 'partial', 'unknown'].includes(service?.status) ? service.status : 'unknown';
+          const serviceName = typeof service?.name === 'string' ? service.name : '';
+          const serviceDescription = typeof service?.description === 'string' && service.description ? service.description : '';
           item.className = 'service-status-item ' + serviceStatus;
+          item.setAttribute('aria-label', serviceName + (serviceDescription ? ', ' + serviceDescription : '') + ': ' + serviceStatus);
           const content = document.createElement('div');
           content.className = 'service-item-content';
-          const identity = document.createElement('div');
-          identity.className = 'service-identity';
-          const name = document.createElement('strong');
+          if (serviceDescription) {
+            const description = document.createElement('span');
+            description.className = 'service-description';
+            description.textContent = serviceDescription;
+            content.appendChild(description);
+          }
+          const name = document.createElement('span');
           name.className = 'service-name';
-          name.textContent = projectionText(service?.name ?? service?.systemdName);
-          const description = document.createElement('span');
-          description.className = 'service-description';
-          description.textContent = projectionText(service?.description);
-          identity.append(name, description);
-          const state = document.createElement('span');
-          state.className = 'service-state';
-          state.textContent = projectionText(service?.status);
-          content.append(identity, state);
-          item.appendChild(content);
-          const facts = document.createElement('div');
-          facts.className = 'service-status-facts';
-          appendServiceFact(facts, 'Unit', service?.systemdName);
-          appendServiceFact(facts, 'Details', service?.statusDetails);
-          appendServiceFact(facts, 'Active', typeof service?.isActive === 'boolean' ? service.isActive : null);
-          appendServiceFact(facts, 'Managed by script', typeof service?.isScriptManaged === 'boolean' ? service.isScriptManaged : null);
-          appendServiceFact(facts, 'Port', service?.port);
-          appendServiceFact(facts, 'Needs reboot', typeof service?.needsReboot === 'boolean' ? service.needsReboot : null);
-          const rowSignal = readSignal(service, 'firstMissingSignal');
-          if (rowSignal) appendServiceFact(facts, 'First missing signal', rowSignal);
+          name.textContent = serviceName;
+          content.appendChild(name);
           if (headerState.isAdmin) {
             const enabled = typeof service?.enabled === 'boolean' ? service.enabled : service?.isEnabled;
-            appendServiceFact(facts, 'Enabled', typeof enabled === 'boolean' ? enabled : null);
-            const enabledSignal = readSignal(service, 'enabledFirstMissingSignal');
-            if (enabledSignal) appendServiceFact(facts, 'Enablement signal', enabledSignal);
+            if (typeof enabled === 'boolean') {
+              const enabledStatus = document.createElement('span');
+              enabledStatus.className = 'service-enabled-status';
+              enabledStatus.textContent = enabled ? 'enabled' : 'disabled';
+              content.appendChild(enabledStatus);
+            }
           }
-          item.appendChild(facts);
+          item.appendChild(content);
           list.appendChild(item);
         });
       }
-      const adminSummary = infoBody.querySelector('[data-services-enable-summary]');
-      if (adminSummary) {
-        const rows = services.map(service => typeof service?.enabled === 'boolean' ? service.enabled : service?.isEnabled).filter(value => typeof value === 'boolean');
-        const missing = services.length - rows.length;
-        adminSummary.textContent = successful ? `Enabled: ${rows.filter(Boolean).length}; disabled: ${rows.filter(value => !value).length}; unavailable: ${missing}.` : 'Enablement unavailable: ' + (signal || 'services-status-unavailable');
-      }
-      const unitsNode = infoBody.querySelector('[data-service-units]');
-      if (unitsNode) unitsNode.textContent = headerState.isAdmin && Array.isArray(data?.units) ? JSON.stringify(data.units, null, 2) : 'Unavailable';
       setServicesIndicatorState(data);
     }
     function modalRequestBody(button) {
