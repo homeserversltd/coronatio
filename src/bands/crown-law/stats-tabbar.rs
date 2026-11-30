@@ -685,7 +685,7 @@ pub(crate) fn stats_identity_roster_cached() -> (std::time::Instant, StatsKeaLea
 fn fetch_stats_identity_roster() -> Result<StatsKeaLeases, String> {
     let deadline = std::time::Instant::now() + Duration::from_secs(4);
     let Some(remaining) = deadline.checked_duration_since(std::time::Instant::now()) else { return Err("stats-roster-source-deadline-exhausted".to_owned()); };
-    let roster = caduceus_http_timeout("GET", "/api/v1/network/device", remaining);
+    let roster = caduceus_http_timeout("POST", "/api/v1/network/identity/device/list", remaining);
     if !roster.ok || roster.status == 0 { return Err(if roster.first_missing_signal.trim().is_empty() { "caduceus-lease-door-unavailable".to_owned() } else { roster.first_missing_signal }); }
     let Some(remaining) = deadline.checked_duration_since(std::time::Instant::now()) else { return Err("stats-roster-source-deadline-exhausted".to_owned()); };
     let notes = caduceus_http_timeout("POST", "/api/v1/network/lan-device-notes/read-the-free-text-notes-of-network-devices-from-the-state-file", remaining);

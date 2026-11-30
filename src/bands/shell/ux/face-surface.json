@@ -265,7 +265,7 @@
       "log/reflect",
       "log/tail",
       "network/bandwidth/measure",
-      "network/device",
+      "network/identity/device/list",
       "network/identity/claim",
       "network/dhcp/boundary",
       "network/dhcp/health",
