@@ -613,7 +613,7 @@ enum CartridgeRouteFailure {
 // A flat route advertisement supplies reachability, never attendance or admin rights.
 fn resolve_cartridge_door(method: &str, route: &str) -> Result<CartridgeResolvedRoute, CartridgeRouteFailure> {
     let advertised = match (method, route) {
-        ("GET", "/api/v1/cartridges") => "/api/v1/cartridges/list",
+        ("GET", "/api/v1/cartridges") => "/api/v1/appliance/guest-cartridge-registry/list-all-guest-cartridges-from-the-registry-file",
         ("POST", "/api/v1/cartridges/admit") => "/api/v1/appliance/guest-cartridge-registry/add-one-guest-cartridge-by-its-id",
         ("POST", "/api/v1/cartridges/remove") => "/api/v1/appliance/guest-cartridge-registry/remove-one-guest-cartridge-by-its-id",
         ("POST", "/api/v1/xenia/validate") => "/api/v1/appliance/xenia-guest-register/verify-one-guest-xenos-manifest-admissible-without-writing-by-its-manifest-id",
@@ -637,9 +637,8 @@ fn resolve_cartridge_door(method: &str, route: &str) -> Result<CartridgeResolved
         return Err(CartridgeRouteFailure::Unmapped);
     }
     Ok(CartridgeResolvedRoute {
-        method: method.to_string(),
-        // Preserve the public GET transport after checking the current list advertisement.
-        path: if method == "GET" { route } else { advertised }.to_string(),
+        method: "POST".to_string(),
+        path: advertised.to_string(),
     })
 }
 

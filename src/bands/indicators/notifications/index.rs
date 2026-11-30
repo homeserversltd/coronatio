@@ -44,12 +44,13 @@ static NOTIFICATIONS_OWN_MAC: OnceLock<String> = OnceLock::new();
 
 fn notifications_own_mac() -> Option<String> {
     if let Some(mac) = NOTIFICATIONS_OWN_MAC.get() { return Some(mac.clone()); }
-    let reply = caduceus_http_timeout("GET", "/api/v1/ruyi?seat=1", Duration::from_secs(2));
+    let path = "/api/v1/network/ruyi-staff-roster/read-the-identity-of-this-seat-by-its-own-mac-with-optional-stats";
+    let reply = caduceus_http_json_with_attendance_and_document_timeout(
+        "POST", path, serde_json::json!({"seat": "1"}), None, None, Duration::from_secs(2));
     let body = &reply.body;
     let schema = body.get("schema").and_then(serde_json::Value::as_str);
     if !reply.ok || body.get("ok").and_then(serde_json::Value::as_bool) != Some(true)
-        || !(schema == Some("caduceus.ruyi.v1") || (schema == Some("caduceus.staff.receipt.v1")
-            && body.pointer("/stop/noun").and_then(serde_json::Value::as_str) == Some("ruyi"))) { return None; }
+        || !(schema == Some("caduceus.ruyi.v1") || caduceus_receipt_matches_path(body, path)) { return None; }
     let mac = body.pointer("/seat/mac").and_then(serde_json::Value::as_str)?.to_ascii_lowercase();
     let parts = mac.split(':').collect::<Vec<_>>();
     if parts.len() != 6 || !parts.iter().all(|part| part.len() == 2 && part.bytes().all(|b| b.is_ascii_hexdigit())) { return None; }
