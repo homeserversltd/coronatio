@@ -1,234 +1,55 @@
-const STATS_COMMAND_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(900);
+const ADMIN_DISK_CENSUS_PATH: &str = "/api/v1/storage/disk-census/read-the-filtered-block-device-census-of-this-body-with-its-space-usage";
 
-fn run_bounded(
-    mut command: std::process::Command,
-    timeout: std::time::Duration,
-) -> Option<std::process::Output> {
-    use std::io::Read;
-
-    let mut child = command.stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().ok()?;
-    let stdout_reader = child.stdout.take().map(|mut stdout| std::thread::spawn(move || {
-        let mut bytes = Vec::new();
-        let _ = stdout.read_to_end(&mut bytes);
-        bytes
-    }));
-    let stderr_reader = child.stderr.take().map(|mut stderr| std::thread::spawn(move || {
-        let mut bytes = Vec::new();
-        let _ = stderr.read_to_end(&mut bytes);
-        bytes
-    }));
-    let start = std::time::Instant::now();
-    loop {
-        match child.try_wait() {
-            Ok(Some(status)) => return Some(std::process::Output {
-                status,
-                stdout: stdout_reader.and_then(|reader| reader.join().ok()).unwrap_or_default(),
-                stderr: stderr_reader.and_then(|reader| reader.join().ok()).unwrap_or_default(),
-            }),
-            Ok(None) => {}
-            Err(_) => break,
-        }
-        let remaining = timeout.saturating_sub(start.elapsed());
-        if remaining.is_zero() {
-            break;
-        }
-        // Check short-lived children promptly without spinning or budgeting past the deadline.
-        std::thread::sleep(remaining.min(std::time::Duration::from_millis(2)));
+fn admin_runtime_readback(session: Session, headers: &axum::http::HeaderMap) -> AdminRuntimeReadback {
+    let ids = ["ssh-password-authentication", "ssh-service", "samba-file-sharing"];
+    if session == Session::Guest {
+        let services = ids.into_iter().zip(["SSH Password Authentication", "SSH Service", "Samba File Sharing"])
+            .map(|(id, label)| AdminServiceStateReadback {
+                id: id.to_string(), label: label.to_string(), enabled: false,
+                state: "Unavailable".to_string(), source: "No live host state is read for a guest".to_string(),
+            }).collect();
+        return AdminRuntimeReadback {
+            mount_destinations: admin_mount_destinations_from_census(None), services,
+            source: "No live host state is read for a guest".to_string(),
+        };
     }
-    let _ = child.kill();
-    let _ = child.wait();
-    let _ = stdout_reader.and_then(|reader| reader.join().ok());
-    let _ = stderr_reader.and_then(|reader| reader.join().ok());
-    None
-}
-
-
-
-fn admin_runtime_readback() -> AdminRuntimeReadback {
-    let mounts = read_proc_mounts();
-    let mount_destinations = admin_mount_destinations_from_mounts(&mounts);
-    let services = vec![
-        ssh_password_auth_state(),
-        systemd_service_state("ssh-service", "SSH Service", &["sshd", "ssh"]),
-        systemd_service_state("samba-file-sharing", "Samba File Sharing", &["smb", "smbd", "samba"]),
-    ];
+    let ssh = admin_fragment_caduceus_json_request(headers, "GET", ADMIN_SSH_STATUS_PATH, serde_json::json!({}));
+    let samba = admin_fragment_caduceus_json_request(headers, "GET", ADMIN_SAMBA_STATUS_PATH, serde_json::json!({}));
+    let census = admin_fragment_caduceus_json_request(headers, "POST", ADMIN_DISK_CENSUS_PATH, serde_json::json!({}));
     AdminRuntimeReadback {
-        mount_destinations,
-        services,
-        source: "/proc/mounts + /sys/block + df -B1 -P + systemctl + sshd_config readback".to_string(),
+        mount_destinations: admin_mount_destinations_from_census(census.ok.then_some(&census.body)),
+        services: vec![
+            caduceus_admin_service_state(ids[0], &ssh),
+            caduceus_admin_service_state(ids[1], &ssh),
+            caduceus_admin_service_state(ids[2], &samba),
+        ],
+        source: format!("Caduceus {ADMIN_SSH_STATUS_PATH} + {ADMIN_SAMBA_STATUS_PATH} + {ADMIN_DISK_CENSUS_PATH}"),
     }
 }
 
-#[derive(Debug, Clone)]
-struct ProcMountReadback {
-    device: String,
-    mount: String,
-    filesystem: String,
-}
-
-fn read_proc_mounts() -> Vec<ProcMountReadback> {
-    let raw = std::env::var("CORONATIO_PROC_MOUNTS_FIXTURE")
-        .ok()
-        .and_then(|path| std::fs::read_to_string(path).ok())
-        .or_else(|| std::fs::read_to_string("/proc/mounts").ok())
-        .unwrap_or_default();
-    raw.lines()
-        .filter_map(|line| {
-            let mut parts = line.split_whitespace();
-            let device = parts.next()?.replace("\\040", " ");
-            let mount = parts.next()?.replace("\\040", " ");
-            let filesystem = parts.next()?.to_string();
-            Some(ProcMountReadback { device, mount, filesystem })
-        })
-        .collect()
-}
-
-fn admin_mount_destinations_from_mounts(mounts: &[ProcMountReadback]) -> Vec<AdminMountDestinationReadback> {
+fn admin_mount_destinations_from_census(census: Option<&serde_json::Value>) -> Vec<AdminMountDestinationReadback> {
     [("Primary NAS", "/mnt/nas"), ("NAS Backup", "/mnt/nas_backup")]
-        .into_iter()
-        .map(|(role, path)| {
-            let mounted = mounts.iter().find(|mount| mount.mount == path);
-            let space = mounted.and_then(|mount| df_space_for_mount(&mount.mount));
+        .into_iter().map(|(role, path)| {
+            let mounted = census.and_then(|body| body.get("devices")).and_then(serde_json::Value::as_array)
+                .and_then(|devices| devices.iter().find(|device| device.get("mountpoint").and_then(serde_json::Value::as_str) == Some(path)));
+            let space = mounted.and_then(|device| device.get("space"));
+            let bytes = |key| space.and_then(|space| space.get(key)).and_then(serde_json::Value::as_u64);
+            let used = bytes("usedBytes");
+            let free = bytes("availableBytes");
+            // df's capacity is ceil(used / (used + available)), not used / size.
+            let percent = used.zip(free).and_then(|(used, free)| {
+                let denom = u128::from(used) + u128::from(free);
+                (denom != 0).then(|| ((u128::from(used) * 100 + denom - 1) / denom).min(100) as u8)
+            });
             AdminMountDestinationReadback {
-                role: role.to_string(),
-                path: path.to_string(),
-                device: mounted.map(|mount| short_device_name(&canonical_device_path(&mount.device))),
-                filesystem: mounted.map(|mount| mount.filesystem.clone()),
-                total_bytes: space.as_ref().and_then(|space| space.total_bytes),
-                used_bytes: space.as_ref().and_then(|space| space.used_bytes),
-                free_bytes: space.as_ref().and_then(|space| space.free_bytes),
-                usage_percent: space.as_ref().and_then(|space| space.usage_percent),
+                role: role.to_string(), path: path.to_string(),
+                device: mounted.and_then(|device| device.get("partition")).and_then(serde_json::Value::as_str)
+                    .map(|device| FsPath::new(device).file_name().and_then(|name| name.to_str()).unwrap_or(device).to_string()),
+                filesystem: mounted.and_then(|device| device.get("fstype")).and_then(serde_json::Value::as_str).map(str::to_string),
+                total_bytes: bytes("sizeBytes"), used_bytes: used, free_bytes: free, usage_percent: percent,
                 in_use: mounted.is_some(),
             }
-        })
-        .collect()
-}
-
-#[derive(Debug, Clone)]
-struct DfSpaceReadback {
-    total_bytes: Option<u64>,
-    used_bytes: Option<u64>,
-    free_bytes: Option<u64>,
-    usage_percent: Option<u8>,
-}
-
-fn df_space_for_mount(mount: &str) -> Option<DfSpaceReadback> {
-    let output = Command::new("df").args(["-B1", "-P", mount]).output().ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    let raw = String::from_utf8_lossy(&output.stdout);
-    let line = raw.lines().skip(1).last()?;
-    let parts: Vec<&str> = line.split_whitespace().collect();
-    if parts.len() < 6 {
-        return None;
-    }
-    Some(DfSpaceReadback {
-        total_bytes: parts[1].parse::<u64>().ok(),
-        used_bytes: parts[2].parse::<u64>().ok(),
-        free_bytes: parts[3].parse::<u64>().ok(),
-        usage_percent: parts[4].trim_end_matches('%').parse::<u8>().ok(),
-    })
-}
-
-fn canonical_device_path(device: &str) -> String {
-    std::fs::canonicalize(device)
-        .ok()
-        .map(|path| path.display().to_string())
-        .unwrap_or_else(|| device.to_string())
-}
-
-fn short_device_name(device: &str) -> String {
-    FsPath::new(device)
-        .file_name()
-        .and_then(|name| name.to_str())
-        .unwrap_or(device)
-        .to_string()
-}
-
-fn ssh_password_auth_state() -> AdminServiceStateReadback {
-    let state = read_sshd_password_auth()
-        .map(|enabled| if enabled { "Enabled" } else { "Disabled" }.to_string())
-        .unwrap_or_else(|| "Unknown".to_string());
-    AdminServiceStateReadback {
-        id: "ssh-password-authentication".to_string(),
-        label: "SSH Password Authentication".to_string(),
-        enabled: state == "Enabled",
-        state,
-        source: "sshd_config PasswordAuthentication readback".to_string(),
-    }
-}
-
-fn read_sshd_password_auth() -> Option<bool> {
-    let paths = sshd_config_paths();
-    let mut value = None;
-    for path in paths {
-        let Ok(raw) = std::fs::read_to_string(path) else { continue; };
-        for line in raw.lines() {
-            let line = line.split('#').next().unwrap_or("").trim();
-            let mut parts = line.split_whitespace();
-            let Some(key) = parts.next() else { continue; };
-            if key.eq_ignore_ascii_case("PasswordAuthentication") {
-                match parts.next().map(|raw| raw.to_ascii_lowercase()) {
-                    Some(raw) if raw == "yes" => value = Some(true),
-                    Some(raw) if raw == "no" => value = Some(false),
-                    _ => {}
-                }
-            }
-        }
-    }
-    value
-}
-
-fn sshd_config_paths() -> Vec<PathBuf> {
-    if let Ok(path) = std::env::var("CORONATIO_SSHD_CONFIG_FIXTURE") {
-        return vec![PathBuf::from(path)];
-    }
-    let mut paths = vec![PathBuf::from("/etc/ssh/sshd_config")];
-    if let Ok(entries) = std::fs::read_dir("/etc/ssh/sshd_config.d") {
-        let mut dropins: Vec<PathBuf> = entries.filter_map(|entry| entry.ok().map(|entry| entry.path())).collect();
-        dropins.sort();
-        paths.extend(dropins);
-    }
-    paths
-}
-
-fn systemd_service_state(id: &str, label: &str, units: &[&str]) -> AdminServiceStateReadback {
-    let active_unit = units.iter().find_map(|unit| systemctl_is_active(unit).map(|state| (unit, state)));
-    let state = active_unit
-        .as_ref()
-        .map(|(_, state)| if state == "active" { "Running" } else { "Stopped" }.to_string())
-        .unwrap_or_else(|| "Unavailable".to_string());
-    AdminServiceStateReadback {
-        id: id.to_string(),
-        label: label.to_string(),
-        enabled: state == "Running",
-        state,
-        source: active_unit
-            .map(|(unit, _)| format!("systemctl is-active {unit}"))
-            .unwrap_or_else(|| "systemctl readback unavailable".to_string()),
-    }
-}
-
-fn systemctl_is_active(unit: &str) -> Option<String> {
-    if let Ok(path) = std::env::var("CORONATIO_SYSTEMCTL_FIXTURE") {
-        let fixture = std::fs::read_to_string(path).ok()?;
-        let states = serde_json::from_str::<BTreeMap<String, String>>(&fixture).ok()?;
-        return states
-            .get(unit)
-            .or_else(|| unit.strip_suffix(".service").and_then(|service| states.get(service)))
-            .cloned()
-            .filter(|state| !state.is_empty() && state != "unknown");
-    }
-    let mut command = Command::new("systemctl");
-    command.args(["is-active", unit]);
-    let output = run_bounded(command, STATS_COMMAND_TIMEOUT)?;
-    let state = String::from_utf8_lossy(&output.stdout).trim().to_string();
-    if state.is_empty() || state == "unknown" {
-        None
-    } else {
-        Some(state)
-    }
+        }).collect()
 }
 
 fn html_escape(value: &str) -> String {
@@ -386,9 +207,7 @@ fn caduceus_admin_service_state(id: &str, readback: &CaduceusHttpReadback) -> Ad
 }
 
 fn render_admin_service_card_html(id: &str, readback: Option<&CaduceusHttpReadback>) -> String {
-    let service = readback.map(|readback| caduceus_admin_service_state(id, readback)).or_else(|| {
-        admin_runtime_readback().services.into_iter().find(|service| service.id == id)
-    });
+    let service = readback.map(|readback| caduceus_admin_service_state(id, readback));
     let Some(service) = service else {
         return "<div class=\"ssh-status\" data-service-card-fault-kind=\"admin-service-state-unavailable\"><h3>Service</h3><div class=\"ssh-toggle\"><span class=\"toggle-label\">Unavailable</span></div></div>".to_string();
     };

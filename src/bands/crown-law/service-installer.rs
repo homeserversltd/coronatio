@@ -1,4 +1,4 @@
-fn service_data_readback() -> ServiceDataReadback {
+fn service_data_readback(session: Session, headers: &axum::http::HeaderMap) -> ServiceDataReadback {
     ServiceDataReadback {
         schema: "coronatio.service-data.contract.v1".to_string(),
         status: "contract-only".to_string(),
@@ -36,8 +36,8 @@ fn service_data_readback() -> ServiceDataReadback {
             change_detection: "topic-specific comparison rules decide broadcast eligibility; realtime power/system always pulse, services compare set/status/enabled, sync compares status/job/progress/keepalive".to_string(),
             ui_state_law: "monitor data becomes current service cards, indicator chips, and pane snapshots; unavailable collectors surface firstMissingSignal instead of fake green".to_string(),
         },
-        admin_runtime: admin_runtime_readback(),
-        first_missing_live_signal: "service collectors and monitor broadcasters are not wired; Coronatio reads admin disk and service display facts directly from the local host while mutation remains behind Caduceus".to_string(),
+        admin_runtime: admin_runtime_readback(session, headers),
+        first_missing_live_signal: "service collectors and monitor broadcasters are not wired; admin disk and service display facts come from Caduceus".to_string(),
     }
 }
 

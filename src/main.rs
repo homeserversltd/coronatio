@@ -16,7 +16,6 @@ use std::{
     net::SocketAddr,
     os::unix::net::UnixStream,
     path::{Path as FsPath, PathBuf},
-    process::Command,
     sync::{Arc, Mutex, OnceLock},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };

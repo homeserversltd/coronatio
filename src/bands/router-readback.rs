@@ -7,8 +7,10 @@ async fn monitor_pulse_route() -> impl IntoResponse {
 }
 
 async fn service_data_route(headers: axum::http::HeaderMap) -> Response {
-    let raw = service_data_readback();
-    match session_projection_from_headers(&headers).await {
+    let session = session_projection_from_headers(&headers).await;
+    let raw = load_trace::spawn_blocking_with_trace(move || service_data_readback(session, &headers))
+        .await.unwrap_or_else(|_| service_data_readback(Session::Guest, &axum::http::HeaderMap::new()));
+    match session {
         Session::Admin => Json(project_service_data_admin(&raw)).into_response(),
         Session::Guest => Json(project_service_data_guest(&raw)).into_response(),
     }
