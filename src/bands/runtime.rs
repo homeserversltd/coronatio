@@ -66,8 +66,20 @@ where
     }
 }
 
+fn explain_violation_sink(violation: &xenia_kit::explain::Violation) {
+    static WRITTEN: OnceLock<Mutex<BTreeSet<(String, String, String)>>> = OnceLock::new();
+    let kind = format!("{:?}", violation.kind).to_lowercase();
+    let key = (kind.clone(), violation.rule.clone(), violation.entry.clone());
+    let Ok(mut written) = WRITTEN.get_or_init(|| Mutex::new(BTreeSet::new())).lock() else { return; };
+    if !written.insert(key) { return; }
+    let mut event = serde_json::json!({"event": "coronatio.explain.withheld", "kind": kind, "rule": violation.rule});
+    if violation.rule == "pointer-unplaced" { event["page"] = serde_json::Value::String(violation.entry.clone()); }
+    eprintln!("{event}");
+}
+
 #[tokio::main]
 async fn main() {
+    let _ = xenia_kit::explain::set_sink(explain_violation_sink);
     let filter = tracing_subscriber::EnvFilter::builder()
         .with_default_directive(tracing_subscriber::filter::LevelFilter::INFO.into())
         .from_env_lossy();

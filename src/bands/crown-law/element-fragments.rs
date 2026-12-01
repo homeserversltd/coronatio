@@ -66,6 +66,17 @@ async fn stats_elements_fragment_route(headers: axum::http::HeaderMap) -> impl I
     element_fragment_response(session_projection_from_headers(&headers).await, "stats")
 }
 
+async fn portal_kind_explain_route() -> Html<String> {
+    let body = tokio::task::spawn_blocking(|| {
+        let answer = caduceus_http_json("POST", "/api/v1/appliance/appliance-docs/list-every-manual-page-with-its-reading-address", serde_json::json!({}), None);
+        let url = if answer.ok && answer.body.get("ok").and_then(serde_json::Value::as_bool) == Some(true) {
+            answer.body.get("pages").and_then(serde_json::Value::as_array).and_then(|pages| pages.iter().filter(|row| row.get("page").and_then(serde_json::Value::as_str) == Some("admin/portals.md")).filter_map(|row| row.get("url").and_then(serde_json::Value::as_str)).find(|url| !url.is_empty()))
+        } else { None };
+        portal_kind_dot(url, true)
+    }).await.unwrap_or_else(|_| portal_kind_dot(None, true));
+    Html(body)
+}
+
 async fn portals_elements_fragment_route(headers: axum::http::HeaderMap) -> impl IntoResponse {
     let host = request_access_host(&headers);
     element_fragment_response_with_host(session_projection_from_headers(&headers).await, "portals", &host)

@@ -370,6 +370,14 @@ fn devices_pane() -> String {
     }.into_string()
 }
 
+fn portal_kind_dot(url: Option<&str>, pointer: bool) -> String {
+    use maud::Render;
+    use xenia_kit::explain::{Dot, ExplainId, Pointer, Second};
+    let dot = Dot::new("Kind", "What the tile opens and whether the box watches it.", Second::Does("A link only opens a page; an app on this box is kept running and watched; a script-started app needs a restart after a change."));
+    let dot = if pointer { dot.pointer(Pointer { id: ExplainId::new("portal-kind").expect("valid explain id"), page: "admin/portals.md", about: "adding or removing a portal", url }) } else { dot };
+    dot.render().0
+}
+
 fn portal_kind_choice() -> String {
     use maud::Render;
     use xenia_kit::composite::{Choice, ChoiceOption};
@@ -388,12 +396,12 @@ fn portal_more_options() -> String {
     use xenia_kit::{composite::CollapsibleBubble, fragment::DataSeat};
     let body = html! {
         div class="form-group" {
-            label for="portal-services" { "Programs that run it" button type="button" data-explain-dot data-explain-hint="The background programs behind this app, like jellyfin. Separate several with commas. The box watches whether they're running." aria-label="About Programs that run it" aria-expanded="false" { "ⓘ" } }
+            label for="portal-services" { "Programs that run it" (xenia_kit::explain_dot!("Programs that run it", "The background programs behind this app, like jellyfin.", Put, "Separate several with commas.", Limit, "The box watches whether they're running.")) }
             input id="portal-services" name="services" type="text";
             span class="error-text" data-portal-error-for="services" hidden {}
         }
         div class="form-group" {
-            label for="portal-port" { "Port" button type="button" data-explain-dot data-explain-hint="The number the app listens on, like 8096." aria-label="About Port" aria-expanded="false" { "ⓘ" } }
+            label for="portal-port" { "Port" (xenia_kit::explain_dot!("Port", "The number the app listens on, like 8096.", Put, "Use a number from 1 to 65535.")) }
             input id="portal-port" name="port" type="number" min="1" max="65535";
             span class="error-text" data-portal-error-for="port" hidden {}
         }
@@ -434,6 +442,10 @@ fn build_crown_shell_source(session: Session) -> String {
         )
         .replace("__UNBOUND_PANE__", DNS_PANE)
         .replace("__DEVICES_PANE__", &devices_pane())
+        .replace("__PORTAL_NAME_DOT__", &maud::Render::render(&xenia_kit::explain_dot!("Name", "The name on the tile.", Limit, "Two portals can't share a name.")).0)
+        .replace("__PORTAL_DESCRIPTION_DOT__", &maud::Render::render(&xenia_kit::explain_dot!("Description", "One short line under the name.", Does, "It tells everyone in the house what the tile is for.")).0)
+        .replace("__PORTAL_ADDRESS_DOT__", &maud::Render::render(&xenia_kit::explain_dot!("Address on your home network", "Where the tile takes you at home, like https://jellyfin.home.arpa.", Limit, "It has to start with http:// or https://.")).0)
+        .replace("__PORTAL_KIND_DOT__", &portal_kind_dot(None, false))
         .replace("__PORTAL_KIND_CHOICE__", &portal_kind_choice())
         .replace("__PORTAL_MORE_OPTIONS__", &portal_more_options())
         .replace("__CARTRIDGE_PANES__", &render_cartridge_pane_hosts())

@@ -1104,8 +1104,20 @@ fn shell_document_4() -> &'static str {
       const form = modal.querySelector('[data-portal-add-form]');
       if (form) { form.reset(); form.querySelectorAll('details').forEach(details => { details.open = false; }); ['name', 'description', 'localURL', 'services', 'port'].forEach(field => setPortalFormError(form, field, '')); portalAddError(form, ''); }
       modal.hidden = false;
+      if (form) {
+        const slot = form.querySelector('[data-portal-kind-dot]');
+        if (slot) {
+          if (!slot.dataset.plainDot) slot.dataset.plainDot = slot.innerHTML;
+          slot.innerHTML = slot.dataset.plainDot;
+          const opening = {}; slot.portalKindOpening = opening;
+          fetch('/api/explain/portal-kind', { cache: 'no-store' }).then(response => {
+            if (!response.ok) throw new Error('unavailable');
+            return response.text();
+          }).then(markup => { if (!modal.hidden && slot.portalKindOpening === opening && markup) slot.innerHTML = markup; }).catch(() => {});
+        }
+      }
     }
-    function closePortalModals() { document.querySelectorAll('[data-add-portal-modal], [data-service-status-modal]').forEach(modal => { modal.hidden = true; }); }
+    function closePortalModals() { document.querySelectorAll('[data-add-portal-modal], [data-service-status-modal]').forEach(modal => { modal.hidden = true; const slot = modal.querySelector('[data-portal-kind-dot]'); if (slot && slot.dataset.plainDot) { slot.portalKindOpening = null; slot.innerHTML = slot.dataset.plainDot; } }); }
     function cartridgeIdFromTitle(title) { return String(title || '').toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, ''); }
     const caduceusStaffReceiptSchema = 'caduceus.staff.receipt.v1';
     function caduceusReceiptMatchesPath(body, path) {

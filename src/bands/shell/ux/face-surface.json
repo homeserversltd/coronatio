@@ -226,6 +226,7 @@
   },
   "caduceus": {
     "routes": [
+      "appliance/appliance-docs/list-every-manual-page-with-its-reading-address",
       "appliance/service/:service/disable",
       "appliance/service/:service/enable",
       "appliance/service/:service/restart",
@@ -297,5 +298,8 @@
       "xenia/status"
     ],
     "schema_ids": []
+  },
+  "manual": {
+    "pages": ["admin/portals.md"]
   }
 }

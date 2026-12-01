@@ -360,6 +360,7 @@ Holding-pen drain: system/key/disk/admin-tablet selectors are owned here; sessio
 
 /* Modal form styles (for the extracted components) */
 
+.portal-kind-row { display: flex; align-items: baseline; }
 .form-group {
   display: flex;
   flex-direction: column;
