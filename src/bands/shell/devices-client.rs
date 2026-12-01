@@ -1,6 +1,26 @@
 fn shell_devices_client() -> &'static str {
-    r####"    // The roster is the only source of the device window's facts.
+    r####"    // The roster owns known devices; both firewall lists must answer before adding heard devices.
+    function deviceRows(binding = identityState.binding) {
+      const rows = identityState.roster.slice();
+      if (!deviceInternetReady(binding)) return rows;
+      const seen = new Set(rows.map(firewallMac));
+      for (const source of [...deviceInternet.observed, ...deviceInternet.children]) {
+        const mac = firewallMac(source);
+        if (!mac || seen.has(mac)) continue;
+        const observed = deviceInternet.observed.find(row => firewallMac(row) === mac);
+        const child = deviceInternet.children.find(row => firewallMac(row) === mac);
+        rows.push({ mac, hostname: observed?.hostname || child?.hostname || '', heard_address: observed?.ip || child?.ip || '', heard: true });
+        seen.add(mac);
+      }
+      return rows;
+    }
+    function deviceRow(mac) { return deviceRows().find(row => firewallMac(row) === firewallMac(mac)); }
+    function deviceWakeIp(row) { return row?.heard ? firewallLanIp({ip: row.heard_address}) : row?.observed_lease?.ip || identityReservation(row)?.ip || ''; }
     function deviceFields(row) {
+      if (row.heard) {
+        const address = firewallLanIp({ip: row.heard_address});
+        return { name: row.hostname || 'Unknown device', names: [], address, number: address ? '.' + address.split('.').pop() : '—', pinned: false, tone: 'moving', state: 'here now', claimable: false };
+      }
       const names = Array.isArray(row.dns_names) ? row.dns_names.filter(Boolean) : [];
       const reservation = identityReservation(row), lease = row.observed_lease;
       const name = row.hostname || lease?.hostname || (names[0] || '').split('.')[0] || 'Unknown device';
@@ -23,7 +43,7 @@ fn shell_devices_client() -> &'static str {
       const list = template.content.querySelector('.ui-device-tiles')?.cloneNode(false);
       const example = template.content.querySelector('li[data-device-tile]');
       if (!list || !example) return;
-      const rows = identityState.roster.map(row => ({row, fields: deviceFields(row)}));
+      const rows = deviceRows(binding).map(row => ({row, fields: deviceFields(row)}));
       rows.sort((a,b) => (dhcpIpNumber(a.fields.address) ?? Infinity) - (dhcpIpNumber(b.fields.address) ?? Infinity) || a.fields.name.localeCompare(b.fields.name));
       rows.forEach(({row, fields:f}) => {
         const tile = example.cloneNode(true), face = tile.querySelector('[data-device-open]');
@@ -62,8 +82,7 @@ fn shell_devices_client() -> &'static str {
     }
     function redrawInternet(binding) {
       if (!deviceInternetCurrent(binding)) return;
-      const open = binding.root.querySelector('[data-devices-window][open]');
-      if (open?.dataset.mac) refreshDevicesWindow(open.dataset.mac);
+      renderDeviceTiles(binding);
     }
     function readDeviceInternet(binding, options = {}) {
       if (!deviceInternetCurrent(binding)) return Promise.resolve([false, false]);
@@ -144,7 +163,7 @@ fn shell_devices_client() -> &'static str {
         const subSeat = item.querySelector('[data-device-row-sub]'); subSeat.textContent = sub; subSeat.hidden = !sub;
         const note = item.querySelector('[data-device-row-note]'); note.textContent = ''; note.hidden = true;
         const actions = item.querySelector('[data-device-row-actions]');
-        buttons.forEach(([text, tone, key]) => { const button = document.createElement('button'); button.type = 'button'; button.className = `ui-button ui-button--${tone} ui-button--small`; button.dataset[key] = row.mac; button.textContent = text; if (key === 'deviceWake') button.disabled = deviceWakeInFlight.has(String(row.mac)); actions.appendChild(button); });
+        buttons.forEach(([text, tone, key]) => { const button = document.createElement('button'); button.type = 'button'; button.className = `ui-button ui-button--${tone} ui-button--small`; button.dataset[key] = row.mac; button.textContent = text; if (key === 'deviceWake') button.disabled = deviceWakeInFlight.has(firewallMac(row.mac)); actions.appendChild(button); });
         const body = item.querySelector('[data-device-row-body]'); body.hidden = name !== 'Internet';
         item.dataset.deviceUtility = name;
         section.appendChild(item);
@@ -168,7 +187,7 @@ fn shell_devices_client() -> &'static str {
         const error = deviceInternet.errors.get(mac), note = item.querySelector('[data-device-row-note]');
         if (error) { note.textContent = error; note.hidden = false; }
       }
-      const ip = row.observed_lease?.ip || identityReservation(row)?.ip || '';
+      const ip = deviceWakeIp(row);
       if (ip) add('Wake', 'Asleep or switched off?', 'Sends one wake signal to this device.', 'Some devices can be switched on from across the network. It works only if the device was set up to listen for the signal, and most need a network cable.', [['Wake', 'secondary', 'deviceWake']]);
       if (deviceNotesBinding === identityState.binding) add('Note', deviceNote(row) || 'No note yet', '', 'A line for yourself about this device, such as whose it is or where it sits. Only you see it.', [['Edit note…', 'secondary', 'deviceNote']]);
       group.hidden = !section.children.length;
@@ -180,25 +199,27 @@ fn shell_devices_client() -> &'static str {
       sheet.querySelector('[data-device-sheet-name]').textContent = deviceMasked(f.name, 'hostname');
       sheet.querySelector('[data-device-sheet-subtitle]').textContent = deviceMasked(row.mac, 'mac');
       const role = sheet.querySelector('[data-device-sheet-role]');
-      role.dataset.tone = f.tone; role.querySelector('.ui-status-mark__word').textContent = f.pinned ? (row.observed_lease ? 'Pinned · here now' : 'Pinned · not here') : (row.observed_lease ? 'On a lease' : 'Not here');
-      const values = { using: row.observed_lease?.ip ? deviceMasked(row.observed_lease.ip, 'ip') : '—', saved: f.pinned && f.address ? deviceMasked(f.address, 'ip') : 'Not pinned', last: identityLastActivityView(row, Date.now()).text, names: f.names.length ? f.names.map(name => deviceMasked(name, 'hostname')).join(', ') : 'None yet' };
+      role.dataset.tone = f.tone; role.querySelector('.ui-status-mark__word').textContent = row.heard ? 'Here now · not pinned' : f.pinned ? (row.observed_lease ? 'Pinned · here now' : 'Pinned · not here') : (row.observed_lease ? 'On a lease' : 'Not here');
+      const using = row.heard ? row.heard_address : row.observed_lease?.ip;
+      const values = { using: using ? deviceMasked(using, 'ip') : '—', saved: f.pinned && f.address ? deviceMasked(f.address, 'ip') : 'Not pinned', last: identityLastActivityView(row, Date.now()).text, names: f.names.length ? f.names.map(name => deviceMasked(name, 'hostname')).join(', ') : 'None yet' };
       sheet.querySelectorAll('[data-device-fact]').forEach(node => { node.textContent = values[node.dataset.deviceFact] ?? ''; });
       renderDeviceManage(row, sheet);
       dialog.dataset.mac = row.mac; dialog.replaceChildren(sheet);
     }
     function refreshDevicesWindow(mac) {
       const binding = identityState.binding, dialog = binding?.root.querySelector('[data-devices-window]');
-      const row = identityState.roster.find(item => item.mac === mac);
-      if (identityCurrent(binding) && dialog?.open && row) fillDevicesWindow(row, dialog);
+      const row = deviceRow(mac);
+      if (!identityCurrent(binding) || !dialog?.open) return;
+      if (row) fillDevicesWindow(row, dialog); else closeDevicesWindow(binding.root);
     }
     function openDevicesWindow(mac, opener) {
-      const binding = identityState.binding, row = identityState.roster.find(item => item.mac === mac);
+      const binding = identityState.binding, row = deviceRow(mac);
       if (!identityCurrent(binding) || binding.guest !== 'devices' || !row) return;
       const dialog = binding.root.querySelector('[data-devices-window]'); if (!dialog) return;
       fillDevicesWindow(row, dialog); openCrownDialog(dialog, opener); identitySetControls(binding);
     }
     function openDeviceConfirm(mac, mode, opener) {
-      const binding = identityState.binding, row = identityState.roster.find(item => item.mac === mac), reservation = identityReservation(row);
+      const binding = identityState.binding, row = deviceRow(mac), reservation = identityReservation(row);
       if (!identityCurrent(binding) || binding.guest !== 'devices' || identityState.writeBusy || !row) return;
       if (mode === 'note' ? (!identityHas(binding, ['roster']) || deviceNotesBinding !== binding) : (!identityHas(binding, ['roster','reservations']) || !reservation)) return;
       const dialog = binding.root.querySelector('[data-devices-confirm]'); if (!dialog) return;
@@ -216,7 +237,7 @@ fn shell_devices_client() -> &'static str {
     async function saveDeviceNumber(mode) {
       const binding = identityState.binding, dialog = binding?.root.querySelector('[data-devices-confirm]');
       if (!dialog?.open || dialog.dataset.mode !== mode || !identityCurrent(binding) || !identityHas(binding, ['roster','reservations']) || identityState.writeBusy) return;
-      const row = identityState.roster.find(item => item.mac === dialog.dataset.mac), reservation = identityReservation(row);
+      const row = deviceRow(dialog.dataset.mac), reservation = identityReservation(row);
       if (!reservation || reservation.ip !== dialog.dataset.saved) return;
       const ip = dialog.querySelector('input[name="ip"]').value.trim(); if (mode === 'edit' && (!ip || ip === reservation.ip)) return;
       deviceInternet.numberHeld.delete(firewallMac(row.mac)); redrawInternet(binding);
@@ -235,18 +256,18 @@ fn shell_devices_client() -> &'static str {
       } finally { if (identityState.binding === binding) { identityState.writeBusy = false; identitySetControls(binding); } }
     }
     async function wakeDevice(button, binding) {
-      const mac = button.dataset.deviceWake, row = identityState.roster.find(item => item.mac === mac);
-      const ip = row?.observed_lease?.ip || identityReservation(row)?.ip || '';
-      if (!identityCurrent(binding) || binding.guest !== 'devices' || !binding.root.contains(button) || !ip || deviceWakeInFlight.has(String(mac))) return;
-      deviceWakeInFlight.add(String(mac)); button.disabled = true;
+      const mac = button.dataset.deviceWake, row = deviceRow(mac);
+      const ip = deviceWakeIp(row);
+      if (!identityCurrent(binding) || binding.guest !== 'devices' || !binding.root.contains(button) || !ip || deviceWakeInFlight.has(firewallMac(mac))) return;
+      deviceWakeInFlight.add(firewallMac(mac)); button.disabled = true;
       let sent = false;
       try { const response = await fetch('/api/wakeonlan/wake', {method:'POST', credentials:'same-origin', headers:{'content-type':'application/json'}, body:JSON.stringify({mac, ip})}); sent = response.ok; } catch (_) {}
       finally {
-        deviceWakeInFlight.delete(String(mac));
+        deviceWakeInFlight.delete(firewallMac(mac));
         const active = identityState.binding;
         if (identityCurrent(active) && active.guest === 'devices') {
           active.root.querySelectorAll('[data-device-wake]').forEach(current => {
-            if (current.dataset.deviceWake !== mac) return;
+            if (firewallMac(current.dataset.deviceWake) !== firewallMac(mac)) return;
             current.disabled = false;
             if (active !== binding) return;
             const note = current.closest('[data-device-row]')?.querySelector('[data-device-row-note]');
@@ -258,7 +279,7 @@ fn shell_devices_client() -> &'static str {
     async function saveDeviceWindowNote() {
       const binding = identityState.binding, dialog = binding?.root.querySelector('[data-devices-confirm]');
       if (!dialog?.open || dialog.dataset.mode !== 'note' || !identityHas(binding, ['roster']) || binding.guest !== 'devices' || deviceNotesBinding !== binding || identityState.writeBusy) return;
-      const row = identityState.roster.find(item => item.mac === dialog.dataset.mac), note = dialog.querySelector('input[name="note"]').value;
+      const row = deviceRow(dialog.dataset.mac), note = dialog.querySelector('input[name="note"]').value;
       if (!row || note === dialog.dataset.saved || deviceNote(row) !== dialog.dataset.saved) return;
       identityState.writeBusy = true; identitySetControls(binding);
       try {
@@ -294,7 +315,7 @@ fn shell_devices_client() -> &'static str {
     }
     async function openDeviceSites(binding, mac, opener, force = false) {
       if (!deviceInternetReady(binding)) return;
-      const row = deviceInternetRow(mac), roster = identityState.roster.find(item => firewallMac(item) === mac); if (!row || !roster) return;
+      const row = deviceInternetRow(mac), roster = deviceRow(mac); if (!row || !roster) return;
       const state = { mac, hosts: Array.isArray(row.hostnames) ? row.hostnames.slice() : [], revision: row.revision, ready: !row.registered || (!force && Array.isArray(row.hostnames) && row.revision != null) };
       deviceInternet.sheet = state;
       const dialog = binding.root.querySelector('[data-devices-sites]');
@@ -397,7 +418,7 @@ fn shell_devices_client() -> &'static str {
     }, true);
     window.addEventListener('click', event => {
       const pin = event.target.closest?.('[data-devices-window] [data-dhcp-pin]'), binding = identityState.binding;
-      if (pin && !pin.disabled && deviceInternetCurrent(binding) && binding.root.contains(pin) && identityAddressAvailable(binding) && !identityState.writeBusy && identityState.roster.some(row => row.mac === pin.dataset.dhcpPin)) {
+      if (pin && !pin.disabled && deviceInternetCurrent(binding) && binding.root.contains(pin) && identityAddressAvailable(binding) && !identityState.writeBusy && deviceRow(pin.dataset.dhcpPin)) {
         deviceInternet.numberHeld.delete(firewallMac(pin.dataset.dhcpPin));
       }
     }, true);
