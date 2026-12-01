@@ -53,7 +53,7 @@ fn shell_devices_client() -> &'static str {
         const tile = example.cloneNode(true), face = tile.querySelector('[data-device-open]');
         const name = deviceMasked(f.name, 'hostname'), address = f.address ? deviceMasked(f.address, 'ip') : 'no number';
         tile.dataset.scaffoldKey = `device:${row.mac}`; tile.dataset.tone = f.tone; tile.dataset.pinned = String(f.pinned);
-        const reading = deviceHealth.failed ? null : deviceHealth.bodies[firewallMac(row.mac).toLowerCase()]?.reading;
+        const reading = deviceHealth.bodies[firewallMac(row.mac).toLowerCase()]?.reading;
         const gauge = tile.querySelector('[data-device-gauge]'), root = reading ? deviceRootGauge(reading) : null;
         gauge.hidden = !reading;
         gauge.querySelector('[data-device-gauge-label]').textContent = '/';
