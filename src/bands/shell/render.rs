@@ -321,6 +321,7 @@ fn devices_pane() -> String {
         section class="pane" id="pane-devices" data-pane-panel="devices" data-view-panel="devices" data-admin-only-pane="true" data-scaffold-root data-guest-id="devices" data-scaffold-version="1" role="tabpanel" aria-label="Devices" {
             div class="devices-tablet" data-devices-tablet data-admin-only="true" data-admin-viewport="devices" {
                 div class="dhcp-banner dhcp-banner--error" data-dhcp-error role="alert" hidden {}
+                (button("Settings", xenia_kit::ux::ButtonTone::Secondary, "data-devices-settings-open", false))
                 span hidden data-scaffold-slot="identity-boundary" data-scaffold-placeholder="network DHCP boundary" {}
                 span hidden data-scaffold-slot="identity-leases" data-scaffold-placeholder="DHCP leases" {}
                 span hidden data-scaffold-slot="identity-reservations" data-scaffold-placeholder="DHCP reservations" {}
@@ -335,6 +336,30 @@ fn devices_pane() -> String {
             template data-device-rows { (rows.render()) }
             template data-device-ways { (ways.render()) }
             template data-device-health { (health.render()) }
+            dialog class="crown-dialog" data-size="large" data-devices-settings aria-labelledby="devices-settings-title" {
+                h2 id="devices-settings-title" { "Settings" }
+                div {
+                    h3 { "Numbers" }
+                    p { "The first numbers are kept for pinned devices. The rest go to whoever walks in, first come first served. Slide to keep more or fewer numbers for pinned devices, then press Apply." }
+                    span hidden data-scaffold-slot="dhcp-statistics" data-scaffold-placeholder="DHCP statistics" data-scaffold-state="ready" {}
+                    div data-scaffold-slot="dhcp-pool-boundary" data-scaffold-placeholder="DHCP pool boundary" data-scaffold-state="ready" {
+                        p data-dhcp-range-summary { "Reading ranges…" }
+                        p data-dhcp-range-configured {}
+                        p data-dhcp-range-warning hidden {}
+                        div class="reservation-slider" data-dhcp-boundary-control {
+                            label id="devices-boundary-label" for="devices-reservation-boundary" { "Reserved addresses: " strong data-dhcp-boundary-value { "—" } " (" span data-dhcp-boundary-min { "—" } "–" span data-dhcp-boundary-max { "—" } ")" }
+                            (maud::PreEscaped(xenia_kit::ux::Slider { min: 0, max: 249, value: 0, step: None, disabled: true, dhcp_boundary: false, hx: Default::default() }.render().into_string().replacen("<input ", "<input id=\"devices-reservation-boundary\" aria-labelledby=\"devices-boundary-label\" data-dhcp-boundary ", 1)))
+                            (button("Apply", xenia_kit::ux::ButtonTone::Primary, "data-dhcp-boundary-save disabled", false))
+                        }
+                    }
+                }
+                div {
+                    h3 { "Display" }
+                    (maud::PreEscaped(xenia_kit::ux::Toggle { label: Some("Anonymize".into()), size: Some(xenia_kit::ux::Size::Medium), ..Default::default() }.render().into_string().replacen("<input ", "<input data-devices-anonymize ", 1)))
+                    p { "Hides device names and ID tags on screen, for screenshots. Nothing changes on your network." }
+                }
+                div class="ui-modal-actions" { (button("Close", xenia_kit::ux::ButtonTone::Secondary, "data-devices-settings-close", true)) }
+            }
             dialog class="crown-dialog" data-size="medium" data-devices-sites aria-labelledby="devices-sites-title" {
                 h2 id="devices-sites-title" {}
                 p data-devices-sites-error role="alert" hidden {}

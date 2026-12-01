@@ -223,10 +223,26 @@ fn shell_devices_client() -> &'static str {
       if (event.target.matches?.('[data-devices-sites]') && !event.target.open && deviceInternet.binding?.root.contains(event.target)) closeDeviceSites(deviceInternet.binding);
     }, true);
     function closeDevicesWindow(pane = document.querySelector('[data-pane-panel="devices"]')) {
+      const settings = pane?.querySelector('[data-devices-settings]'); if (settings) closeCrownDialog(settings);
       const sites = pane?.querySelector('[data-devices-sites]'); if (sites) { closeCrownDialog(sites); if (deviceInternet.binding?.root === pane) deviceInternet.sheet = null; }
       const confirm = pane?.querySelector('[data-devices-confirm]'); if (confirm) { closeCrownDialog(confirm); clearDeviceConfirm(confirm); }
       const dialog = pane?.querySelector('[data-devices-window]'); if (dialog) { closeCrownDialog(dialog); dialog.replaceChildren(); delete dialog.dataset.mac; }
     }
+    function openDevicesSettings(binding, opener) {
+      if (!identityCurrent(binding) || binding.guest !== 'devices') return;
+      const dialog = binding.root.querySelector('[data-devices-settings]');
+      if (!dialog || dialog.open) return;
+      const toggle = dialog.querySelector('[data-devices-anonymize]');
+      if (toggle) toggle.checked = identityState.anonymized;
+      openCrownDialog(dialog, opener);
+      hydrateDhcpBoundary({binding, supersede:true});
+    }
+    document.addEventListener('change', event => {
+      const toggle = event.target.closest?.('[data-devices-anonymize]'), binding = identityState.binding;
+      if (!toggle || !identityCurrent(binding) || binding.guest !== 'devices' || !binding.root.contains(toggle)) return;
+      identityState.anonymized = toggle.checked;
+      renderDeviceTiles(binding);
+    }, true);
     function numberFields(row) {
       const reservation = identityReservation(row), lease = row.observed_lease;
       if (reservation) return { address: reservation.ip, suffix: ' · pinned' + (lease ? '' : ' · not here'), sub: 'Always gets this number.', actions: [['Change number…', 'secondary', 'deviceChange'], ['Unpin', 'danger', 'deviceUnpin']] };
@@ -587,6 +603,10 @@ fn shell_devices_client() -> &'static str {
     document.addEventListener('click', event => {
       const target = event.target instanceof Element ? event.target : null; if (!target) return;
       const binding = identityState.binding;
+      const settingsOpen = target.closest('[data-devices-settings-open]');
+      if (settingsOpen && binding?.root.contains(settingsOpen)) { openDevicesSettings(binding, settingsOpen); return; }
+      const settingsClose = target.closest('[data-devices-settings-close]');
+      if (settingsClose && binding?.root.contains(settingsClose)) { closeCrownDialog(binding.root.querySelector('[data-devices-settings]')); return; }
       const healthAgain = target.closest('[data-device-health-again]');
       if (healthAgain && !healthAgain.disabled && binding?.root.contains(healthAgain)) { readDeviceHealth(binding); return; }
       if (deviceInternetReady(binding) && binding.root.contains(target)) {
