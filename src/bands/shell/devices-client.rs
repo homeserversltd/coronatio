@@ -398,7 +398,6 @@ fn shell_devices_client() -> &'static str {
       const pin = event.target.closest?.('[data-devices-window] [data-dhcp-pin]'), binding = identityState.binding;
       if (pin && !pin.disabled && deviceInternetCurrent(binding) && binding.root.contains(pin) && identityAddressAvailable(binding) && !identityState.writeBusy && identityState.roster.some(row => row.mac === pin.dataset.dhcpPin)) {
         deviceInternet.numberHeld.delete(firewallMac(pin.dataset.dhcpPin));
-        queueMicrotask(() => redrawInternet(binding));
       }
     }, true);
     document.addEventListener('click', event => {
