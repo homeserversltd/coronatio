@@ -1,5 +1,8 @@
+#[allow(dead_code)]
 const ADMIN_DISK_CENSUS_PATH: &str = "/api/v1/storage/disk-census/read-the-filtered-block-device-census-of-this-body-with-its-space-usage";
 
+// Retained independently of the retired service-data route.
+#[allow(dead_code)]
 fn admin_runtime_readback(session: Session, headers: &axum::http::HeaderMap) -> AdminRuntimeReadback {
     let ids = ["ssh-password-authentication", "ssh-service", "samba-file-sharing"];
     if session == Session::Guest {
@@ -27,6 +30,7 @@ fn admin_runtime_readback(session: Session, headers: &axum::http::HeaderMap) -> 
     }
 }
 
+#[allow(dead_code)]
 fn admin_mount_destinations_from_census(census: Option<&serde_json::Value>) -> Vec<AdminMountDestinationReadback> {
     [("Primary NAS", "/mnt/nas"), ("NAS Backup", "/mnt/nas_backup")]
         .into_iter().map(|(role, path)| {
@@ -540,7 +544,7 @@ fn stats_services() -> Vec<StatsService> {
         ("Coronatio", "/health"),
         ("Caduceus", "/api/caduceus/status"),
         ("Harmonia", "/api/caduceus/receipts/latest"),
-        ("HomeServer", "/api/services/data"),
+        ("HomeServer", "/api/status/services"),
     ]
     .into_iter()
     .map(|(name, route)| StatsService {
