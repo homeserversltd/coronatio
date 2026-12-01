@@ -269,7 +269,7 @@ fn drive_sheet_template() -> String {
 
 fn devices_pane() -> String {
     use maud::{html, Render};
-    use xenia_kit::{composite::{DeviceTile, DeviceTileSeats, DeviceTiles, DetailFact, DetailGroup, DetailSheet, DetailSheetSeats, MarkTone, StatusMark, UtilityRow, UtilityRowSeats, UtilityRows, Segmented, SegmentedOption}, fragment::DataSeat};
+    use xenia_kit::{composite::{DeviceTile, DeviceTileSeats, DeviceTiles, DetailFact, DetailGroup, DetailSheet, DetailSheetSeats, MarkTone, StatusMark, UtilityRow, UtilityRowSeats, UtilityRows, Segmented, SegmentedOption, StatTile, StatTileSeats, StatTiles}, fragment::DataSeat};
     let seat = |name| vec![DataSeat::new(name, None).expect("valid device seat")];
     let mut tile = DeviceTile::new("", "");
     tile.claim = Some("Claim".into());
@@ -299,6 +299,19 @@ fn devices_pane() -> String {
         options: [("open", "Open"), ("only", "Only these sites"), ("blocked", "Blocked")].into_iter()
             .map(|(value, word)| SegmentedOption { value: value.into(), word: word.into(), checked: false }).collect(),
         busy: false, seats: seat("data-device-ways") };
+    let health = StatTiles { label: "Health".into(), tiles: [
+        ("load", "Load · 1 min", false), ("memory", "Memory", true),
+        ("root", "Root /", true), ("network", "Network", false), ("cpu", "CPU °C", false),
+    ].into_iter().map(|(key, label, meter)| StatTile {
+        label: label.into(), reading: "—".into(), raised: true,
+        unit: meter.then(|| "%".into()),
+        seats: StatTileSeats {
+            tile: vec![DataSeat::new("data-device-health-tile", Some(key.into())).expect("valid health tile seat")],
+            reading: seat("data-device-health-reading"),
+            meter: if meter { seat("data-device-health-meter") } else { vec![] },
+            ..Default::default()
+        }, ..Default::default()
+    }).collect() };
     let button = |text: &str, tone, marker: &str, dismiss| {
         let markup = xenia_kit::ux::Button { text: text.into(), tone: Some(tone), size: Some(xenia_kit::ux::Size::Small), button_type: true, modal_dismiss: dismiss, ..Default::default() }.render().into_string();
         maud::PreEscaped(markup.replacen("<button ", &format!("<button {marker} "), 1))
@@ -320,6 +333,7 @@ fn devices_pane() -> String {
             template data-device-sheet { (sheet.render()) }
             template data-device-rows { (rows.render()) }
             template data-device-ways { (ways.render()) }
+            template data-device-health { (health.render()) }
             dialog class="crown-dialog" data-size="medium" data-devices-sites aria-labelledby="devices-sites-title" {
                 h2 id="devices-sites-title" {}
                 p data-devices-sites-error role="alert" hidden {}

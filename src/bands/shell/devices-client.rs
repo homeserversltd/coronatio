@@ -70,9 +70,11 @@ fn shell_devices_client() -> &'static str {
     let deviceNotesBinding = null;
     const deviceWakeInFlight = new Set();
     const deviceInternet = { binding: null, observed: [], children: [], observedReady: false, childrenReady: false, busy: new Set(), errors: new Map(), numberHeld: new Map(), sheet: null, confirm: null };
+    const deviceHealth = { bodies: {}, askedAt: null, busy: false, failed: false };
     function clearDeviceInternet() {
       Object.assign(deviceInternet, { binding: null, observed: [], children: [], observedReady: false, childrenReady: false, sheet: null, confirm: null });
       deviceInternet.busy.clear(); deviceInternet.errors.clear(); deviceInternet.numberHeld.clear();
+      Object.assign(deviceHealth, { bodies: {}, askedAt: null, busy: false, failed: false });
     }
     function deviceInternetCurrent(binding) {
       return identityCurrent(binding) && binding.guest === 'devices' && deviceInternet.binding === binding;
@@ -99,6 +101,80 @@ fn shell_devices_client() -> &'static str {
         if (!current() || !deviceInternetCurrent(binding)) return;
         deviceInternet[field + 'Ready'] = false; redrawInternet(binding);
       } })));
+    }
+    function redrawDeviceHealth(binding) {
+      if (!deviceInternetCurrent(binding)) return;
+      const open = binding.root.querySelector('[data-devices-window][open]');
+      if (open?.dataset.mac) refreshDevicesWindow(open.dataset.mac);
+    }
+    function readDeviceHealth(binding) {
+      if (!deviceInternetCurrent(binding)) return Promise.resolve(false);
+      deviceHealth.busy = true; deviceHealth.failed = false; redrawDeviceHealth(binding);
+      return scaffoldRegistry.run(binding, 'devices-health', async ctx => {
+        const body = await ctx.fetchJson('/api/network/health');
+        if (!ctx.current() || !deviceInternetCurrent(binding)) return false;
+        if (!body || body.ok !== true || !body.bodies || typeof body.bodies !== 'object' || Array.isArray(body.bodies) || !Number.isFinite(body.askedAt)) throw new Error('Health unavailable');
+        Object.assign(deviceHealth, { bodies: body.bodies, askedAt: body.askedAt, busy: false, failed: false });
+        redrawDeviceHealth(binding); return true;
+      }, { slots: [], supersede: true, retry: false, onFailure: ({current}) => {
+        if (!current() || !deviceInternetCurrent(binding)) return;
+        deviceHealth.busy = false; deviceHealth.failed = true; redrawDeviceHealth(binding);
+      } });
+    }
+    function healthNumber(value) { return typeof value === 'number' && Number.isFinite(value) ? value : null; }
+    function healthTime(seconds) {
+      return healthNumber(seconds) === null ? '' : new Date(seconds * 1000).toISOString().slice(11, 16) + ' UTC';
+    }
+    function healthSpan(seconds) {
+      let minutes = Math.max(0, Math.floor(seconds / 60));
+      const units = [[1440, 'd'], [60, 'h'], [1, 'm']], parts = [];
+      for (const [size, unit] of units) {
+        const count = Math.floor(minutes / size); minutes %= size;
+        if (count) parts.push(count + unit);
+        if (parts.length === 2) break;
+      }
+      return parts.join(' ') || '0m';
+    }
+    function healthBoot(reading) {
+      const ts = healthNumber(reading?.ts), uptime = healthNumber(reading?.uptimeSeconds);
+      return ts === null || uptime === null ? null : ts - uptime;
+    }
+    function healthPresence(entry) {
+      const reading = entry.reading, uptime = healthNumber(reading.uptimeSeconds);
+      if (uptime === null) return 'on the LAN · uptime not reported';
+      if (entry.seat === true) return 'the homeserver · up ' + healthSpan(uptime);
+      let text = 'on the LAN ' + healthSpan(uptime);
+      const seat = Object.values(deviceHealth.bodies).find(body => body?.seat === true);
+      const boot = healthBoot(reading), homeBoot = healthBoot(seat?.reading);
+      if (boot !== null && homeBoot !== null) text += boot > homeBoot ? ' · joined ' + healthSpan(boot - homeBoot) + ' after the homeserver' : ' · here before the homeserver';
+      return text;
+    }
+    function healthUpdate(update) {
+      const checked = update && typeof update === 'object' && Object.values(update).some(value => value != null);
+      let text = 'Harmonia · ' + (!checked ? 'not checked yet' : update.modulesPending > 0 ? `${update.modulesPending} ${update.modulesPending === 1 ? 'module' : 'modules'} behind` : 'current');
+      if (checked && update.proposals > 0) text += ` · ${update.proposals} to review`;
+      if (checked && update.unobserved > 0) text += ` · ${update.unobserved} unread`;
+      if (checked && update.converged === false) text += ' · last run failed';
+      const at = healthTime(update?.checkedAt); if (at) text += ' · as of ' + at;
+      return text;
+    }
+    function fillDeviceHealth(item, reading) {
+      const share = (used, total) => healthNumber(used) === null || healthNumber(total) === null || total <= 0 ? null : Math.round(used * 100 / total);
+      const memory = share(reading.memoryUsedBytes, reading.memoryTotalBytes), root = share(reading.rootUsedBytes, reading.rootTotalBytes);
+      const rx = healthNumber(reading.rxBytesPerSecond), tx = healthNumber(reading.txBytesPerSecond), rate = (rx ?? 0) + (tx ?? 0);
+      const values = {
+        load: [healthNumber(reading.loadOne) === null ? '—' : reading.loadOne.toFixed(1), healthNumber(reading.cpuPercent), null],
+        memory: [memory === null ? '—' : String(memory), memory, memory], root: [root === null ? '—' : String(root), root, root],
+        network: [rx === null && tx === null ? 'not reported' : (rate < 1048576 ? (rate / 1024).toFixed(1) + ' KiB/s' : (rate / 1048576).toFixed(1) + ' MiB/s'), null, null],
+        cpu: [healthNumber(reading.cpuCelsius) === null ? '—' : reading.cpuCelsius.toFixed(1), null, null],
+      };
+      item.querySelectorAll('[data-device-health-tile]').forEach(tile => {
+        const [value, percent, bar] = values[tile.dataset.deviceHealthTile];
+        tile.querySelector('[data-device-health-reading]').textContent = value;
+        if (percent === null) tile.removeAttribute('data-band'); else tile.dataset.band = percent >= 90 ? 'hot' : percent >= 70 ? 'busy' : 'calm';
+        const meter = tile.querySelector('[data-device-health-meter]');
+        if (meter) { if (bar === null) meter.removeAttribute('value'); else meter.value = bar; }
+      });
     }
     function deviceNote(row) {
       const mac = canonicalNetworkNoteMac(row.mac);
@@ -194,6 +270,17 @@ fn shell_devices_client() -> &'static str {
       const ip = deviceWakeIp(row);
       if (ip) add('Wake', 'Asleep or switched off?', 'Sends one wake signal to this device.', 'Some devices can be switched on from across the network. It works only if the device was set up to listen for the signal, and most need a network cable.', [['Wake', 'secondary', 'deviceWake']]);
       if (deviceNotesBinding === identityState.binding) add('Note', deviceNote(row) || 'No note yet', '', 'A line for yourself about this device, such as whose it is or where it sits. Only you see it.', [['Edit note…', 'secondary', 'deviceNote']]);
+      const health = deviceHealth.bodies[firewallMac(row.mac).toLowerCase()];
+      if (health?.reading) {
+        const item = add('Health', healthUpdate(health.reading.update), healthPresence(health), 'What this device reports about itself. It is asked once when you open this window.', [['Ask again', 'secondary', 'deviceHealthAgain']]);
+        const body = item.querySelector('[data-device-row-body]');
+        const tiles = identityState.binding.root.querySelector('template[data-device-health]')?.content.cloneNode(true);
+        if (tiles) { body.hidden = false; body.appendChild(tiles); fillDeviceHealth(body, health.reading); }
+        const at = healthTime(deviceHealth.askedAt), note = item.querySelector('[data-device-row-note]');
+        note.textContent = deviceHealth.failed ? `Could not ask just now. Showing what was read at ${at}.` : `Asked once at ${at}. Nothing here updates on its own.`;
+        note.hidden = false;
+        item.querySelector('[data-device-health-again]').disabled = deviceHealth.busy;
+      }
       group.hidden = !section.children.length;
       if (!group.hidden) group.appendChild(section);
     }
@@ -221,6 +308,7 @@ fn shell_devices_client() -> &'static str {
       if (!identityCurrent(binding) || binding.guest !== 'devices' || !row) return;
       const dialog = binding.root.querySelector('[data-devices-window]'); if (!dialog) return;
       fillDevicesWindow(row, dialog); openCrownDialog(dialog, opener); identitySetControls(binding);
+      readDeviceHealth(binding);
     }
     function openDeviceConfirm(mac, mode, opener) {
       const binding = identityState.binding, row = deviceRow(mac), reservation = identityReservation(row);
@@ -429,6 +517,8 @@ fn shell_devices_client() -> &'static str {
     document.addEventListener('click', event => {
       const target = event.target instanceof Element ? event.target : null; if (!target) return;
       const binding = identityState.binding;
+      const healthAgain = target.closest('[data-device-health-again]');
+      if (healthAgain && !healthAgain.disabled && binding?.root.contains(healthAgain)) { readDeviceHealth(binding); return; }
       if (deviceInternetReady(binding) && binding.root.contains(target)) {
         const only = target.closest('[data-device-internet] input.ui-segmented__input[value="only"]');
         if (only && !only.disabled) { event.preventDefault(); const mac = only.closest('[data-device-internet]').dataset.deviceInternet; redrawInternet(binding); openDeviceSites(binding, mac, only); return; }
