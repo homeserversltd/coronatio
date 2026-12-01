@@ -212,7 +212,7 @@ fn shell_devices_client() -> &'static str {
       return Promise.all([startIdentityReads(binding, options), notes, readDeviceInternet(binding, options)]);
     }
     function clearDeviceConfirm(dialog) {
-      dialog?.querySelectorAll('input[name="ip"], input[name="note"]').forEach(input => { input.value = ''; });
+      dialog?.querySelectorAll('input[name="ip"], input[name="note"], input[name="name"]').forEach(input => { input.value = ''; });
       if (dialog) { delete dialog.dataset.mac; delete dialog.dataset.saved; delete dialog.dataset.mode; }
     }
     document.addEventListener('close', event => {
@@ -232,6 +232,11 @@ fn shell_devices_client() -> &'static str {
       if (reservation) return { address: reservation.ip, suffix: ' · pinned' + (lease ? '' : ' · not here'), sub: 'Always gets this number.', actions: [['Change number…', 'secondary', 'deviceChange'], ['Unpin', 'danger', 'deviceUnpin']] };
       if (lease) return { address: lease.ip, suffix: ' · on a lease', sub: 'Takes any free number each time it connects.', actions: [['Pin it', 'primary', 'dhcpPin']] };
       return { actions: [] };
+    }
+    function deviceRemovableNames(row) {
+      if (!row || row.heard || !identityState.ready.dns) return [];
+      const fields = deviceFields(row), labels = new Set(fields.names.map(name => dnsNormalizeBareLabel(name).label).filter(Boolean));
+      return dnsNameRows().filter(name => name.removable && name.address === fields.address && labels.has(dnsNormalizeBareLabel(name.name).label));
     }
     function renderDeviceManage(row, sheet) {
       const group = sheet.querySelector('[data-device-manage]'), template = identityState.binding.root.querySelector('template[data-device-rows]');
@@ -254,6 +259,12 @@ fn shell_devices_client() -> &'static str {
         section.appendChild(item);
         return item;
       };
+      if (!row.heard && (row.observed_lease || identityReservation(row))) {
+        const names = deviceFields(row).names, removable = deviceRemovableNames(row);
+        const actions = [[names.length ? 'Add another…' : 'Add a name…', names.length ? 'secondary' : 'primary', 'deviceNameAdd']];
+        if (removable.length) actions.push(['Remove…', 'danger', 'deviceNameRemove']);
+        add('Name', names.length ? names.map(name => deviceMasked(name, 'hostname')).join(', ') : 'No name yet', names.length ? `Other devices reach it by ${names.length === 1 ? 'this name' : 'these names'}.` : "Other devices can't call it by name yet.", 'A name is easier to remember than a number. Other devices at home can reach this one by its name.', actions);
+      }
       const fields = numberFields(row);
       if (fields.actions.length) {
         const number = add('Number', deviceMasked(fields.address, 'ip') + fields.suffix, fields.sub, 'Think of it like a deli counter. A pinned device always gets the same ticket number. Unpinning gives the number back.', fields.actions);
@@ -318,18 +329,69 @@ fn shell_devices_client() -> &'static str {
     function openDeviceConfirm(mac, mode, opener) {
       const binding = identityState.binding, row = deviceRow(mac), reservation = identityReservation(row);
       if (!identityCurrent(binding) || binding.guest !== 'devices' || identityState.writeBusy || !row) return;
-      if (mode === 'note' ? (!identityHas(binding, ['roster']) || deviceNotesBinding !== binding) : (!identityHas(binding, ['roster','reservations']) || !reservation)) return;
+      const naming = mode === 'name-add' || mode === 'name-remove';
+      if (naming ? (!identityHas(binding, ['roster','dns']) || row.heard || !(reservation || row.observed_lease) || (mode === 'name-remove' && !deviceRemovableNames(row).length)) : mode === 'note' ? (!identityHas(binding, ['roster']) || deviceNotesBinding !== binding) : (!identityHas(binding, ['roster','reservations']) || !reservation)) return;
       const dialog = binding.root.querySelector('[data-devices-confirm]'); if (!dialog) return;
-      dialog.dataset.mac = mac; dialog.dataset.mode = mode; dialog.dataset.saved = mode === 'note' ? deviceNote(row) : reservation.ip;
-      dialog.querySelector('#devices-confirm-title').textContent = mode === 'note' ? 'Device note' : mode === 'edit' ? 'Change saved number' : 'Unpin device';
-      dialog.querySelector('[data-devices-confirm-words]').textContent = mode === 'remove' ? 'Unpin this device? It takes any free number each time it connects.' : '';
+      dialog.dataset.mac = mac; dialog.dataset.mode = mode; dialog.dataset.saved = mode === 'note' ? deviceNote(row) : reservation?.ip || '';
+      dialog.querySelector('#devices-confirm-title').textContent = mode === 'name-add' ? 'Add a name' : mode === 'name-remove' ? 'Remove a name' : mode === 'note' ? 'Device note' : mode === 'edit' ? 'Change saved number' : 'Unpin device';
+      dialog.querySelector('[data-devices-confirm-words]').textContent = mode === 'name-add' && !reservation && row.observed_lease ? 'This device is on a lease, so adding a name pins it to the next free number and names it, in one step.' : mode === 'remove' ? 'Unpin this device? It takes any free number each time it connects.' : '';
       const input = dialog.querySelector('input[name="ip"]'); input.value = reservation?.ip || ''; input.closest('label').hidden = mode !== 'edit';
       const noteInput = dialog.querySelector('input[name="note"]'); noteInput.value = mode === 'note' ? deviceNote(row) : ''; noteInput.closest('label').hidden = mode !== 'note';
-      dialog.querySelector('[data-devices-confirm-save]').hidden = mode === 'remove';
+      const nameInput = dialog.querySelector('input[name="name"]'); nameInput.value = ''; nameInput.closest('label').hidden = mode !== 'name-add';
+      nameInput.closest('label').firstChild.nodeValue = `Name for ${deviceMasked(deviceFields(row).name, 'hostname')}`;
+      const error = dialog.querySelector('[data-devices-name-error]'); error.textContent = ''; error.hidden = true;
+      const list = dialog.querySelector('[data-devices-names-list]'); list.replaceChildren(); list.hidden = mode !== 'name-remove';
+      if (mode === 'name-remove') deviceRemovableNames(row).forEach(name => {
+        const li = document.createElement('li'), text = document.createElement('span'), remove = document.createElement('button');
+        text.textContent = deviceMasked(name.name, 'hostname'); remove.type = 'button'; remove.className = 'ui-button ui-button--danger ui-button--small';
+        remove.dataset.deviceRemoveName = name.name; remove.dataset.deviceNameAddress = name.address; remove.textContent = 'Remove'; li.append(text, remove); list.appendChild(li);
+      });
+      dialog.querySelector('[data-devices-confirm-save]').hidden = mode === 'remove' || mode === 'name-remove';
+      dialog.querySelector('[data-devices-confirm-save]').textContent = mode === 'name-add' ? 'Add name' : 'Save';
       dialog.querySelector('[data-devices-confirm-save]').disabled = true;
       dialog.querySelector('[data-devices-confirm-unpin]').hidden = mode !== 'remove';
       dialog.querySelector('[data-devices-confirm-forget]').hidden = true;
       openCrownDialog(dialog, opener);
+    }
+    function deviceNameWrite(binding, route, body) {
+      const slot = identityMutationSlot(binding); if (!slot) return Promise.resolve(false);
+      let failure = null;
+      return scaffoldRegistry.run(binding, 'identity-write-device-name', async ctx => {
+        try {
+          if (!ctx.current() || !identityHas(binding, ['roster','dns']) || binding.guest !== 'devices') return false;
+          const response = await fetch(route, {method:'POST', cache:'no-store', credentials:'same-origin', signal:ctx.signal, headers:{'content-type':'application/json'}, body:JSON.stringify(body)});
+          const receipt = await response.json().catch(() => null), refusal = dnsRefusal(receipt);
+          if (!response.ok || !receipt || refusal) throw new Error(refusal || receipt?.first_failing_boundary || receipt?.firstMissingSignal || receipt?.error || `Request failed (${response.status})`);
+          dnsRequireAccepted(receipt);
+          if (!ctx.current() || !identityCurrent(binding)) return false;
+          ctx.ready(slot); return receipt;
+        } catch (error) { failure = error; throw error; }
+      }, {slots:[slot], retry:false, timeoutMs:100000}).then(result => { if (!result && failure) throw failure; return result; });
+    }
+    async function changeDeviceName(button = null) {
+      const binding = identityState.binding, dialog = binding?.root.querySelector('[data-devices-confirm]');
+      if (!dialog?.open || !identityHas(binding, ['roster','dns']) || binding.guest !== 'devices' || identityState.writeBusy) return;
+      const row = deviceRow(dialog.dataset.mac), adding = dialog.dataset.mode === 'name-add';
+      if (!row || row.heard || (!adding && dialog.dataset.mode !== 'name-remove')) return;
+      const target = adding ? null : deviceRemovableNames(row).find(name => name.name === button?.dataset.deviceRemoveName && name.address === button?.dataset.deviceNameAddress);
+      if (!adding && !target) return;
+      const normalized = dnsNormalizeBareLabel(adding ? dialog.querySelector('input[name="name"]').value : target.name);
+      const error = dialog.querySelector('[data-devices-name-error]');
+      if (normalized.error) { error.textContent = normalized.error; error.hidden = false; return; }
+      error.textContent = ''; error.hidden = true;
+      const route = adding ? '/api/v1/network/identity/device/add' : '/api/v1/network/dns/device-name/remove';
+      const body = adding ? {mac:row.mac, hostname:normalized.label, ip:null, move:false} : {hostname:normalized.label, ip:target.address};
+      identityState.writeBusy = true; identitySetControls(binding);
+      try {
+        const receipt = await deviceNameWrite(binding, route, body);
+        if (receipt && identityCurrent(binding)) { closeCrownDialog(dialog); showCoronatioToast(adding ? 'Name added.' : 'Name removed.', 'success'); await startIdentityReads(binding, {supersede:true}); }
+      } catch (failure) {
+        if (identityCurrent(binding)) {
+          const message = failure?.message || 'DNS request failed';
+          if (adding) { error.textContent = message.endsWith('name-elsewhere') ? 'That name belongs to another device. Remove it there first.' : message; error.hidden = false; }
+          else showCoronatioToast(message, 'error');
+        }
+      } finally { if (identityState.binding === binding) { identityState.writeBusy = false; identitySetControls(binding); } }
     }
     async function saveDeviceNumber(mode) {
       const binding = identityState.binding, dialog = binding?.root.querySelector('[data-devices-confirm]');
@@ -469,6 +531,7 @@ fn shell_devices_client() -> &'static str {
       const dialog = input.closest('[data-devices-confirm]');
       if (dialog.dataset.mode === 'note' && input.name === 'note') dialog.querySelector('[data-devices-confirm-save]').disabled = input.value === dialog.dataset.saved;
       else if (dialog.dataset.mode === 'edit' && input.name === 'ip') dialog.querySelector('[data-devices-confirm-save]').disabled = !input.value.trim() || input.value.trim() === dialog.dataset.saved;
+      else if (dialog.dataset.mode === 'name-add' && input.name === 'name') dialog.querySelector('[data-devices-confirm-save]').disabled = !input.value.trim();
     }, true);
     document.addEventListener('submit', event => {
       const form = event.target.closest?.('[data-devices-sites-form]'), binding = identityState.binding;
@@ -507,6 +570,8 @@ fn shell_devices_client() -> &'static str {
         dialog.querySelector('#devices-confirm-title').textContent = `Forget ${row.hostnames.length} ${row.hostnames.length === 1 ? 'site' : 'sites'}?`;
         dialog.querySelector('[data-devices-confirm-words]').textContent = '';
         dialog.querySelectorAll('input').forEach(item => { item.closest('label').hidden = true; });
+        dialog.querySelector('[data-devices-names-list]').hidden = true; dialog.querySelector('[data-devices-name-error]').hidden = true;
+        dialog.querySelector('[data-devices-confirm-save]').textContent = 'Save';
         dialog.querySelector('[data-devices-confirm-save]').hidden = true; dialog.querySelector('[data-devices-confirm-unpin]').hidden = true;
         dialog.querySelector('[data-devices-confirm-forget]').hidden = false;
         redrawInternet(binding); openCrownDialog(dialog, input); return;
@@ -543,12 +608,15 @@ fn shell_devices_client() -> &'static str {
       const wake = target.closest('[data-device-wake]'), note = target.closest('[data-device-note]');
       if (wake && binding?.root.contains(wake)) { wakeDevice(wake, binding); return; }
       if (note && binding?.root.contains(note)) { openDeviceConfirm(note.dataset.deviceNote, 'note', note); return; }
+      const nameAdd = target.closest('[data-device-name-add]'), nameRemove = target.closest('[data-device-name-remove]');
+      if ((nameAdd || nameRemove) && binding?.root.contains(nameAdd || nameRemove)) { const button = nameAdd || nameRemove; openDeviceConfirm(nameAdd ? button.dataset.deviceNameAdd : button.dataset.deviceNameRemove, nameAdd ? 'name-add' : 'name-remove', button); return; }
       const change = target.closest('[data-device-change]'), unpin = target.closest('[data-device-unpin]');
       if ((change || unpin) && binding?.root.contains(change || unpin)) { const button = change || unpin; openDeviceConfirm(change ? button.dataset.deviceChange : button.dataset.deviceUnpin, change ? 'edit' : 'remove', button); return; }
       const confirm = target.closest('[data-devices-confirm]');
       if (confirm && binding?.root.contains(confirm)) {
         if (target.closest('[data-devices-confirm-cancel]')) { closeCrownDialog(confirm); return; }
-        if (target.closest('[data-devices-confirm-save]') && !target.closest('[data-devices-confirm-save]').disabled) { if (confirm.dataset.mode === 'note') saveDeviceWindowNote(); else saveDeviceNumber('edit'); return; }
+        if (target.closest('[data-devices-confirm-save]') && !target.closest('[data-devices-confirm-save]').disabled) { if (confirm.dataset.mode === 'name-add') changeDeviceName(); else if (confirm.dataset.mode === 'note') saveDeviceWindowNote(); else saveDeviceNumber('edit'); return; }
+        const removeName = target.closest('[data-device-remove-name]'); if (removeName) { changeDeviceName(removeName); return; }
         if (target.closest('[data-devices-confirm-unpin]')) { saveDeviceNumber('remove'); return; }
       }
       const face = target.closest('[data-device-open]');
