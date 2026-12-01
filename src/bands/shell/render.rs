@@ -269,7 +269,7 @@ fn drive_sheet_template() -> String {
 
 fn devices_pane() -> String {
     use maud::{html, Render};
-    use xenia_kit::{composite::{DeviceTile, DeviceTileSeats, DeviceTiles, DetailFact, DetailGroup, DetailSheet, DetailSheetSeats, MarkTone, StatusMark, UtilityRow, UtilityRowSeats, UtilityRows}, fragment::DataSeat};
+    use xenia_kit::{composite::{DeviceTile, DeviceTileSeats, DeviceTiles, DetailFact, DetailGroup, DetailSheet, DetailSheetSeats, MarkTone, StatusMark, UtilityRow, UtilityRowSeats, UtilityRows, Segmented, SegmentedOption}, fragment::DataSeat};
     let seat = |name| vec![DataSeat::new(name, None).expect("valid device seat")];
     let mut tile = DeviceTile::new("", "");
     tile.claim = Some("Claim".into());
@@ -293,8 +293,12 @@ fn devices_pane() -> String {
     };
     let rows = UtilityRows { label: "Manage".into(), rows: vec![UtilityRow { seats: UtilityRowSeats {
         row: seat("data-device-row"), label: seat("data-device-row-label"), state: seat("data-device-row-state"),
-        sub: seat("data-device-row-sub"), note: seat("data-device-row-note"), actions: seat("data-device-row-actions"), ..Default::default()
+        sub: seat("data-device-row-sub"), note: seat("data-device-row-note"), actions: seat("data-device-row-actions"), body: seat("data-device-row-body"), ..Default::default()
     }, ..Default::default() }] };
+    let ways = Segmented { name: "devices-internet-way".into(), label: "Internet access".into(),
+        options: [("open", "Open"), ("only", "Only these sites"), ("blocked", "Blocked")].into_iter()
+            .map(|(value, word)| SegmentedOption { value: value.into(), word: word.into(), checked: false }).collect(),
+        busy: false, seats: seat("data-device-ways") };
     let button = |text: &str, tone, marker: &str, dismiss| {
         let markup = xenia_kit::ux::Button { text: text.into(), tone: Some(tone), size: Some(xenia_kit::ux::Size::Small), button_type: true, modal_dismiss: dismiss, ..Default::default() }.render().into_string();
         maud::PreEscaped(markup.replacen("<button ", &format!("<button {marker} "), 1))
@@ -315,6 +319,23 @@ fn devices_pane() -> String {
             template data-device-tile { (tiles.render()) }
             template data-device-sheet { (sheet.render()) }
             template data-device-rows { (rows.render()) }
+            template data-device-ways { (ways.render()) }
+            dialog class="crown-dialog" data-size="medium" data-devices-sites aria-labelledby="devices-sites-title" {
+                h2 id="devices-sites-title" {}
+                p data-devices-sites-error role="alert" hidden {}
+                ul data-devices-sites-list {}
+                form data-devices-sites-form {
+                    (maud::PreEscaped(xenia_kit::ux::Input { label: Some("Website".into()), name: Some("site".into()), placeholder: Some("example.com".into()), ..Default::default() }.render().into_string().replacen("<input ", "<input maxlength=\"253\" ", 1)))
+                    (xenia_kit::ux::Button { text: "Add".into(), tone: Some(xenia_kit::ux::ButtonTone::Secondary), size: Some(xenia_kit::ux::Size::Small), ..Default::default() }.render())
+                }
+                p { "Some websites need helper sites to load fully." }
+                p { "If a device changes its private Wi-Fi address, choose its setting again." }
+                p { "Apps that skip the home DNS are stopped too, except ones that connect straight to an address." }
+                div class="ui-modal-actions" {
+                    (button("Cancel", xenia_kit::ux::ButtonTone::Secondary, "data-devices-sites-cancel", true))
+                    (button("Save", xenia_kit::ux::ButtonTone::Primary, "data-devices-sites-save", false))
+                }
+            }
             dialog class="crown-dialog devices-window" data-size="medium" data-devices-window aria-labelledby="devices-window-name" {}
             dialog class="crown-dialog devices-confirm" data-size="small" data-devices-confirm aria-labelledby="devices-confirm-title" {
                 h2 id="devices-confirm-title" {}
@@ -327,6 +348,7 @@ fn devices_pane() -> String {
                     (button("Cancel", xenia_kit::ux::ButtonTone::Secondary, "data-devices-confirm-cancel", true))
                     (button("Save", xenia_kit::ux::ButtonTone::Primary, "data-devices-confirm-save", false))
                     (button("Unpin", xenia_kit::ux::ButtonTone::Danger, "data-devices-confirm-unpin", false))
+                    (button("Forget", xenia_kit::ux::ButtonTone::Primary, "data-devices-confirm-forget", false))
                 }
             }
         }

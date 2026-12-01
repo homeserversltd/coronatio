@@ -45,6 +45,39 @@ fn shell_devices_client() -> &'static str {
     }
     let deviceNotesBinding = null;
     const deviceWakeInFlight = new Set();
+    const deviceInternet = { binding: null, observed: [], children: [], observedReady: false, childrenReady: false, busy: new Set(), errors: new Map(), sheet: null, confirm: null };
+    function clearDeviceInternet() {
+      Object.assign(deviceInternet, { binding: null, observed: [], children: [], observedReady: false, childrenReady: false, sheet: null, confirm: null });
+      deviceInternet.busy.clear(); deviceInternet.errors.clear();
+    }
+    function deviceInternetCurrent(binding) {
+      return identityCurrent(binding) && binding.guest === 'devices' && deviceInternet.binding === binding;
+    }
+    function deviceInternetReady(binding) { return deviceInternetCurrent(binding) && deviceInternet.observedReady && deviceInternet.childrenReady; }
+    function deviceInternetRow(mac) {
+      mac = firewallMac(mac);
+      const observed = deviceInternet.observed.find(row => firewallMac(row) === mac);
+      const child = deviceInternet.children.find(row => firewallMac(row) === mac);
+      return child ? { ...observed, ...child, registered: true } : observed ? { ...observed, registered: false } : null;
+    }
+    function redrawInternet(binding) {
+      if (!deviceInternetCurrent(binding)) return;
+      const open = binding.root.querySelector('[data-devices-window][open]');
+      if (open?.dataset.mac) refreshDevicesWindow(open.dataset.mac);
+    }
+    function readDeviceInternet(binding, options = {}) {
+      if (!deviceInternetCurrent(binding)) return Promise.resolve([false, false]);
+      deviceInternet.observedReady = false; deviceInternet.childrenReady = false; redrawInternet(binding);
+      return Promise.all(['observed', 'children'].map(field => scaffoldRegistry.run(binding, 'devices-internet-' + field, async ctx => {
+        const body = await ctx.fetchJson('/api/firewall/' + field);
+        if (!ctx.current() || !deviceInternetCurrent(binding)) return false;
+        deviceInternet[field] = firewallAcceptArray(body, field); deviceInternet[field + 'Ready'] = true;
+        redrawInternet(binding); return true;
+      }, { slots: [], supersede: options.supersede === true, onFailure: ({current}) => {
+        if (!current() || !deviceInternetCurrent(binding)) return;
+        deviceInternet[field + 'Ready'] = false; redrawInternet(binding);
+      } })));
+    }
     function deviceNote(row) {
       const mac = canonicalNetworkNoteMac(row.mac);
       return mac ? identityState.notes[mac] ?? '' : '';
@@ -53,9 +86,10 @@ fn shell_devices_client() -> &'static str {
       const binding = scaffoldRegistry.capture('devices');
       if (!binding || !identityAdopt(binding)) return Promise.resolve(false);
       deviceNotesBinding = null;
+      if (deviceInternet.binding !== binding) { clearDeviceInternet(); deviceInternet.binding = binding; }
       window.scaffoldRegistry.onRetire(binding, () => {
         if (identityState.binding !== binding) return;
-        deviceNotesBinding = null; identityState.notes = {};
+        deviceNotesBinding = null; identityState.notes = {}; clearDeviceInternet();
         closeDevicesWindow(binding.root);
       });
       const notes = scaffoldRegistry.run(binding, 'devices-notes', async ctx => {
@@ -72,16 +106,21 @@ fn shell_devices_client() -> &'static str {
         const open = binding.root.querySelector('[data-devices-window][open]');
         if (open?.dataset.mac) refreshDevicesWindow(open.dataset.mac);
       } });
-      return Promise.all([startIdentityReads(binding, options), notes]);
+      return Promise.all([startIdentityReads(binding, options), notes, readDeviceInternet(binding, options)]);
     }
     function clearDeviceConfirm(dialog) {
       dialog?.querySelectorAll('input[name="ip"], input[name="note"]').forEach(input => { input.value = ''; });
       if (dialog) { delete dialog.dataset.mac; delete dialog.dataset.saved; delete dialog.dataset.mode; }
     }
     document.addEventListener('close', event => {
-      if (event.target.matches?.('[data-devices-confirm]') && !event.target.open) clearDeviceConfirm(event.target);
+      if (event.target.matches?.('[data-devices-confirm]') && !event.target.open) {
+        clearDeviceConfirm(event.target);
+        if (deviceInternet.binding?.root.contains(event.target)) { deviceInternet.confirm = null; redrawInternet(deviceInternet.binding); }
+      }
+      if (event.target.matches?.('[data-devices-sites]') && !event.target.open && deviceInternet.binding?.root.contains(event.target)) closeDeviceSites(deviceInternet.binding);
     }, true);
     function closeDevicesWindow(pane = document.querySelector('[data-pane-panel="devices"]')) {
+      const sites = pane?.querySelector('[data-devices-sites]'); if (sites) { closeCrownDialog(sites); if (deviceInternet.binding?.root === pane) deviceInternet.sheet = null; }
       const confirm = pane?.querySelector('[data-devices-confirm]'); if (confirm) { closeCrownDialog(confirm); clearDeviceConfirm(confirm); }
       const dialog = pane?.querySelector('[data-devices-window]'); if (dialog) { closeCrownDialog(dialog); dialog.replaceChildren(); delete dialog.dataset.mac; }
     }
@@ -107,10 +146,25 @@ fn shell_devices_client() -> &'static str {
         const note = item.querySelector('[data-device-row-note]'); note.textContent = ''; note.hidden = true;
         const actions = item.querySelector('[data-device-row-actions]');
         buttons.forEach(([text, tone, key]) => { const button = document.createElement('button'); button.type = 'button'; button.className = `ui-button ui-button--${tone} ui-button--small`; button.dataset[key] = row.mac; button.textContent = text; if (key === 'deviceWake') button.disabled = deviceWakeInFlight.has(String(row.mac)); actions.appendChild(button); });
+        const body = item.querySelector('[data-device-row-body]'); body.hidden = name !== 'Internet';
+        item.dataset.deviceUtility = name;
         section.appendChild(item);
+        return item;
       };
       const fields = numberFields(row);
       if (fields.actions.length) add('Number', deviceMasked(fields.address, 'ip') + fields.suffix, fields.sub, 'Think of it like a deli counter. A pinned device always gets the same ticket number. Unpinning gives the number back.', fields.actions);
+      const internet = deviceInternetReady(identityState.binding) ? deviceInternetRow(row.mac) : null;
+      if (internet) {
+        const mac = firewallMac(row.mac), way = firewallWay(internet), count = internet.hostnames?.length || 0;
+        const state = (way === 'blocked' ? 'Blocked · no internet' : way === 'only' ? `Only these sites · ${count} ${count === 1 ? 'site' : 'sites'}` : 'Open') + (internet.enforcement === 'pending-renewal' ? ' · takes effect when it reconnects' : '');
+        const item = add('Internet', state, 'A blocked device still reaches your home network: casting, files and local names.', 'What this device may reach outside your home. Open is everything. Only these sites is a list you write. Blocked is nothing outside.', []);
+        item.dataset.deviceInternet = mac;
+        const ways = identityState.binding.root.querySelector('template[data-device-ways]')?.content.cloneNode(true);
+        if (ways) item.querySelector('[data-device-row-body]').appendChild(ways);
+        item.querySelectorAll('input.ui-segmented__input').forEach(input => { input.name = `devices-internet-way-${mac}`; input.checked = input.value === way; input.disabled = deviceInternet.busy.has(mac); });
+        const error = deviceInternet.errors.get(mac), note = item.querySelector('[data-device-row-note]');
+        if (error) { note.textContent = error; note.hidden = false; }
+      }
       const ip = row.observed_lease?.ip || identityReservation(row)?.ip || '';
       if (ip) add('Wake', 'Asleep or switched off?', 'Sends one wake signal to this device.', 'Some devices can be switched on from across the network. It works only if the device was set up to listen for the signal, and most need a network cable.', [['Wake', 'secondary', 'deviceWake']]);
       if (deviceNotesBinding === identityState.binding) add('Note', deviceNote(row) || 'No note yet', '', 'A line for yourself about this device, such as whose it is or where it sits. Only you see it.', [['Edit note…', 'secondary', 'deviceNote']]);
@@ -126,7 +180,11 @@ fn shell_devices_client() -> &'static str {
       role.dataset.tone = f.tone; role.querySelector('.ui-status-mark__word').textContent = f.pinned ? (row.observed_lease ? 'Pinned · here now' : 'Pinned · not here') : (row.observed_lease ? 'On a lease' : 'Not here');
       const values = { using: row.observed_lease?.ip ? deviceMasked(row.observed_lease.ip, 'ip') : '—', saved: f.pinned && f.address ? deviceMasked(f.address, 'ip') : 'Not pinned', last: identityLastActivityView(row, Date.now()).text, names: f.names.length ? f.names.map(name => deviceMasked(name, 'hostname')).join(', ') : 'None yet' };
       sheet.querySelectorAll('[data-device-fact]').forEach(node => { node.textContent = values[node.dataset.deviceFact] ?? ''; });
-      renderDeviceManage(row, sheet); dialog.dataset.mac = row.mac; dialog.replaceChildren(sheet);
+      const savedNumberNote = dialog.dataset.mac === row.mac ? dialog.querySelector('[data-device-utility="Number"] [data-device-row-note]')?.textContent : '';
+      renderDeviceManage(row, sheet);
+      const numberNote = sheet.querySelector('[data-device-utility="Number"] [data-device-row-note]');
+      if (numberNote && savedNumberNote) { numberNote.textContent = savedNumberNote; numberNote.hidden = false; }
+      dialog.dataset.mac = row.mac; dialog.replaceChildren(sheet);
     }
     function refreshDevicesWindow(mac) {
       const binding = identityState.binding, dialog = binding?.root.querySelector('[data-devices-window]');
@@ -152,6 +210,7 @@ fn shell_devices_client() -> &'static str {
       dialog.querySelector('[data-devices-confirm-save]').hidden = mode === 'remove';
       dialog.querySelector('[data-devices-confirm-save]').disabled = true;
       dialog.querySelector('[data-devices-confirm-unpin]').hidden = mode !== 'remove';
+      dialog.querySelector('[data-devices-confirm-forget]').hidden = true;
       openCrownDialog(dialog, opener);
     }
     async function saveDeviceNumber(mode) {
@@ -211,15 +270,147 @@ fn shell_devices_client() -> &'static str {
       } catch (failure) { if (identityCurrent(binding)) showCoronatioToast(failure?.message || 'Device note could not be saved', 'error'); }
       finally { if (identityState.binding === binding) { identityState.writeBusy = false; identitySetControls(binding); } }
     }
+    function deviceSitesError(binding, text) {
+      const error = binding.root.querySelector('[data-devices-sites-error]');
+      if (error) { error.textContent = text || ''; error.hidden = !text; }
+    }
+    function renderDeviceSites(binding) {
+      if (!deviceInternetCurrent(binding) || !deviceInternet.sheet) return;
+      const dialog = binding.root.querySelector('[data-devices-sites]'), state = deviceInternet.sheet;
+      const list = dialog.querySelector('[data-devices-sites-list]'); list.replaceChildren();
+      state.hosts.forEach(host => {
+        const li = document.createElement('li'), text = document.createElement('span'), remove = document.createElement('button');
+        text.textContent = host; remove.type = 'button'; remove.className = 'ui-button ui-button--secondary ui-button--small';
+        remove.dataset.deviceSiteRemove = host; remove.textContent = 'Remove'; li.append(text, remove); list.appendChild(li);
+      });
+      dialog.querySelector('[data-devices-sites-save]').disabled = !state.ready || deviceInternet.busy.has(state.mac);
+    }
+    function closeDeviceSites(binding) {
+      const dialog = binding?.root.querySelector('[data-devices-sites]'); if (dialog) closeCrownDialog(dialog);
+      if (deviceInternet.binding === binding) deviceInternet.sheet = null;
+      if (dialog) { deviceSitesError(binding, ''); dialog.querySelector('input[name="site"]').value = ''; }
+      redrawInternet(binding);
+    }
+    async function openDeviceSites(binding, mac, opener, force = false) {
+      if (!deviceInternetReady(binding)) return;
+      const row = deviceInternetRow(mac), roster = identityState.roster.find(item => firewallMac(item) === mac); if (!row || !roster) return;
+      const state = { mac, hosts: Array.isArray(row.hostnames) ? row.hostnames.slice() : [], revision: row.revision, ready: !row.registered || (!force && Array.isArray(row.hostnames) && row.revision != null) };
+      deviceInternet.sheet = state;
+      const dialog = binding.root.querySelector('[data-devices-sites]');
+      dialog.querySelector('#devices-sites-title').textContent = `${deviceMasked(deviceFields(roster).name, 'hostname')} can reach only these websites.`;
+      deviceSitesError(binding, ''); renderDeviceSites(binding); if (!dialog.open) openCrownDialog(dialog, opener);
+      if (!state.ready) {
+        try {
+          const response = await fetch(`/api/firewall/children/${encodeURIComponent(mac)}/whitelist`, {cache:'no-store', credentials:'same-origin'});
+          const body = await response.json(); if (!response.ok || firewallRefusal(body)) throw body;
+          const hosts = firewallRows(body, 'hostnames'), revision = body.revision ?? body.payload?.revision ?? body.payload?.result?.revision;
+          if (!hosts || revision == null) throw new Error('Website list is unavailable.');
+          if (!deviceInternetCurrent(binding) || deviceInternet.sheet !== state || !dialog.open) return;
+          state.hosts = hosts.slice(); state.revision = revision; state.ready = true; renderDeviceSites(binding);
+        } catch (failure) { if (deviceInternetCurrent(binding) && deviceInternet.sheet === state && dialog.open) deviceSitesError(binding, firewallMessage(failure)); }
+      }
+    }
+    async function writeDeviceInternet(binding, mac, way, hosts = [], revision) {
+      const row = deviceInternetRow(mac);
+      if (!deviceInternetReady(binding) || !row || deviceInternet.busy.has(mac)) return false;
+      const route = way === 'open' ? `/api/firewall/children/${encodeURIComponent(mac)}` : row.registered ? '/api/firewall/way' : '/api/firewall/children';
+      const data = {mac, way: way === 'only' ? 'allowlist' : way};
+      if (way === 'only') data.hostnames = hosts;
+      if (row.registered && way !== 'open') data.revision = way === 'only' ? revision : row.revision;
+      if (row.registered && way !== 'open' && data.revision == null) { deviceInternet.errors.set(mac, 'This device’s setting could not be loaded. Refresh and try again.'); redrawInternet(binding); return false; }
+      deviceInternet.errors.delete(mac); deviceInternet.busy.add(mac); redrawInternet(binding); renderDeviceSites(binding);
+      const controller = new AbortController(), timer = setTimeout(() => controller.abort(), 30000);
+      let failure = null;
+      try {
+        const response = await fetch(route, {method: way === 'open' ? 'DELETE' : 'POST', cache:'no-store', credentials:'same-origin', signal:controller.signal, headers:way === 'open' ? {} : {'content-type':'application/json'}, ...(way === 'open' ? {} : {body:JSON.stringify(data)})});
+        const body = await response.json().catch(() => null); if (!response.ok || firewallRefusal(body)) throw body || new Error(`Request failed (${response.status})`);
+      } catch (error) { failure = error; } finally { clearTimeout(timer); }
+      if (!deviceInternetCurrent(binding)) return false;
+      const results = await readDeviceInternet(binding, {supersede:true});
+      if (!deviceInternetCurrent(binding)) return false;
+      let success = !failure;
+      if (failure && results.every(Boolean)) {
+        const held = deviceInternetRow(mac), key = host => String(host).trim().toLowerCase().replace(/\.$/, '');
+        success = firewallWay(held) === way && (way !== 'only' || (Array.isArray(held?.hostnames) && held.hostnames.length === hosts.length && hosts.every(host => held.hostnames.some(other => key(other) === key(host)))));
+      }
+      if (failure && !success) {
+        const message = results.every(Boolean) ? firewallMessage(failure) : 'The setting may have changed. Refresh to see its current state.';
+        deviceInternet.errors.set(mac, message);
+        const signal = failure?.firstMissingSignal || failure?.payload?.firstMissingSignal;
+        if (signal === 'firewall-revision-conflict' && deviceInternet.sheet?.mac === mac) { await openDeviceSites(binding, mac, null, true); if (deviceInternetCurrent(binding)) deviceSitesError(binding, firewallMessage(failure)); }
+        else if (deviceInternet.sheet?.mac === mac) deviceSitesError(binding, message);
+      }
+      if (!deviceInternetCurrent(binding)) return false;
+      deviceInternet.busy.delete(mac); redrawInternet(binding); renderDeviceSites(binding); return success;
+    }
     document.addEventListener('input', event => {
       const input = event.target.closest?.('[data-devices-confirm] input'); if (!input) return;
       const dialog = input.closest('[data-devices-confirm]');
       if (dialog.dataset.mode === 'note' && input.name === 'note') dialog.querySelector('[data-devices-confirm-save]').disabled = input.value === dialog.dataset.saved;
       else if (dialog.dataset.mode === 'edit' && input.name === 'ip') dialog.querySelector('[data-devices-confirm-save]').disabled = !input.value.trim() || input.value.trim() === dialog.dataset.saved;
     }, true);
+    document.addEventListener('submit', event => {
+      const form = event.target.closest?.('[data-devices-sites-form]'), binding = identityState.binding;
+      if (!form || !binding?.root.contains(form)) return;
+      event.preventDefault();
+      if (!deviceInternetReady(binding) || !deviceInternet.sheet?.ready || deviceInternet.busy.has(deviceInternet.sheet.mac)) return;
+      const input = form.querySelector('input[name="site"]'), host = input.value.trim().toLowerCase().replace(/\.$/, '');
+      if (host && !deviceInternet.sheet.hosts.includes(host)) deviceInternet.sheet.hosts.push(host);
+      input.value = ''; deviceSitesError(binding, ''); renderDeviceSites(binding);
+    }, true);
+    document.addEventListener('change', async event => {
+      const input = event.target.closest?.('[data-device-internet] input.ui-segmented__input'), binding = identityState.binding;
+      if (!input || !deviceInternetReady(binding) || !binding.root.contains(input) || input.disabled) return;
+      const mac = input.closest('[data-device-internet]').dataset.deviceInternet, row = deviceInternetRow(mac), way = input.value;
+      if (!row || !['open', 'only', 'blocked'].includes(way) || deviceInternet.busy.has(mac)) return;
+      if (way === 'only') { redrawInternet(binding); openDeviceSites(binding, mac, input); return; }
+      if (way === firewallWay(row)) return;
+      if (firewallWay(row) === 'only' && !Array.isArray(row.hostnames)) {
+        deviceInternet.busy.add(mac); redrawInternet(binding);
+        try {
+          const response = await fetch(`/api/firewall/children/${encodeURIComponent(mac)}/whitelist`, {cache:'no-store', credentials:'same-origin'});
+          const body = await response.json(), hosts = firewallRows(body, 'hostnames');
+          if (!response.ok || firewallRefusal(body) || !Array.isArray(hosts)) throw body;
+          if (!deviceInternetReady(binding)) { if (deviceInternetCurrent(binding)) deviceInternet.busy.delete(mac); return; }
+          row.hostnames = hosts;
+        } catch (failure) {
+          if (deviceInternetCurrent(binding)) { deviceInternet.errors.set(mac, firewallMessage(failure)); deviceInternet.busy.delete(mac); redrawInternet(binding); }
+          return;
+        }
+        if (!deviceInternetReady(binding)) return;
+        deviceInternet.busy.delete(mac);
+      }
+      if (firewallWay(row) === 'only' && row.hostnames.length) {
+        deviceInternet.confirm = {mac, way};
+        const dialog = binding.root.querySelector('[data-devices-confirm]'); dialog.dataset.mac = mac; dialog.dataset.mode = 'forget';
+        dialog.querySelector('#devices-confirm-title').textContent = `Forget ${row.hostnames.length} ${row.hostnames.length === 1 ? 'site' : 'sites'}?`;
+        dialog.querySelector('[data-devices-confirm-words]').textContent = '';
+        dialog.querySelectorAll('input').forEach(item => { item.closest('label').hidden = true; });
+        dialog.querySelector('[data-devices-confirm-save]').hidden = true; dialog.querySelector('[data-devices-confirm-unpin]').hidden = true;
+        dialog.querySelector('[data-devices-confirm-forget]').hidden = false;
+        redrawInternet(binding); openCrownDialog(dialog, input); return;
+      }
+      writeDeviceInternet(binding, mac, way);
+    }, true);
     document.addEventListener('click', event => {
       const target = event.target instanceof Element ? event.target : null; if (!target) return;
       const binding = identityState.binding;
+      if (deviceInternetReady(binding) && binding.root.contains(target)) {
+        const only = target.closest('[data-device-internet] input.ui-segmented__input[value="only"]');
+        if (only && !only.disabled) { event.preventDefault(); const mac = only.closest('[data-device-internet]').dataset.deviceInternet; redrawInternet(binding); openDeviceSites(binding, mac, only); return; }
+        if (target.closest('[data-devices-sites-cancel]')) { closeDeviceSites(binding); return; }
+        const remove = target.closest('[data-device-site-remove]');
+        if (remove && deviceInternet.sheet?.ready && !deviceInternet.busy.has(deviceInternet.sheet.mac)) { deviceInternet.sheet.hosts = deviceInternet.sheet.hosts.filter(host => host !== remove.dataset.deviceSiteRemove); renderDeviceSites(binding); return; }
+        if (target.closest('[data-devices-sites-save]')) {
+          const state = deviceInternet.sheet; if (!state?.ready || deviceInternet.busy.has(state.mac)) return;
+          if (!state.hosts.length) { deviceSitesError(binding, 'Add at least one website.'); return; }
+          writeDeviceInternet(binding, state.mac, 'only', state.hosts.slice(), state.revision).then(ok => { if (ok && deviceInternetCurrent(binding) && deviceInternet.sheet === state) closeDeviceSites(binding); }); return;
+        }
+        if (target.closest('[data-devices-confirm-forget]')) {
+          const pending = deviceInternet.confirm, dialog = binding.root.querySelector('[data-devices-confirm]');
+          if (dialog?.open && dialog.dataset.mode === 'forget' && pending) { deviceInternet.confirm = null; closeCrownDialog(dialog); writeDeviceInternet(binding, pending.mac, pending.way); } return;
+        }
+      }
       const wake = target.closest('[data-device-wake]'), note = target.closest('[data-device-note]');
       if (wake && binding?.root.contains(wake)) { wakeDevice(wake, binding); return; }
       if (note && binding?.root.contains(note)) { openDeviceConfirm(note.dataset.deviceNote, 'note', note); return; }
@@ -236,10 +427,10 @@ fn shell_devices_client() -> &'static str {
       const close = target.closest('[data-devices-close]'); if (close) closeDevicesWindow(close.closest('[data-pane-panel="devices"]'));
     }, true);
     window.addEventListener('coronatio:native-pane-reset', event => {
-      if (event.detail?.id === 'devices') { deviceNotesBinding = null; identityState.notes = {}; closeDevicesWindow(event.detail.pane); }
+      if (event.detail?.id === 'devices') { deviceNotesBinding = null; identityState.notes = {}; closeDevicesWindow(event.detail.pane); clearDeviceInternet(); }
     });
     window.addEventListener('coronatio:privileged-state-retired', () => {
-      deviceNotesBinding = null; identityState.notes = {};
+      deviceNotesBinding = null; identityState.notes = {}; clearDeviceInternet();
       window.scaffoldRegistry?.retire('devices', 'Admin role retired');
       document.querySelectorAll('[data-pane-panel="devices"]').forEach(pane => { closeDevicesWindow(pane); pane.querySelector('[data-devices-tiles]')?.replaceChildren(); pane.querySelector('[data-devices-window]')?.replaceChildren(); });
     });
