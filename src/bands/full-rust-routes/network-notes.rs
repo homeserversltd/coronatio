@@ -89,8 +89,11 @@ async fn network_notes_write_route(headers: axum::http::HeaderMap, body: Bytes) 
         && readback.status != StatusCode::ACCEPTED.as_u16()
         && readback.body.get("completed").and_then(serde_json::Value::as_bool) == Some(true)
         && readback.body.get("notes").and_then(serde_json::Value::as_object)
-            .and_then(|notes| notes.get(requested["mac"].as_str().unwrap_or_default()))
-            == Some(&requested["note"]);
+            .is_some_and(|notes| {
+                let note = notes.get(requested["mac"].as_str().unwrap_or_default());
+                note == Some(&requested["note"])
+                    || (requested["note"] == "" && note.is_none())
+            });
     network_note_write_response(readback, completed)
 }
 
