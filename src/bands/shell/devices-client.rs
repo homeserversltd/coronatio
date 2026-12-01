@@ -163,17 +163,19 @@ fn shell_devices_client() -> &'static str {
       const share = (used, total) => healthNumber(used) === null || healthNumber(total) === null || total <= 0 ? null : Math.round(used * 100 / total);
       const memory = share(reading.memoryUsedBytes, reading.memoryTotalBytes), root = share(reading.rootUsedBytes, reading.rootTotalBytes);
       const rx = healthNumber(reading.rxBytesPerSecond), tx = healthNumber(reading.txBytesPerSecond), rate = (rx ?? 0) + (tx ?? 0);
+      // Step up a unit while the one-decimal number would pass five characters.
+      const speed = (() => { let value = rate / 1024, step = 0; while (step < 2 && value.toFixed(1).length > 5) { value /= 1024; step++; } return [value.toFixed(1), ['KiB/s', 'MiB/s', 'GiB/s'][step]]; })();
       const values = {
         load: [healthNumber(reading.loadOne) === null ? '—' : reading.loadOne.toFixed(1), healthNumber(reading.cpuPercent), null],
         memory: [memory === null ? '—' : String(memory), memory, memory], root: [root === null ? '—' : String(root), root, root],
-        network: [rx === null && tx === null ? 'not reported' : (rate < 1024000 ? rate / 1024 : rate / 1048576).toFixed(1), null, null],
+        network: [rx === null && tx === null ? 'not reported' : speed[0], null, null],
         cpu: [healthNumber(reading.cpuCelsius) === null ? '—' : reading.cpuCelsius.toFixed(1), null, null],
       };
       item.querySelectorAll('[data-device-health-tile]').forEach(tile => {
         const [value, percent, bar] = values[tile.dataset.deviceHealthTile];
         tile.querySelector('[data-device-health-reading]').textContent = value;
         const unit = tile.querySelector('[data-device-health-unit]');
-        if (unit) unit.textContent = rx === null && tx === null ? '' : rate < 1024000 ? 'KiB/s' : 'MiB/s';
+        if (unit) unit.textContent = rx === null && tx === null ? '' : speed[1];
         if (percent === null) tile.removeAttribute('data-band'); else tile.dataset.band = percent >= 90 ? 'hot' : percent >= 70 ? 'busy' : 'calm';
         const meter = tile.querySelector('[data-device-health-meter]');
         if (meter) { if (bar === null) meter.removeAttribute('value'); else meter.value = bar; }
