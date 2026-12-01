@@ -1180,8 +1180,13 @@ fn shell_document_4() -> &'static str {
     async function removeCartridge(id, lane) { if (!id || !['web', 'made'].includes(lane)) return;
       try { const response = await fetch(lane === 'made' ? '/api/v1/xenia-tabs/remove' : '/api/v1/cartridges/remove', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id }) }); const payload = await response.json().catch(() => ({})); if (!response.ok || payload.ok === false) throw new Error(payload.firstMissingSignal || 'Could not remove tab'); showCoronatioToast(`Removed ${id}`, 'success'); await loadCartridgeManagement(); await refreshCartridgeTabs(); }
       catch (error) { showCoronatioToast(error.message || 'Could not remove tab', 'error'); } }
-    function openAddTabModal() { const modal = document.querySelector('[data-add-tab-modal]'); if (!modal) return; modal.hidden = false; modal.setAttribute('aria-hidden', 'false'); selectAddTabRoad('make'); void loadCartridgeManagement(); requestAnimationFrame(() => modal.querySelector('[data-add-tab-road="make"]')?.focus()); }
-    function closeAddTabModal() { const modal = document.querySelector('[data-add-tab-modal]'); if (!modal) return; modal.hidden = true; modal.setAttribute('aria-hidden', 'true'); }
+    function openAddTabModal() { const modal = document.querySelector('[data-add-tab-modal]'); if (!modal) return; modal.hidden = false; modal.setAttribute('aria-hidden', 'false'); selectAddTabRoad('make'); void loadCartridgeManagement(); requestAnimationFrame(() => modal.querySelector('[data-add-tab-road="make"]')?.focus());
+      const slot = modal.querySelector('[data-tab-guide]');
+      if (slot) { slot.innerHTML = ''; const opening = {}; slot.tabGuideOpening = opening;
+        fetch('/api/explain/your-own-tab-link', { cache: 'no-store' }).then(response => { if (!response.ok) throw new Error('unavailable'); return response.text(); }).then(markup => { if (!modal.hidden && slot.tabGuideOpening === opening && markup) slot.innerHTML = markup; }).catch(() => {});
+      }
+    }
+    function closeAddTabModal() { const modal = document.querySelector('[data-add-tab-modal]'); if (!modal) return; modal.hidden = true; modal.setAttribute('aria-hidden', 'true'); const slot = modal.querySelector('[data-tab-guide]'); if (slot) { slot.tabGuideOpening = null; slot.innerHTML = ''; } }
     function portalServiceFailureMessage(result, fallback = 'Service action failed') {
       const signal = result?.firstMissingSignal || result?.first_missing_signal;
       const expiredAttendanceSignals = new Set(['caduceus-attendance-refused', 'caduceus-attendance-pin-refused', 'exousia-pin-required', 'exousia-pin-wrong', 'caduceus-attendance-not-current', 'caduceus-attendance-invalid', 'caduceus-attendance-required', 'caduceus-stale-incarnation', 'caduceus-attendance-stale-incarnation']);

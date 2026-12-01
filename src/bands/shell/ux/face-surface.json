@@ -300,6 +300,6 @@
     "schema_ids": []
   },
   "manual": {
-    "pages": ["admin/portals.md"]
+    "pages": ["admin/portals.md", "services/your-own-tab.md"]
   }
 }

@@ -6,6 +6,7 @@ fn full_rust_route_table() -> Router<AppState> {
         .route("/api/stats/elements", get(stats_elements_fragment_route))
         .route("/api/portals/elements", get(portals_elements_fragment_route))
         .route("/api/explain/portal-kind", get(portal_kind_explain_route))
+        .route("/api/explain/your-own-tab-link", get(your_own_tab_link_route))
         .route("/api/vault/status", get(homeserver_rust_read_route))
         .route("/api/v1/storage/disk/census", get(storage_disk_census_route))
         .route("/api/v1/storage/vault/unlock", post(storage_vault_unlock_route))

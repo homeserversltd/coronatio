@@ -66,15 +66,30 @@ async fn stats_elements_fragment_route(headers: axum::http::HeaderMap) -> impl I
     element_fragment_response(session_projection_from_headers(&headers).await, "stats")
 }
 
-async fn portal_kind_explain_route() -> Html<String> {
+fn manual_page_url(page: &str) -> Option<String> {
+    let answer = caduceus_http_json("POST", "/api/v1/appliance/appliance-docs/list-every-manual-page-with-its-reading-address", serde_json::json!({}), None);
+    if !answer.ok || answer.body.get("ok").and_then(serde_json::Value::as_bool) != Some(true) { return None; }
+    answer.body.get("pages")?.as_array()?.iter()
+        .filter(|row| row.get("page").and_then(serde_json::Value::as_str) == Some(page))
+        .filter_map(|row| row.get("url").and_then(serde_json::Value::as_str))
+        .find(|url| !url.is_empty()).map(str::to_owned)
+}
+
+async fn portal_kind_explain_route() -> Response {
     let body = tokio::task::spawn_blocking(|| {
-        let answer = caduceus_http_json("POST", "/api/v1/appliance/appliance-docs/list-every-manual-page-with-its-reading-address", serde_json::json!({}), None);
-        let url = if answer.ok && answer.body.get("ok").and_then(serde_json::Value::as_bool) == Some(true) {
-            answer.body.get("pages").and_then(serde_json::Value::as_array).and_then(|pages| pages.iter().filter(|row| row.get("page").and_then(serde_json::Value::as_str) == Some("admin/portals.md")).filter_map(|row| row.get("url").and_then(serde_json::Value::as_str)).find(|url| !url.is_empty()))
-        } else { None };
-        portal_kind_dot(url, true)
+        let url = manual_page_url("admin/portals.md");
+        portal_kind_dot(url.as_deref(), true)
     }).await.unwrap_or_else(|_| portal_kind_dot(None, true));
-    Html(body)
+    no_store(Html(body).into_response())
+}
+
+async fn your_own_tab_link_route() -> Response {
+    let body = tokio::task::spawn_blocking(|| {
+        manual_page_url("services/your-own-tab.md")
+            .map(|url| format!(r#"<a href="{}" target="_blank" rel="noopener noreferrer">Read the guide</a>"#, html_escape(&url)))
+            .unwrap_or_default()
+    }).await.unwrap_or_default();
+    no_store(Html(body).into_response())
 }
 
 async fn portals_elements_fragment_route(headers: axum::http::HeaderMap) -> impl IntoResponse {

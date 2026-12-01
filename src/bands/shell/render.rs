@@ -451,6 +451,11 @@ fn build_crown_shell_source(session: Session) -> String {
         .replace("__PORTAL_KIND_DOT__", &portal_kind_dot(None, false))
         .replace("__PORTAL_KIND_CHOICE__", &portal_kind_choice())
         .replace("__PORTAL_MORE_OPTIONS__", &portal_more_options())
+        .replace("__TAB_REQUEST_DOT__", &maud::Render::render(&xenia_kit::explain_dot!("Request for your assistant", "Give your assistant these words.", Does, "It makes the tab and tells you when it is ready.")).0)
+        .replace("__TAB_REPO_DOT__", &maud::Render::render(&xenia_kit::explain_dot!("Repository address", "The web address of the tab's repository on your HomeServer.", Does, "Your assistant shows it to you when it makes the tab.")).0)
+        .replace("__TAB_NAME_DOT__", &maud::Render::render(&xenia_kit::explain_dot!("Name", "What the tab is called in the tab bar.", Limit, "It can be up to 80 characters.")).0)
+        .replace("__TAB_ADDRESS_DOT__", &maud::Render::render(&xenia_kit::explain_dot!("Address", "The full web address you open it with, like http://home.arpa:8096/web/.", Limit, "It has to start with http:// or https://, and include the port if it has one.")).0)
+        .replace("__TAB_ADMIN_DOT__", &maud::Render::render(&xenia_kit::explain_dot!("Only admins see it", "Admins are the people who have entered Admin Mode with the PIN.", Does, "Everyone else sees every tab that is not marked admin-only.")).0)
         .replace("__CARTRIDGE_PANES__", &render_cartridge_pane_hosts())
 }
 
