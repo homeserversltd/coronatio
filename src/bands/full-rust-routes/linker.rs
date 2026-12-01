@@ -177,7 +177,7 @@ fn linker_fragment(s: &LinkerState, _readback: Option<&CaduceusHttpReadback>) ->
         seats.push(linker_seat("data-hx-vals", serde_json::json!({"path":path}).to_string()));
         PocketItem { path: path.clone(), seats }
     }).collect();
-    let pathline = PathLine { label: "Where you are".into(), trail: crumbs, pocket, drop_key: "d".into(), seats: PathLineSeats { nav: vec![linker_seat("data-linker-tree", "")], empty: linker_act("empty", "data-hx-post", "/admit/linker/empty".into()), ..Default::default() } }.render().into_string();
+    let pathline = PathLine { label: "Where you are".into(), trail: crumbs, pocket, seats: PathLineSeats { nav: vec![linker_seat("data-linker-tree", "")], empty: linker_act("empty", "data-hx-post", "/admit/linker/empty".into()), ..Default::default() } }.render().into_string();
     let rows = s.entries.iter().map(|e| {
         let mut input = linker_hx("data-hx-post", "/admit/linker/select".into());
         input.push(linker_seat("data-hx-vals", serde_json::json!({"path":e.path}).to_string()));
