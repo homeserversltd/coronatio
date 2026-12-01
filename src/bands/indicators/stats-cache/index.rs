@@ -422,60 +422,9 @@ pub(crate) fn completed_indicator_portals_peek() -> Option<Result<PortalConfigRe
     slot.as_ref().map(|(_, result)| result.clone())
 }
 
-static HOUSEHOLD_CONFIG_CACHE: OnceLock<Mutex<Option<(Instant, Result<serde_json::Value, String>)>>> = OnceLock::new();
-
-fn household_config_cached() -> Result<serde_json::Value, String> {
-    let cache = HOUSEHOLD_CONFIG_CACHE.get_or_init(|| Mutex::new(None));
-    if let Some((loaded_at, result)) = cache.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).as_ref() {
-        if loaded_at.elapsed() < HOUSEHOLD_METADATA_TTL {
-            return result.clone();
-        }
-    }
-    let started = Instant::now();
-    let result = load_homeserver_json_sync().map(|(_, value)| value);
-    let completed = Instant::now();
-    let mut slot = cache.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    if slot.as_ref().is_none_or(|(loaded_at, _)| *loaded_at <= started) {
-        *slot = Some((completed, result.clone()));
-    }
-    result
-}
-
-pub(crate) fn completed_household_config_peek() -> Option<Result<serde_json::Value, String>> {
-    let cache = HOUSEHOLD_CONFIG_CACHE.get_or_init(|| Mutex::new(None));
-    let slot = cache.try_lock().ok()?;
-    slot.as_ref().map(|(_, result)| result.clone())
-}
-
-pub(crate) fn caduceus_power_calibration() -> (f64, Option<String>) {
-    match household_config_cached() {
-        Ok(config) => power_calibration_from_config(&config),
-        Err(_) => (1.0_f64, Some("power-calibration-config-unavailable".to_owned())),
-    }
-}
-
-pub(crate) fn completed_power_calibration_peek() -> (f64, Option<String>) {
-    match completed_household_config_peek() {
-        Some(Ok(config)) => power_calibration_from_config(&config),
-        Some(Err(_)) => (1.0_f64, Some("power-calibration-config-unavailable".to_owned())),
-        None => (1.0_f64, Some("power-calibration-config-not-observed".to_owned())),
-    }
-}
-
-fn power_calibration_from_config(config: &serde_json::Value) -> (f64, Option<String>) {
-    let Some(value) = config.pointer("/global/power/calibration") else {
-        return (1.0_f64, None);
-    };
-    match value.as_f64().filter(|factor| factor.is_finite() && (0.1..=10.0).contains(factor)) {
-        Some(factor) => (factor, None),
-        None => (1.0_f64, Some("power-calibration-config-invalid".to_owned())),
-    }
-}
-
-pub(crate) fn invalidate_indicator_household_config() {
-    let cache = HOUSEHOLD_CONFIG_CACHE.get_or_init(|| Mutex::new(None));
-    *cache.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
-}
+// Existing callers may invalidate household configuration, but the indicator no
+// longer keeps a power-calibration copy of it.
+pub(crate) fn invalidate_indicator_household_config() {}
 
 pub(crate) fn invalidate_indicator_portal_metadata() {
     let cache = PORTAL_METADATA_CACHE.get_or_init(|| Mutex::new(None));

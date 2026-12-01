@@ -1117,11 +1117,11 @@ fn stale_block_signal(
 fn unavailable_topic_sample(topic_id: &str, signal: String) -> IndicatorTopicSample {
     let snapshot = match topic_id {
         "power.status" => {
-            let (calibration, _) = caduceus_power_calibration();
             serde_json::json!({
                 "ok":false,"success":false,"status":"unavailable",
                 "current":null,"historical":[],"averages":{"5s":null,"30s":null,"60s":null},
-                "calibration":calibration,"calibrationMinimum":0.1,"calibrationMaximum":10.0,
+                "calibration":null,"calibrationMinimum":null,"calibrationMaximum":null,
+                "calibratedWatts":null,"calibratedAverages":null_power_averages(),
                 "unit":"W","timestamp":null,"watts":null,"sources":[],"ts":null,
                 "firstMissingSignal":signal
             })
@@ -1167,37 +1167,22 @@ fn stats_timestamp_seconds(value: &serde_json::Value) -> Option<i64> {
     value.as_i64().or_else(|| value.as_u64().and_then(|seconds| i64::try_from(seconds).ok()))
 }
 
-fn average_power_window(
-    samples: &std::collections::BTreeMap<i64, f64>,
-    current_ts: i64,
-    window_seconds: i64,
-) -> serde_json::Value {
-    let start = current_ts.saturating_sub(window_seconds);
-    let recent = samples.range(start..=current_ts).map(|(_, watts)| *watts).collect::<Vec<_>>();
-    if recent.is_empty() {
-        serde_json::Value::Null
-    } else {
-        serde_json::json!(recent.iter().sum::<f64>() / recent.len() as f64)
-    }
-}
-
 fn power_history_projection(
     current: Option<f64>,
     current_ts: Option<i64>,
     history: Option<CaduceusStatsReadback>,
-) -> (Vec<f64>, serde_json::Value, Option<String>) {
+) -> (Vec<f64>, Option<String>) {
     let (Some(current), Some(current_ts)) = (current, current_ts) else {
-        return (Vec::new(), null_power_averages(), Some("caduceus-stats-power-timestamp-unavailable".to_owned()));
+        return (Vec::new(), Some("caduceus-stats-power-timestamp-unavailable".to_owned()));
     };
     let Some(history) = history else {
-        return (vec![current], null_power_averages(), Some("caduceus-stats-history-not-observed".to_owned()));
+        return (vec![current], Some("caduceus-stats-history-not-observed".to_owned()));
     };
     let mut samples = std::collections::BTreeMap::new();
     if !history.ok {
         samples.insert(current_ts, current);
         return (
             samples.values().copied().collect(),
-            null_power_averages(),
             Some(if history.first_missing_signal.is_empty() { "caduceus-stats-history-unavailable".to_owned() } else { history.first_missing_signal }),
         );
     }
@@ -1205,7 +1190,6 @@ fn power_history_projection(
         samples.insert(current_ts, current);
         return (
             samples.values().copied().collect(),
-            null_power_averages(),
             Some("caduceus-stats-history-raw-unavailable".to_owned()),
         );
     };
@@ -1224,51 +1208,48 @@ fn power_history_projection(
     }
     samples.insert(current_ts, current);
     let historical = samples.values().copied().collect::<Vec<_>>();
-    let averages = serde_json::json!({
-        "5s":average_power_window(&samples, current_ts, 5),
-        "30s":average_power_window(&samples, current_ts, 30),
-        "60s":average_power_window(&samples, current_ts, 60)
-    });
-    (historical, averages, history_signal)
+    (historical, history_signal)
 }
 
 fn project_power_guest(block: &serde_json::Map<String, serde_json::Value>) -> IndicatorTopicSample {
-    project_power_guest_with_inputs(block, Some(caduceus_stats_history()), caduceus_power_calibration())
+    project_power_guest_with_inputs(block, Some(caduceus_stats_history()))
 }
 
 fn project_power_guest_completed(block: &serde_json::Map<String, serde_json::Value>) -> IndicatorTopicSample {
-    project_power_guest_with_inputs(block, completed_stats_history_peek(), completed_power_calibration_peek())
+    project_power_guest_with_inputs(block, completed_stats_history_peek())
 }
 
 fn project_power_guest_with_inputs(
     block: &serde_json::Map<String, serde_json::Value>,
     history_readback: Option<CaduceusStatsReadback>,
-    calibration_data: (f64, Option<String>),
 ) -> IndicatorTopicSample {
     let current = block.get("watts").and_then(finite_nonnegative);
     let signal = stats_signal_from_object(block, "caduceus-stats-power-watts-unavailable");
     let timestamp = block.get("ts").cloned().unwrap_or(serde_json::Value::Null);
     let current_ts = block.get("ts").and_then(stats_timestamp_seconds);
     let sources = block.get("sources").cloned().unwrap_or_else(|| serde_json::json!([]));
-    let (historical, averages, history_signal) = if current.is_some() {
+    let (historical, history_signal) = if current.is_some() {
         power_history_projection(current, current_ts, history_readback)
     } else {
-        (Vec::new(), null_power_averages(), None)
+        (Vec::new(), None)
     };
     let mut first_missing = block.get("firstMissingSignal").cloned().unwrap_or(serde_json::Value::Null);
     if first_missing.as_str().is_none_or(|value| value.is_empty() || value == "none") {
         if let Some(signal) = history_signal.as_ref() { first_missing = serde_json::Value::String(signal.clone()); }
     }
-    let (calibration, calibration_signal) = calibration_data;
-    if first_missing.as_str().is_none_or(|value| value.is_empty() || value == "none") {
-        if let Some(signal) = calibration_signal { first_missing = serde_json::Value::String(signal); }
-    }
+    let averages = block.get("averages").filter(|value| value.is_object()).cloned().unwrap_or_else(null_power_averages);
+    let calibrated_averages = block.get("calibratedAverages").filter(|value| value.is_object()).cloned().unwrap_or_else(null_power_averages);
+    let calibration = block.get("calibration");
     IndicatorTopicSample {
         snapshot: serde_json::json!({
             "ok":current.is_some(),"success":current.is_some(),
             "status":current.map(|watts| format!("{watts:.2}")).unwrap_or_else(|| "unavailable".to_owned()),
             "current":current,"historical":historical,"averages":averages,
-            "calibration":calibration,"calibrationMinimum":0.1,"calibrationMaximum":10.0,
+            "calibration":calibration.and_then(|value| value.get("factor")).cloned().unwrap_or(serde_json::Value::Null),
+            "calibrationMinimum":calibration.and_then(|value| value.get("minimum")).cloned().unwrap_or(serde_json::Value::Null),
+            "calibrationMaximum":calibration.and_then(|value| value.get("maximum")).cloned().unwrap_or(serde_json::Value::Null),
+            "calibratedWatts":block.get("calibratedWatts").cloned().unwrap_or(serde_json::Value::Null),
+            "calibratedAverages":calibrated_averages,
             "unit":"W","timestamp":timestamp,"watts":current,"sources":sources,"ts":timestamp,
             "firstMissingSignal":first_missing,
             "historyFirstMissingSignal":history_signal.map(serde_json::Value::String).unwrap_or(serde_json::Value::Null)
