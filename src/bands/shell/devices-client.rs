@@ -1,8 +1,10 @@
 fn shell_devices_client() -> &'static str {
     r####"    // The roster owns known devices; both firewall lists must answer before adding heard devices.
+    // A device is heard only against a roster that has answered for this binding.
+    let deviceRosterBinding = null;
     function deviceRows(binding = identityState.binding) {
       const rows = identityState.roster.slice();
-      if (!deviceInternetReady(binding)) return rows;
+      if (deviceRosterBinding !== binding || !deviceInternetReady(binding)) return rows;
       const seen = new Set(rows.map(firewallMac));
       for (const source of [...deviceInternet.observed, ...deviceInternet.children]) {
         const mac = firewallMac(source);
@@ -38,6 +40,7 @@ fn shell_devices_client() -> &'static str {
     }
     function renderDeviceTiles(binding) {
       if (!identityCurrent(binding)) return;
+      if (identityState.ready.roster === true) deviceRosterBinding = binding;
       const host = binding.root.querySelector('[data-devices-tiles]');
       const template = binding.root.querySelector('template[data-device-tile]');
       if (!host || !template) return;
