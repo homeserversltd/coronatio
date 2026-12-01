@@ -53,10 +53,18 @@ fn shell_devices_client() -> &'static str {
         const tile = example.cloneNode(true), face = tile.querySelector('[data-device-open]');
         const name = deviceMasked(f.name, 'hostname'), address = f.address ? deviceMasked(f.address, 'ip') : 'no number';
         tile.dataset.scaffoldKey = `device:${row.mac}`; tile.dataset.tone = f.tone; tile.dataset.pinned = String(f.pinned);
-        face.dataset.deviceOpen = row.mac; face.setAttribute('aria-label', `${name}, ${address}, ${f.state}, ${f.pinned ? 'pinned' : 'not pinned yet'}`);
+        const reading = deviceHealth.failed ? null : deviceHealth.bodies[firewallMac(row.mac).toLowerCase()]?.reading;
+        const gauge = tile.querySelector('[data-device-gauge]'), root = reading ? deviceRootGauge(reading) : null;
+        gauge.hidden = !reading;
+        gauge.querySelector('[data-device-gauge-label]').textContent = '/';
+        if (root) {
+          gauge.dataset.level = String(root.level);
+          if (root.band === null) gauge.removeAttribute('data-band'); else gauge.dataset.band = root.band;
+        }
+        face.dataset.deviceOpen = row.mac; face.setAttribute('aria-label', `${name}, ${address}, ${f.state}, ${f.pinned ? 'pinned' : 'not pinned yet'}${root?.percent != null ? `, root drive ${root.percent}% full` : ''}`);
         tile.querySelector('[data-device-name]').textContent = name;
         tile.querySelector('[data-device-number]').textContent = f.address ? deviceMasked(f.number, 'ip') : '—';
-        tile.querySelector('[data-device-line]').textContent = f.names.length ? deviceMasked(f.names[0], 'hostname') : 'no name yet';
+        tile.querySelector('[data-device-line]').textContent = f.names.length ? deviceMasked(f.names[0], 'hostname') : '';
         tile.querySelector('[data-device-pin]').toggleAttribute('hidden', !f.pinned);
         const claim = tile.querySelector('[data-dhcp-pin]'); claim.dataset.dhcpPin = row.mac;
         claim.setAttribute('aria-label', `Claim ${name}`); claim.parentElement.hidden = !f.claimable;
@@ -104,8 +112,7 @@ fn shell_devices_client() -> &'static str {
     }
     function redrawDeviceHealth(binding) {
       if (!deviceInternetCurrent(binding)) return;
-      const open = binding.root.querySelector('[data-devices-window][open]');
-      if (open?.dataset.mac) refreshDevicesWindow(open.dataset.mac);
+      renderDeviceTiles(binding);
     }
     function readDeviceHealth(binding) {
       if (!deviceInternetCurrent(binding)) return Promise.resolve(false);
@@ -123,6 +130,15 @@ fn shell_devices_client() -> &'static str {
       } });
     }
     function healthNumber(value) { return typeof value === 'number' && Number.isFinite(value) ? value : null; }
+    function healthShare(used, total) {
+      return healthNumber(used) === null || healthNumber(total) === null || total <= 0 ? null : Math.round(used * 100 / total);
+    }
+    function deviceRootGauge(reading) {
+      const percent = healthShare(reading.rootUsedBytes, reading.rootTotalBytes);
+      const level = percent === null || percent === 0 ? 0 : Math.min(8, Math.max(1, Math.ceil(percent * 8 / 100)));
+      const band = percent === null ? null : percent >= 90 ? 'hot' : percent >= 70 ? 'busy' : 'calm';
+      return { level, band, percent };
+    }
     function healthTime(seconds) {
       return healthNumber(seconds) === null ? '' : new Date(seconds * 1000).toISOString().slice(11, 16) + ' UTC';
     }
@@ -160,8 +176,7 @@ fn shell_devices_client() -> &'static str {
       return text;
     }
     function fillDeviceHealth(item, reading) {
-      const share = (used, total) => healthNumber(used) === null || healthNumber(total) === null || total <= 0 ? null : Math.round(used * 100 / total);
-      const memory = share(reading.memoryUsedBytes, reading.memoryTotalBytes), root = share(reading.rootUsedBytes, reading.rootTotalBytes);
+      const memory = healthShare(reading.memoryUsedBytes, reading.memoryTotalBytes), root = deviceRootGauge(reading).percent;
       const rx = healthNumber(reading.rxBytesPerSecond), tx = healthNumber(reading.txBytesPerSecond), rate = (rx ?? 0) + (tx ?? 0);
       // Step up a unit while the one-decimal number would pass five characters.
       const speed = (() => { let value = rate / 1024, step = 0; while (step < 2 && value.toFixed(1).length > 5) { value /= 1024; step++; } return [value.toFixed(1), ['KiB/s', 'MiB/s', 'GiB/s'][step]]; })();
@@ -190,6 +205,7 @@ fn shell_devices_client() -> &'static str {
       if (!binding || !identityAdopt(binding)) return Promise.resolve(false);
       deviceNotesBinding = null;
       if (deviceInternet.binding !== binding) { clearDeviceInternet(); deviceInternet.binding = binding; }
+      if (deviceHealth.askedAt === null && !deviceHealth.busy) readDeviceHealth(binding);
       window.scaffoldRegistry.onRetire(binding, () => {
         if (identityState.binding !== binding) return;
         deviceNotesBinding = null; identityState.notes = {}; clearDeviceInternet();

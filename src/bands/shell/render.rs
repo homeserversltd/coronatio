@@ -278,6 +278,7 @@ fn devices_pane() -> String {
         tile: seat("data-device-tile"), face: seat("data-device-open"), dot: seat("data-device-dot"),
         name: seat("data-device-name"), number: seat("data-device-number"), line: seat("data-device-line"),
         pin: seat("data-device-pin"), claim: seat("data-dhcp-pin"),
+        gauge: seat("data-device-gauge"), gauge_label: seat("data-device-gauge-label"),
     };
     let tiles = DeviceTiles { label: "Devices".into(), tiles: vec![tile] };
     let facts = [("Using now", "using"), ("Saved number", "saved"), ("Last activity", "last"), ("Names", "names")]
