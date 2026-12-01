@@ -33,6 +33,7 @@ fn shell_devices_client() -> &'static str {
     // dhcpMasked returns HTML-escaped text for the older string renderer; decode
     // its fixed escapes before writing through textContent or an attribute.
     function deviceMasked(value, kind) {
+      if (kind === 'ip' && identityState.anonymized && String(value || '').includes(':')) return 'Private address';
       return dhcpMasked(value, kind).replace(/&(?:amp|lt|gt|quot|#39);/g, entity => ({'&amp;':'&','&lt;':'<','&gt;':'>','&quot;':'"','&#39;':"'"}[entity]));
     }
     function renderDeviceTiles(binding) {
