@@ -42,7 +42,7 @@ const SHELL_UX_INDEX_JSON: &str = include_str!("ux/index.json");
 const SHELL_UX_README: &str = include_str!("ux/README.md");
 #[allow(dead_code)]
 const SHELL_UX_CHILDREN: &[&str] = &[
-    "shell/base-and-chrome.css", "shell/explain.css", "library/_badge.css", "library/_breadcrumbs.css", "library/_button.css", "library/_calendar.css", "library/_card.css", "library/_checkbox.css", "library/_choice.css", "library/_segmented.css", "library/_collapsible.css", "library/_editable-field.css", "library/_empty-state.css", "library/_exhibit.css", "library/_file-input.css", "library/_health-board.css", "library/_ip-calendar.css", "library/_icon-button.css", "library/_input.css", "library/_loading-spinner.css", "library/_modal.css", "library/_nested-button.css", "library/_plus-button.css", "library/_progress-bar.css", "library/_row-info-tile.css", "library/_secret-tile.css", "library/_select.css", "library/_setting-row.css", "library/_skeleton.css", "library/_slot.css", "library/_slider.css", "library/_stat-tile.css", "library/_status-tile.css", "library/_device-tile.css", "library/_utility-rows.css", "library/_sub-tabs.css", "library/_switch.css", "library/_table.css", "library/_tabs.css", "library/_text-box.css", "library/_time-picker.css", "library/_toast.css", "library/_toggle.css", "library/_update-card.css", "library/_usage-bar.css", "library/_detail-sheet.css", "library/_notification-tile.css", "library/_visibility-toggle.css", "packs/upload.css", "packs/stats.css", "packs/portals.css", "packs/test-services.css", "packs/test-animations.css", "packs/test-config.css", "packs/admin.css", "packs/dhcp.css", "packs/firewall.css", "packs/unbound.css", "packs/backblaze.css", "packs/headless.css", "packs/add-tab.css", "shell/document-2-css.css",
+    "shell/base-and-chrome.css", "shell/explain.css", "library/_badge.css", "library/_breadcrumbs.css", "library/_button.css", "library/_calendar.css", "library/_card.css", "library/_checkbox.css", "library/_choice.css", "library/_segmented.css", "library/_collapsible.css", "library/_editable-field.css", "library/_empty-state.css", "library/_exhibit.css", "library/_file-input.css", "library/_health-board.css", "library/_ip-calendar.css", "library/_icon-button.css", "library/_input.css", "library/_loading-spinner.css", "library/_modal.css", "library/_nested-button.css", "library/_plus-button.css", "library/_progress-bar.css", "library/_row-info-tile.css", "library/_secret-tile.css", "library/_select.css", "library/_setting-row.css", "library/_skeleton.css", "library/_slot.css", "library/_slider.css", "library/_stat-tile.css", "library/_status-tile.css", "library/_device-tile.css", "library/_utility-rows.css", "library/_sub-tabs.css", "library/_switch.css", "library/_table.css", "library/_tabs.css", "library/_text-box.css", "library/_time-picker.css", "library/_toast.css", "library/_toggle.css", "library/_update-card.css", "library/_usage-bar.css", "library/_detail-sheet.css", "library/_notification-tile.css", "library/_visibility-toggle.css", "packs/upload.css", "packs/stats.css", "packs/portals.css", "packs/test-services.css", "packs/test-animations.css", "packs/test-config.css", "packs/admin.css", "packs/dhcp.css", "packs/unbound.css", "packs/backblaze.css", "packs/headless.css", "packs/add-tab.css", "shell/document-2-css.css",
 ];
 // Resolve each named kit sheet at compile time as well as at runtime: a missing
 // shared path must fail the build rather than the first page request.
@@ -129,7 +129,6 @@ static SHELL_UX_CONTENTS: std::sync::LazyLock<Vec<&'static str>> = std::sync::La
     include_str!("ux/packs/test-config.css"),
     include_str!("ux/packs/admin.css"),
     include_str!("ux/packs/dhcp.css"),
-    include_str!("ux/packs/firewall.css"),
     include_str!("ux/packs/unbound.css"),
     include_str!("ux/packs/backblaze.css"),
     include_str!("ux/packs/headless.css"),
@@ -170,8 +169,8 @@ fn crown_chrome_js() -> String {
     .replace("__DHCP_CLIENT__", shell_dhcp_client())
     .replace("__UNBOUND_CLIENT__", shell_unbound_client())
     .replace(
-        "__FIREWALL_CLIENT__",
-        &format!("{}{}{}", shell_backblaze_client(), shell_firewall_client(), shell_devices_client()),
+        "__DEVICES_CLIENT__",
+        &format!("{}{}", shell_backblaze_client(), shell_devices_client()),
     );
     let body = extract_between(&raw, "<script>", "</script>").unwrap_or_default();
     let mut script = String::from(
@@ -482,8 +481,8 @@ fn build_crown_shell_source(session: Session) -> String {
         .replace("__DHCP_CLIENT__", shell_dhcp_client())
         .replace("__UNBOUND_CLIENT__", shell_unbound_client())
         .replace(
-            "__FIREWALL_CLIENT__",
-            &format!("{}{}{}", shell_backblaze_client(), shell_firewall_client(), shell_devices_client()),
+            "__DEVICES_CLIENT__",
+            &format!("{}{}", shell_backblaze_client(), shell_devices_client()),
         )
         .replace("__UNBOUND_PANE__", &dns_pane())
         .replace("__DEVICES_PANE__", &devices_pane())
@@ -551,7 +550,7 @@ fn mark_patch_owned_pane(fragment: &mut String, id: &str) -> bool {
 }
 
 fn take_admin_panes(shell: &mut String) -> Vec<String> {
-    ["backblaze", "linker", "firewall", "devices", "unbound"]
+    ["backblaze", "linker", "devices", "unbound"]
         .into_iter()
         .filter_map(|id| {
             let (start, end, _) = pane_fragment_range(shell, id)?;
@@ -694,7 +693,7 @@ fn render_upload_tree_placeholder() -> &'static str {
 fn render_crown_shell_for_session(session: Session) -> String {
     let mut shell = build_crown_shell_source(session);
     if session == Session::Guest {
-        for id in ["admin", "backblaze", "linker", "firewall", "devices", "unbound"] {
+        for id in ["admin", "backblaze", "linker", "devices", "unbound"] {
             shell = remove_admin_only_pane_from_guest_shell(shell, id);
         }
         shell = remove_admin_only_markup(shell);

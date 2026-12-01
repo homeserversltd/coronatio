@@ -47,7 +47,6 @@
     "packs/test-config.css",
     "packs/admin.css",
     "packs/dhcp.css",
-    "packs/firewall.css",
     "packs/unbound.css",
     "packs/backblaze.css",
     "packs/headless.css",

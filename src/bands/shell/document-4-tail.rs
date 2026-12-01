@@ -1347,7 +1347,7 @@ fn shell_document_4_tail() -> &'static str {
 __CHOICE_CLIENT__
     __DHCP_CLIENT__
     __UNBOUND_CLIENT__
-    __FIREWALL_CLIENT__
+    __DEVICES_CLIENT__
     hydrateFavoriteManifest(); hydrateThemeTruth(); hydrateThemeTokenLab();
     hydrateUptime();
     setInterval(tickUptime, 1000);

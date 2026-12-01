@@ -1,5 +1,24 @@
 fn shell_devices_client() -> &'static str {
-    r####"    // The roster owns known devices; both firewall lists must answer before adding heard devices.
+    r####"    function firewallRows(payload, key) {
+      for (const item of [payload, payload?.payload?.result, payload?.payload, payload?.result, payload?.data, payload?.receipt]) if (Array.isArray(item?.[key])) return item[key];
+      if (key === 'hostnames') return payload?.device?.whitelist || payload?.payload?.device?.whitelist || payload?.receipt?.device?.whitelist || null;
+      return null;
+    }
+    function firewallMac(row) { return String(typeof row === 'string' ? row : row?.mac || row?.macAddress || row?.['hw-address'] || row?.hwAddress || '').trim().toUpperCase(); }
+    function firewallMessage(payload) {
+      const p = payload?.payload?.firstMissingSignal ? payload.payload : payload;
+      const words = { 'firewall-allowlist-empty': 'Add at least one website.', 'firewall-hostname-global-zone-conflict': 'Home names are always allowed; remove it from the list.', 'firewall-revision-conflict': 'This list changed elsewhere; it was reloaded.', 'firewall-mac-not-observed': 'This device is not on the network right now.' };
+      return words[p?.firstMissingSignal] || p?.message || p?.error || 'Firewall controls are unavailable.';
+    }
+    function firewallRefusal(body) { return !body || body.ok === false || body.success === false || body.payload?.ok === false || body.payload?.success === false; }
+    function firewallAcceptArray(body, key) {
+      if (firewallRefusal(body)) throw new Error(firewallMessage(body));
+      const rows = firewallRows(body, key); if (!rows || rows.some(row => !firewallMac(row))) throw new Error(`Invalid ${key} data`);
+      return rows.map(row => typeof row === 'string' ? { mac: firewallMac(row) } : { mac: firewallMac(row), hostname: typeof row.hostname === 'string' ? row.hostname : '', ip: typeof row.ip === 'string' ? row.ip : '', registered: row.registered === true, hostnames: Array.isArray(row.hostnames) ? row.hostnames : null, enforcement: row.enforcement, way: row.way, revision: row.revision });
+    }
+    function firewallLanIp(row) { const ip = String(row?.ip || '').trim(); const parts = ip.split('.'); return parts.length === 4 && parts.every(part => /^\d{1,3}$/.test(part) && Number(part) <= 255) ? ip : ''; }
+    function firewallWay(row) { return row?.way === 'blocked' ? 'blocked' : row?.way === 'allowlist' || row?.way === 'only' ? 'only' : 'open'; }
+    // The roster owns known devices; both firewall lists must answer before adding heard devices.
     // A device is heard only against a roster that has answered for this binding.
     let deviceRosterBinding = null;
     function deviceRows(binding = identityState.binding) {
