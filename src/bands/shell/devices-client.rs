@@ -327,6 +327,7 @@ fn shell_devices_client() -> &'static str {
         const body = await response.json().catch(() => null); if (!response.ok || firewallRefusal(body)) throw body || new Error(`Request failed (${response.status})`);
       } catch (error) { failure = error; } finally { clearTimeout(timer); }
       if (!deviceInternetCurrent(binding)) return false;
+      startIdentityReads(binding, {supersede:true}).catch(() => {});
       const results = await readDeviceInternet(binding, {supersede:true});
       if (!deviceInternetCurrent(binding)) return false;
       let success = !failure;
