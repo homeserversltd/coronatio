@@ -299,7 +299,7 @@ fn devices_pane() -> String {
         options: [("open", "Open"), ("only", "Only these sites"), ("blocked", "Blocked")].into_iter()
             .map(|(value, word)| SegmentedOption { value: value.into(), word: word.into(), checked: false }).collect(),
         busy: false, seats: seat("data-device-ways") };
-    let health = StatTiles { label: "Health".into(), tiles: [
+    let health = StatTiles { label: "Health".into(), row: true, tiles: [
         ("load", "Load · 1 min", false), ("memory", "Memory", true),
         ("root", "Root /", true), ("network", "Network", false), ("cpu", "CPU °C", false),
     ].into_iter().map(|(key, label, meter)| StatTile {
@@ -308,6 +308,7 @@ fn devices_pane() -> String {
         seats: StatTileSeats {
             tile: vec![DataSeat::new("data-device-health-tile", Some(key.into())).expect("valid health tile seat")],
             reading: seat("data-device-health-reading"),
+            unit: if key == "network" { seat("data-device-health-unit") } else { vec![] },
             meter: if meter { seat("data-device-health-meter") } else { vec![] },
             ..Default::default()
         }, ..Default::default()

@@ -166,12 +166,14 @@ fn shell_devices_client() -> &'static str {
       const values = {
         load: [healthNumber(reading.loadOne) === null ? '—' : reading.loadOne.toFixed(1), healthNumber(reading.cpuPercent), null],
         memory: [memory === null ? '—' : String(memory), memory, memory], root: [root === null ? '—' : String(root), root, root],
-        network: [rx === null && tx === null ? 'not reported' : (rate < 1048576 ? (rate / 1024).toFixed(1) + ' KiB/s' : (rate / 1048576).toFixed(1) + ' MiB/s'), null, null],
+        network: [rx === null && tx === null ? 'not reported' : (rate < 1024000 ? rate / 1024 : rate / 1048576).toFixed(1), null, null],
         cpu: [healthNumber(reading.cpuCelsius) === null ? '—' : reading.cpuCelsius.toFixed(1), null, null],
       };
       item.querySelectorAll('[data-device-health-tile]').forEach(tile => {
         const [value, percent, bar] = values[tile.dataset.deviceHealthTile];
         tile.querySelector('[data-device-health-reading]').textContent = value;
+        const unit = tile.querySelector('[data-device-health-unit]');
+        if (unit) unit.textContent = rx === null && tx === null ? '' : rate < 1024000 ? 'KiB/s' : 'MiB/s';
         if (percent === null) tile.removeAttribute('data-band'); else tile.dataset.band = percent >= 90 ? 'hot' : percent >= 70 ? 'busy' : 'calm';
         const meter = tile.querySelector('[data-device-health-meter]');
         if (meter) { if (bar === null) meter.removeAttribute('value'); else meter.value = bar; }

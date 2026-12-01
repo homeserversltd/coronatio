@@ -1299,7 +1299,7 @@ dependencies = [
 [[package]]
 name = "xenia-kit"
 version = "0.17.3"
-source = "git+https://github.com/homeserversltd/xenia-kit?rev=eea58d7726407c8b063b3275e368b5900087fa31#eea58d7726407c8b063b3275e368b5900087fa31"
+source = "git+https://github.com/homeserversltd/xenia-kit?rev=763ea7b667b32ba2715c46929ad921c12ab0ff61#763ea7b667b32ba2715c46929ad921c12ab0ff61"
 dependencies = [
  "maud",
 ]
