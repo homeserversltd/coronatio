@@ -1237,6 +1237,7 @@ fn known_json_observation_path(path: &str) -> bool {
         | "/api/status/power/usage"
         | "/status/power/usage"
         | "/api/status/power/calibration"
+        | "/api/status/attendance/limit"
         | "/api/uptime"
     )
 }

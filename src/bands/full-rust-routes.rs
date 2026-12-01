@@ -116,6 +116,7 @@ fn full_rust_route_table() -> Router<AppState> {
         .route("/api/status/power/usage", get(power_usage_route))
         .route("/status/power/usage", get(power_usage_route))
         .route("/api/status/power/calibration", get(power_calibration_get_route).post(power_calibration_post_route))
+        .route("/api/status/attendance/limit", get(attendance_limit_get_route))
         .route("/api/kea-leases", get(homeserver_rust_read_route))
         .route("/api/network/notes", get(network_notes_read_route).put(network_notes_write_route))
         .route("/api/version", get(homeserver_rust_read_route))
@@ -804,6 +805,7 @@ include!("full-rust-routes/storage.rs");
 include!("full-rust-routes/network-notes.rs");
 
 include!("full-rust-routes/power.rs");
+include!("full-rust-routes/attendance.rs");
 
 fn homeserver_mutation_response(headers: &axum::http::HeaderMap, method: &str, path: &str) -> Response {
     let caduceus = route_translation_debt(
@@ -959,6 +961,7 @@ fn full_rust_route_inventory() -> &'static [(&'static str, &'static [&'static st
         ("/status/power/usage", &["get"]),
         ("/api/status/power/usage", &["get"]),
         ("/api/status/power/calibration", &["get", "post"]),
+        ("/api/status/attendance/limit", &["get"]),
         ("/api/kea-leases", &["get"]),
         ("/api/network/notes", &["get", "put"]),
         ("/api/version", &["get"]),

@@ -1403,7 +1403,26 @@ fn shell_document_3() -> &'static str {
       coronatioAttendanceRuntime.recordEligibleActivity = () => { const now = Date.now(); coronatioAttendanceRuntime.lastEligibleActivity = now; if (!coronatioAttendanceRuntime.currentAttendance || coronatioAttendanceRuntime.inactivityHeadless || now - coronatioAttendanceRuntime.lastAttendanceTouch < ATTENDANCE_TOUCH_THROTTLE_MS) return; coronatioAttendanceRuntime.lastAttendanceTouch = now; void fetch('/api/v1/attendance/touch', { method: 'POST', cache: 'no-store' }).catch(() => {}); };
       const activityCensusListener = event => { if (event.isTrusted === false) return; coronatioAttendanceRuntime.recordEligibleActivity(); };
       ['click', 'pointerdown', 'touchstart', 'keydown', 'input', 'scroll'].forEach(type => document.addEventListener(type, activityCensusListener, { capture: true, passive: true }));
-      coronatioAttendanceRuntime.inactivityInterval = window.setInterval(() => { if (Date.now() - coronatioAttendanceRuntime.lastEligibleActivity >= 15 * 60 * 1000) enterInactivityHeadless(); }, 60 * 1000);
+      coronatioAttendanceRuntime.inactivitySeconds = null;
+      coronatioAttendanceRuntime.inactivityLimitPending = false;
+      const readInactivityLimit = async () => {
+        if (coronatioAttendanceRuntime.inactivitySeconds !== null || coronatioAttendanceRuntime.inactivityLimitPending) return;
+        coronatioAttendanceRuntime.inactivityLimitPending = true;
+        try {
+          const response = await fetch('/api/status/attendance/limit', { cache: 'no-store' });
+          if (!response.ok) return;
+          const result = await response.json();
+          if (result?.ok === true && Number.isSafeInteger(result.seconds) && result.seconds > 0) {
+            coronatioAttendanceRuntime.inactivitySeconds = result.seconds;
+          }
+        } catch (_) { /* Retry on the next tick. */ }
+        finally { coronatioAttendanceRuntime.inactivityLimitPending = false; }
+      };
+      void readInactivityLimit();
+      coronatioAttendanceRuntime.inactivityInterval = window.setInterval(() => {
+        if (coronatioAttendanceRuntime.inactivitySeconds === null) void readInactivityLimit();
+        else if (Date.now() - coronatioAttendanceRuntime.lastEligibleActivity >= coronatioAttendanceRuntime.inactivitySeconds * 1000) enterInactivityHeadless();
+      }, 60 * 1000);
       coronatioAttendanceRuntime.activityCensusInstallCount++;
     }
     let pulseStream = null;
