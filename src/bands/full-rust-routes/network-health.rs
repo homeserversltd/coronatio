@@ -1,0 +1,121 @@
+fn network_health_reading(sample: &serde_json::Value) -> serde_json::Value {
+    use serde_json::Value;
+    if !sample.is_object()
+        || sample.get("ok").and_then(Value::as_bool) == Some(false)
+        || ["/load/one", "/memory/usedBytes", "/memory/MemTotal"]
+            .iter().any(|path| !sample.pointer(path).is_some_and(Value::is_number))
+    {
+        return Value::Null;
+    }
+    let root = sample.pointer("/disk/usage").and_then(Value::as_array)
+        .and_then(|entries| entries.iter().find(|entry| entry.get("path").and_then(Value::as_str) == Some("/")));
+    let cpu_celsius = sample.pointer("/temperature/bySource").and_then(Value::as_array)
+        .into_iter().flatten()
+        .filter(|entry| entry.get("label").and_then(Value::as_str) == Some("cpu"))
+        .filter(|entry| matches!(entry.get("status"), None | Some(Value::Null)) || entry.get("status").and_then(Value::as_str) == Some("valid"))
+        .filter_map(|entry| entry.get("celsius").and_then(Value::as_f64))
+        .reduce(f64::max);
+    let value = |path: &str| sample.pointer(path).cloned().unwrap_or(Value::Null);
+    serde_json::json!({
+        "loadOne": value("/load/one"),
+        "cpuPercent": value("/cpu/usagePercent"),
+        "memoryUsedBytes": value("/memory/usedBytes"),
+        "memoryTotalBytes": value("/memory/MemTotal"),
+        "rootUsedBytes": root.and_then(|r| r.get("usedBytes")).cloned(),
+        "rootTotalBytes": root.and_then(|r| r.get("totalBytes")).cloned(),
+        "rxBytesPerSecond": value("/network/throughput/rxBytesPerSecond"),
+        "txBytesPerSecond": value("/network/throughput/txBytesPerSecond"),
+        "cpuCelsius": cpu_celsius,
+        "ts": value("/ts"),
+        "uptimeSeconds": value("/uptime/seconds"),
+        "update": {
+            "checkedAt": value("/update/checked_at"),
+            "pending": value("/update/answer/pending"),
+            "modulesPending": value("/update/answer/modules/pending"),
+            "proposals": value("/update/answer/config/proposals"),
+            "unobserved": value("/update/answer/modules/unobserved"),
+            "converged": value("/update/answer/last_run/converged")
+        }
+    })
+}
+
+fn network_health_body(body: &serde_json::Value, seat: bool) -> serde_json::Value {
+    let field = |name: &str| body.get(name).cloned().unwrap_or(serde_json::Value::Null);
+    serde_json::json!({
+        "hostname": field("hostname"),
+        "profile": field("profile"),
+        "face": field("gui_face"),
+        "seat": seat,
+        "signal": field("stats_signal"),
+        "reading": network_health_reading(&field("stats"))
+    })
+}
+
+async fn network_health_route(headers: axum::http::HeaderMap) -> Response {
+    if let Some(refusal) = firewall_admin(&headers, "/api/network/health") {
+        return refusal;
+    }
+    let task = tokio::task::spawn_blocking(|| {
+        let asked_at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default().as_secs();
+        let readback = caduceus_http_timeout("GET", "/api/v1/ruyi?stats=1", std::time::Duration::from_secs(25));
+        (asked_at, readback)
+    }).await;
+    let (asked_at, readback) = match task {
+        Ok(result) => result,
+        Err(_) => return network_health_failure(0, "roll-call-task-failed"),
+    };
+    if readback.status == 0 {
+        return network_health_failure(asked_at, &readback.first_missing_signal);
+    }
+    let roll = &readback.body;
+    let seat = roll.get("seat").filter(|v| v.is_object());
+    let seat_mac = seat.and_then(|v| v.get("mac")).and_then(serde_json::Value::as_str).filter(|v| !v.is_empty());
+    let staves = roll.get("staves").and_then(serde_json::Value::as_array);
+    if !readback.ok || roll.get("schema").and_then(serde_json::Value::as_str) != Some("caduceus.ruyi.v1")
+        || roll.get("ok").and_then(serde_json::Value::as_bool) != Some(true)
+        || seat_mac.is_none() || staves.is_none()
+    {
+        return network_health_failure(asked_at, "roll-call-unreadable");
+    }
+    let seat_mac = seat_mac.unwrap();
+    let mut bodies = serde_json::Map::new();
+    bodies.insert(seat_mac.to_string(), network_health_body(seat.unwrap(), true));
+    for stave in staves.unwrap() {
+        let Some(mac) = stave.get("mac").and_then(serde_json::Value::as_str).filter(|v| !v.is_empty()) else { continue };
+        let entry = network_health_body(stave, false);
+        if let Some(existing) = bodies.get_mut(mac) {
+            if let (Some(existing), Some(incoming)) = (existing.as_object_mut(), entry.as_object()) {
+                for field in ["hostname", "profile", "face", "signal", "reading"] {
+                    if existing.get(field).is_none_or(serde_json::Value::is_null) {
+                        if let Some(value) = incoming.get(field) { existing.insert(field.to_string(), value.clone()); }
+                    }
+                }
+            }
+        } else {
+            bodies.insert(mac.to_string(), entry);
+        }
+    }
+    for body in bodies.values_mut() {
+        if let Some(fields) = body.as_object_mut() {
+            let seat = fields.get("seat").and_then(serde_json::Value::as_bool) == Some(true);
+            if fields.get("hostname").and_then(serde_json::Value::as_str).is_none_or(str::is_empty) {
+                fields.insert("hostname".into(), serde_json::json!(if seat { "homeserver" } else { "unknown device" }));
+            }
+            if seat && fields.get("profile").and_then(serde_json::Value::as_str).is_none_or(str::is_empty) {
+                fields.insert("profile".into(), serde_json::json!("homeserver"));
+            }
+        }
+    }
+    (StatusCode::OK, Json(serde_json::json!({
+        "schema": "coronatio.network.health.projection.v1", "ok": true,
+        "askedAt": asked_at, "bodies": bodies, "firstMissingSignal": "none"
+    }))).into_response()
+}
+
+fn network_health_failure(asked_at: u64, signal: &str) -> Response {
+    (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+        "schema": "coronatio.network.health.projection.v1", "ok": false,
+        "askedAt": asked_at, "bodies": {}, "firstMissingSignal": signal
+    }))).into_response()
+}

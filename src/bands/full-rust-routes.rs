@@ -119,6 +119,7 @@ fn full_rust_route_table() -> Router<AppState> {
         .route("/api/status/attendance/limit", get(attendance_limit_get_route))
         .route("/api/kea-leases", get(homeserver_rust_read_route))
         .route("/api/network/notes", get(network_notes_read_route).put(network_notes_write_route))
+        .route("/api/network/health", get(network_health_route))
         .route("/api/version", get(homeserver_rust_read_route))
         .route("/api/wakeonlan/wake", post(wake_on_lan_wake_route))
         .route("/api/network/device", get(device_roster_route))
@@ -803,6 +804,7 @@ include!("full-rust-routes/backblaze.rs");
 include!("full-rust-routes/storage.rs");
 
 include!("full-rust-routes/network-notes.rs");
+include!("full-rust-routes/network-health.rs");
 
 include!("full-rust-routes/power.rs");
 include!("full-rust-routes/attendance.rs");
@@ -964,6 +966,7 @@ fn full_rust_route_inventory() -> &'static [(&'static str, &'static [&'static st
         ("/api/status/attendance/limit", &["get"]),
         ("/api/kea-leases", &["get"]),
         ("/api/network/notes", &["get", "put"]),
+        ("/api/network/health", &["get"]),
         ("/api/version", &["get"]),
         ("/api/wakeonlan/wake", &["post"]),
         ("/api/dhcp/status", &["get"]),
