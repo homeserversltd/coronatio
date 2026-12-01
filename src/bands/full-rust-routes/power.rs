@@ -48,16 +48,27 @@ fn power_usage_unavailable_response(method: &str, path: &str, signal: &str) -> R
 }
 
 async fn power_calibration_get_route() -> Response {
-    let result = tokio::task::spawn_blocking(indicators::caduceus_power_calibration).await;
-    let (factor, signal) = result.unwrap_or_else(|_| (1.0, Some("power-calibration-config-read-failed".to_owned())));
-    (
-        StatusCode::OK,
-        Json(serde_json::json!({
-            "schema":"coronatio.power.calibration.v1","ok":signal.is_none(),
-            "factor":factor,"minimum":0.1,"maximum":10.0,
-            "firstMissingSignal":signal.unwrap_or_else(|| "none".to_owned())
-        })),
-    ).into_response()
+    let result = tokio::task::spawn_blocking(|| caduceus_http_json(
+        "POST",
+        "/api/v1/appliance/power-calibration/read-the-power-calibration-factor-and-its-allowed-range",
+        serde_json::json!({}),
+        None,
+    )).await;
+    let body = match result {
+        Ok(readback) if (200..300).contains(&readback.status) => serde_json::json!({
+            "schema":"coronatio.power.calibration.v1",
+            "ok":readback.body.get("ok"),
+            "factor":readback.body.get("factor"),
+            "minimum":readback.body.get("minimum"),
+            "maximum":readback.body.get("maximum"),
+            "firstMissingSignal":readback.body.get("firstMissingSignal")
+        }),
+        _ => serde_json::json!({
+            "schema":"coronatio.power.calibration.v1","ok":false,"factor":1.0,
+            "minimum":null,"maximum":null,"firstMissingSignal":"power-calibration-config-unavailable"
+        }),
+    };
+    (StatusCode::OK, Json(body)).into_response()
 }
 
 async fn power_calibration_post_route(headers: axum::http::HeaderMap, body: Bytes) -> Response {
@@ -74,19 +85,16 @@ async fn power_calibration_post_route(headers: axum::http::HeaderMap, body: Byte
             "firstMissingSignal":"power-calibration-payload-invalid"
         }))).into_response(),
     };
-    let factor = payload.get("factor").and_then(serde_json::Value::as_f64);
-    let Some(factor) = factor.filter(|value| value.is_finite() && (0.1..=10.0).contains(value)) else {
-        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({
-            "schema":"coronatio.power.calibration.v1","ok":false,"accepted":false,
-            "firstMissingSignal":"power-calibration-factor-out-of-range"
-        }))).into_response();
+    let door_payload = match payload.get("factor") {
+        Some(factor) => serde_json::json!({"factor": factor}),
+        None => payload,
     };
     let request_headers = headers.clone();
-    // The config-set door receives the viewer's validated document attendance unchanged.
+    // The set door receives the viewer's validated document attendance unchanged.
     let readback = tokio::task::spawn_blocking(move || caduceus_actuate_json_with_timeout(
         &mutation_authority(), &request_headers,
-        "/api/v1/appliance/household-config/set-one-household-config-value-by-its-path",
-        serde_json::json!({"path": "global.power.calibration", "value": factor}),
+        "/api/v1/appliance/power-calibration/set-the-power-calibration-factor-by-its-value",
+        door_payload,
         std::time::Duration::from_secs(30),
     )).await;
     let readback = match readback {
