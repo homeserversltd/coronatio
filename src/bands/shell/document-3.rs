@@ -627,6 +627,16 @@ fn shell_document_3() -> &'static str {
     function syncPowerCalibrationControls(modal, factor = currentPowerFactor()) {
       const slider = modal?.querySelector('[data-power-factor-slider]');
       const number = modal?.querySelector('[data-power-factor-number]');
+      for (const control of [slider, number]) {
+        if (!control) continue;
+        if (powerRangeKnown()) {
+          control.setAttribute('min', String(powerState.minimum));
+          control.setAttribute('max', String(powerState.maximum));
+        } else {
+          control.removeAttribute('min');
+          control.removeAttribute('max');
+        }
+      }
       if (slider) slider.value = String(factor);
       if (number) number.value = String(factor);
       const save = modal?.querySelector('[data-power-factor-save]');
@@ -644,7 +654,7 @@ fn shell_document_3() -> &'static str {
         powerState.previewInvalid = true;
         const save = modal.querySelector('[data-power-factor-save]');
         if (save) save.disabled = true;
-        setPowerCalibrationStatus(modal, powerFactorInvalidMessage(), 'invalid');
+        setPowerCalibrationStatus(modal, powerFactorInvalidMessage() + ' Automatic save cancelled.', 'invalid');
         return;
       }
       powerState.previewInvalid = false;
@@ -708,6 +718,7 @@ fn shell_document_3() -> &'static str {
         powerState.minimum = response.ok && Number.isFinite(data?.minimum) ? data.minimum : null;
         powerState.maximum = response.ok && Number.isFinite(data?.maximum) ? data.maximum : null;
         if (!calibrationReadSucceeded(response, data)) {
+          syncPowerCalibrationControls(modal);
           powerState.calibrationSignal = readSignal(data, 'firstMissingSignal') || 'power-calibration-read-unavailable';
           const message = 'Saved calibration read unavailable: ' + powerState.calibrationSignal;
           if (hasPreview()) preservePreviewStatus(message);
@@ -729,6 +740,7 @@ fn shell_document_3() -> &'static str {
         if (!powerModalIsCurrent(generation, modal, true) || revision !== powerCalibrationRevision) return;
         powerState.minimum = null;
         powerState.maximum = null;
+        syncPowerCalibrationControls(modal);
         powerState.calibrationSignal = 'power-calibration-read-failed';
         const message = 'Saved calibration read unavailable: ' + powerState.calibrationSignal;
         if (hasPreview()) preservePreviewStatus(message);
