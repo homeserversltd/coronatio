@@ -442,7 +442,7 @@ fn shell_document_3() -> &'static str {
       const unavailable = unavailableReadData(data, fallback);
       if (firstMissingSignal) unavailable.firstMissingSignal = firstMissingSignal;
       const factor = data?.calibration;
-      unavailable.calibration = typeof factor === 'number' && Number.isFinite(factor) && factor >= POWER_CALIBRATION_MIN && factor <= POWER_CALIBRATION_MAX
+      unavailable.calibration = validPowerFactor(factor)
         ? factor
         : powerState.calibrationFactor;
       unavailable.historyFirstMissingSignal = readSignal(data, 'historyFirstMissingSignal', 'history_first_missing_signal') || unavailable.firstMissingSignal;
@@ -478,9 +478,7 @@ fn shell_document_3() -> &'static str {
       if (route.includes('power')) return typeof data?.current === 'number' && Number.isFinite(data.current) ? formatPowerWatts(data.current) + ' W' : (signal || 'Power readback unavailable');
       return ok ? 'Internet status: ' + String(data.status || 'unavailable') + missing : (signal || 'Internet status unavailable');
     }
-    const POWER_CALIBRATION_MIN = 0.1;
-    const POWER_CALIBRATION_MAX = 10;
-    const powerState = { usage: null, calibrationFactor: 1, calibrationReadbackConfirmed: false, previewFactor: null, previewInvalid: false, usageSignal: '', historySignal: '', calibrationSignal: '' };
+    const powerState = { usage: null, calibrationFactor: 1, minimum: null, maximum: null, calibrationReadbackConfirmed: false, previewFactor: null, previewInvalid: false, usageSignal: '', historySignal: '', calibrationSignal: '' };
     const powerChartState = { chart: null };
     let powerPreviewFrame = null;
     let powerCalibrationRevision = 0;
@@ -490,9 +488,18 @@ fn shell_document_3() -> &'static str {
     let powerSaveRunner = null;
     let powerSaveController = null;
     let powerSaveEpoch = 0;
+    function powerRangeKnown() {
+      return Number.isFinite(powerState.minimum) && Number.isFinite(powerState.maximum) && powerState.minimum <= powerState.maximum;
+    }
+    function validPowerFactor(factor) {
+      return typeof factor === 'number' && Number.isFinite(factor) && (!powerRangeKnown() || (factor >= powerState.minimum && factor <= powerState.maximum));
+    }
+    function powerFactorInvalidMessage() {
+      return powerRangeKnown() ? `Enter a finite factor from ${String(powerState.minimum)} to ${String(powerState.maximum)}.` : 'Enter a finite factor.';
+    }
     function currentPowerFactor() {
       const factor = powerState.previewFactor ?? powerState.calibrationFactor;
-      return Number.isFinite(factor) && factor >= POWER_CALIBRATION_MIN && factor <= POWER_CALIBRATION_MAX ? factor : 1;
+      return validPowerFactor(factor) ? factor : 1;
     }
     function powerFactorSuffix(factor = currentPowerFactor()) { return Math.abs(factor - 1) < 1e-9 ? '' : ` ×${factor.toFixed(2)}`; }
     function formatPowerWatts(rawWatts, factor = currentPowerFactor()) {
@@ -516,7 +523,7 @@ fn shell_document_3() -> &'static str {
       powerState.usageSignal = readSignal(data, 'firstMissingSignal');
       powerState.historySignal = readSignal(data, 'historyFirstMissingSignal');
       const factor = data.calibration;
-      if (!powerState.calibrationReadbackConfirmed && !powerState.previewInvalid && powerState.previewFactor === null && typeof factor === 'number' && Number.isFinite(factor) && factor >= POWER_CALIBRATION_MIN && factor <= POWER_CALIBRATION_MAX) {
+      if (!powerState.calibrationReadbackConfirmed && !powerState.previewInvalid && powerState.previewFactor === null && validPowerFactor(factor)) {
         powerState.calibrationFactor = factor;
       }
       hydratePowerIndicator();
@@ -633,11 +640,11 @@ fn shell_document_3() -> &'static str {
       powerSaveQueuedFactor = null;
       const revision = powerCalibrationRevision;
       const factor = input.valueAsNumber;
-      if (!Number.isFinite(factor) || factor < POWER_CALIBRATION_MIN || factor > POWER_CALIBRATION_MAX) {
+      if (!validPowerFactor(factor)) {
         powerState.previewInvalid = true;
         const save = modal.querySelector('[data-power-factor-save]');
         if (save) save.disabled = true;
-        setPowerCalibrationStatus(modal, 'Enter a finite factor from 0.1 to 10. Automatic save cancelled.', 'invalid');
+        setPowerCalibrationStatus(modal, powerFactorInvalidMessage(), 'invalid');
         return;
       }
       powerState.previewInvalid = false;
@@ -675,8 +682,8 @@ fn shell_document_3() -> &'static str {
       save.addEventListener('click', () => {
         if (!powerModalIsCurrent(generation, modal) || powerState.previewInvalid) return;
         const requested = powerState.previewFactor ?? powerState.calibrationFactor;
-        if (!Number.isFinite(requested) || requested < POWER_CALIBRATION_MIN || requested > POWER_CALIBRATION_MAX) {
-          setPowerCalibrationStatus(modal, 'Enter a finite factor from 0.1 to 10.', 'invalid');
+        if (!validPowerFactor(requested)) {
+          setPowerCalibrationStatus(modal, powerFactorInvalidMessage(), 'invalid');
           return;
         }
         enqueuePowerCalibrationSave(requested, generation, modal);
@@ -684,20 +691,22 @@ fn shell_document_3() -> &'static str {
     }
     function calibrationReadSucceeded(response, data) {
       const factor = data?.factor;
-      return response.ok && data?.ok === true && !readSignal(data, 'firstMissingSignal') && typeof factor === 'number' && Number.isFinite(factor) && factor >= POWER_CALIBRATION_MIN && factor <= POWER_CALIBRATION_MAX;
+      return response.ok && data?.ok === true && !readSignal(data, 'firstMissingSignal') && validPowerFactor(factor);
     }
     async function loadPowerCalibration(generation, modal) {
       if (!headerState.isAdmin || !powerModalIsCurrent(generation, modal, true)) return;
       const revision = powerCalibrationRevision;
       const hasPreview = () => powerState.previewFactor !== null || powerState.previewInvalid;
       const preservePreviewStatus = message => {
-        if (powerState.previewInvalid) setPowerCalibrationStatus(modal, 'Enter a finite factor from 0.1 to 10. Automatic save cancelled. ' + message, 'invalid');
+        if (powerState.previewInvalid) setPowerCalibrationStatus(modal, powerFactorInvalidMessage() + ' Automatic save cancelled. ' + message, 'invalid');
         else if (powerState.previewFactor !== null) setPowerCalibrationStatus(modal, `Preview factor ×${powerState.previewFactor.toFixed(2)}; saving automatically… ${message}`, 'preview');
       };
       try {
         const response = await fetch('/api/status/power/calibration', { cache: 'no-store' });
         const data = await response.json().catch(() => ({}));
         if (!powerModalIsCurrent(generation, modal, true) || revision !== powerCalibrationRevision) return;
+        powerState.minimum = response.ok && Number.isFinite(data?.minimum) ? data.minimum : null;
+        powerState.maximum = response.ok && Number.isFinite(data?.maximum) ? data.maximum : null;
         if (!calibrationReadSucceeded(response, data)) {
           powerState.calibrationSignal = readSignal(data, 'firstMissingSignal') || 'power-calibration-read-unavailable';
           const message = 'Saved calibration read unavailable: ' + powerState.calibrationSignal;
@@ -718,6 +727,8 @@ fn shell_document_3() -> &'static str {
         renderPowerModal();
       } catch (_) {
         if (!powerModalIsCurrent(generation, modal, true) || revision !== powerCalibrationRevision) return;
+        powerState.minimum = null;
+        powerState.maximum = null;
         powerState.calibrationSignal = 'power-calibration-read-failed';
         const message = 'Saved calibration read unavailable: ' + powerState.calibrationSignal;
         if (hasPreview()) preservePreviewStatus(message);
@@ -742,7 +753,6 @@ fn shell_document_3() -> &'static str {
       const controller = new AbortController();
       powerSaveController = controller;
       const signal = receipt => readSignal(receipt, 'firstMissingSignal', 'first_missing_signal');
-      let writeAccepted = false;
       try {
         if (revision === powerCalibrationRevision) setPowerCalibrationStatus(modal, 'Saving calibration…', 'pending');
         const response = await fetch('/api/status/power/calibration', {
@@ -759,39 +769,34 @@ fn shell_document_3() -> &'static str {
           }
           return;
         }
-        writeAccepted = true;
-        const readResponse = await fetch('/api/status/power/calibration', { cache: 'no-store', signal: controller.signal });
-        const readback = await readResponse.json().catch(() => ({}));
         if (epoch !== powerSaveEpoch || !powerModalIsCurrent(generation, modal) || revision !== powerCalibrationRevision) return;
-        if (!calibrationReadSucceeded(readResponse, readback)) {
-          const refusal = signal(readback) || 'power-calibration-readback-unavailable';
+        if (typeof receipt?.factor !== 'number' || !Number.isFinite(receipt.factor)) {
+          const refusal = 'power-calibration-readback-unavailable';
           powerState.calibrationSignal = refusal;
-          setPowerCalibrationStatus(modal, 'Write accepted; saved factor not confirmed: ' + refusal, 'error');
+          setPowerCalibrationStatus(modal, 'Calibration not confirmed: ' + refusal, 'error');
           return;
         }
-        const actual = readback.factor;
+        const actual = receipt.factor;
         powerState.calibrationFactor = actual;
         powerState.calibrationReadbackConfirmed = true;
         powerState.calibrationSignal = '';
         const matches = Math.abs(actual - requested) <= 1e-9 * Math.max(1, Math.abs(requested));
         if (matches && powerState.previewFactor === requested) powerState.previewFactor = null;
         if (powerState.previewFactor === null) syncPowerCalibrationControls(modal, actual);
-        setPowerCalibrationStatus(modal, matches ? `Saved factor ×${actual.toFixed(2)} (read back).` : `Saved factor read back as ×${actual.toFixed(2)}; requested ×${requested.toFixed(2)}.`, matches ? 'saved' : 'mismatch');
+        setPowerCalibrationStatus(modal, matches ? `Saved factor ×${actual.toFixed(2)}.` : `Saved factor read back as ×${actual.toFixed(2)}; requested ×${requested.toFixed(2)}.`, matches ? 'saved' : 'mismatch');
         hydratePowerIndicator();
         renderPowerModal();
       } catch (error) {
         if (epoch !== powerSaveEpoch || !powerModalIsCurrent(generation, modal) || revision !== powerCalibrationRevision) return;
-        const refusal = error?.name === 'AbortError'
-          ? 'power-calibration-request-cancelled'
-          : (writeAccepted ? 'power-calibration-readback-failed' : 'power-calibration-write-failed');
-        setPowerCalibrationStatus(modal, writeAccepted ? 'Write accepted; saved factor not confirmed: ' + refusal : 'Calibration not confirmed: ' + refusal, 'error');
+        const refusal = error?.name === 'AbortError' ? 'power-calibration-request-cancelled' : 'power-calibration-write-failed';
+        setPowerCalibrationStatus(modal, 'Calibration not confirmed: ' + refusal, 'error');
       } finally {
         if (powerSaveController === controller) powerSaveController = null;
       }
     }
     function enqueuePowerCalibrationSave(factor, generation, modal) {
       if (!headerState.isAdmin || !powerModalIsCurrent(generation, modal) || powerState.previewInvalid) return;
-      if (!Number.isFinite(factor) || factor < POWER_CALIBRATION_MIN || factor > POWER_CALIBRATION_MAX) return;
+      if (!validPowerFactor(factor)) return;
       if (powerCalibrationSaveTimer !== null) window.clearTimeout(powerCalibrationSaveTimer);
       powerCalibrationSaveTimer = null;
       const revision = ++powerCalibrationRevision;
