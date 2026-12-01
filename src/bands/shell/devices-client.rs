@@ -228,14 +228,24 @@ fn shell_devices_client() -> &'static str {
       const confirm = pane?.querySelector('[data-devices-confirm]'); if (confirm) { closeCrownDialog(confirm); clearDeviceConfirm(confirm); }
       const dialog = pane?.querySelector('[data-devices-window]'); if (dialog) { closeCrownDialog(dialog); dialog.replaceChildren(); delete dialog.dataset.mac; }
     }
+    let deviceSettingsRead = 0;
     function openDevicesSettings(binding, opener) {
       if (!identityCurrent(binding) || binding.guest !== 'devices') return;
       const dialog = binding.root.querySelector('[data-devices-settings]');
       if (!dialog || dialog.open) return;
       const toggle = dialog.querySelector('[data-devices-anonymize]');
       if (toggle) toggle.checked = identityState.anonymized;
+      const error = dialog.querySelector('[data-devices-settings-error]');
+      if (error) { error.hidden = true; error.textContent = ''; }
+      const read = ++deviceSettingsRead;
       openCrownDialog(dialog, opener);
-      hydrateDhcpBoundary({binding, supersede:true});
+      hydrateDhcpBoundary({binding, supersede:true}).then(results => {
+        if (read !== deviceSettingsRead || !identityCurrent(binding) || !dialog.open || !error) return;
+        if (!Array.isArray(results) || results.some(result => !result)) {
+          error.textContent = 'Could not read settings. Close and open Settings to try again.';
+          error.hidden = false;
+        }
+      });
     }
     document.addEventListener('change', event => {
       const toggle = event.target.closest?.('[data-devices-anonymize]'), binding = identityState.binding;

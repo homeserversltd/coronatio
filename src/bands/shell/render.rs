@@ -338,6 +338,7 @@ fn devices_pane() -> String {
             template data-device-health { (health.render()) }
             dialog class="crown-dialog" data-size="large" data-devices-settings aria-labelledby="devices-settings-title" {
                 h2 id="devices-settings-title" { "Settings" }
+                p data-devices-settings-error role="alert" hidden {}
                 div {
                     h3 { "Numbers" }
                     p { "The first numbers are kept for pinned devices. The rest go to whoever walks in, first come first served. Slide to keep more or fewer numbers for pinned devices, then press Apply." }
