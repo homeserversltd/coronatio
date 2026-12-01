@@ -1079,7 +1079,7 @@ fn shell_document_4() -> &'static str {
           if (response.status >= 500) { portalAddError(form, "Your box couldn't save it just now. Try again in a moment."); return; }
           let body; try { body = await response.json(); } catch (_) { portalAddError(form, "Your box couldn't save it just now. Try again in a moment."); return; }
           const signal = body?.firstMissingSignal || body?.first_missing_signal || body?.signal || body?.error;
-          if (signal === 'coronatio-portal-exists') setPortalFormError(form, 'name', 'A portal with that name is already here. Pick another name.');
+          if (signal === 'caduceus-portals-slug-exists') setPortalFormError(form, 'name', 'A portal with that name is already here. Pick another name.');
           else if (signal === 'coronatio-portal-store-unavailable') portalAddError(form, "Your box couldn't save it just now. Try again in a moment.");
           else portalAddError(form, "Your box couldn't save this portal. Check the addresses and try again.");
           return;

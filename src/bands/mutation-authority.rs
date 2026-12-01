@@ -358,28 +358,6 @@ async fn run_portal_mutation(action: impl FnOnce() -> Response + Send + 'static)
     })
 }
 
-fn portal_name_slug(name: &str) -> String {
-    // Match Caduceus routes/portals/index.rs:name_slug, including edge separators and Unicode.
-    let mut slug = String::new();
-    let mut separator = false;
-    for ch in name.to_lowercase().chars() {
-        if ch.is_alphanumeric() {
-            slug.push(ch);
-            separator = false;
-        } else if !separator {
-            slug.push('-');
-            separator = true;
-        }
-    }
-    slug
-}
-
-fn portal_mutation_target(slug: &str) -> String {
-    // The slug contains only alphanumerics and hyphens; encode its non-ASCII bytes for the HTTP path.
-    let slug: String = url::form_urlencoded::byte_serialize(slug.as_bytes()).collect();
-    format!("/api/v1/portals/{slug}")
-}
-
 fn portal_mutation_readback_response(readback: CaduceusHttpReadback) -> Response {
     if readback.ok && readback.body.get("ok").and_then(serde_json::Value::as_bool) == Some(true) {
         crate::indicators::invalidate_indicator_portal_metadata();
@@ -397,18 +375,24 @@ fn portal_mutation_readback_response(readback: CaduceusHttpReadback) -> Response
     (status, Json(body)).into_response()
 }
 
-fn castle_portal_slug_exists(slug: &str) -> Option<bool> {
-    // Read the current store, not the filtered view used to render portal tiles.
-    let (_, config) = load_homeserver_json_sync().ok()?;
-    let entries = config.pointer("/tabs/portals/data/portals")?.as_array()?;
-    Some(entries.iter()
-        .filter_map(|entry| entry.get("name")?.as_str())
-        .any(|name| portal_name_slug(name) == slug))
+fn portal_slug_from_list(name: &str) -> Result<String, Response> {
+    let unavailable = || portal_mutation_error(StatusCode::SERVICE_UNAVAILABLE, "coronatio-portal-store-unavailable");
+    let readback = caduceus_http_json(
+        "POST", "/api/v1/appliance/portal-registry/list-every-portal-entry-from-the-household-config",
+        serde_json::json!({}), None,
+    );
+    if !readback.ok || readback.body.get("ok").and_then(serde_json::Value::as_bool) != Some(true) {
+        return Err(unavailable());
+    }
+    let entries = readback.body.get("entries").and_then(serde_json::Value::as_array).ok_or_else(unavailable)?;
+    match entries.iter().find(|entry| entry.get("name").and_then(serde_json::Value::as_str) == Some(name)) {
+        Some(entry) => entry.get("slug").and_then(serde_json::Value::as_str)
+            .filter(|slug| !slug.is_empty()).map(str::to_owned).ok_or_else(unavailable),
+        None => Err(portal_mutation_error(StatusCode::NOT_FOUND, "coronatio-portal-not-found")),
+    }
 }
 
 async fn portal_add_mutation_route(headers: axum::http::HeaderMap, uri: Uri, body: Bytes) -> Response {
-    static ADD_LOCK: Mutex<()> = Mutex::new(());
-
     run_portal_mutation(move || {
         let attendance = match authorize_portal_mutation(&headers, "POST", uri.path()) {
             Ok(attendance) => attendance,
@@ -418,19 +402,11 @@ async fn portal_add_mutation_route(headers: axum::http::HeaderMap, uri: Uri, bod
         let Ok(body) = serde_json::from_slice::<serde_json::Value>(&body) else {
             return invalid_body();
         };
-        let Some(name) = body.get("name").and_then(serde_json::Value::as_str).filter(|name| !name.is_empty()) else {
+        let Some(_) = body.get("name").and_then(serde_json::Value::as_str).filter(|name| !name.is_empty()) else {
             return invalid_body();
         };
-        let slug = portal_name_slug(name);
-        // Serialize crown Adds across the fresh read and the upstream upsert.
-        let _add = ADD_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        match castle_portal_slug_exists(&slug) {
-            Some(false) => {}
-            Some(true) => return portal_mutation_error(StatusCode::CONFLICT, "coronatio-portal-exists"),
-            None => return portal_mutation_error(StatusCode::SERVICE_UNAVAILABLE, "coronatio-portal-store-unavailable"),
-        }
         let readback = caduceus_http_json_with_attendance_and_document(
-            "PUT", &portal_mutation_target(&slug), body, Some(&attendance.proof), Some(&attendance.document),
+            "POST", "/api/v1/appliance/portal-registry/add-one-new-portal-entry-from-an-entry-body-refusing-an-existing-one", body, Some(&attendance.proof), Some(&attendance.document),
         );
         portal_mutation_readback_response(readback)
     }).await
@@ -461,9 +437,14 @@ async fn portal_edit_mutation_route(
             return bad_request("coronatio-portal-edit-name-mismatch");
         }
 
-        let target = portal_mutation_target(&portal_name_slug(name));
+        let slug = match portal_slug_from_list(&portal_name) {
+            Ok(slug) => slug,
+            Err(response) => return response,
+        };
+        let mut body = body;
+        body["slug"] = serde_json::Value::String(slug);
         let readback = caduceus_http_json_with_attendance_and_document(
-            "PUT", &target, body, Some(&attendance.proof), Some(&attendance.document),
+            "POST", "/api/v1/appliance/portal-registry/set-one-portal-entry-by-its-slug-from-an-entry-body", body, Some(&attendance.proof), Some(&attendance.document),
         );
         portal_mutation_readback_response(readback)
     }).await
@@ -483,9 +464,12 @@ async fn portal_delete_mutation_route(
         let Ok(Path(portal_name)) = decoded_name else {
             return portal_mutation_error(StatusCode::BAD_REQUEST, "coronatio-portal-delete-path-invalid");
         };
-        let target = portal_mutation_target(&portal_name_slug(&portal_name));
-        let readback = caduceus_http_with_attendance_and_document(
-            "DELETE", &target, Some(&attendance.proof), Some(&attendance.document),
+        let slug = match portal_slug_from_list(&portal_name) {
+            Ok(slug) => slug,
+            Err(response) => return response,
+        };
+        let readback = caduceus_http_json_with_attendance_and_document(
+            "POST", "/api/v1/appliance/portal-registry/remove-one-portal-entry-by-its-slug", serde_json::json!({"slug": slug}), Some(&attendance.proof), Some(&attendance.document),
         );
         portal_mutation_readback_response(readback)
     }).await
