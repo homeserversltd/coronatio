@@ -106,10 +106,30 @@ fn shell_linker_client() -> &'static str {
         }
       }, true);
 
+      function openKeys(root) {
+        const dialog = root.querySelector('[data-linker-keys]');
+        const rows = entries(root);
+        const row = rows.find(item => item.dataset.linkerPath === currentPath) || rows[cursorIndex];
+        if (dialog && !dialog.open) window.openCrownDialog?.(dialog, row || root.querySelector('[data-linker-act="keys"]'));
+      }
+
+      document.body.addEventListener('click', event => {
+        const target = event.target instanceof Element ? event.target : null;
+        const close = target?.closest('[data-linker-keys] [data-modal-dismiss]');
+        if (close) {
+          window.closeCrownDialog?.(close.closest('[data-linker-keys]'));
+          return;
+        }
+        const button = target?.closest('[data-linker-act="keys"]');
+        const root = button?.closest('#linker-fragment');
+        if (root && activePane(root) && !root.querySelector('[data-linker-keys][open]')) openKeys(root);
+      });
+
       document.body.addEventListener('keydown', event => {
         const target = event.target instanceof Element ? event.target : null;
         const root = target?.closest('#linker-fragment');
         if (!root || !activePane(root) || event.ctrlKey || event.altKey || event.metaKey) return;
+        if (target.closest('[data-linker-keys]') || root.querySelector('[data-linker-keys][open]')) return;
         const key = event.key.toLowerCase();
         const act = name => root.querySelector(`[data-linker-act="${name}"]`);
         if (key === 'escape' || key === 'esc') {
@@ -141,6 +161,11 @@ fn shell_linker_client() -> &'static str {
           return;
         }
         if (target !== root && !target.matches('[data-linker-entry], [data-linker-entry] input[type="checkbox"]')) return;
+        if (key === '?') {
+          event.preventDefault();
+          openKeys(root);
+          return;
+        }
         if (!current) return;
         if (key === 'j' || key === 'arrowdown') {
           event.preventDefault();

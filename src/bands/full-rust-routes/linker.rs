@@ -202,8 +202,30 @@ fn linker_fragment(s: &LinkerState, _readback: Option<&CaduceusHttpReadback>) ->
     };
     let up = if s.path.starts_with(&(root.clone()+"/")) { let parent = s.path.rsplit_once('/').map(|(p,_)| p).unwrap_or(&root); Some(("up", "data-hx-get", format!("/admit/linker?path={}", linker_url(parent)))) } else { None };
     let post = |act: &'static str, route: &str| Some((act, "data-hx-post", format!("/admit/linker/{route}")));
-    let hints = KeyHints { label: "Keys on the Linker tab".into(), rows: vec![vec![hint("h", "up", up), hint("j/k", "move", None), hint("l/Enter", "open", None), hint("space", "gather", None), hint("d", "drop", post("drop", "deploy"))], vec![hint("del", "delete", post("delete", "delete")), hint("r", "rename", post("rename", "rename")), hint("n", "new folder", post("new", "naming")), hint("Esc", "close", None)]] }.render().into_string();
-    format!(r##"<section id="linker-fragment" data-linker-state="{}" data-linker-path="{}" data-linker-root="{}">{}<div class="linker-list">{}</div>{}{}{}{}</section>"##, s.mode.as_str(), linker_escape(&s.path), linker_escape(&root), pathline, listing, review, naming, linker_result(s), hints)
+    let mut acts = Vec::new();
+    if let Some(up) = up { acts.push(hint("h", "up", Some(up))); }
+    acts.extend([
+        hint("d", "drop here", post("drop", "deploy")),
+        hint("del", "delete", post("delete", "delete")),
+        hint("r", "rename", post("rename", "rename")),
+        hint("n", "new folder", post("new", "naming")),
+        KeyHint { key: "?".into(), word: "keys".into(), button: true, seats: vec![linker_seat("data-linker-act", "keys"), linker_seat("data-key-hints-keyboard-only", "")] },
+    ]);
+    let hints = KeyHints { label: "Linker actions".into(), rows: vec![acts] }.render().into_string();
+    let key_lines = KeyHints { label: "Linker keys".into(), rows: [
+        ("j k, Up, Down", "move"),
+        ("l, Right, Enter", "open the folder"),
+        ("h, Left", "up a folder"),
+        ("space", "put in the pocket, then step down"),
+        ("d", "drop the pocket here as links"),
+        ("Delete", "delete what is in the pocket (y confirms, n cancels)"),
+        ("r", "rename this folder"),
+        ("n", "new folder here"),
+        ("Esc", "close"),
+        ("?", "this list"),
+    ].into_iter().map(|(key, word)| vec![hint(key, word, None)]).collect() }.render().into_string();
+    let dialog = format!(r##"<dialog class="crown-dialog" data-size="small" data-linker-keys aria-labelledby="linker-keys-title"><button type="button" class="crown-dialog__close" data-modal-dismiss aria-label="Close">×</button><h2 class="crown-dialog__title" id="linker-keys-title">Keys on the Linker tab</h2><div class="crown-dialog__body">{key_lines}</div></dialog>"##);
+    format!(r##"<section id="linker-fragment" data-linker-state="{}" data-linker-path="{}" data-linker-root="{}">{}{}{}{}{}<div class="linker-list">{}</div>{}</section>"##, s.mode.as_str(), linker_escape(&s.path), linker_escape(&root), pathline, hints, linker_result(s), review, naming, listing, dialog)
 }
 fn linker_response(
     s: &LinkerState,
