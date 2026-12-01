@@ -45,10 +45,10 @@ fn shell_devices_client() -> &'static str {
     }
     let deviceNotesBinding = null;
     const deviceWakeInFlight = new Set();
-    const deviceInternet = { binding: null, observed: [], children: [], observedReady: false, childrenReady: false, busy: new Set(), errors: new Map(), sheet: null, confirm: null };
+    const deviceInternet = { binding: null, observed: [], children: [], observedReady: false, childrenReady: false, busy: new Set(), errors: new Map(), numberHeld: new Map(), sheet: null, confirm: null };
     function clearDeviceInternet() {
       Object.assign(deviceInternet, { binding: null, observed: [], children: [], observedReady: false, childrenReady: false, sheet: null, confirm: null });
-      deviceInternet.busy.clear(); deviceInternet.errors.clear();
+      deviceInternet.busy.clear(); deviceInternet.errors.clear(); deviceInternet.numberHeld.clear();
     }
     function deviceInternetCurrent(binding) {
       return identityCurrent(binding) && binding.guest === 'devices' && deviceInternet.binding === binding;
@@ -67,7 +67,6 @@ fn shell_devices_client() -> &'static str {
     }
     function readDeviceInternet(binding, options = {}) {
       if (!deviceInternetCurrent(binding)) return Promise.resolve([false, false]);
-      deviceInternet.observedReady = false; deviceInternet.childrenReady = false; redrawInternet(binding);
       return Promise.all(['observed', 'children'].map(field => scaffoldRegistry.run(binding, 'devices-internet-' + field, async ctx => {
         const body = await ctx.fetchJson('/api/firewall/' + field);
         if (!ctx.current() || !deviceInternetCurrent(binding)) return false;
@@ -152,7 +151,11 @@ fn shell_devices_client() -> &'static str {
         return item;
       };
       const fields = numberFields(row);
-      if (fields.actions.length) add('Number', deviceMasked(fields.address, 'ip') + fields.suffix, fields.sub, 'Think of it like a deli counter. A pinned device always gets the same ticket number. Unpinning gives the number back.', fields.actions);
+      if (fields.actions.length) {
+        const number = add('Number', deviceMasked(fields.address, 'ip') + fields.suffix, fields.sub, 'Think of it like a deli counter. A pinned device always gets the same ticket number. Unpinning gives the number back.', fields.actions);
+        const held = deviceInternet.numberHeld.get(firewallMac(row.mac)), note = number.querySelector('[data-device-row-note]');
+        if (held) { note.textContent = held; note.hidden = false; }
+      }
       const internet = deviceInternetReady(identityState.binding) ? deviceInternetRow(row.mac) : null;
       if (internet) {
         const mac = firewallMac(row.mac), way = firewallWay(internet), count = internet.hostnames?.length || 0;
@@ -180,10 +183,7 @@ fn shell_devices_client() -> &'static str {
       role.dataset.tone = f.tone; role.querySelector('.ui-status-mark__word').textContent = f.pinned ? (row.observed_lease ? 'Pinned · here now' : 'Pinned · not here') : (row.observed_lease ? 'On a lease' : 'Not here');
       const values = { using: row.observed_lease?.ip ? deviceMasked(row.observed_lease.ip, 'ip') : '—', saved: f.pinned && f.address ? deviceMasked(f.address, 'ip') : 'Not pinned', last: identityLastActivityView(row, Date.now()).text, names: f.names.length ? f.names.map(name => deviceMasked(name, 'hostname')).join(', ') : 'None yet' };
       sheet.querySelectorAll('[data-device-fact]').forEach(node => { node.textContent = values[node.dataset.deviceFact] ?? ''; });
-      const savedNumberNote = dialog.dataset.mac === row.mac ? dialog.querySelector('[data-device-utility="Number"] [data-device-row-note]')?.textContent : '';
       renderDeviceManage(row, sheet);
-      const numberNote = sheet.querySelector('[data-device-utility="Number"] [data-device-row-note]');
-      if (numberNote && savedNumberNote) { numberNote.textContent = savedNumberNote; numberNote.hidden = false; }
       dialog.dataset.mac = row.mac; dialog.replaceChildren(sheet);
     }
     function refreshDevicesWindow(mac) {
@@ -219,6 +219,7 @@ fn shell_devices_client() -> &'static str {
       const row = identityState.roster.find(item => item.mac === dialog.dataset.mac), reservation = identityReservation(row);
       if (!reservation || reservation.ip !== dialog.dataset.saved) return;
       const ip = dialog.querySelector('input[name="ip"]').value.trim(); if (mode === 'edit' && (!ip || ip === reservation.ip)) return;
+      deviceInternet.numberHeld.delete(firewallMac(row.mac)); redrawInternet(binding);
       identityState.writeBusy = true; identitySetControls(binding);
       try {
         const receipt = await identityWrite(binding, 'reservation', '/api/dhcp/reservations/' + encodeURIComponent(reservation.id), {method: mode === 'edit' ? 'PUT' : 'DELETE', body: mode === 'edit' ? JSON.stringify({ip}) : undefined}, ['roster','reservations']);
@@ -226,8 +227,8 @@ fn shell_devices_client() -> &'static str {
       } catch (failure) {
         if (identityCurrent(binding)) {
           if (failure?.message === 'dhcp-reservation-held-by-firewall') {
-            closeCrownDialog(dialog); const note = binding.root.querySelector('[data-devices-window] [data-device-row-note]');
-            if (note) { note.textContent = 'Held by Internet access. Set it to Open first, then unpin it or change its number.'; note.hidden = false; }
+            closeCrownDialog(dialog);
+            deviceInternet.numberHeld.set(firewallMac(row.mac), 'Held by Internet access. Set it to Open first, then unpin it or change its number.'); redrawInternet(binding);
             const error = binding.root.querySelector('[data-dhcp-error]'); if (error) { error.hidden = true; error.textContent = ''; }
           } else showCoronatioToast(failure?.message || 'DHCP request failed', 'error');
         }
@@ -341,6 +342,7 @@ fn shell_devices_client() -> &'static str {
         else if (deviceInternet.sheet?.mac === mac) deviceSitesError(binding, message);
       }
       if (!deviceInternetCurrent(binding)) return false;
+      if (success) deviceInternet.numberHeld.delete(mac);
       deviceInternet.busy.delete(mac); redrawInternet(binding); renderDeviceSites(binding); return success;
     }
     document.addEventListener('input', event => {
@@ -391,6 +393,12 @@ fn shell_devices_client() -> &'static str {
         redrawInternet(binding); openCrownDialog(dialog, input); return;
       }
       writeDeviceInternet(binding, mac, way);
+    }, true);
+    window.addEventListener('click', event => {
+      const pin = event.target.closest?.('[data-devices-window] [data-dhcp-pin]'), binding = identityState.binding;
+      if (pin && !pin.disabled && deviceInternetCurrent(binding) && binding.root.contains(pin) && identityAddressAvailable(binding) && !identityState.writeBusy && identityState.roster.some(row => row.mac === pin.dataset.dhcpPin)) {
+        deviceInternet.numberHeld.delete(firewallMac(pin.dataset.dhcpPin));
+      }
     }, true);
     document.addEventListener('click', event => {
       const target = event.target instanceof Element ? event.target : null; if (!target) return;
