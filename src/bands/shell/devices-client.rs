@@ -114,7 +114,8 @@ fn shell_devices_client() -> &'static str {
         const body = await ctx.fetchJson('/api/network/health');
         if (!ctx.current() || !deviceInternetCurrent(binding)) return false;
         if (!body || body.ok !== true || !body.bodies || typeof body.bodies !== 'object' || Array.isArray(body.bodies) || !Number.isFinite(body.askedAt)) throw new Error('Health unavailable');
-        Object.assign(deviceHealth, { bodies: body.bodies, askedAt: body.askedAt, busy: false, failed: false });
+        const bodies = Object.fromEntries(Object.entries(body.bodies).map(([mac, entry]) => [firewallMac(mac).toLowerCase(), entry]));
+        Object.assign(deviceHealth, { bodies, askedAt: body.askedAt, busy: false, failed: false });
         redrawDeviceHealth(binding); return true;
       }, { slots: [], supersede: true, retry: false, onFailure: ({current}) => {
         if (!current() || !deviceInternetCurrent(binding)) return;
