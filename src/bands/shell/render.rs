@@ -321,6 +321,7 @@ fn devices_pane() -> String {
                 div data-devices-confirm-body {
                     p data-devices-confirm-words {}
                     (xenia_kit::ux::Input { label: Some("Saved number".into()), name: Some("ip".into()), ..Default::default() }.render())
+                    (xenia_kit::ux::Input { label: Some("Note".into()), name: Some("note".into()), ..Default::default() }.render())
                 }
                 div class="ui-modal-actions" {
                     (button("Cancel", xenia_kit::ux::ButtonTone::Secondary, "data-devices-confirm-cancel", true))
