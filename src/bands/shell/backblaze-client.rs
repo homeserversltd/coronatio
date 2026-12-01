@@ -9,6 +9,8 @@ fn shell_backblaze_client() -> &'static str {
       drives: [],
       drivesReady: false,
       drivesPending: false,
+      drivesStale: false,
+      drivesRefreshTimer: null,
       pairs: [],
       boxDrives: new Map(),
       boxCandidates: [],
@@ -193,7 +195,6 @@ fn shell_backblaze_client() -> &'static str {
     }
     function renderMain(binding = state.binding) {
       if (!current(binding)) return;
-      renderPairRequests(binding);
       renderPairWaiting(binding);
       renderDriveCards(binding);
       renderOffsiteCards(binding);
@@ -228,6 +229,8 @@ fn shell_backblaze_client() -> &'static str {
     }
     async function loadMain(binding = adoptBackblazeBinding()) {
       if (!binding || !current(binding)) return false;
+      if (state.drivesRefreshTimer !== null) clearTimeout(state.drivesRefreshTimer);
+      state.drivesRefreshTimer = null;
       const generation = ++state.mainGeneration;
       state.statusStale = true; state.statusPending = true; state.drivesPending = true; state.ledgerPending = true;
       state.readErrors = {}; state.mainOutstanding = 4;
@@ -265,7 +268,22 @@ fn shell_backblaze_client() -> &'static str {
       scaffoldRegistry.run(binding, 'backblaze-drives', async context => {
         const body = await readJson(context, '/api/backups/drives', {});
         if (!context.current() || !active()) return;
-        try { state.drives = normalizeDriveResponse(body); state.drivesReady = true; finish('drives'); }
+        try {
+          state.drives = normalizeDriveResponse(body); state.drivesReady = true;
+          state.drivesStale = body.stale === true;
+          finish('drives');
+          if (state.drivesStale) {
+            state.drivesRefreshTimer = setTimeout(() => {
+              state.drivesRefreshTimer = null;
+              if (!active()) return;
+              scaffoldRegistry.run(binding, 'backblaze-drives', async context => {
+                const fresh = await readJson(context, '/api/backups/drives', {});
+                if (!context.current() || !active()) return;
+                try { state.drives = normalizeDriveResponse(fresh); state.drivesStale = fresh.stale === true; renderDriveCards(binding); } catch (_) {}
+              }, { slots: [], timeoutMs: 30000, slowMs: 1500, retry: false, supersede: true });
+            }, 2500);
+          }
+        }
         catch (error) { finish('drives', error.message); }
       }, { slots: [], timeoutMs: 30000, slowMs: 1500, retry: false, supersede: true, onFailure: failure('drives') });
       scaffoldRegistry.run(binding, 'backblaze-ledger', async context => {
@@ -329,11 +347,6 @@ fn shell_backblaze_client() -> &'static str {
         <p>Connected by ${esc(transport)} <span>${esc(mount)}</span></p>
       </article>`;
     }
-    function renderPairRequests(binding = state.binding) {
-      const host = el('[data-backups-pair-requests]', binding); if (!host) return;
-      const pending = state.pairs.filter(pair => pair.state === 'pending');
-      host.innerHTML = pending.length ? `<strong>Asking to pair</strong>${pending.map(pair => `<p>${esc(pair.hostname || 'Box')} · ${esc(pair.mac)} · asked ${esc(formatDate(pair.requested_at))} <button type="button" data-pair-ask="${esc(pair.mac)}">Accept</button></p>`).join('')}` : '';
-    }
     function renderPairWaiting(binding = state.binding) {
       const host = el('[data-backups-pair-waiting]', binding); if (!host) return;
       const asked = state.pairs.filter(pair => pair.state === 'asked');
@@ -347,7 +360,7 @@ fn shell_backblaze_client() -> &'static str {
         state.pairs = body.pairs.filter(isRecord);
         const accepted = new Set(state.pairs.filter(pair => pair.state === 'accepted').map(pair => pair.mac));
         state.boxDrives = new Map([...state.boxDrives].filter(([mac]) => accepted.has(mac)));
-        renderPairRequests(binding); renderPairWaiting(binding); renderDriveCards(binding);
+        renderPairWaiting(binding); renderDriveCards(binding);
       } finally { actions.delete(controller); }
     }
     async function loadBoxDrives(binding = state.binding) {
@@ -379,8 +392,9 @@ fn shell_backblaze_client() -> &'static str {
       if (!host) return;
       const mains = state.drives.filter(drive => drive.role === 'main' && drive.present === true);
       const backups = state.drives.filter(drive => drive.role === 'backup' && drive.present === true);
-      const cards = state.drivesPending ? ['<p class="backup-empty">Checking the drives…</p>'] : state.drivesReady ? [driveCard(mains[0], 'main', 0, binding), ...(backups.length ? backups.map((drive, index) => driveCard(drive, 'backup', index, binding)) : [driveCard(null, 'backup', 0, binding)])] : [`<p class="backup-empty">Drive details are unavailable: ${esc(state.readErrors.drives || 'the box did not answer')}.</p>`];
-      host.innerHTML = cards.concat(state.pairs.filter(pair => pair.state === 'accepted').map(boxCard)).join('');
+      const skeleton = role => `<article class="backup-drive-card backup-drive-card--skeleton ui-panel ui-panel--filled" aria-busy="true" aria-label="${role} drive loading"><span></span><span></span><span></span><span></span></article>`;
+      const cards = state.drivesPending && !state.drivesReady ? [skeleton('Main'), skeleton('Backup')] : state.drivesReady ? [driveCard(mains[0], 'main', 0, binding), ...(backups.length ? backups.map((drive, index) => driveCard(drive, 'backup', index, binding)) : [driveCard(null, 'backup', 0, binding)])] : [`<p class="backup-empty">Drive details are unavailable: ${esc(state.readErrors.drives || 'the box did not answer')}.</p>`];
+      host.innerHTML = cards.concat(state.pairs.filter(pair => pair.state === 'accepted').map(boxCard)).join('') + (state.drivesReady && state.drivesStale ? '<p class="backup-refreshing" role="status">Refreshing…</p>' : '');
     }
     function newestNasSync(rows = state.summaryRows) {
       return rows.find(row => row.target === 'nas-sync' || String(row.verb || '').startsWith('nas-sync-')) || null;
@@ -618,9 +632,8 @@ fn shell_backblaze_client() -> &'static str {
         state.activeModal = ledger && !ledger.hidden ? 'ledger' : null;
         return;
       }
-      if (name === 'pair-accept' || name === 'pair-remove' || name === 'pair-ask') {
+      if (name === 'pair-remove' || name === 'pair-ask') {
         modal?.querySelectorAll('input[type="password"]').forEach(input => { input.value = ''; });
-        const submit = el('[data-pair-accept-submit]', binding); if (submit) submit.disabled = true;
         modalResult(name, '', binding); state.selectedPair = null;
       }
       if (name === 'add') {
@@ -682,6 +695,7 @@ fn shell_backblaze_client() -> &'static str {
       state.folderBucket = null; state.folderPath = '/mnt/nas'; state.folderNames = []; state.folderDraft = new Set(); state.folderBaseline = []; state.folderTruncated = false;
     }
     function scrubProtectedState(pane) {
+      if (state.drivesRefreshTimer !== null) clearTimeout(state.drivesRefreshTimer); state.drivesRefreshTimer = null; state.drivesStale = false;
       state.mainGeneration++; state.mainOutstanding = 0; state.statusPending = false; state.drivesPending = false; state.ledgerPending = false;
       state.data = null; state.statusReady = false; state.statusStale = true; state.drives = []; state.drivesReady = false;
       state.summaryRows = []; state.summaryReady = false; state.ledgerRows = []; state.ledgerNext = null; state.ledgerLoading = false; state.ledgerFilter = 'all'; state.ledgerError = '';
@@ -701,6 +715,7 @@ fn shell_backblaze_client() -> &'static str {
     }
     function retireBackblaze(binding, privilegedLoss = false) {
       if (state.binding !== binding) return;
+      if (state.drivesRefreshTimer !== null) clearTimeout(state.drivesRefreshTimer); state.drivesRefreshTimer = null; state.drivesStale = false;
       state.mainGeneration++; state.mainOutstanding = 0; state.statusPending = false; state.drivesPending = false; state.ledgerPending = false;
       const roleLost = privilegedLoss || !roleAuthorized();
       actions.forEach(controller => controller.abort()); actions.clear();
@@ -1222,7 +1237,18 @@ fn shell_backblaze_client() -> &'static str {
         const occupied = new Set(state.pairs.map(pair => String(pair.mac || '').toLowerCase()));
         state.boxCandidates = body.answers.filter(row => isRecord(row) && typeof row.mac === 'string' && row.mac && row.mac.toLowerCase() !== own && !occupied.has(row.mac.toLowerCase()) && !row.signal && isRecord(row.answer) && row.answer.ok !== false);
         const host = el('[data-pair-candidates]', binding);
-        if (host) host.innerHTML = state.boxCandidates.length ? state.boxCandidates.map(row => `<p><button type="button" data-pair-choose="${esc(row.mac)}">${esc(row.hostname || row.mac)}</button> · ${row.answer.present === false ? 'No backup drive on it yet' : esc(row.answer.model || 'Model unavailable') + ' · ' + esc(formatBytes(row.answer.sizeBytes))}</p>`).join('') : '<p>No other device answered. Check that it is on and connected to your network, then try again.</p>';
+        if (host) host.innerHTML = state.boxCandidates.length ? state.boxCandidates.map(row => {
+          const candidates = Array.isArray(row.answer.candidates) ? row.answer.candidates.filter(isRecord) : [];
+          const mainSize = Number(state.drives.find(drive => drive.role === 'main' && drive.present === true)?.sizeBytes);
+          const tooSmall = candidate => mainSize > 0 && Number(candidate.sizeBytes) > 0 && Number(candidate.sizeBytes) < mainSize * 0.9667;
+          const disabled = row.answer.present !== true && candidates.length > 0 && candidates.every(tooSmall);
+          const labels = row.answer.present === true ? esc(row.answer.model || 'Model unavailable') + ' · ' + esc(formatBytes(row.answer.sizeBytes)) : candidates.length ? candidates.map(candidate => {
+            const model = candidate.model ? `${esc(candidate.model)} ` : '';
+            const status = tooSmall(candidate) ? 'smaller than your main drive' : candidate.blank === true ? 'blank (will format)' : 'has files (will erase)';
+            return `${model}${esc(formatBytes(candidate.sizeBytes))} · ${status}`;
+          }).join('; ') : 'No USB drive plugged in';
+          return `<p><button type="button" data-pair-choose="${esc(row.mac)}" ${disabled ? 'disabled' : ''}>${esc(row.hostname || row.mac)}</button> · ${labels}</p>`;
+        }).join('') : '<p>No other device answered. Check that it is on and connected to your network, then try again.</p>';
       } catch (_) {
         if (current(binding) && state.activeModal === 'pair-ask') setText('[data-pair-candidates]', 'No other device answered. Check that it is on and connected to your network, then try again.', binding);
       } finally { actions.delete(controller); }
@@ -1260,44 +1286,28 @@ fn shell_backblaze_client() -> &'static str {
     }
     function openPair(kind, button, binding) {
       if (!current(binding) || !roleAuthorized()) return;
-      const mac = kind === 'pair-accept' ? button.dataset.pairAsk : (button.dataset.pairCancel || button.dataset.pairRemove);
-      const expected = kind === 'pair-accept' ? 'pending' : button.dataset.pairCancel ? 'asked' : 'accepted';
+      const mac = button.dataset.pairCancel || button.dataset.pairRemove;
+      const expected = button.dataset.pairCancel ? 'asked' : 'accepted';
       const pair = state.pairs.find(row => row.mac === mac && row.state === expected);
       if (!pair) return;
       state.selectedPair = pair;
-      setText('[data-pair-box-label]', `${pair.hostname || 'Box'}'s PIN`, binding);
       setText('[data-pair-remove-question]', pair.state === 'asked' ? `Stop asking ${pair.hostname || pair.mac} to hold a backup drive?` : `Stop backing up to ${pair.hostname || 'Box'}'s drive? The copies already on it stay there.`, binding);
       openModal(kind, button, binding);
     }
     async function pairAct(kind, pair, binding = state.binding) {
       if (!pair || state.pairActing || !current(binding) || !roleAuthorized()) return;
-      const modal = kind === 'accept' ? 'pair-accept' : 'pair-remove';
-      const home = el(kind === 'accept' ? '[data-pair-home-pin]' : '[data-pair-remove-pin]', binding);
-      const other = el('[data-pair-box-pin]', binding);
-      const pin = home?.value || '', boxPin = kind === 'accept' ? other?.value || '' : '';
-      if (kind === 'accept' && (!pin || !boxPin)) return;
-      if (home) home.value = ''; if (other) other.value = '';
-      const submit = el('[data-pair-accept-submit]', binding); if (submit) submit.disabled = true;
       state.pairActing = true;
       const controller = actionController(binding);
       try {
-        const payload = kind === 'accept' ? {mac:pair.mac, pin, boxPin} : {mac:pair.mac};
-        const body = await getJson(`/api/backups/pairs/${kind}`, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload), signal:controller.signal}, binding);
+        const body = await getJson(`/api/backups/pairs/${kind}`, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({mac:pair.mac}), signal:controller.signal}, binding);
         if (!current(binding)) return;
         const ok = body?.ok === true && (kind !== 'copy-now' || body.state === 'Queued');
-        const message = ok ? (kind === 'copy-now' ? `Copy started on ${pair.hostname || 'Box'}.` : kind === 'accept' ? 'Pair accepted.' : pair.state === 'asked' ? `Stopped asking ${pair.hostname || pair.mac}.` : 'Backup box removed.') : pairMessage(body?.signal ?? body?.firstMissingSignal, pair.hostname || 'Box');
-        if (kind === 'copy-now') setMainResult(message, binding); else if (ok) { closeModal(modal, binding); setMainResult(message, binding); } else modalResult(modal, message, binding);
+        const message = ok ? (kind === 'copy-now' ? `Copy started on ${pair.hostname || 'Box'}.` : pair.state === 'asked' ? `Stopped asking ${pair.hostname || pair.mac}.` : 'Backup box removed.') : pairMessage(body?.signal ?? body?.firstMissingSignal, pair.hostname || 'Box');
+        if (kind === 'copy-now') setMainResult(message, binding); else if (ok) { closeModal('pair-remove', binding); setMainResult(message, binding); } else modalResult('pair-remove', message, binding);
         try { await refreshPairs(binding); } catch (_) { /* The act already has its own outcome. */ }
-        if (ok && kind === 'accept') void loadBoxDrives(binding);
-      } catch (_) { if (current(binding)) { if (kind === 'copy-now') setMainResult('Request unavailable.', binding); else modalResult(modal, 'Request unavailable.', binding); } }
-      finally { if (home) home.value = ''; if (other) other.value = ''; state.pairActing = false; if (submit) submit.disabled = true; actions.delete(controller); }
+      } catch (_) { if (current(binding)) { if (kind === 'copy-now') setMainResult('Request unavailable.', binding); else modalResult('pair-remove', 'Request unavailable.', binding); } }
+      finally { state.pairActing = false; actions.delete(controller); }
     }
-    document.body.addEventListener('input', event => {
-      const target = event.target instanceof Element ? event.target : null, binding = state.binding;
-      if (!target || !binding || !root(binding)?.contains(target) || !target.matches('[data-pair-home-pin], [data-pair-box-pin]')) return;
-      const button = el('[data-pair-accept-submit]', binding);
-      if (button) button.disabled = !el('[data-pair-home-pin]', binding)?.value || !el('[data-pair-box-pin]', binding)?.value;
-    });
     document.body.addEventListener('click', event => {
       const target = event.target instanceof Element ? event.target : null;
       const binding = state.binding;
@@ -1306,9 +1316,7 @@ fn shell_backblaze_client() -> &'static str {
       if (target.closest('[data-pair-choose]')) { choosePair(target.closest('[data-pair-choose]').dataset.pairChoose, binding); return; }
       if (target.closest('[data-pair-ask-submit]')) { void askPair(binding); return; }
       if (target.closest('[data-pair-cancel]')) { openPair('pair-remove', target.closest('[data-pair-cancel]'), binding); return; }
-      if (target.closest('[data-pair-ask]')) { openPair('pair-accept', target.closest('[data-pair-ask]'), binding); return; }
       if (target.closest('[data-pair-remove]')) { openPair('pair-remove', target.closest('[data-pair-remove]'), binding); return; }
-      if (target.closest('[data-pair-accept-submit]')) { void pairAct('accept', state.selectedPair, binding); return; }
       if (target.closest('[data-pair-remove-submit]')) { void pairAct('revoke', state.selectedPair, binding); return; }
       if (target.closest('[data-pair-copy]')) { const mac = target.closest('[data-pair-copy]').dataset.pairCopy; void pairAct('copy-now', state.pairs.find(pair => pair.mac === mac && pair.state === 'accepted'), binding); return; }
       const open = target.closest('[data-backups-open]');

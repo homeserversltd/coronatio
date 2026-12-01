@@ -486,6 +486,7 @@ fn build_crown_shell_source(session: Session) -> String {
         )
         .replace("__UNBOUND_PANE__", &dns_pane())
         .replace("__DEVICES_PANE__", &devices_pane())
+        .replace("__BACKUPS_PAIR_EXPLAIN__", &maud::Render::render(&xenia_kit::explain_dot!("Add a drive in another room", "Plug a USB drive into a HomeTV or HomeSI on your network, then choose it here.", Does, "Copies mirror to it automatically so one lost room does not take every copy.")).0)
         .replace("__PORTAL_NAME_DOT__", &maud::Render::render(&xenia_kit::explain_dot!("Name", "The name on the tile.", Limit, "Two portals can't share a name.")).0)
         .replace("__PORTAL_DESCRIPTION_DOT__", &maud::Render::render(&xenia_kit::explain_dot!("Description", "One short line under the name.", Does, "It tells everyone in the house what the tile is for.")).0)
         .replace("__PORTAL_ADDRESS_DOT__", &maud::Render::render(&xenia_kit::explain_dot!("Address on your home network", "Where the tile takes you at home, like https://jellyfin.home.arpa.", Limit, "It has to start with http:// or https://.")).0)

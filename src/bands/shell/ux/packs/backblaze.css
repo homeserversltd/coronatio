@@ -16,6 +16,10 @@
 .backblaze-tablet input[type=checkbox]{width:1.25rem;height:1.25rem;min-width:1.25rem;min-height:1.25rem;margin:.15rem .65rem 0 0;accent-color:var(--accent)}
 .backup-drives{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,20rem),1fr));gap:.85rem;margin-top:1rem;min-width:0}
 .backup-drive-card,.backup-offsite-card{min-width:0;padding:1rem;overflow-wrap:anywhere}
+.backup-drive-card--skeleton{min-height:15rem;display:grid;align-content:start;gap:.85rem}
+.backup-drive-card--skeleton span{display:block;height:.8rem;width:90%;border-radius:.35rem;background:var(--border);opacity:.45}
+.backup-drive-card--skeleton span:first-child{width:60%;height:1rem}.backup-drive-card--skeleton span:last-child{width:70%}
+.backup-refreshing{grid-column:1/-1;margin:0;color:var(--secondary);font-size:.88rem}
 .backup-drive-card--empty{min-height:9rem;display:flex;align-items:center;border:1px dashed var(--border);color:var(--secondary)}
 .backup-card-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:.65rem;min-width:0}
 .backup-card-heading>div:first-child{display:grid;gap:.2rem;min-width:0}
