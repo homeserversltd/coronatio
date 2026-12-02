@@ -284,8 +284,10 @@ fn shell_devices_client() -> &'static str {
         rows.push({name: alias.name || alias.alias, address: alias.target || alias.cname || alias.address, kind: 'nickname'});
       }));
       rows.sort((a, b) => String(a.name).localeCompare(String(b.name)) || dnsCompareAddress(a.address, b.address));
+      // The serve answers one record per config line; a name, address and kind are listed once.
+      const listed = new Set(), once = rows.filter(row => { const key = [row.name, row.address, row.kind].join('\u0000'); return listed.has(key) ? false : (listed.add(key), true); });
       const kinds = {'known-good': 'built in', 'hand-written': 'written by hand', 'old-staff-file': 'older name'};
-      rows.forEach(row => { const li = document.createElement('li'); li.textContent = `${deviceMasked(row.name, 'hostname')} — ${deviceMasked(row.address, 'ip')} — ${kinds[row.kind] ?? row.kind}`; list.appendChild(li); });
+      once.forEach(row => { const li = document.createElement('li'); li.textContent = `${deviceMasked(row.name, 'hostname')} — ${deviceMasked(row.address, 'ip')} — ${kinds[row.kind] ?? row.kind}`; list.appendChild(li); });
     }
     function openDevicesSettings(binding, opener) {
       if (!identityCurrent(binding) || binding.guest !== 'devices') return;
