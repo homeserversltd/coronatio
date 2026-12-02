@@ -400,9 +400,9 @@ fn shell_document_4_tail() -> &'static str {
       return backdrop;
     }
     const keymanTargets = {
-      external: ['External Device(s)', 'Update keys for external encrypted devices', 'external drives'],
-      vault: ['System Vault', 'Update keys for the system vault', 'the system vault'],
-      both: ['Both', 'Update keys for both external devices and system vault', 'both external drives and system vault'],
+      external: ['External Device(s)', 'Update keys for external encrypted devices.', 'external drives'],
+      vault: ['System Vault', 'Update keys for the system vault.', 'the system vault'],
+      both: ['Both', 'Update keys for both external devices and system vault.', 'both external drives and system vault'],
     };
     const keymanOperations = {
       replace_primary: ['Replace Primary Key', 'This operation replaces the primary key. Use with caution as this affects the main access key.'],
@@ -519,6 +519,7 @@ fn shell_document_4_tail() -> &'static str {
       const partial = failed.length > 0 && devices.some(row => row?.ok === true);
       const lines = partial ? ['Keys created successfully for some devices.'] : [copy.failure];
       if (partial) failed.forEach(({device}) => { if (keymanDeviceName(device)) lines.push(`Failed for ${device}.`); });
+      if (partial && failed.some(({device}) => !keymanDeviceName(device))) lines.push('Failed for a drive that could not be identified.');
       const reason = keymanFailureReason(result);
       if (reason) lines.push(reason);
       keymanLines(modal.querySelector('[data-manager-route-state]'), lines);
