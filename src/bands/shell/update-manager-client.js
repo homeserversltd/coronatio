@@ -33,7 +33,7 @@
           else showCoronatioToast('This action could not be completed.', 'warning');
         } catch (_) { showCoronatioToast('This action could not be completed.', 'warning'); }
       };
-      let view = 'Overview', generation = 0, flight = null, resultLine = '', resultFailures = [], historyIds = null;
+      let view = 'Overview', generation = 0, flight = null, resultLine = '', resultFailures = [];
       const currentFlight = run => flight === run && modal.isConnected && headerState.isAdmin;
       const idsFrom = history => Array.isArray(history?.runs) ? new Set(history.runs.map(row => row?.run_id).filter(id => id != null)) : null;
       function paintUpdate() {
@@ -64,9 +64,17 @@
           const seconds = Math.floor((performance.now() - flight.started) / 1000);
           const clock = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
           const message = flight.phase === 'restarting' ? 'The website is restarting and will come back by itself.' : flight.busy ? 'An update was already running.' : 'An update is running.';
-          box.innerHTML = `<p>${esc(message)} <span aria-live="off">${esc(clock)}</span></p><p>Keep this window open and leave the HomeServer powered on.</p>`;
-        } else if (flight) box.textContent = '';
-        else box.innerHTML = resultLine ? `<p>${esc(resultLine)}</p>${resultFailures.map(f => `<p>${esc(f.module)}: ${esc(f.signal)}</p>`).join('')}` : '';
+          const state = flight.phase === 'restarting' ? 'restarting' : flight.busy ? 'busy' : 'running';
+          if (box.dataset.updateState !== state) {
+            box.dataset.updateState = state;
+            box.innerHTML = `<p>${esc(message)} <span data-update-clock aria-live="off"></span></p><p>Keep this window open and leave the HomeServer powered on.</p>`;
+          }
+          box.querySelector('[data-update-clock]').textContent = clock;
+        } else {
+          delete box.dataset.updateState;
+          if (flight) box.textContent = '';
+          else box.innerHTML = resultLine ? `<p>${esc(resultLine)}</p>${resultFailures.map(f => `<p>${esc(f.module)}: ${esc(f.signal)}</p>`).join('')}` : '';
+        }
       }
       function retireFlight(run) {
         if (flight !== run) return;
@@ -74,16 +82,8 @@
         window.clearInterval(run.clock);
         window.clearTimeout(run.timer);
       }
-      const observer = new MutationObserver(() => {
-        if (!modal.isConnected || !headerState.isAdmin) {
-          if (flight) retireFlight(flight);
-          observer.disconnect();
-        }
-      });
-      observer.observe(document.body, {childList:true, subtree:true});
       window.addEventListener('coronatio:privileged-state-retired', () => {
         if (flight) retireFlight(flight);
-        observer.disconnect();
       }, {once:true});
       async function healthIdentity() {
         try {
@@ -95,7 +95,6 @@
       function settleUpdate(run, message, variant, failures = []) {
         if (!currentFlight(run)) return;
         retireFlight(run);
-        historyIds = null;
         resultLine = message;
         resultFailures = failures;
         paintUpdate();
@@ -123,6 +122,10 @@
           run.phase = 'running';
           paintUpdate();
         } else {
+          if (!run.identity) {
+            run.identity = await healthIdentity();
+            if (!currentFlight(run)) return;
+          }
           const found = list(history, 'runs').find(row => row?.run_id != null && !run.ids.has(row.run_id) && (row.outcome === 'ok' || row.outcome === 'failed'));
           if (found) {
             const message = found.outcome === 'ok' ? `Update finished.${typeof found.updated_count === 'number' ? ` ${found.updated_count} updated.` : ''}` : 'Update failed.';
@@ -142,7 +145,7 @@
         paintUpdate();
         run.clock = window.setInterval(() => { if (currentFlight(run)) paintUpdate(); else retireFlight(run); }, 1000);
         const identityRead = healthIdentity();
-        const baseline = historyIds || idsFrom(await read('update/history'));
+        const baseline = idsFrom(await read('update/history'));
         run.identity = await identityRead;
         if (!currentFlight(run)) return;
         if (!baseline) { settleUpdate(run, 'Update history is not available. Try again later.', 'warning'); return; }
@@ -161,7 +164,7 @@
           run.phase = 'running';
           paintUpdate();
           run.timer = window.setTimeout(() => void watchUpdate(run), 3000);
-        } catch (_) { settleUpdate(run, 'This action could not be completed.', 'warning'); }
+        } catch (_) { settleUpdate(run, 'The website did not answer. The update may not have started.', 'warning'); }
       }
       async function render() {
         const current = ++generation, selected = view;
@@ -175,7 +178,6 @@
         if (!modal.isConnected || generation !== current || !headerState.isAdmin) return;
         const runs = recent(history), rows = list(interactables, 'interactables').filter(row => typeof row?.target_path === 'string' && row.target_path.length > 0);
         if (selected === 'Overview') {
-          if (!flight) historyIds = idsFrom(history);
           const latest = runs[0];
           const stored = stats?.update, answer = stored?.answer;
           const pendingCount = answer?.modules?.pending ?? answer?.pending_software_steps;
@@ -190,7 +192,7 @@
           const proposals = answer?.config?.proposals ?? answer?.config_proposals;
           if (validCount(proposals) && proposals > 0) details.push(`${proposals} files to review`);
           const failures = failed && Array.isArray(latest.failures) ? latest.failures.slice(0,3) : [];
-          content.innerHTML = `<div data-update-progress aria-live="off"></div><p><strong>${esc(headline)}</strong></p>${details.length ? `<p>${esc(details.join(' · '))}</p>` : ''}${latest?.finished_at ? `<p>Last update: ${esc(localTime(latest.finished_at))}</p>` : ''}<div aria-label="Recent outcomes">${runs.map(run => `<span>${esc(run.outcome)} </span>`).join('')}</div>${failures.map(f => `<p>${esc(f.module)}: ${esc(f.signal)}</p>`).join('')}<p><button type="button" class="ui-button ui-button--secondary ui-button--small" data-update-action="check">Check for updates</button> <button type="button" class="ui-button ui-button--primary ui-button--small" data-update-action="now">Update now</button></p>`;
+          content.innerHTML = `<div data-update-progress aria-live="polite"></div><p><strong>${esc(headline)}</strong></p>${details.length ? `<p>${esc(details.join(' · '))}</p>` : ''}${latest?.finished_at ? `<p>Last update: ${esc(localTime(latest.finished_at))}</p>` : ''}<div aria-label="Recent outcomes">${runs.map(run => `<span>${esc(run.outcome)} </span>`).join('')}</div>${failures.map(f => `<p>${esc(f.module)}: ${esc(f.signal)}</p>`).join('')}<p><button type="button" class="ui-button ui-button--secondary ui-button--small" data-update-action="check">Check for updates</button> <button type="button" class="ui-button ui-button--primary ui-button--small" data-update-action="now">Update now</button></p>`;
           paintUpdate();
         } else if (selected === 'Modules') {
           content.innerHTML = list(modules, 'modules').map(m => `<article><strong>${esc(m.title || String(m.id || '').replace(/[-_]+/g, ' '))}</strong>${m.summary ? `<p>${esc(m.summary)}</p>` : ''}<label>Enabled <input type="checkbox" data-update-module="${esc(m.id)}" ${m.enabled === true ? 'checked' : ''} ${typeof m.enabled === 'boolean' ? '' : 'disabled'}></label></article>`).join('') || '<p>No modules available.</p>';
