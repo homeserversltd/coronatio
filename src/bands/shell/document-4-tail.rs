@@ -539,6 +539,10 @@ fn shell_document_4_tail() -> &'static str {
       const confirmation = field('[data-manager-confirm-password]'), match = field('[data-keyman-match]');
       const controls = [...modal.querySelectorAll('input,select,[data-manager-close]')];
       let sending = false, reviewedCreation = null, slotRows, warningShown = true, refreshDriveChoices;
+      const currentDriveCensus = () => {
+        const owner = adminDiskSnapshotOwner;
+        return adminDiskSnapshotCurrent(owner) && owner.dataReady && !owner.stale;
+      };
       const validate = () => {
         if (sending) return false;
         const both = Boolean(password?.value && confirmation?.value);
@@ -549,7 +553,7 @@ fn shell_document_4_tail() -> &'static str {
         }
         const choiceConfirmed = !reviewedCreation || (reviewedCreation.readable && reviewedCreation.target === target.value && reviewedCreation.strategy === strategy.value);
         const valid = warningShown && choiceConfirmed && (create ? Boolean(matches && Object.hasOwn(keymanTargets, target.value) && Object.hasOwn(keymanOperations, strategy.value))
-          : update ? Boolean(device.value && current.value && Object.hasOwn(keymanStrategies, strategy.value)) : Boolean(old.value && matches));
+          : update ? Boolean(currentDriveCensus() && device.value && current.value && Object.hasOwn(keymanStrategies, strategy.value)) : Boolean(old.value && matches));
         action.disabled = !valid;
         return valid;
       };
@@ -597,16 +601,17 @@ fn shell_document_4_tail() -> &'static str {
         };
         let offeredDrives;
         refreshDriveChoices = () => {
-          if (!modal.isConnected || sending) return false;
+          if (!modal.isConnected) return false;
           const owner = adminDiskSnapshotOwner;
-          const drives = owner?.dataReady && !owner.stale ? owner.devices : null;
-          if (drives && offeredDrives === drives) return true;
+          const drives = owner?.hasSnapshot ? owner.devices : null;
+          if (drives && offeredDrives === drives) { validate(); return currentDriveCensus(); }
           offeredDrives = drives;
+          const selected = device.value;
           device.options.length = 1;
-          device.value = '';
-          syncDevice();
           const notice = field('[data-keyman-devices]');
           if (!drives) {
+            device.value = '';
+            syncDevice();
             keymanLines(notice, owner?.error ? [] : ['Loading available devices...']);
             return false;
           }
@@ -618,13 +623,15 @@ fn shell_document_4_tail() -> &'static str {
             const model = typeof row.model === 'string' && row.model ? ` (${row.model})` : '';
             device.add(new Option(`${row.name}${model} - ${encrypted === 'locked' ? '🔒 Locked' : '🔓 Unlocked'}`, path));
           }
+          device.value = [...device.options].some(option => option.value === selected) ? selected : '';
+          if (device.value) { paintSlots(); validate(); }
+          else syncDevice();
           if (device.options.length === 1) keymanExplain(notice, 'empty', 'No eligible devices found. Devices must be encrypted and either locked or unlocked.');
           else keymanLines(notice, []);
           return false;
         };
+        modal.addEventListener('coronatio:admin-disk-census', refreshDriveChoices);
         refreshDriveChoices();
-        const owner = adminDiskSnapshotOwner;
-        if (owner && !owner.dataReady) void owner.promise?.then(refreshDriveChoices, refreshDriveChoices);
         device.addEventListener('change', syncDevice);
       } else {
         warningShown = [...modal.querySelectorAll('[data-keyman-admin-warning]')].map((node, index) =>
@@ -895,12 +902,20 @@ fn shell_document_4_tail() -> &'static str {
     function adminDiskSnapshotCurrent(owner, context = null) {
       return Boolean(owner && adminDiskSnapshotOwner === owner && owner.binding && (!context || context.current()) && scaffoldRegistry.current(owner.binding) && owner.binding.root?.contains(owner.host) && owner.host.isConnected && admittedAdminDiskHost() === owner.host && owner.attendance === coronatioAttendanceRuntime.currentAttendance);
     }
+    function refreshAdminKeyDriveChoices() {
+      document.querySelectorAll('[data-manager-modal="update-key"]').forEach(modal => modal.dispatchEvent(new Event('coronatio:admin-disk-census')));
+    }
+    function clearAdminDiskReask(owner) {
+      if (owner.reaskTimer !== null) clearTimeout(owner.reaskTimer);
+      owner.reaskTimer = null;
+    }
     function retireAdminDiskSnapshot() {
       closeDriveModal();
       const owner = adminDiskSnapshotOwner;
       adminDiskSnapshotOwner = null; // Revoke write ownership before any old response can settle.
       if (!headerState.isAdmin || !coronatioAttendanceRuntime.currentAttendance || (adminDiskSnapshotLastGood && adminDiskSnapshotLastGood.attendance !== coronatioAttendanceRuntime.currentAttendance)) adminDiskSnapshotLastGood = null;
       if (!owner) return;
+      clearAdminDiskReask(owner);
       owner.dataReady = false; owner.stale = true;
       const status = owner.statusNode;
       if (status) {
@@ -927,6 +942,7 @@ fn shell_document_4_tail() -> &'static str {
       owner.promise = null;
       owner.task = null;
       owner.onFailure = null;
+      refreshAdminKeyDriveChoices();
     }
     function scrubAdminDiskSnapshot() {
       closeDriveModal();
@@ -936,6 +952,7 @@ fn shell_document_4_tail() -> &'static str {
       adminDiskSnapshotLastGood = null;
       scaffoldRegistry.retire('admin', 'Admin authority lost');
       if (owner) {
+        clearAdminDiskReask(owner);
         owner.dataReady = false;
         owner.stale = true;
         owner.devices = [];
@@ -950,6 +967,7 @@ fn shell_document_4_tail() -> &'static str {
         owner.task = null;
         owner.onFailure = null;
       }
+      refreshAdminKeyDriveChoices();
       const pane = document.querySelector('[data-pane-panel="admin"]');
       const hosts = new Set([retainedHost, ...(pane?.querySelectorAll('[data-disk-census-readback]') || [])].filter(Boolean));
       hosts.forEach(host => {
@@ -1046,40 +1064,61 @@ fn shell_document_4_tail() -> &'static str {
       return Promise.resolve([]);
     }
     function runAdminDiskCensus(owner, supersede = false) {
+      const reask = () => {
+        if (owner.reaskTimer !== null) return;
+        owner.reaskTimer = setTimeout(() => {
+          owner.reaskTimer = null;
+          if (owner.lastAnswerStale && adminDiskSnapshotCurrent(owner)) void runAdminDiskCensus(owner);
+        }, 2500);
+      };
       const task = async context => {
         if (!adminDiskSnapshotCurrent(owner, context)) return true;
+        clearAdminDiskReask(owner);
         owner.dataReady = false; owner.stale = true; owner.error = '';
-        owner.host.setAttribute('aria-busy', 'true');
-        adminDiskReadStatus(owner, 'Reading current disk status…');
+        if (!owner.lastAnswerStale) {
+          owner.host.setAttribute('aria-busy', 'true');
+          adminDiskReadStatus(owner, 'Reading current disk status…');
+          if (!adminDiskSnapshotCurrent(owner, context)) return true;
+          const nasStatus = owner.host.closest('[data-pane-panel="admin"]')?.querySelector('[data-admin-nas-status]');
+          if (nasStatus) { nasStatus.textContent = 'Reading current disk status…'; nasStatus.dataset.state = 'pending'; }
+        }
+        refreshAdminKeyDriveChoices();
         if (!adminDiskSnapshotCurrent(owner, context)) return true;
-        const nasStatus = owner.host.closest('[data-pane-panel="admin"]')?.querySelector('[data-admin-nas-status]');
-        if (!adminDiskSnapshotCurrent(owner, context)) return true;
-        if (nasStatus) { nasStatus.textContent = 'Reading current disk status…'; nasStatus.dataset.state = 'pending'; }
         const path = adminDiskSnapshotFamily.snapshotRoutes[0];
         const payload = await context.fetchJson(path);
         if (!adminDiskSnapshotCurrent(owner, context)) return true;
         if (payload?.schema !== 'caduceus.disk.census.v1' && !caduceusReceiptMatchesPath(payload, '/api/v1/storage/disk-census/read-the-filtered-block-device-census-of-this-body-with-its-space-usage')) throw new Error('Available devices could not be read: unexpected response schema.');
         const devices = diskCensusDevices(payload);
-        await probeForeignDrives(devices);
-        if (!adminDiskSnapshotCurrent(owner, context)) return true;
+        const stale = payload.stale === true;
+        if (!stale) {
+          await probeForeignDrives(devices);
+          if (!adminDiskSnapshotCurrent(owner, context)) return true;
+        }
         owner.devices = devices; owner.protectedParents = protectedDiskParents(devices);
-        owner.dataReady = true; owner.stale = false; owner.hasSnapshot = true; owner.error = ''; owner.nasSetupStateUnknown = false;
-        owner.observedAt = Date.now();
+        owner.dataReady = !stale; owner.stale = stale; owner.hasSnapshot = true; owner.error = '';
+        owner.lastAnswerStale = stale;
+        owner.observedAt = stale ? (payload.observedAt ?? null) : Date.now();
         if (!adminDiskSnapshotCurrent(owner, context)) return true;
-        updateAdminNasStatus(owner);
+        if (!stale) {
+          owner.nasSetupStateUnknown = false;
+          updateAdminNasStatus(owner);
+        }
         if (!adminDiskSnapshotCurrent(owner, context)) return true;
         morphLivePane(owner.host, adminDiskCensusMarkup(owner));
         if (!adminDiskSnapshotCurrent(owner, context)) return true;
         owner.host.dataset.scaffoldState = 'ready';
         delete owner.host.dataset.scaffoldPending;
         owner.host.setAttribute('aria-busy', 'false');
-        adminDiskReadStatus(owner, '', 'ready');
+        adminDiskReadStatus(owner, stale ? 'Showing the drives last seen. Checking for changes…' : '', stale ? 'stale' : 'ready');
         if (!adminDiskSnapshotCurrent(owner, context)) return true;
-        adminDiskSnapshotLastGood = { attendance: owner.attendance, devices: copyDiskCensusDevices(owner.devices), protectedParents: new Set(owner.protectedParents), primaryNasExists: owner.primaryNasExists, hasSnapshot: true, observedAt: owner.observedAt };
+        if (stale) reask();
+        else adminDiskSnapshotLastGood = { attendance: owner.attendance, devices: copyDiskCensusDevices(owner.devices), protectedParents: new Set(owner.protectedParents), primaryNasExists: owner.primaryNasExists, hasSnapshot: true, observedAt: owner.observedAt };
+        refreshAdminKeyDriveChoices();
         return devices;
       };
       const onFailure = ({ current, reason }) => {
         if (!current() || !adminDiskSnapshotCurrent(owner)) return;
+        if (owner.lastAnswerStale) { reask(); return; }
         owner.dataReady = false; owner.stale = true; owner.error = reason || 'Read failed';
         if (!owner.hasSnapshot) { owner.host.replaceChildren(); owner.host.dataset.scaffoldState = 'fault'; }
         delete owner.host.dataset.scaffoldPending;
@@ -1089,6 +1128,7 @@ fn shell_document_4_tail() -> &'static str {
         const nasStatus = owner.host.closest('[data-pane-panel="admin"]')?.querySelector('[data-admin-nas-status]');
         if (!adminDiskSnapshotCurrent(owner)) return;
         if (nasStatus) { nasStatus.textContent = 'NAS status unknown until the disk census refreshes.'; nasStatus.dataset.state = 'unknown'; }
+        refreshAdminKeyDriveChoices();
       };
       owner.task = task; owner.onFailure = onFailure;
       owner.promise = scaffoldRegistry.run(owner.binding, 'admin-disk-census', task, { slots: [], timeoutMs: adminDiskSnapshotFamily.timeoutMs, slowMs: 750, supersede, onFailure });
@@ -1104,7 +1144,7 @@ fn shell_document_4_tail() -> &'static str {
       const attendance = coronatioAttendanceRuntime.currentAttendance;
       if (adminDiskSnapshotLastGood && adminDiskSnapshotLastGood.attendance !== attendance) adminDiskSnapshotLastGood = null;
       const retained = adminDiskSnapshotLastGood?.attendance === attendance ? adminDiskSnapshotLastGood : null;
-      const owner = { binding, host, attendance, devices: retained ? copyDiskCensusDevices(retained.devices) : [], protectedParents: new Set(retained?.protectedParents || []), primaryNasExists: retained?.primaryNasExists === true, hasSnapshot: retained?.hasSnapshot === true, observedAt: retained?.observedAt || null, dataReady: false, stale: true, error: '', promise: null, task: null, onFailure: null, nasSetupStateUnknown: false };
+      const owner = { binding, host, attendance, devices: retained ? copyDiskCensusDevices(retained.devices) : [], protectedParents: new Set(retained?.protectedParents || []), primaryNasExists: retained?.primaryNasExists === true, hasSnapshot: retained?.hasSnapshot === true, observedAt: retained?.observedAt || null, dataReady: false, stale: true, lastAnswerStale: false, reaskTimer: null, error: '', promise: null, task: null, onFailure: null, nasSetupStateUnknown: false };
       adminDiskSnapshotOwner = owner;
       return runAdminDiskCensus(owner, Boolean(binding.runs.has('admin-disk-census')));
     }
