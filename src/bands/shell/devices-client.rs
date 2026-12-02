@@ -178,17 +178,21 @@ fn shell_devices_client() -> &'static str {
     }
     function healthPresence(entry) {
       const reading = entry.reading, uptime = healthNumber(reading.uptimeSeconds);
-      if (uptime === null) return 'on the LAN · uptime not reported';
-      if (entry.seat === true) return 'the homeserver · up ' + healthSpan(uptime);
-      let text = 'on the LAN ' + healthSpan(uptime);
-      const seat = Object.values(deviceHealth.bodies).find(body => body?.seat === true);
-      const boot = healthBoot(reading), homeBoot = healthBoot(seat?.reading);
-      if (boot !== null && homeBoot !== null) text += boot > homeBoot ? ' · joined ' + healthSpan(boot - homeBoot) + ' after the homeserver' : ' · here before the homeserver';
-      return text;
+      let text;
+      if (uptime === null) text = 'on the LAN · uptime not reported';
+      else if (entry.seat === true) text = 'the homeserver · up ' + healthSpan(uptime);
+      else {
+        text = 'on the LAN ' + healthSpan(uptime);
+        const seat = Object.values(deviceHealth.bodies).find(body => body?.seat === true);
+        const boot = healthBoot(reading), homeBoot = healthBoot(seat?.reading);
+        if (boot !== null && homeBoot !== null) text += boot > homeBoot ? ' · joined ' + healthSpan(boot - homeBoot) + ' after the homeserver' : ' · here before the homeserver';
+      }
+      const kind = [entry.profile, entry.face].filter(part => typeof part === 'string' && part.trim() && part.trim().toLowerCase() !== 'not reported').map(part => part.trim());
+      return [...kind, text].join(' · ');
     }
     function healthUpdate(update) {
       const checked = update && typeof update === 'object' && Object.values(update).some(value => value != null);
-      let text = 'Harmonia · ' + (!checked ? 'not checked yet' : update.modulesPending > 0 ? `${update.modulesPending} ${update.modulesPending === 1 ? 'module' : 'modules'} behind` : 'current');
+      let text = 'Harmonia · ' + (!checked ? 'not checked yet' : update.modulesPending > 0 ? `${update.modulesPending} ${update.modulesPending === 1 ? 'module' : 'modules'} behind` : update.pending === true ? 'update available' : healthNumber(update.modulesPending) !== null || update.pending === false ? 'current' : 'unknown');
       if (checked && update.proposals > 0) text += ` · ${update.proposals} to review`;
       if (checked && update.unobserved > 0) text += ` · ${update.unobserved} unread`;
       if (checked && update.converged === false) text += ' · last run failed';
@@ -419,6 +423,11 @@ fn shell_devices_client() -> &'static str {
         const at = healthTime(deviceHealth.askedAt), note = item.querySelector('[data-device-row-note]');
         note.textContent = deviceHealth.failed ? `Could not ask just now. Showing what was read at ${at}.` : `Asked once at ${at}. Nothing here updates on its own.`;
         note.hidden = false;
+        item.querySelector('[data-device-health-again]').disabled = deviceHealth.busy;
+      } else if (deviceHealth.failed && deviceHealth.askedAt === null) {
+        const item = add('Health', 'Could not ask just now', '', 'What this device reports about itself. It is asked once when you open this window.', [['Ask again', 'secondary', 'deviceHealthAgain']]);
+        const note = item.querySelector('[data-device-row-note]');
+        note.textContent = 'No device answered. Press Ask again to try once more.'; note.hidden = false;
         item.querySelector('[data-device-health-again]').disabled = deviceHealth.busy;
       }
       group.hidden = !section.children.length;
