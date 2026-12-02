@@ -1590,6 +1590,7 @@ fn shell_document_4_tail() -> &'static str {
       }
       };
       document.body.appendChild(modal);
+      if (!current()) return;
       const result = modal.querySelector('[data-drive-result]');
       result.textContent = 'Checking drive…';
       renderOptions(null);
