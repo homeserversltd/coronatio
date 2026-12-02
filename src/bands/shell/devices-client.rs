@@ -310,7 +310,8 @@ fn shell_devices_client() -> &'static str {
       if (!identityCurrent(binding) || !binding.root.contains(tab) || tab.classList.contains('active')) return;
       const scope = tab.closest('[data-tab-scope="devices-views"]'); if (!scope) return;
       const id = tab.dataset.tabId, panel = scope.querySelector(`[data-tab-panel="${id}"]`), read = ++deviceViewRead;
-      if (id === 'names') { queueMicrotask(() => { if (identityCurrent(binding) && read === deviceViewRead) renderDeviceBuiltInNames(binding, true); }); return; }
+      // A timer, not a microtask: on a real press a microtask runs before the shell's switcher has shown the panel.
+      if (id === 'names') { setTimeout(() => { if (identityCurrent(binding) && read === deviceViewRead) renderDeviceBuiltInNames(binding, true); }, 0); return; }
       if (!['numbers', 'ad-blocking', 'resolver'].includes(id)) return;
       const error = panel?.querySelector('[data-devices-view-error]');
       if (error) { error.hidden = true; error.textContent = ''; }
