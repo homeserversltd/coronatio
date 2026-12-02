@@ -337,7 +337,8 @@ fn devices_pane() -> String {
             template data-device-ways { (ways.render()) }
             template data-device-health { (health.render()) }
             dialog class="crown-dialog" data-size="large" data-devices-settings aria-labelledby="devices-settings-title" {
-                h2 id="devices-settings-title" { "Settings" }
+                h2 class="crown-dialog__title" id="devices-settings-title" { "Settings" }
+                div class="crown-dialog__body" {
                 p data-devices-settings-error role="alert" hidden {}
                 div {
                     h3 { "Numbers" }
@@ -366,7 +367,8 @@ fn devices_pane() -> String {
                     p { "Names that are not one device's own. Built-in names are kept by your HomeServer for its own apps so they keep working. None of these are changed from here." }
                     ul data-devices-built-in-names { li { "Names are not available right now." } }
                 }
-                div class="ui-modal-actions" { (button("Close", xenia_kit::ux::ButtonTone::Secondary, "data-devices-settings-close", true)) }
+                }
+                div class="ui-modal-actions crown-dialog__actions" { (button("Close", xenia_kit::ux::ButtonTone::Secondary, "data-devices-settings-close", true)) }
             }
             dialog class="crown-dialog" data-size="medium" data-devices-sites aria-labelledby="devices-sites-title" {
                 h2 id="devices-sites-title" {}
