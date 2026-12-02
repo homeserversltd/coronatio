@@ -399,47 +399,291 @@ fn shell_document_4_tail() -> &'static str {
       const close = () => backdrop.remove(); backdrop.addEventListener('click', event => { if (event.target.closest('[data-manager-close]')) close(); }); document.body.appendChild(backdrop);
       return backdrop;
     }
-    function keymanReceiptText(result) {
-      const receipt = result?.receipt || result || {};
-      const family = result?.receiptFamily || receipt?.receiptFamily || receipt?.receipt_family || 'caduceus.keyman.door.v1';
-      const signal = result?.firstMissingSignal || receipt?.firstMissingSignal || receipt?.first_missing_signal || (result?.ok ? 'none' : 'caduceus-http-not-ok');
-      return `${result?.ok ? 'Door receipt received.' : 'Door receipt returned without completion.'} ${family} · ${signal}`;
+    const keymanTargets = {
+      external: ['External Device(s)', 'Update keys for external encrypted devices', 'external drives'],
+      vault: ['System Vault', 'Update keys for the system vault', 'the system vault'],
+      both: ['Both', 'Update keys for both external devices and system vault', 'both external drives and system vault'],
+    };
+    const keymanOperations = {
+      replace_primary: ['Replace Primary Key', 'This operation replaces the primary key. Use with caution as this affects the main access key.'],
+      safe_rotation: ['Safe Key Rotation', 'This operation adds your new password as its own key and keeps the primary key working.'],
+      flexible_addition: ['Add New Key', 'This operation adds a new key to the next available slot.'],
+    };
+    const keymanStrategies = {
+      replace_primary: ['Replace Primary Key', 'Replace the primary key', 'WARNING: This replaces the primary key. Ensure you have a backup or secondary key before proceeding.'],
+      safe_rotation: ['Safe Key Rotation', 'Add or replace one key, preserving the primary key', 'This is the safest option as it preserves the primary key.'],
+      flexible_addition: ['Flexible Key Addition', 'Add a new key to the next available slot', 'Adds a new key to the next available slot. A drive with no free slot is refused.'],
+    };
+    const keymanAdminWarnings = [
+      'WARNING: Changing the admin password is a critical operation.',
+      'This password is used for system-level access including SSH password authentication. If you lose this password, you will need physical access to the server to reset it using the factory access key (FAK), or root password.',
+      'The FAK is the root password to your device. Beneath the FAK or root password is the admin password, which manages the onboard admin account.',
+      'Note: Updating the admin password will also update the Samba (NAS file sharing) owner credentials. This ensures your new admin password is synchronized for both system and network file access.',
+    ];
+    const keymanActions = {
+      'create-key': { title: 'Create New Key', action: 'Create Key', busy: 'Creating Keys...', success: 'Key created successfully. Remember to securely store this key!', failure: 'Failed to create key' },
+      'update-key': { title: 'Update Key on Drive', action: 'Update Key', busy: 'Updating...', success: 'Key updated successfully', failure: 'Failed to update key' },
+      'admin-password': { title: 'Update Admin Password', action: 'Update Password', busy: 'Updating...', success: 'Admin password updated successfully', failure: 'Failed to update admin password' },
+    };
+    const keymanOptions = (choices, selected) => Object.entries(choices).map(([value, [label]]) =>
+      `<option value="${value}"${value === selected ? ' selected' : ''}>${label}</option>`).join('');
+    function keymanPassword(label, field, autocomplete, placeholder = '') {
+      return `<label>${label}<input class="ui-input ui-input--medium" type="password" data-manager-${field} autocomplete="${autocomplete}"${placeholder ? ` placeholder="${placeholder}"` : ''}></label>`;
     }
-    async function submitKeyman(modal, kind) {
-      const route = kind === 'create-key' ? '/api/caduceus/keyman/create-key' : kind === 'update-key' ? '/api/caduceus/keyman/update-key' : '/api/caduceus/keyman/admin-password';
-      const value = selector => modal.querySelector(selector)?.value || '';
-      const planned = Boolean(modal.querySelector('[data-manager-planned]')?.checked);
-      const payload = kind === 'create-key'
-        ? { target: value('[data-manager-target]'), strategy: value('[data-manager-strategy]'), password: value('[data-manager-password]'), planned }
-        : kind === 'update-key'
-          ? { device: value('[data-manager-device]'), strategy: value('[data-manager-strategy]'), currentPassword: value('[data-manager-current-password]'), planned }
-          : { oldPassword: value('[data-manager-old-password]'), newPassword: value('[data-manager-new-password]'), planned };
-      const state = modal.querySelector('[data-manager-route-state]'); const confirm = modal.querySelector('[data-manager-confirm]');
-      confirm.disabled = true; state.textContent = 'Sending to the appliance…';
-      try {
-        const response = await fetch(route, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
-        const result = await response.json().catch(() => ({ ok: false, firstMissingSignal: 'caduceus-invalid-receipt' }));
-        state.textContent = keymanReceiptText(result);
-      } catch (_) {
-        state.textContent = 'Door receipt returned without completion. caduceus.keyman.door.v1 · caduceus-unreachable';
-      } finally {
-        modal.querySelectorAll('input[type="password"]').forEach(input => { input.value = ''; });
-        confirm.disabled = false;
+    function keymanFields(kind) {
+      if (kind === 'create-key') return `
+        <div><label>Target Device:<select class="ui-input ui-input--medium" data-manager-target>${keymanOptions(keymanTargets, 'both')}</select></label><p data-keyman-target-line hidden></p></div>
+        <p data-keyman-slots aria-live="polite" hidden></p>
+        <div><label>Key Operation:<select class="ui-input ui-input--medium" data-manager-strategy>${keymanOptions(keymanOperations, 'safe_rotation')}</select></label><p data-keyman-strategy-line hidden></p></div>
+        <div>${keymanPassword('New Password:', 'password', 'new-password')}<p data-keyman-password-line hidden></p></div>
+        ${keymanPassword('Confirm Password:', 'confirm-password', 'new-password')}
+        <p data-keyman-match aria-live="polite" hidden></p>`;
+      if (kind === 'update-key') return `
+        <p data-keyman-update-intro hidden></p>
+        <label>Select Device to Update:<select class="ui-input ui-input--medium" data-manager-device><option value="">Select a device</option></select></label>
+        <p data-keyman-devices aria-live="polite" hidden></p>
+        <div data-keyman-device-password hidden>${keymanPassword('Current Device Password:', 'current-password', 'current-password', 'Enter current device password')}</div>
+        <p data-keyman-slots aria-live="polite" hidden></p>
+        <div><label>Key Management Strategy:<select class="ui-input ui-input--medium" data-manager-strategy>${keymanOptions(keymanStrategies, 'safe_rotation')}</select></label><p data-keyman-strategy-line hidden></p></div>`;
+      return `
+        <section class="warning-section">${keymanAdminWarnings.map(() => '<p data-keyman-admin-warning hidden></p>').join('')}</section>
+        ${keymanPassword('Current Admin Password:', 'old-password', 'current-password')}
+        ${keymanPassword('New Admin Password:', 'new-password', 'new-password')}
+        ${keymanPassword('Confirm New Password:', 'confirm-password', 'new-password')}
+        <p data-keyman-match aria-live="polite" hidden></p>`;
+    }
+    function keymanLines(node, lines) {
+      node.replaceChildren();
+      lines.forEach((line, index) => {
+        if (index) node.append(document.createElement('br'));
+        node.append(document.createTextNode(line));
+      });
+      node.hidden = !lines.length;
+    }
+    function keymanExplain(node, kind, ...lines) {
+      const rule = window.CrownExplainLint?.(kind, lines.join(' '));
+      if (rule) console.warn(`explain: withheld key management ${kind} (${rule})`);
+      keymanLines(node, rule ? [] : lines);
+      return !rule;
+    }
+    function keymanFailureReason(result) {
+      const signal = [result?.firstMissingSignal, result?.receipt?.firstMissingSignal, result?.receipt?.first_missing_signal]
+        .find(value => typeof value === 'string' && value && value !== 'none');
+      switch (signal) {
+        case 'caduceus-unreachable': case 'caduceus-connect-timeout': case 'caduceus-read-timeout': case 'caduceus-write-timeout':
+        case 'caduceus-upstream-failed': case 'caduceus-empty-response': case 'caduceus-read-failed': case 'caduceus-write-failed':
+        case 'keyman-crown-timeout-or-unavailable':
+        case 'caduceus-attendance-connect-refused': case 'caduceus-attendance-connect-failed': case 'caduceus-attendance-timeout':
+        case 'caduceus-attendance-socket-config-failed': case 'caduceus-attendance-write-failed': case 'caduceus-attendance-read-failed':
+          return 'The HomeServer did not answer in time. Check the key slots before you try again.';
+        case 'keyman-device-slots-full': return 'This drive has no free key slot.';
+        case 'keyman-external-device-not-mounted': return 'No NAS drive is mounted.';
+        case 'keyman-device-password-invalid': return 'The current device password was not accepted.';
+        case 'keyman-admin-password-invalid': return 'The current admin password was not accepted.';
+        default:
+          if (signal && (/^(?:caduceus-attendance-|exousia-pin-)/.test(signal) || ['caduceus-access-refused', 'caduceus-stale-incarnation'].includes(signal))) {
+            return 'Admin Mode has ended. Enter Admin Mode and try again.';
+          }
+          return '';
       }
     }
+    async function keymanPost(verb, payload) {
+      try {
+        const response = await fetch(`/api/caduceus/keyman/${verb}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+        return { httpOk: response.ok, result: await response.json().catch(() => null) };
+      } catch (_) {
+        return { httpOk: false, result: { firstMissingSignal: 'caduceus-unreachable' } };
+      }
+    }
+    function keymanDeviceName(device) {
+      return typeof device === 'string' && /^\/dev\/(?:[A-Za-z0-9][\w.+:@-]*\/)*[A-Za-z0-9][\w.+:@-]*$/.test(device) ? device.split('/').pop() : '';
+    }
+    function keymanSlotCounts(row) {
+      const slots = row?.slots;
+      if (row?.is_luks !== true || !slots || ![slots.used, slots.available, slots.total].every(count => Number.isSafeInteger(count) && count >= 0)) return '';
+      return `${slots.used} used, ${slots.available} available (total: ${slots.total})`;
+    }
+    async function submitKeyman(modal, kind, payload, copy) {
+      const { httpOk, result } = await keymanPost(kind, payload);
+      if (!modal.isConnected) return;
+      const rows = result?.receipt?.details?.devices;
+      const devices = kind === 'create-key' && Array.isArray(rows) ? rows : [];
+      const failed = devices.filter(row => row?.ok === false);
+      const allDevicesOk = devices.length > 0 && devices.every(row => row?.ok === true);
+      if (httpOk && result?.ok === true && (kind !== 'create-key' || allDevicesOk)) {
+        showCoronatioToast(copy.success, 'success');
+        modal.remove();
+        return;
+      }
+      const partial = failed.length > 0 && devices.some(row => row?.ok === true);
+      const lines = partial ? ['Keys created successfully for some devices.'] : [copy.failure];
+      if (partial) failed.forEach(({device}) => { if (keymanDeviceName(device)) lines.push(`Failed for ${device}.`); });
+      const reason = keymanFailureReason(result);
+      if (reason) lines.push(reason);
+      keymanLines(modal.querySelector('[data-manager-route-state]'), lines);
+    }
     function managerKeyModal(kind) {
-      const fields = kind === 'create-key'
-        ? `<p>Choose the target, strategy, and password for a new vault/master key.</p><label>Target<select class="ui-input ui-input--medium" data-manager-target><option value="">Choose target</option><option value="external">External Device(s)</option><option value="vault">System Vault</option><option value="both">Both</option></select></label><label>Strategy<select class="ui-input ui-input--medium" data-manager-strategy><option value="safe_rotation">Safe Key Rotation</option><option value="replace_primary">Replace Primary Key</option><option value="flexible_addition">Add New Key</option></select></label><label>Password<input class="ui-input ui-input--medium" type="password" autocomplete="new-password" data-manager-password></label>`
-        : kind === 'update-key'
-          ? `<p>Apply the current NAS key from the vault to the selected encrypted drive.</p><label>Device<input class="ui-input ui-input--medium" type="text" placeholder="/dev/sdX" data-manager-device></label><label>Strategy<select class="ui-input ui-input--medium" data-manager-strategy><option value="safe_rotation">Safe Key Rotation</option><option value="replace_primary">Replace Primary Key</option><option value="flexible_addition">Flexible Key Addition</option></select></label><label>Current password<input class="ui-input ui-input--medium" type="password" autocomplete="current-password" data-manager-current-password></label>`
-          : `<p>Changing the admin password also updates the system administrator access.</p><label>Current Admin Password<input class="ui-input ui-input--medium" type="password" autocomplete="current-password" data-manager-old-password></label><label>New Admin Password<input class="ui-input ui-input--medium" type="password" autocomplete="new-password" data-manager-new-password></label>`;
-      const plan = `<label class="manager-plan"><input type="checkbox" data-manager-planned checked> Plan only (no change is made)</label><p data-manager-validation aria-live="polite">Complete every required field.</p>`;
-      const modal = managerModal(kind, kind === 'create-key' ? 'Create New Key' : kind === 'update-key' ? 'Update Key on Drive' : 'Admin Password', `${fields}${plan}`, kind === 'create-key' ? 'Create Key' : kind === 'update-key' ? 'Update Key' : 'Update Password');
-      const required = kind === 'create-key' ? ['[data-manager-target]', '[data-manager-strategy]', '[data-manager-password]'] : kind === 'update-key' ? ['[data-manager-device]', '[data-manager-strategy]', '[data-manager-current-password]'] : ['[data-manager-old-password]', '[data-manager-new-password]'];
-      const validate = () => { const valid = required.every(selector => valueFor(selector)); modal.querySelector('[data-manager-confirm]').disabled = !valid; modal.querySelector('[data-manager-validation]').textContent = valid ? 'Ready to send to the appliance.' : 'Complete every required field.'; };
-      const valueFor = selector => (modal.querySelector(selector)?.value || '').trim();
-      modal.querySelectorAll('input,select').forEach(field => field.addEventListener('input', validate));
-      modal.querySelector('[data-manager-confirm]').addEventListener('click', () => submitKeyman(modal, kind));
+      if (!Object.hasOwn(keymanActions, kind)) return;
+      const copy = keymanActions[kind], create = kind === 'create-key', update = kind === 'update-key';
+      const approval = create ? `<section data-keyman-approval hidden><p data-keyman-approval-target></p><p data-keyman-permanent></p><p class="warning-section" data-keyman-replace-warning hidden></p></section>` : '';
+      const modal = managerModal(kind, copy.title, `<div class="modal-body" data-keyman-fields>${keymanFields(kind)}</div>${approval}`, copy.action);
+      const field = selector => modal.querySelector(selector);
+      const fields = field('[data-keyman-fields]'), action = field('[data-manager-confirm]');
+      const cancel = field('.modal-actions [data-manager-close]');
+      const state = field('[data-manager-route-state]'), target = field('[data-manager-target]');
+      const strategy = field('[data-manager-strategy]'), device = field('[data-manager-device]');
+      const current = field('[data-manager-current-password]'), old = field('[data-manager-old-password]');
+      const password = field(create ? '[data-manager-password]' : '[data-manager-new-password]');
+      const confirmation = field('[data-manager-confirm-password]'), match = field('[data-keyman-match]');
+      const controls = [...modal.querySelectorAll('input,select,[data-manager-close]')];
+      let sending = false, reviewedCreation = null, slotRows, warningShown = true, refreshDriveChoices;
+      const validate = () => {
+        if (sending) return false;
+        const both = Boolean(password?.value && confirmation?.value);
+        const matches = both && password.value === confirmation.value;
+        if (match) {
+          const line = !both ? '' : create ? (matches ? '' : 'Passwords do not match') : matches ? '✓ Passwords match' : '✗ Passwords do not match';
+          keymanLines(match, line ? [line] : []);
+        }
+        const choiceConfirmed = !reviewedCreation || (reviewedCreation.readable && reviewedCreation.target === target.value && reviewedCreation.strategy === strategy.value);
+        const valid = warningShown && choiceConfirmed && (create ? Boolean(matches && Object.hasOwn(keymanTargets, target.value) && Object.hasOwn(keymanOperations, strategy.value))
+          : update ? Boolean(device.value && current.value && Object.hasOwn(keymanStrategies, strategy.value)) : Boolean(old.value && matches));
+        action.disabled = !valid;
+        return valid;
+      };
+      const paintSlots = () => {
+        const node = field('[data-keyman-slots]');
+        const lines = [];
+        if (create) {
+          if (slotRows === undefined) return keymanLines(node, ['Loading key slot information...']);
+          if (slotRows === null) return keymanExplain(node, 'refusal', 'Key slot information could not be read.');
+          if (target.value !== 'external') {
+            const vault = slotRows.find(row => row?.role === 'vault');
+            const counts = keymanSlotCounts(vault);
+            if (counts) lines.push(`System Vault key slots: ${counts}`);
+          }
+          if (target.value !== 'vault') {
+            const drives = slotRows.filter(row => ['nas', 'nas_backup'].includes(row?.role) && keymanDeviceName(row?.device) && keymanSlotCounts(row));
+            drives.forEach(row => lines.push(`${keymanDeviceName(row.device)} key slots: ${keymanSlotCounts(row)}`));
+            if (!drives.length) lines.push('No eligible encrypted devices found. Devices must be encrypted and unlocked.');
+          }
+        } else {
+          const counts = keymanSlotCounts(slotRows?.find(row => row?.device === device.value));
+          if (counts) lines.push(`Key slots: ${counts}`);
+        }
+        keymanLines(node, lines);
+      };
+      const paintTarget = () => {
+        const choice = keymanTargets[target.value];
+        if (choice) keymanExplain(field('[data-keyman-target-line]'), 'line', choice[1]);
+        paintSlots(); validate();
+      };
+      const paintStrategy = () => {
+        const choice = (create ? keymanOperations : keymanStrategies)[strategy.value];
+        if (choice) warningShown = keymanExplain(field('[data-keyman-strategy-line]'), 'line', ...choice.slice(1));
+        validate();
+      };
+      if (create) {
+        keymanExplain(field('[data-keyman-password-line]'), 'line', 'Password can contain any characters including letters, numbers, and special symbols.');
+        target.addEventListener('change', paintTarget); paintTarget();
+      } else if (update) {
+        keymanExplain(field('[data-keyman-update-intro]'), 'card', 'This operation will apply the existing NAS key from the system vault to the selected drive. The NAS key is securely stored in the vault and will be automatically retrieved during the update process.');
+        const syncDevice = () => {
+          current.value = '';
+          field('[data-keyman-device-password]').hidden = !device.value;
+          paintSlots(); validate();
+        };
+        let offeredDrives;
+        refreshDriveChoices = () => {
+          if (!modal.isConnected || sending) return false;
+          const owner = adminDiskSnapshotOwner;
+          const drives = owner?.dataReady && !owner.stale ? owner.devices : null;
+          if (drives && offeredDrives === drives) return true;
+          offeredDrives = drives;
+          device.options.length = 1;
+          device.value = '';
+          syncDevice();
+          const notice = field('[data-keyman-devices]');
+          if (!drives) {
+            keymanLines(notice, owner?.error ? [] : ['Loading available devices...']);
+            return false;
+          }
+          for (const row of drives) {
+            const encrypted = row.encryption?.state;
+            if (encrypted !== 'locked' && encrypted !== 'unlocked') continue;
+            const path = '/dev/' + bareDiskName((typeof row.partition === 'string' && row.partition) || row.name);
+            if (!keymanDeviceName(path)) continue;
+            const model = typeof row.model === 'string' && row.model ? ` (${row.model})` : '';
+            device.add(new Option(`${row.name}${model} - ${encrypted === 'locked' ? '🔒 Locked' : '🔓 Unlocked'}`, path));
+          }
+          if (device.options.length === 1) keymanExplain(notice, 'empty', 'No eligible devices found. Devices must be encrypted and either locked or unlocked.');
+          else keymanLines(notice, []);
+          return false;
+        };
+        refreshDriveChoices();
+        const owner = adminDiskSnapshotOwner;
+        if (owner && !owner.dataReady) void owner.promise?.then(refreshDriveChoices, refreshDriveChoices);
+        device.addEventListener('change', syncDevice);
+      } else {
+        warningShown = [...modal.querySelectorAll('[data-keyman-admin-warning]')].map((node, index) =>
+          keymanExplain(node, 'card', keymanAdminWarnings[index])).every(Boolean);
+      }
+      if (strategy) { strategy.addEventListener('change', paintStrategy); paintStrategy(); }
+      if (create || update) void keymanPost('key-status', {}).then(({ httpOk, result }) => {
+        if (!modal.isConnected) return;
+        const rows = result?.receipt?.details?.rows;
+        slotRows = httpOk && result?.ok === true && Array.isArray(rows) ? rows : null;
+        paintSlots();
+      });
+      fields.addEventListener('input', validate);
+      fields.addEventListener('change', validate);
+      const showApproval = review => {
+        reviewedCreation = review;
+        const active = Boolean(review);
+        fields.hidden = active;
+        field('[data-keyman-approval]').hidden = !active;
+        action.textContent = active ? 'Confirm' : copy.action;
+      };
+      cancel.addEventListener('click', event => {
+        if (!reviewedCreation || sending) return;
+        event.stopPropagation(); showApproval(null); validate(); action.focus();
+      });
+      action.addEventListener('click', async () => {
+        if (!modal.isConnected || (update && !refreshDriveChoices()) || !validate()) return;
+        if (create && !reviewedCreation) {
+          const chosen = keymanTargets[target.value][2];
+          const question = keymanExplain(field('[data-keyman-approval-target]'), 'line', `Are you sure you want to create a new key for ${chosen}?`);
+          const permanent = keymanExplain(field('[data-keyman-permanent]'), 'line', 'This action is permanent with no backups available.');
+          const replaceWarning = field('[data-keyman-replace-warning]');
+          const replace = strategy.value === 'replace_primary';
+          if (!replace) keymanLines(replaceWarning, []);
+          const risk = !replace || keymanExplain(replaceWarning, 'card', 'WARNING: You are using the Replace Primary Key operation, which replaces the primary key. This is a high-risk operation and could result in permanent data loss if not done properly.');
+          keymanLines(state, []);
+          showApproval({ target: target.value, strategy: strategy.value, readable: question && permanent && risk });
+          validate();
+          cancel.focus();
+          return;
+        }
+        const payload = create ? { target: target.value, strategy: strategy.value, password: password.value }
+          : update ? { device: device.value, strategy: strategy.value, currentPassword: current.value }
+            : { oldPassword: old.value, newPassword: password.value };
+        sending = true;
+        controls.forEach(control => { control.disabled = true; });
+        action.disabled = true; action.textContent = copy.busy;
+        keymanLines(state, create ? ['This may take up to 5 minutes for multiple devices'] : []);
+        try { await submitKeyman(modal, kind, payload, copy); }
+        finally {
+          modal.querySelectorAll('input[type="password"]').forEach(input => { input.value = ''; });
+          sending = false;
+          controls.forEach(control => { control.disabled = false; });
+          if (create) showApproval(null);
+          else action.textContent = copy.action;
+          validate();
+          if (modal.isConnected) (current || old || password).focus();
+        }
+      });
+      keymanLines(state, []); validate(); field('input,select')?.focus();
+      return modal;
     }
     function managerGuideModal() {
       const guide = `<section><h4>🛡 It is Strongly Recommended to use the defaults:</h4><p>Creating a new key with the default settings will replace the onboard service suite key, and set both the vault and nas keys to use the password you provide. Providing you access to your home server via the password that came with the device, and the password you have set.</p></section><section><h4>ⓘ Understanding Key Operations:</h4><p><strong>Create New Key:</strong></p><p>This is used to generate and implement a new primary encryption key for the vault and/or NAS drives. This sets the sole <code>service_suite.key</code> and <code>nas.key</code> files stored in your vault. These are set the same unless specified otherwise by performing other than the default settings. You can add new keys, replace all keys with your new password alone, or add inplace a single slot your prefered password; this is the recommended path.</p><p><strong>Update Key on Drive:</strong></p><p>While the &quot;Create New Key&quot; operation (especially with default settings) aims to update the vault and all currently managed/attached NAS drives with the new Service Suite Key, this &quot;Update Key on Drive&quot; function is primarily for:</p><p>Applying the current <code>nas.key</code> (from the vault) to encrypted drives that were not attached, unlocked, or managed by the system during the initial &quot;Create New Key&quot; process.</p><p>Synchronizing newly introduced encrypted drives with your system's existing NAS key.</p><p>If &quot;Create New Key&quot; (using defaults) has just successfully updated all relevant drives, this step might not be immediately necessary for those drives. However, it remains essential for managing keys on drives added or reconnected later. This function uses the <code>nas.key</code> file stored in your vault to add/update the decryption key on the selected drive, ensuring consistent access.</p></section><section class="warning-section"><h4>⚠ Critical Warning:</h4><p>If you change the vault's password or a primary NAS encryption passphrase without correctly updating the key slots on all associated drives, those drives may become inaccessible. This could lead to data loss or require complex manual recovery procedures. Always verify changes and ensure drive keys are updated. Home server can only unlock your drive if the keys it has stored work on your drive. If you change the keys, you must update the keys on your drive.</p></section>`;
