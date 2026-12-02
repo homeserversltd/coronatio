@@ -112,7 +112,13 @@ fn shell_document_3() -> &'static str {
       captureAdminDocumentSkeletons(immortalFloorGuestSlot);
       panes = [...document.querySelectorAll('[data-pane-panel]')];
       adminDocumentPatchPendingHydration = true;
+      // The admin bar arrives with the server's default tab selected; the tab the visitor stands on stays selected.
+      const activeBeforePatch = currentActiveTabId();
       replaceTabBar(tabsHtml);
+      if (tabs.some(tab => tab.dataset.pane === activeBeforePatch)) {
+        tabs.forEach(tab => { const active = tab.dataset.pane === activeBeforePatch; tab.setAttribute('aria-selected', String(active)); tab.classList.toggle('active', active); });
+        applyTabBarVisibility();
+      }
       return true;
     }
     function removeAdminDocumentPatch() {
