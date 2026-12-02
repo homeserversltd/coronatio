@@ -216,19 +216,43 @@ fn shell_document_3() -> &'static str {
       button.setAttribute('aria-label', 'Services Status ' + status);
     }
     let infoModalGeneration = 0;
+    function infoSaveFor(modal, selector) {
+      if (!modal || infoBody.querySelector('[data-modal-kind-body]') !== modal) return null;
+      return infoBackdrop.querySelector(selector);
+    }
+    function resetInfoSave(kind) {
+      const old = infoBackdrop.querySelector('[data-info-modal-save]');
+      if (!old) return;
+      const save = old.cloneNode(false);
+      save.removeAttribute('data-power-factor-save');
+      save.removeAttribute('data-transmission-vpn-settings-save');
+      save.disabled = true;
+      save.hidden = true;
+      if (headerState.isAdmin && kind === 'power-meter') {
+        save.setAttribute('data-power-factor-save', '');
+        save.textContent = 'Save now / retry';
+        save.hidden = false;
+      } else if (headerState.isAdmin && kind === 'openvpn') {
+        save.setAttribute('data-transmission-vpn-settings-save', '');
+        save.textContent = 'Save VPN settings';
+        save.hidden = false;
+      }
+      old.replaceWith(save);
+    }
     function clearTransmissionSecrets(root = infoBody) {
       root.querySelectorAll('[data-transmission-password], [data-transmission-username], [data-authkey-input]').forEach(input => { input.value = ''; });
     }
     function clearTransmissionAdminDetails(root = infoBody) {
       root.querySelectorAll('[data-transmission-detail], [data-transmission-condition], [data-transmission-key-presence], [data-transmission-service-active], [data-transmission-service-enabled], [data-vpn-projection-enabled], [data-vpn-projection-unit], [data-transmission-vpn-settings-status]').forEach(node => { node.textContent = 'Unavailable'; });
       root.querySelectorAll('[data-transmission-vpn-control]').forEach(control => { control.disabled = true; if ('value' in control) control.value = ''; });
-      root.querySelectorAll('[data-transmission-vpn-settings-save]').forEach(control => { control.disabled = true; });
+      infoBackdrop.querySelectorAll('[data-transmission-vpn-settings-save]').forEach(control => { control.disabled = true; });
     }
     function invalidateAdminIndicatorModal() {
       infoModalGeneration += 1;
       cancelPowerCalibrationEditing();
       clearTransmissionSecrets();
       clearTransmissionAdminDetails();
+      resetInfoSave('');
     }
     function modalResponseIsCurrent(generation, expectedModal, expectedAdmin) {
       return generation === infoModalGeneration &&
@@ -331,7 +355,7 @@ fn shell_document_3() -> &'static str {
     function hydrateTransmissionVpnSettings(generation, modal) {
       if (!headerState.isAdmin || !modal) return;
       const statusNode = modal.querySelector('[data-transmission-vpn-settings-status]');
-      const save = modal.querySelector('[data-transmission-vpn-settings-save]');
+      const save = infoSaveFor(modal, '[data-transmission-vpn-settings-save]');
       const controls = [...modal.querySelectorAll('[data-transmission-vpn-control]')];
       const protocol = modal.querySelector('[data-transmission-vpn-protocol]');
       const region = modal.querySelector('[data-transmission-vpn-region]');
@@ -645,7 +669,7 @@ fn shell_document_3() -> &'static str {
       }
       if (updateValue && slider) slider.value = String(factor);
       if (updateValue && number) number.value = String(factor);
-      const save = modal?.querySelector('[data-power-factor-save]');
+      const save = infoSaveFor(modal, '[data-power-factor-save]');
       if (save) save.disabled = !headerState.isAdmin || powerState.previewInvalid;
     }
     function updatePowerPreview(modal, input, generation, isRange) {
@@ -658,7 +682,7 @@ fn shell_document_3() -> &'static str {
       const factor = input.valueAsNumber;
       if (!validPowerFactor(factor)) {
         powerState.previewInvalid = true;
-        const save = modal.querySelector('[data-power-factor-save]');
+        const save = infoSaveFor(modal, '[data-power-factor-save]');
         if (save) save.disabled = true;
         setPowerCalibrationStatus(modal, powerFactorInvalidMessage() + ' Automatic save cancelled.', 'invalid');
         return;
@@ -669,7 +693,7 @@ fn shell_document_3() -> &'static str {
       const number = modal.querySelector('[data-power-factor-number]');
       if (isRange && number) number.value = input.value;
       if (!isRange && slider) slider.value = input.value;
-      const save = modal.querySelector('[data-power-factor-save]');
+      const save = infoSaveFor(modal, '[data-power-factor-save]');
       if (save) save.disabled = false;
       setPowerCalibrationStatus(modal, `Preview factor ×${factor.toFixed(2)}; saving automatically…`, 'preview');
       if (powerPreviewFrame !== null) cancelAnimationFrame(powerPreviewFrame);
@@ -689,7 +713,7 @@ fn shell_document_3() -> &'static str {
       if (!headerState.isAdmin || !modal) return;
       const slider = modal.querySelector('[data-power-factor-slider]');
       const number = modal.querySelector('[data-power-factor-number]');
-      const save = modal.querySelector('[data-power-factor-save]');
+      const save = infoSaveFor(modal, '[data-power-factor-save]');
       if (!slider || !number || !save) return;
       const factor = powerState.previewFactor ?? powerState.calibrationFactor;
       syncPowerCalibrationControls(modal, factor);
@@ -1222,6 +1246,7 @@ fn shell_document_3() -> &'static str {
       infoModalGeneration += 1;
       clearTransmissionSecrets();
       infoTitle.textContent = title;
+      resetInfoSave(kind);
       infoBody.innerHTML = modalTemplate(kind);
       infoBackdrop.toggleAttribute('data-modal-sticky', kind === 'openvpn' || kind === 'tailscale');
       if (window.htmx) window.htmx.process(infoBody);
@@ -1255,6 +1280,7 @@ fn shell_document_3() -> &'static str {
       if (infoBody.querySelector('[data-modal-kind-body="power-meter"]')) cancelPowerCalibrationEditing();
       infoModalGeneration += 1;
       clearTransmissionSecrets();
+      resetInfoSave('');
       infoBackdrop.classList.remove('open');
       infoBackdrop.setAttribute('aria-hidden', 'true');
     }

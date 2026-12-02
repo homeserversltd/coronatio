@@ -40,7 +40,7 @@ fn shell_document_2() -> &'static str {
         <h2 id="info-modal-title">Status</h2>
         <div class="modal-body" data-info-modal-body></div>
         <div class="theme-choice-row" data-theme-choice-row hidden data-theme-json-source="/api/themes"></div>
-        <div class="modal-actions"><button type="button" class="secondary" data-info-modal-close data-modal-dismiss>Close</button></div>
+        __INFO_ACTION_ROW__
       </section>
     </div>
     <nav class="tab-bar" aria-label="Coronatio primary tabs" role="tablist" data-admin-mode="false" data-hidden="false">__NAV__</nav>
@@ -109,7 +109,8 @@ fn shell_document_2() -> &'static str {
           <div class="modal-overlay" data-upload-blacklist-backdrop data-upload-blacklist-modal aria-hidden="true" hidden>
             <section class="modal" role="dialog" aria-modal="true" aria-labelledby="upload-blacklist-title">
               <button type="button" class="modal-close" data-upload-modal-close data-modal-dismiss aria-label="Close modal">×</button><h2 class="modal-title" id="upload-blacklist-title">Manage Blacklist</h2>
-              <div class="modal-content"><div class="blacklist-manager"><div class="blacklist-entries" data-upload-blacklist-entries></div><div class="blacklist-controls"><form class="add-entry" data-upload-blacklist-form><input type="text" class="entry-input" placeholder="Enter path to blacklist" data-upload-blacklist-input><button type="button" class="ui-button ui-button--secondary ui-button--small" data-upload-blacklist-add>New</button></form><button type="button" class="ui-button ui-button--primary ui-button--medium ui-button--full-width" data-upload-blacklist-submit>Submit</button></div></div></div>
+              <div class="modal-content"><div class="blacklist-manager"><div class="blacklist-entries" data-upload-blacklist-entries></div><div class="blacklist-controls"><form class="add-entry" data-upload-blacklist-form><input type="text" class="entry-input" placeholder="Enter path to blacklist" data-upload-blacklist-input><button type="button" class="ui-button ui-button--secondary ui-button--small" data-upload-blacklist-add>New</button></form></div></div></div>
+              __BLACKLIST_ACTION_ROW__
             </section>
           </div>
           <div class="modal-overlay" data-upload-pin-backdrop data-upload-pin-modal aria-hidden="true" hidden>
@@ -433,7 +434,19 @@ fn shell_document_2() -> &'static str {
         row.seats.confirm.push(DataSeat::new(confirm_seat, None).expect("valid backup seat"));
         row.render().into_string()
     };
+    let action_row = |back_seat: &str, confirm_seat: &str, label: &str, disabled: bool| {
+        let back = Button { tone: Some(ButtonTone::Secondary), size: Some(Size::Medium), ..Button::dismiss("Close") };
+        let confirm = Button { tone: Some(ButtonTone::Primary), size: Some(Size::Medium), button_type: true, disabled, ..Button::new(label) };
+        let mut row = ActionRow::new(back, confirm);
+        row.seats.back.push(DataSeat::new(back_seat, None).expect("valid close seat"));
+        row.seats.confirm.push(DataSeat::new(confirm_seat, None).expect("valid action seat"));
+        row.render().into_string()
+    };
+    let info_row = action_row("data-info-modal-close", "data-info-modal-save", "Save now / retry", true)
+        .replace("data-info-modal-save", "data-info-modal-save hidden");
     render_backups_explainers(&template
+        .replace("__INFO_ACTION_ROW__", &info_row)
+        .replace("__BLACKLIST_ACTION_ROW__", &action_row("data-upload-modal-close", "data-upload-blacklist-submit", "Submit", false))
         .replace("__BACKUPS_PAIR_ASK_ROW__", &row("data-backups-close", "data-pair-ask-submit", "Ask"))
         .replace("__BACKUPS_PAIR_REMOVE_ROW__", &row("data-backups-close", "data-pair-remove-submit", "Remove"))
         .replace("__BACKUPS_ADD_ROW__", &row("data-backups-close", "data-add-submit", "Add"))
