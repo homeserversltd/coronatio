@@ -32,7 +32,6 @@ const DNS_SETTINGS_TEMPLATE: &str = r#"<section class="dns-group dns-adblock-sec
       <label class="ui-toggle ui-toggle--medium"><span class="ui-toggle__label">Encrypted DNS</span><span class="ui-toggle__switch"><input class="ui-toggle__input" type="checkbox" data-dns-dot data-dns-resolver-control disabled><span class="ui-toggle__slider"></span></span></label>
     </div>
     __DNS_SECURE_LINE__<div class="dns-actions"><button type="button" class="ui-button ui-button--secondary" data-dns-upstream-cancel data-dns-resolver-control disabled>Cancel</button><button type="button" class="ui-button ui-button--primary" data-dns-upstream-save data-dns-resolver-control disabled>Save resolver</button></div></div></div></section>"#;
-const DNS_PANE_TEMPLATE: &str = r#"<section class="pane" id="pane-unbound" data-pane-panel="unbound" data-view-panel="unbound" data-admin-only-pane="true" data-scaffold-root data-guest-id="unbound" data-scaffold-version="1" role="tabpanel" aria-label="DNS"><article class="dns-tablet" data-dns-tablet data-admin-only="true" data-admin-viewport="unbound"><section class="dns-group dns-names-section ui-panel ui-panel--bordered"><div class="dns-group-heading"><h3>Local names</h3><button type="button" class="ui-button ui-button--primary" data-dns-add-name disabled>+ Add name</button></div><div data-scaffold-slot="identity-dns" data-scaffold-placeholder="local DNS names"><div data-dns-names><div class="ui-skeleton" aria-hidden="true"><span class="ui-skeleton__line"></span></div></div></div></section><div class="dns-status-line" role="group" aria-label="Status"><button type="button" class="ui-button ui-button--secondary" data-dns-refresh>Refresh</button><span data-dns-state data-dns-resolver-status aria-live="polite"></span></div><span hidden data-scaffold-slot="identity-roster" data-scaffold-placeholder="network device roster"></span><span hidden data-scaffold-slot="identity-boundary" data-scaffold-placeholder="network DHCP boundary"></span><span hidden data-scaffold-slot="identity-leases" data-scaffold-placeholder="DHCP leases"></span><span hidden data-scaffold-slot="identity-reservations" data-scaffold-placeholder="DHCP reservations"></span><span hidden data-scaffold-slot="identity-mutation" data-scaffold-placeholder="network change"></span><span hidden data-scaffold-slot="dns-mutation" data-scaffold-placeholder="DNS change"></span><dialog class="crown-dialog" data-size="large" data-dns-add-modal aria-labelledby="dns-add-name-title"><button type="button" class="crown-dialog__close" data-dns-add-close data-modal-dismiss aria-label="Close">×</button><h2 class="crown-dialog__title" id="dns-add-name-title">Add LAN name</h2><div class="crown-dialog__body"><div class="input-group"><label for="dns-new-name">Name</label><input id="dns-new-name" class="ui-input ui-input--medium" data-dns-new-name placeholder="printer"></div><p data-dns-picked-device>Choose a device for this name.</p><section class="identity-roster-host" data-dns-modal-roster><h3>Devices</h3><div data-dns-device-roster></div></section><div class="ui-lan-ip-calendar" data-dns-ip-calendar hidden><div class="ui-lan-ip-calendar__chrome"><span class="ui-lan-ip-calendar__prefix">192.168.123.</span><div class="ui-lan-ip-calendar__pager"><button type="button" class="ui-button ui-button--secondary ui-button--small" data-dns-ip-prev aria-label="Previous address range">Previous</button><strong data-dns-ip-range>—</strong><button type="button" class="ui-button ui-button--secondary ui-button--small" data-dns-ip-next aria-label="Next address range">Next</button></div></div><div class="ui-lan-ip-calendar__grid" role="grid" aria-label="LAN reservation addresses" data-dns-ip-grid></div><p class="ui-lan-ip-calendar__readout" data-dns-ip-readout aria-live="polite">Pick a device to load available addresses.</p></div><section class="dns-records ui-panel ui-panel--bordered" data-dns-modal-records><h3>Records</h3></section><p data-dns-add-result aria-live="polite"></p></div><div class="crown-dialog__actions"><button type="button" class="ui-button ui-button--secondary" data-dns-add-close>Cancel</button><button type="button" class="ui-button ui-button--primary" data-dns-add-save disabled>Add name</button></div></dialog><dialog class="crown-dialog" data-size="large" data-dns-name-modal aria-labelledby="dns-name-modal-title"><button type="button" class="crown-dialog__close" data-dns-name-close data-modal-dismiss aria-label="Close">×</button><h2 class="crown-dialog__title" id="dns-name-modal-title">About this name</h2><div class="crown-dialog__body" data-dns-name-modal-body></div><div class="crown-dialog__actions"><button type="button" class="ui-button ui-button--secondary" data-dns-name-close>Close</button></div></dialog></article></section>"#;
 const CROWN_CHROME_SCRIPT_PATH: &str = "/static/crown/chrome.js";
 const CROWN_THEME_SCRIPT_PATH: &str = "/static/crown/theme.js";
 const CROWN_CONTENT_SECURITY_POLICY: &str = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; base-uri 'self'; frame-ancestors 'self'; frame-src http: https:";
@@ -462,7 +461,6 @@ fn dns_settings() -> String {
         .replace("__DNS_SECURE_LINE__", &xenia_kit::explain_line!("Secure DNS and blocking", "A browser or device that uses its own secure DNS goes around this blocking.", Put, "To keep blocking on that device, turn its secure DNS off.").render().0)
 }
 
-fn dns_pane() -> String { DNS_PANE_TEMPLATE.to_string() }
 
 fn build_crown_shell_source(session: Session) -> String {
     let nav = render_plan_tabbar(session);
@@ -494,7 +492,6 @@ fn build_crown_shell_source(session: Session) -> String {
             "__DEVICES_CLIENT__",
             &format!("{}{}", shell_backblaze_client(), shell_devices_client()),
         )
-        .replace("__UNBOUND_PANE__", &dns_pane())
         .replace("__DEVICES_PANE__", &devices_pane())
         .replace("__BACKUPS_PAIR_EXPLAIN__", &maud::Render::render(&xenia_kit::explain_dot!("Add a drive in another room", "Plug a USB drive into a HomeTV or HomeSI on your network, then choose it here.", Does, "Copies mirror to it automatically so one lost room does not take every copy.")).0)
         .replace("__PORTAL_NAME_DOT__", &maud::Render::render(&xenia_kit::explain_dot!("Name", "The name on the tile.", Limit, "Two portals can't share a name.")).0)
@@ -560,7 +557,7 @@ fn mark_patch_owned_pane(fragment: &mut String, id: &str) -> bool {
 }
 
 fn take_admin_panes(shell: &mut String) -> Vec<String> {
-    ["backblaze", "linker", "devices", "unbound"]
+    ["backblaze", "linker", "devices"]
         .into_iter()
         .filter_map(|id| {
             let (start, end, _) = pane_fragment_range(shell, id)?;
@@ -703,7 +700,7 @@ fn render_upload_tree_placeholder() -> &'static str {
 fn render_crown_shell_for_session(session: Session) -> String {
     let mut shell = build_crown_shell_source(session);
     if session == Session::Guest {
-        for id in ["admin", "backblaze", "linker", "devices", "unbound"] {
+        for id in ["admin", "backblaze", "linker", "devices"] {
             shell = remove_admin_only_pane_from_guest_shell(shell, id);
         }
         shell = remove_admin_only_markup(shell);

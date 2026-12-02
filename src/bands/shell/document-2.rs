@@ -139,7 +139,6 @@ fn shell_document_2() -> &'static str {
         <article class="linker-tablet" data-linker-tablet><p>Linker admission is loaded when this pane is admitted.</p></article>
       </section>
       __CARTRIDGE_PANES__
-      __UNBOUND_PANE__
       __DEVICES_PANE__
       </div>
     </section>

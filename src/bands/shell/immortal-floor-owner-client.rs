@@ -544,7 +544,7 @@ fn shell_immortal_floor_owner_client() -> &'static str {
         Object.keys(nativePaneContracts).forEach(id => scaffoldRegistry.retire(id, 'Admin role retired'));
         ['stats', 'upload'].forEach(id => window.nativePaneSkeletonFloor?.reset(id, 'guest'));
         const adminOnlyPaneIds = new Set([
-          'admin', 'backblaze', 'linker', 'devices', 'unbound',
+          'admin', 'backblaze', 'linker', 'devices',
           ...tabs.filter(tab => tab.dataset.adminOnly === 'true').map(tab => tab.dataset.pane)
         ]);
         const adminOnly = id => Boolean(id && adminOnlyPaneIds.has(id));

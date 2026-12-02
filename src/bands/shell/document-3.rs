@@ -74,7 +74,7 @@ fn shell_document_3() -> &'static str {
     }
     let adminDocumentPatchPendingHydration = false;
     function captureAdminDocumentSkeletons(root) {
-      ['admin', 'backblaze', 'devices', 'unbound'].forEach(id => {
+      ['admin', 'backblaze', 'devices'].forEach(id => {
         const pane = [...root.children].find(node => node instanceof HTMLElement
           && node.dataset.panePanel === id
           && node.hasAttribute('data-admin-document-patch-owned'));
@@ -86,7 +86,7 @@ fn shell_document_3() -> &'static str {
       });
     }
     function retireAdminDocumentSkeletons() {
-      ['admin', 'backblaze', 'devices', 'unbound'].forEach(id => window.nativePaneSkeletonFloor?.retire(id));
+      ['admin', 'backblaze', 'devices'].forEach(id => window.nativePaneSkeletonFloor?.retire(id));
       ['upload', 'stats'].forEach(id => window.nativePaneSkeletonFloor?.retire(id, 'admin'));
     }
     function installAdminDocumentPatch(patch, tabsHtml) {
@@ -95,7 +95,7 @@ fn shell_document_3() -> &'static str {
       template.innerHTML = patch;
       const children = [...template.content.children];
       const marker = children.find(node => node.matches('[data-admin-document-patch="true"]'));
-      const paneIds = ['admin', 'backblaze', 'linker', 'devices', 'unbound'];
+      const paneIds = ['admin', 'backblaze', 'linker', 'devices'];
       const panesToInstall = children.filter(node => node.matches('[data-admin-document-patch-owned][data-pane-panel]'));
       const roleTemplates = children.filter(node => node.matches('template[data-admin-document-patch-owned][data-native-role-skeleton][data-role="admin"]'));
       const installedIds = new Set(panesToInstall.map(node => node.dataset.panePanel));
@@ -1706,7 +1706,6 @@ __NATIVE_HTMX_OWNER__
       if (active === 'stats') { hydrateStats(); connectPulseStream(); }
       if (active === 'upload') hydrateUploadPolicy();
       if (active === 'test') hydrateTestNetworkCatalog();
-      if (active === 'unbound') hydrateDns();
       if (active === 'devices') hydrateDevices();
       if (active === 'backblaze') hydrateBackblaze();
       if (active === 'portals') connectPulseStream();

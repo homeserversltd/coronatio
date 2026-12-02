@@ -2,7 +2,7 @@
 
 Coronatio is a Rust web interface for a self-hosted appliance. It puts system status, service links, file upload, network controls, and other local tools behind one consistent tabbed interface.
 
-The binary ships with native tabs for Admin, Portals, Upload, Stats, backBlaze, Test, Linker, Devices, and DNS. Some tabs are available only in admin mode. The LAN Overview cartridge offers an admin-only Wake key on each device card.
+The binary ships with native tabs for Admin, Portals, Upload, Stats, backBlaze, Test, Linker, and Devices. Some tabs are available only in admin mode. The LAN Overview cartridge offers an admin-only Wake key on each device card.
 
 ## Loadable cartridges
 
