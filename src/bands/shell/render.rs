@@ -140,6 +140,7 @@ static LINKER_KIT_SHEETS: std::sync::LazyLock<Vec<&'static str>> = std::sync::La
     shared_sheet!("library/_listing.css"),
     shared_sheet!("library/_result-line.css"),
     shared_sheet!("library/_scale-strip.css"),
+    shared_sheet!("library/_explain-cards.css"),
     shared_sheet!("library/_inline-review.css"),
     shared_sheet!("library/_key-hints.css"),
 ]);
@@ -328,7 +329,7 @@ fn devices_pane() -> String {
             Cell::Badge(Badge { text: word.into(), tone, size: Some(Size::Small), pill: true, outline, ..Default::default() }),
         ]).collect(), ..Default::default()
     };
-    let mut names_markup = names_table.render().into_string().replacen("<table ", "<table data-explain-part=\"names-table\" ", 1);
+    let mut names_markup = names_table.render().into_string().replacen("<thead>", "<thead data-explain-part=\"names-table\">", 1);
     for (index, name) in [(0, "built-in-badge"), (1, "nickname-badge")] {
         if let Cell::Badge(badge) = &names_table.rows[index][2] {
             let markup = badge.render().into_string();
@@ -361,11 +362,12 @@ fn devices_pane() -> String {
         .replacen("<label class=\"ui-toggle ui-toggle--medium\" aria-label=\"Ad blocking\"", "<label data-explain-part=\"adblock-switch\" class=\"ui-toggle ui-toggle--medium\" aria-label=\"Ad blocking\"", 1)
         .replacen("data-dns-blocklist-update", "data-explain-part=\"update-lists\" data-dns-blocklist-update", 1)
         .replacen("data-dns-blocklist-sources", "data-explain-part=\"blocklists\" data-dns-blocklist-sources", 1)
-        .replacen("<section class=\"dns-group dns-resolver-section", "<section data-explain-part=\"resolver-group\" class=\"dns-group dns-resolver-section", 1)
-        .replacen("role=\"radiogroup\" aria-label=\"Resolver\"", "data-explain-part=\"resolver-choices\" role=\"radiogroup\" aria-label=\"Resolver\"", 1)
         .replacen("<label class=\"ui-toggle ui-toggle--medium\"><span class=\"ui-toggle__label\">Encrypted DNS", "<label data-explain-part=\"encrypted-dns\" class=\"ui-toggle ui-toggle--medium\"><span class=\"ui-toggle__label\">Encrypted DNS", 1);
-    let (adblock, resolver) = dns.split_once("<section data-explain-part=\"resolver-group\" class=\"dns-group dns-resolver-section").expect("resolver group");
-    let resolver = format!("<section data-explain-part=\"resolver-group\" class=\"dns-group dns-resolver-section{resolver}");
+    let (adblock, resolver) = dns.split_once("<section class=\"dns-group dns-resolver-section").expect("resolver group");
+    // The cards tie to the group's heading and its first choice: a card beside a small part stays near it.
+    let resolver = format!("<section class=\"dns-group dns-resolver-section{resolver}")
+        .replacen("<div class=\"dns-label\"", "<div data-explain-part=\"resolver-group\" class=\"dns-label\"", 1)
+        .replacen("<div class=\"ui-upstream-resolver__row\"", "<div data-explain-part=\"resolver-choices\" class=\"ui-upstream-resolver__row\"", 1);
     let tab = |id: &str, label: &str, cards: Vec<xenia_kit::explain::Card>, content: maud::Markup| {
         let content = html! { (content) (ExplainCards { name: "devices".into(), cards }.render()) };
         SubTab { id: id.into(), label: label.into(), content, ..Default::default() }
