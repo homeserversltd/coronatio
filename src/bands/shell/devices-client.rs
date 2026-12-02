@@ -223,13 +223,14 @@ fn shell_devices_client() -> &'static str {
     function hydrateDevices(options = {}) {
       const binding = scaffoldRegistry.capture('devices');
       if (!binding || !identityAdopt(binding)) return Promise.resolve(false);
+      rememberDeviceViews(binding.root);
       deviceNotesBinding = null;
       if (deviceInternet.binding !== binding) { clearDeviceInternet(); deviceInternet.binding = binding; }
       if (deviceHealth.askedAt === null && !deviceHealth.busy) readDeviceHealth(binding);
       window.scaffoldRegistry.onRetire(binding, () => {
         if (identityState.binding !== binding) return;
         deviceNotesBinding = null; identityState.notes = {}; clearDeviceInternet();
-        closeDevicesWindow(binding.root);
+        closeDevicesWindow(binding.root); resetDeviceViews(binding.root);
       });
       const notes = scaffoldRegistry.run(binding, 'devices-notes', async ctx => {
         const body = await ctx.fetchJson('/api/network/notes');
@@ -259,16 +260,21 @@ fn shell_devices_client() -> &'static str {
       if (event.target.matches?.('[data-devices-sites]') && !event.target.open && deviceInternet.binding?.root.contains(event.target)) closeDeviceSites(deviceInternet.binding);
     }, true);
     function closeDevicesWindow(pane = document.querySelector('[data-pane-panel="devices"]')) {
-      const settings = pane?.querySelector('[data-devices-settings]'); if (settings) closeCrownDialog(settings);
+
       const sites = pane?.querySelector('[data-devices-sites]'); if (sites) { closeCrownDialog(sites); if (deviceInternet.binding?.root === pane) deviceInternet.sheet = null; }
       const confirm = pane?.querySelector('[data-devices-confirm]'); if (confirm) { closeCrownDialog(confirm); clearDeviceConfirm(confirm); }
       const dialog = pane?.querySelector('[data-devices-window]'); if (dialog) { closeCrownDialog(dialog); dialog.replaceChildren(); delete dialog.dataset.mac; }
     }
-    let deviceSettingsRead = 0, deviceBuiltInAnswer = null, deviceBuiltInReady = null;
+    let deviceViewRead = 0, deviceBuiltInAnswer = null, deviceBuiltInReady = null;
+    const deviceViewInitial = new WeakMap();
+    function rememberDeviceViews(pane) {
+      const scope = pane?.querySelector('[data-tab-scope="devices-views"]');
+      if (scope && !deviceViewInitial.has(scope)) deviceViewInitial.set(scope, [...scope.querySelectorAll('[data-tab-panel]')].filter(panel => panel.dataset.tabPanel !== 'devices').map(panel => [panel.dataset.tabPanel, panel.innerHTML]));
+    }
     function renderDeviceBuiltInNames(binding, force = false) {
-      const dialog = binding.root.querySelector('[data-devices-settings]');
-      const list = dialog?.querySelector('[data-devices-built-in-names]');
-      if (!list || (!dialog.open && !force)) return;
+      const panel = binding.root.querySelector('[data-tab-scope="devices-views"] [data-tab-panel="names"]');
+      const list = panel?.querySelector('[data-devices-built-in-names]');
+      if (!list || !panel.classList.contains('active')) return;
       const ready = identityState.ready.dns === true, answer = identityState.dns;
       if (!force && deviceBuiltInAnswer === answer && deviceBuiltInReady === ready) return;
       deviceBuiltInAnswer = answer; deviceBuiltInReady = ready;
@@ -289,24 +295,29 @@ fn shell_devices_client() -> &'static str {
       const kinds = {'known-good': 'built in', 'hand-written': 'written by hand', 'old-staff-file': 'older name'};
       once.forEach(row => { const li = document.createElement('li'); li.textContent = `${deviceMasked(row.name, 'hostname')} — ${deviceMasked(row.address, 'ip')} — ${kinds[row.kind] ?? row.kind}`; list.appendChild(li); });
     }
-    function openDevicesSettings(binding, opener) {
-      if (!identityCurrent(binding) || binding.guest !== 'devices') return;
-      const dialog = binding.root.querySelector('[data-devices-settings]');
-      if (!dialog || dialog.open) return;
-      const toggle = dialog.querySelector('[data-devices-anonymize]');
-      if (toggle) toggle.checked = identityState.anonymized;
-      const error = dialog.querySelector('[data-devices-settings-error]');
+    function resetDeviceViews(pane) {
+      const scope = pane?.querySelector('[data-tab-scope="devices-views"]');
+      if (!scope) return;
+      ++deviceViewRead;
+      scope.querySelectorAll('[data-tab-id]').forEach(tab => { const selected = tab.dataset.tabId === 'devices'; tab.classList.toggle('active', selected); tab.classList.toggle('ui-tab--active', selected); tab.setAttribute('aria-selected', String(selected)); });
+      scope.querySelectorAll('[data-tab-panel]').forEach(panel => panel.classList.toggle('active', panel.dataset.tabPanel === 'devices'));
+      for (const [id, html] of deviceViewInitial.get(scope) || []) { const panel = scope.querySelector(`[data-tab-panel="${id}"]`); if (panel) panel.innerHTML = html; }
+      scope.querySelectorAll('[data-devices-view-error]').forEach(error => { error.hidden = true; error.textContent = ''; });
+      const names = scope.querySelector('[data-devices-built-in-names]'); if (names) names.replaceChildren();
+      deviceBuiltInAnswer = null; deviceBuiltInReady = null;
+    }
+    function openDeviceView(binding, tab) {
+      if (!identityCurrent(binding) || !binding.root.contains(tab) || tab.classList.contains('active')) return;
+      const scope = tab.closest('[data-tab-scope="devices-views"]'); if (!scope) return;
+      const id = tab.dataset.tabId, panel = scope.querySelector(`[data-tab-panel="${id}"]`), read = ++deviceViewRead;
+      if (id === 'names') { queueMicrotask(() => { if (identityCurrent(binding) && read === deviceViewRead) renderDeviceBuiltInNames(binding, true); }); return; }
+      if (!['numbers', 'ad-blocking', 'resolver'].includes(id)) return;
+      const error = panel?.querySelector('[data-devices-view-error]');
       if (error) { error.hidden = true; error.textContent = ''; }
-      const read = ++deviceSettingsRead;
-      renderDeviceBuiltInNames(binding, true);
-      openCrownDialog(dialog, opener);
-      const resolver = dnsAdopt(binding) ? dnsReadResolver(binding, {supersede:true}) : Promise.resolve(false);
-      Promise.all([hydrateDhcpBoundary({binding, supersede:true}), resolver]).then(([results, resolverReady]) => {
-        if (read !== deviceSettingsRead || !identityCurrent(binding) || !dialog.open || !error) return;
-        if (!resolverReady || !Array.isArray(results) || results.some(result => !result)) {
-          error.textContent = 'Could not read settings. Close and open Settings to try again.';
-          error.hidden = false;
-        }
+      const request = id === 'numbers' ? hydrateDhcpBoundary({binding, supersede:true}) : dnsAdopt(binding) ? dnsReadResolver(binding, {supersede:true}) : Promise.resolve(false);
+      Promise.resolve(request).then(result => {
+        if (read !== deviceViewRead || !identityCurrent(binding) || !error) return;
+        if (result === false || (Array.isArray(result) && result.some(value => !value))) { error.textContent = 'Could not read this view. Open it again to try again.'; error.hidden = false; }
       });
     }
     document.addEventListener('coronatio:network-identity-failed', event => {
@@ -688,10 +699,8 @@ fn shell_devices_client() -> &'static str {
     document.addEventListener('click', event => {
       const target = event.target instanceof Element ? event.target : null; if (!target) return;
       const binding = identityState.binding;
-      const settingsOpen = target.closest('[data-devices-settings-open]');
-      if (settingsOpen && binding?.root.contains(settingsOpen)) { openDevicesSettings(binding, settingsOpen); return; }
-      const settingsClose = target.closest('[data-devices-settings-close]');
-      if (settingsClose && binding?.root.contains(settingsClose)) { closeCrownDialog(binding.root.querySelector('[data-devices-settings]')); return; }
+      const view = target.closest('[data-tab-scope="devices-views"] [data-tab-id]');
+      if (view && binding) { openDeviceView(binding, view); return; }
       const healthAgain = target.closest('[data-device-health-again]');
       if (healthAgain && !healthAgain.disabled && binding?.root.contains(healthAgain)) { readDeviceHealth(binding); return; }
       if (deviceInternetReady(binding) && binding.root.contains(target)) {
@@ -730,12 +739,12 @@ fn shell_devices_client() -> &'static str {
       const close = target.closest('[data-devices-close]'); if (close) closeDevicesWindow(close.closest('[data-pane-panel="devices"]'));
     }, true);
     window.addEventListener('coronatio:native-pane-reset', event => {
-      if (event.detail?.id === 'devices') { deviceNotesBinding = null; identityState.notes = {}; closeDevicesWindow(event.detail.pane); clearDeviceInternet(); }
+      if (event.detail?.id === 'devices') { deviceNotesBinding = null; identityState.notes = {}; closeDevicesWindow(event.detail.pane); resetDeviceViews(event.detail.pane); clearDeviceInternet(); }
     });
     window.addEventListener('coronatio:privileged-state-retired', () => {
       deviceNotesBinding = null; identityState.notes = {}; clearDeviceInternet();
       window.scaffoldRegistry?.retire('devices', 'Admin role retired');
-      document.querySelectorAll('[data-pane-panel="devices"]').forEach(pane => { closeDevicesWindow(pane); pane.querySelector('[data-devices-tiles]')?.replaceChildren(); pane.querySelector('[data-devices-window]')?.replaceChildren(); });
+      document.querySelectorAll('[data-pane-panel="devices"]').forEach(pane => { closeDevicesWindow(pane); resetDeviceViews(pane); pane.querySelector('[data-devices-tiles]')?.replaceChildren(); pane.querySelector('[data-devices-window]')?.replaceChildren(); });
     });
 "####
 }

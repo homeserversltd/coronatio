@@ -1,10 +1,10 @@
 const CROWN_HTMX_SCRIPT_PATH: &str = "/static/vendor/htmx.min.js";
 const DNS_SETTINGS_TEMPLATE: &str = r#"<section class="dns-group dns-adblock-section ui-panel ui-panel--bordered"><div class="dns-group-heading">
-  <div class="dns-label">__DNS_ADBLOCK_DOT__<h3>Ad blocking</h3></div>
+  <div class="dns-label">__DNS_ADBLOCK_DOT__</div>
   <label class="ui-toggle ui-toggle--medium" aria-label="Ad blocking"><span class="ui-toggle__switch"><input class="ui-toggle__input" type="checkbox" data-dns-adblock data-dns-resolver-control disabled><span class="ui-toggle__slider"></span></span></label></div><div class="dns-help-text">__DNS_ADBLOCK_LINE__</div><div class="dns-detail-line"><span data-dns-blocklist-status>Blocklist unavailable</span><button type="button" class="ui-button ui-button--secondary" data-dns-blocklist-update data-dns-resolver-control disabled>Update now</button></div><div class="dns-blocklist-sources" data-dns-blocklist-sources></div><div class="dns-blocklist-presets" data-dns-blocklist-presets></div><div class="dns-blocklist-add"><label for="dns-blocklist-url">Blocklist URL</label><input id="dns-blocklist-url" class="ui-input ui-input--medium" type="url" placeholder="https://example.com/blocklist.txt" data-dns-blocklist-url data-dns-resolver-control disabled><button type="button" class="ui-button ui-button--secondary" data-dns-blocklist-add data-dns-resolver-control disabled>Add</button></div></section><section class="dns-group dns-resolver-section ui-panel ui-panel--bordered">
-  <div class="dns-label">__DNS_RESOLVER_DOT__<h3 id="dns-resolver-heading">Resolver</h3></div>
+  <div class="dns-label">__DNS_RESOLVER_DOT__</div>
   <div data-scaffold-slot="dns-resolver" data-scaffold-placeholder="resolver settings"><div class="ui-upstream-resolver" data-dns-upstream-control>
-    <div class="ui-upstream-resolver__list" role="radiogroup" aria-labelledby="dns-resolver-heading">
+    <div class="ui-upstream-resolver__list" role="radiogroup" aria-label="Resolver">
       <div class="ui-upstream-resolver__row">
         <label><input type="radio" name="dns-resolver" data-dns-upstream-provider value="quad9" data-dns-resolver-control disabled><span>Quad9</span><small class="dns-provider-addresses">9.9.9.9 · 149.112.112.112</small></label>
         __DNS_QUAD9_DOT__
@@ -268,7 +268,7 @@ fn drive_sheet_template() -> String {
 
 fn devices_pane() -> String {
     use maud::{html, Render};
-    use xenia_kit::{composite::{DeviceTile, DeviceTileSeats, DeviceTiles, DetailFact, DetailGroup, DetailSheet, DetailSheetSeats, MarkTone, StatusMark, UtilityRow, UtilityRowSeats, UtilityRows, Segmented, SegmentedOption, StatTile, StatTileSeats, StatTiles}, fragment::DataSeat};
+    use xenia_kit::{composite::{DeviceTile, DeviceTileSeats, DeviceTiles, DetailFact, DetailGroup, DetailSheet, DetailSheetSeats, MarkTone, StatusMark, UtilityRow, UtilityRowSeats, UtilityRows, Segmented, SegmentedOption, StatTile, StatTileSeats, StatTiles, SubTab, SubTabs}, fragment::DataSeat};
     let seat = |name| vec![DataSeat::new(name, None).expect("valid device seat")];
     let mut tile = DeviceTile::new("", "");
     tile.claim = Some("Claim".into());
@@ -317,31 +317,16 @@ fn devices_pane() -> String {
         let markup = xenia_kit::ux::Button { text: text.into(), tone: Some(tone), size: Some(xenia_kit::ux::Size::Small), button_type: true, modal_dismiss: dismiss, ..Default::default() }.render().into_string();
         maud::PreEscaped(markup.replacen("<button ", &format!("<button {marker} "), 1))
     };
-    html! {
-        section class="pane" id="pane-devices" data-pane-panel="devices" data-view-panel="devices" data-admin-only-pane="true" data-scaffold-root data-guest-id="devices" data-scaffold-version="1" role="tabpanel" aria-label="Devices" {
-            div class="devices-tablet" data-devices-tablet data-admin-only="true" data-admin-viewport="devices" {
-                div class="dhcp-banner dhcp-banner--error" data-dhcp-error role="alert" hidden {}
-                (button("Settings", xenia_kit::ux::ButtonTone::Secondary, "data-devices-settings-open", false))
-                span hidden data-scaffold-slot="identity-boundary" data-scaffold-placeholder="network DHCP boundary" {}
-                span hidden data-scaffold-slot="identity-leases" data-scaffold-placeholder="DHCP leases" {}
-                span hidden data-scaffold-slot="identity-reservations" data-scaffold-placeholder="DHCP reservations" {}
-                span hidden data-scaffold-slot="identity-dns" data-scaffold-placeholder="DNS records" {}
-                span hidden data-scaffold-slot="identity-mutation" data-scaffold-placeholder="network change" {}
-                div data-scaffold-slot="identity-roster" data-scaffold-placeholder="network device roster" {
-                    div data-devices-tiles { div class="ui-skeleton" aria-hidden="true" { span class="ui-skeleton__line" {} } }
-                }
-            }
-            template data-device-tile { (tiles.render()) }
-            template data-device-sheet { (sheet.render()) }
-            template data-device-rows { (rows.render()) }
-            template data-device-ways { (ways.render()) }
-            template data-device-health { (health.render()) }
-            dialog class="crown-dialog" data-size="large" data-devices-settings aria-labelledby="devices-settings-title" {
-                h2 class="crown-dialog__title" id="devices-settings-title" { "Settings" }
-                div class="crown-dialog__body" {
-                p data-devices-settings-error role="alert" hidden {}
-                div {
-                    h3 { "Numbers" }
+    let dns = dns_settings();
+    let (adblock, resolver) = dns.split_once("<section class=\"dns-group dns-resolver-section").expect("resolver group");
+    let resolver = format!("<section class=\"dns-group dns-resolver-section{resolver}");
+    let tab = |id: &str, label: &str, content| SubTab { id: id.into(), label: label.into(), content, ..Default::default() };
+    let views = SubTabs {
+        scope: "devices-views".into(), label: "Devices views".into(), depth: 1,
+        trailing: Some(html! { (maud::PreEscaped(xenia_kit::ux::Toggle { label: Some("Anonymize".into()), size: Some(xenia_kit::ux::Size::Medium), ..Default::default() }.render().into_string().replacen("<input ", "<input data-devices-anonymize ", 1))) }),
+        tabs: vec![
+            tab("devices", "Devices", html! { div data-scaffold-slot="identity-roster" data-scaffold-placeholder="network device roster" { div data-devices-tiles { div class="ui-skeleton" aria-hidden="true" { span class="ui-skeleton__line" {} } } } }),
+            tab("numbers", "Numbers", html! { p data-devices-view-error role="alert" hidden {}
                     p { "The first numbers are kept for pinned devices. The rest go to whoever walks in, first come first served. Slide to keep more or fewer numbers for pinned devices, then press Apply." }
                     span hidden data-scaffold-slot="dhcp-statistics" data-scaffold-placeholder="DHCP statistics" data-scaffold-state="ready" {}
                     div data-scaffold-slot="dhcp-pool-boundary" data-scaffold-placeholder="DHCP pool boundary" data-scaffold-state="ready" {
@@ -354,22 +339,33 @@ fn devices_pane() -> String {
                             (button("Apply", xenia_kit::ux::ButtonTone::Primary, "data-dhcp-boundary-save disabled", false))
                         }
                     }
-                }
-                div {
-                    h3 { "Display" }
-                    (maud::PreEscaped(xenia_kit::ux::Toggle { label: Some("Anonymize".into()), size: Some(xenia_kit::ux::Size::Medium), ..Default::default() }.render().into_string().replacen("<input ", "<input data-devices-anonymize ", 1)))
-                    p { "Hides device names and ID tags on screen, for screenshots. Nothing changes on your network." }
-                }
-                (maud::PreEscaped(dns_settings()))
+            }),
+            tab("ad-blocking", "Ad blocking", html! { p data-devices-view-error role="alert" hidden {} (maud::PreEscaped(adblock.to_string())) }),
+            tab("resolver", "Resolver", html! { p data-devices-view-error role="alert" hidden {} (maud::PreEscaped(resolver))
                 div class="dns-status-line" role="status" { span data-dns-service-status { "Unbound unavailable · Resolver unavailable · encryption unavailable" } span data-dns-state aria-live="polite" {} }
-                div {
-                    h3 { "Other names" }
-                    p { "Names that are not one device's own. Built-in names are kept by your HomeServer for its own apps so they keep working. None of these are changed from here." }
-                    ul data-devices-built-in-names { li { "Names are not available right now." } }
-                }
-                }
-                div class="ui-modal-actions crown-dialog__actions" { (button("Close", xenia_kit::ux::ButtonTone::Secondary, "data-devices-settings-close", true)) }
+            }),
+            tab("names", "Names", html! {
+                p { "Names that are not one device's own. Built-in names are kept by your HomeServer for its own apps so they keep working. None of these are changed from here." }
+                ul data-devices-built-in-names { li { "Names are not available right now." } }
+            }),
+        ], ..Default::default()
+    };
+    html! {
+        section class="pane" id="pane-devices" data-pane-panel="devices" data-view-panel="devices" data-admin-only-pane="true" data-scaffold-root data-guest-id="devices" data-scaffold-version="1" role="tabpanel" aria-label="Devices" {
+            div class="devices-tablet" data-devices-tablet data-admin-only="true" data-admin-viewport="devices" {
+                div class="dhcp-banner dhcp-banner--error" data-dhcp-error role="alert" hidden {}
+                span hidden data-scaffold-slot="identity-boundary" data-scaffold-placeholder="network DHCP boundary" {}
+                span hidden data-scaffold-slot="identity-leases" data-scaffold-placeholder="DHCP leases" {}
+                span hidden data-scaffold-slot="identity-reservations" data-scaffold-placeholder="DHCP reservations" {}
+                span hidden data-scaffold-slot="identity-dns" data-scaffold-placeholder="DNS records" {}
+                span hidden data-scaffold-slot="identity-mutation" data-scaffold-placeholder="network change" {}
+                (views.render())
             }
+            template data-device-tile { (tiles.render()) }
+            template data-device-sheet { (sheet.render()) }
+            template data-device-rows { (rows.render()) }
+            template data-device-ways { (ways.render()) }
+            template data-device-health { (health.render()) }
             dialog class="crown-dialog" data-size="medium" data-devices-sites aria-labelledby="devices-sites-title" {
                 h2 id="devices-sites-title" {}
                 p data-devices-sites-error role="alert" hidden {}
