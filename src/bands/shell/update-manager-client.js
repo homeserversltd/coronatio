@@ -33,7 +33,7 @@
           else showCoronatioToast('This action could not be completed.', 'warning');
         } catch (_) { showCoronatioToast('This action could not be completed.', 'warning'); }
       };
-      let view = 'Overview', generation = 0, flight = null, resultLine = '', resultFailures = [];
+      let view = 'Overview', generation = 0, flight = null, resultLine = '';
       const currentFlight = run => flight === run && modal.isConnected && headerState.isAdmin;
       const idsFrom = history => Array.isArray(history?.runs) ? new Set(history.runs.map(row => row?.run_id).filter(id => id != null)) : null;
       function paintUpdate() {
@@ -73,7 +73,7 @@
         } else {
           delete box.dataset.updateState;
           if (flight) box.textContent = '';
-          else box.innerHTML = resultLine ? `<p>${esc(resultLine)}</p>${resultFailures.map(f => `<p>${esc(f.module)}: ${esc(f.signal)}</p>`).join('')}` : '';
+          else box.innerHTML = resultLine ? `<p>${esc(resultLine)}</p>` : '';
         }
       }
       function retireFlight(run) {
@@ -92,11 +92,10 @@
           return response.ok && data?.ok === true && typeof data.source_sha === 'string' && typeof data.build_sha === 'string' ? [data.source_sha, data.build_sha] : null;
         } catch (_) { return null; }
       }
-      function settleUpdate(run, message, variant, failures = []) {
+      function settleUpdate(run, message, variant) {
         if (!currentFlight(run)) return;
         retireFlight(run);
         resultLine = message;
-        resultFailures = failures;
         paintUpdate();
         showCoronatioToast(message, variant);
         void render();
@@ -129,8 +128,7 @@
           const found = list(history, 'runs').find(row => row?.run_id != null && !run.ids.has(row.run_id) && (row.outcome === 'ok' || row.outcome === 'failed'));
           if (found) {
             const message = found.outcome === 'ok' ? `Update finished.${typeof found.updated_count === 'number' ? ` ${found.updated_count} updated.` : ''}` : 'Update failed.';
-            const failures = found.outcome === 'failed' && Array.isArray(found.failures) ? found.failures.slice(0, 3).map(f => ({module:f.module, signal:f.signal})) : [];
-            settleUpdate(run, message, found.outcome === 'ok' ? 'success' : 'warning', failures);
+            settleUpdate(run, message, found.outcome === 'ok' ? 'success' : 'warning');
             return;
           }
         }
@@ -141,7 +139,6 @@
         const run = {started:performance.now(), phase:'asking', busy:false, ids:null, identity:null, clock:null, timer:null};
         flight = run;
         resultLine = '';
-        resultFailures = [];
         paintUpdate();
         run.clock = window.setInterval(() => { if (currentFlight(run)) paintUpdate(); else retireFlight(run); }, 1000);
         const identityRead = healthIdentity();
