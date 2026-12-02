@@ -351,6 +351,8 @@ fn shell_backblaze_client() -> &'static str {
       const host = el('[data-backups-pair-waiting]', binding); if (!host) return;
       const asked = state.pairs.filter(pair => pair.state === 'asked');
       host.innerHTML = asked.length ? `<strong>Waiting for a yes</strong>${asked.map(pair => `<p>Waiting for ${esc(pair.hostname || pair.mac)} to say yes, asked ${esc(formatDate(pair.asked_at))} <button type="button" data-pair-cancel="${esc(pair.mac)}">Cancel</button></p>`).join('')}` : '';
+      const empty = el('[data-backups-room-empty]', binding);
+      if (empty) empty.hidden = state.pairs.some(pair => pair.state === 'asked' || pair.state === 'accepted');
     }
     async function refreshPairs(binding = state.binding) {
       const controller = actionController(binding);
@@ -394,7 +396,9 @@ fn shell_backblaze_client() -> &'static str {
       const backups = state.drives.filter(drive => drive.role === 'backup' && drive.present === true);
       const skeleton = role => `<article class="backup-drive-card backup-drive-card--skeleton ui-panel ui-panel--filled" aria-busy="true" aria-label="${role} drive loading"><span></span><span></span><span></span><span></span></article>`;
       const cards = state.drivesPending && !state.drivesReady ? [skeleton('Main'), skeleton('Backup')] : state.drivesReady ? [driveCard(mains[0], 'main', 0, binding), ...(backups.length ? backups.map((drive, index) => driveCard(drive, 'backup', index, binding)) : [driveCard(null, 'backup', 0, binding)])] : [`<p class="backup-empty">Drive details are unavailable: ${esc(state.readErrors.drives || 'the box did not answer')}.</p>`];
-      host.innerHTML = cards.concat(state.pairs.filter(pair => pair.state === 'accepted').map(boxCard)).join('') + (state.drivesReady && state.drivesStale ? '<p class="backup-refreshing" role="status">Refreshing…</p>' : '');
+      host.innerHTML = cards.join('') + (state.drivesReady && state.drivesStale ? '<p class="backup-refreshing" role="status">Refreshing…</p>' : '');
+      const paired = el('[data-backups-paired-boxes]', binding);
+      if (paired) paired.innerHTML = state.pairs.filter(pair => pair.state === 'accepted').map(boxCard).join('');
     }
     function newestNasSync(rows = state.summaryRows) {
       return rows.find(row => row.target === 'nas-sync' || String(row.verb || '').startsWith('nas-sync-')) || null;
@@ -702,7 +706,7 @@ fn shell_backblaze_client() -> &'static str {
       state.readErrors = {}; state.scheduleBaseline = null; state.menuBucket = null; state.snapshots = []; state.activeModal = null; state.returnFocus = null; state.addMode = 'add'; state.editBucket = null;
       scrubAddModal({ root: pane }); scrubSkipModal({ root: pane }); scrubFolderModal({ root: pane });
       if (!(pane instanceof Element) || !pane.isConnected) return;
-      pane.querySelectorAll('[data-backups-drives], [data-backups-buckets], [data-ledger-rows], [data-folder-list], [data-skip-chips], [data-snapshots-result]').forEach(node => node.replaceChildren());
+      pane.querySelectorAll('[data-backups-drives], [data-backups-paired-boxes], [data-backups-buckets], [data-ledger-rows], [data-folder-list], [data-skip-chips], [data-snapshots-result]').forEach(node => node.replaceChildren());
       pane.querySelectorAll('[data-backups-happened], [data-backups-next], [data-backups-result], [data-folder-selected], [data-folder-path]').forEach(node => { node.textContent = ''; });
       pane.querySelectorAll('[data-add-bucket], [data-add-key], [data-add-secret], [data-skip-input]').forEach(node => { node.value = ''; });
       pane.querySelectorAll('[data-snapshot-bucket]').forEach(node => node.replaceChildren());

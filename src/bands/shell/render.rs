@@ -491,6 +491,14 @@ fn dns_settings() -> String {
 }
 
 
+fn render_backups_explainers(document: &str) -> String {
+    document
+        .replace("__BACKUPS_BOX_EXPLAIN__", &maud::Render::render(&xenia_kit::explain_dot!("In this box", "Your main drive holds your files, and the backup drive beside it is a full copy of it.", Limit, "A file leaves the copy only when you deleted it on purpose, and a copy cut short deletes nothing.")).0)
+        .replace("__BACKUPS_PAIR_EXPLAIN__", &maud::Render::render(&xenia_kit::explain_dot!("Add a drive in another room", "Plug a USB drive into a HomeTV or HomeSI on your network, then choose it here.", Does, "Copies mirror to it automatically so one lost room does not take every copy.")).0)
+        .replace("__BACKUPS_AWAY_EXPLAIN__", &maud::Render::render(&xenia_kit::explain_dot!("Away from home", "A copy kept with a storage provider, in case the whole box is lost.", Does, "It is locked on this box before anything leaves, so the provider never sees your files.", Limit, "The password printed on your HomeServer opens it on a new box.")).0)
+        .replace("__BACKUPS_ROOM_EMPTY__", &maud::Render::render(&xenia_kit::explain_empty!("No drive in another room yet.", "Press Add a drive in another room to put a copy there.")).0)
+}
+
 fn build_crown_shell_source(session: Session) -> String {
     let nav = render_plan_tabbar(session);
     let shell = [
@@ -522,7 +530,6 @@ fn build_crown_shell_source(session: Session) -> String {
             &format!("{}{}", shell_backblaze_client(), shell_devices_client()),
         )
         .replace("__DEVICES_PANE__", &devices_pane())
-        .replace("__BACKUPS_PAIR_EXPLAIN__", &maud::Render::render(&xenia_kit::explain_dot!("Add a drive in another room", "Plug a USB drive into a HomeTV or HomeSI on your network, then choose it here.", Does, "Copies mirror to it automatically so one lost room does not take every copy.")).0)
         .replace("__PORTAL_NAME_DOT__", &maud::Render::render(&xenia_kit::explain_dot!("Name", "The name on the tile.", Limit, "Two portals can't share a name.")).0)
         .replace("__PORTAL_DESCRIPTION_DOT__", &maud::Render::render(&xenia_kit::explain_dot!("Description", "One short line under the name.", Does, "It tells everyone in the house what the tile is for.")).0)
         .replace("__PORTAL_ADDRESS_DOT__", &maud::Render::render(&xenia_kit::explain_dot!("Address on your home network", "Where the tile takes you at home, like https://jellyfin.home.arpa.", Limit, "It has to start with http:// or https://.")).0)
