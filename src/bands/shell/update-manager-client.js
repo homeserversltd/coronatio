@@ -10,9 +10,11 @@
       const content = modal.querySelector('[data-update-content]');
       const esc = value => escapeDiskHtml(String(value ?? '')).replace(/"/g, '&quot;').replace(/'/g, '&#39;');
       const localTime = value => { const date = new Date(value); return value && !Number.isNaN(date.valueOf()) ? date.toLocaleString() : ''; };
-      const read = async path => {
+      const read = async (path, onOffline) => {
+        let response;
+        try { response = await fetch('/api/caduceus/' + path, {cache:'no-store'}); }
+        catch (_) { if (onOffline) onOffline(); return null; }
         try {
-          const response = await fetch('/api/caduceus/' + path, {cache:'no-store'});
           const result = await response.json();
           return response.ok && result?.ok && result?.readback?.ok ? result.readback.body : null;
         } catch (_) { return null; }
@@ -25,13 +27,142 @@
           if (body !== undefined) { options.headers = {'Content-Type':'application/json'}; options.body = JSON.stringify(body); }
           const response = await fetch('/api/caduceus/' + path, options);
           const result = await response.json().catch(() => ({}));
-          if (result?.readback?.status === 404 || response.status === 404) showCoronatioToast(path === 'update/service/toggle' ? 'Automatic updates unavailable — Caduceus is not deployed yet.' : path === 'update/now' ? 'Update pending — Caduceus is not deployed yet.' : 'Caduceus is not deployed yet.', 'warning');
+          if (result?.readback?.status === 404 || response.status === 404) showCoronatioToast(path === 'update/service/toggle' ? 'Automatic updates are not available on this HomeServer yet.' : path === 'update/now' ? 'Updates are not available on this HomeServer yet.' : 'This is not available on this HomeServer yet.', 'warning');
           else if (result?.accepted) showCoronatioToast(success, 'success');
           else if (result?.readback?.status === 409) showCoronatioToast(path === 'update/now' ? 'Update is already running.' : path === 'update/service/toggle' ? 'Automatic updates could not be changed yet.' : 'This action could not be completed yet.', 'warning');
           else showCoronatioToast('This action could not be completed.', 'warning');
         } catch (_) { showCoronatioToast('This action could not be completed.', 'warning'); }
       };
-      let view = 'Overview', generation = 0;
+      let view = 'Overview', generation = 0, flight = null, resultLine = '', resultFailures = [], historyIds = null;
+      const currentFlight = run => flight === run && modal.isConnected && headerState.isAdmin;
+      const idsFrom = history => Array.isArray(history?.runs) ? new Set(history.runs.map(row => row?.run_id).filter(id => id != null)) : null;
+      function paintUpdate() {
+        if (view !== 'Overview' || !modal.isConnected || !headerState.isAdmin) return;
+        const box = content.querySelector('[data-update-progress]');
+        const now = content.querySelector('[data-update-action="now"]');
+        const check = content.querySelector('[data-update-action="check"]');
+        if (now && flight) {
+          now.disabled = true;
+          if (!now.hasAttribute('aria-busy')) {
+            now.dataset.updateBusyLabel = now.textContent;
+            now.setAttribute('aria-busy', 'true');
+            const spinner = document.createElement('span');
+            spinner.className = 'loading-spinner small';
+            spinner.setAttribute('role', 'progressbar');
+            spinner.setAttribute('aria-label', 'An update is running');
+            now.replaceChildren(spinner);
+          }
+        } else if (now && now.hasAttribute('aria-busy')) {
+          now.textContent = now.dataset.updateBusyLabel || 'Update now';
+          delete now.dataset.updateBusyLabel;
+          now.removeAttribute('aria-busy');
+          now.disabled = false;
+        }
+        if (check) check.disabled = Boolean(flight);
+        if (!box) return;
+        if (flight && flight.phase !== 'asking') {
+          const seconds = Math.floor((performance.now() - flight.started) / 1000);
+          const clock = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+          const message = flight.phase === 'restarting' ? 'The website is restarting and will come back by itself.' : flight.busy ? 'An update was already running.' : 'An update is running.';
+          box.innerHTML = `<p>${esc(message)} <span aria-live="off">${esc(clock)}</span></p><p>Keep this window open and leave the HomeServer powered on.</p>`;
+        } else if (flight) box.textContent = '';
+        else box.innerHTML = resultLine ? `<p>${esc(resultLine)}</p>${resultFailures.map(f => `<p>${esc(f.module)}: ${esc(f.signal)}</p>`).join('')}` : '';
+      }
+      function retireFlight(run) {
+        if (flight !== run) return;
+        flight = null;
+        window.clearInterval(run.clock);
+        window.clearTimeout(run.timer);
+      }
+      const observer = new MutationObserver(() => {
+        if (!modal.isConnected || !headerState.isAdmin) {
+          if (flight) retireFlight(flight);
+          observer.disconnect();
+        }
+      });
+      observer.observe(document.body, {childList:true, subtree:true});
+      window.addEventListener('coronatio:privileged-state-retired', () => {
+        if (flight) retireFlight(flight);
+        observer.disconnect();
+      }, {once:true});
+      async function healthIdentity() {
+        try {
+          const response = await fetch('/health', {cache:'no-store'});
+          const data = await response.json();
+          return response.ok && data?.ok === true && typeof data.source_sha === 'string' && typeof data.build_sha === 'string' ? [data.source_sha, data.build_sha] : null;
+        } catch (_) { return null; }
+      }
+      function settleUpdate(run, message, variant, failures = []) {
+        if (!currentFlight(run)) return;
+        retireFlight(run);
+        historyIds = null;
+        resultLine = message;
+        resultFailures = failures;
+        paintUpdate();
+        showCoronatioToast(message, variant);
+        void render();
+      }
+      async function watchUpdate(run) {
+        if (!currentFlight(run)) return;
+        if (performance.now() - run.started >= 30 * 60 * 1000) {
+          settleUpdate(run, 'No result has come yet. History will show it.', 'warning');
+          return;
+        }
+        let offline = false;
+        const history = await read('update/history', () => { offline = true; });
+        if (!currentFlight(run)) return;
+        if (offline) {
+          run.phase = 'restarting';
+          paintUpdate();
+          const healthy = await waitForRestartHealth('/health', 90000, () => currentFlight(run));
+          if (!currentFlight(run)) return;
+          if (!healthy) { settleUpdate(run, 'The website did not come back within 90 seconds.', 'warning'); return; }
+          const identity = await healthIdentity();
+          if (!currentFlight(run)) return;
+          if (run.identity && identity && (run.identity[0] !== identity[0] || run.identity[1] !== identity[1])) { window.location.reload(); return; }
+          run.phase = 'running';
+          paintUpdate();
+        } else {
+          const found = list(history, 'runs').find(row => row?.run_id != null && !run.ids.has(row.run_id) && (row.outcome === 'ok' || row.outcome === 'failed'));
+          if (found) {
+            const message = found.outcome === 'ok' ? `Update finished.${typeof found.updated_count === 'number' ? ` ${found.updated_count} updated.` : ''}` : 'Update failed.';
+            const failures = found.outcome === 'failed' && Array.isArray(found.failures) ? found.failures.slice(0, 3).map(f => ({module:f.module, signal:f.signal})) : [];
+            settleUpdate(run, message, found.outcome === 'ok' ? 'success' : 'warning', failures);
+            return;
+          }
+        }
+        if (currentFlight(run)) run.timer = window.setTimeout(() => void watchUpdate(run), 3000);
+      }
+      async function startUpdate() {
+        if (flight) return;
+        const run = {started:performance.now(), phase:'asking', busy:false, ids:null, identity:null, clock:null, timer:null};
+        flight = run;
+        resultLine = '';
+        resultFailures = [];
+        paintUpdate();
+        run.clock = window.setInterval(() => { if (currentFlight(run)) paintUpdate(); else retireFlight(run); }, 1000);
+        const identityRead = healthIdentity();
+        const baseline = historyIds || idsFrom(await read('update/history'));
+        run.identity = await identityRead;
+        if (!currentFlight(run)) return;
+        if (!baseline) { settleUpdate(run, 'Update history is not available. Try again later.', 'warning'); return; }
+        run.ids = baseline;
+        try {
+          const response = await fetch('/api/caduceus/update/now', {method:'POST', cache:'no-store'});
+          const answer = await response.json().catch(() => ({}));
+          if (!currentFlight(run)) return;
+          const status = answer?.readback?.status;
+          const state = answer?.readback?.body?.state;
+          if (status === 404 || response.status === 404) { settleUpdate(run, 'Updates are not available on this HomeServer yet.', 'warning'); return; }
+          if (state === 'busy' || status === 409) run.busy = true;
+          else if (!(state === 'started' || state === 'unknown' || (state == null && answer?.accepted))) {
+            settleUpdate(run, 'This action could not be completed.', 'warning'); return;
+          }
+          run.phase = 'running';
+          paintUpdate();
+          run.timer = window.setTimeout(() => void watchUpdate(run), 3000);
+        } catch (_) { settleUpdate(run, 'This action could not be completed.', 'warning'); }
+      }
       async function render() {
         const current = ++generation, selected = view;
         content.textContent = 'Reading updates…';
@@ -44,6 +175,7 @@
         if (!modal.isConnected || generation !== current || !headerState.isAdmin) return;
         const runs = recent(history), rows = list(interactables, 'interactables').filter(row => typeof row?.target_path === 'string' && row.target_path.length > 0);
         if (selected === 'Overview') {
+          if (!flight) historyIds = idsFrom(history);
           const latest = runs[0];
           const stored = stats?.update, answer = stored?.answer;
           const pendingCount = answer?.modules?.pending ?? answer?.pending_software_steps;
@@ -58,7 +190,8 @@
           const proposals = answer?.config?.proposals ?? answer?.config_proposals;
           if (validCount(proposals) && proposals > 0) details.push(`${proposals} files to review`);
           const failures = failed && Array.isArray(latest.failures) ? latest.failures.slice(0,3) : [];
-          content.innerHTML = `<p><strong>${esc(headline)}</strong></p>${details.length ? `<p>${esc(details.join(' · '))}</p>` : ''}${latest?.finished_at ? `<p>Last update: ${esc(localTime(latest.finished_at))}</p>` : ''}<div aria-label="Recent outcomes">${runs.map(run => `<span>${esc(run.outcome)} </span>`).join('')}</div>${failures.map(f => `<p>${esc(f.module)}: ${esc(f.signal)}</p>`).join('')}<p><button type="button" class="ui-button ui-button--secondary ui-button--small" data-update-action="check">Check for updates</button> <button type="button" class="ui-button ui-button--primary ui-button--small" data-update-action="now">Update now</button></p>`;
+          content.innerHTML = `<div data-update-progress aria-live="off"></div><p><strong>${esc(headline)}</strong></p>${details.length ? `<p>${esc(details.join(' · '))}</p>` : ''}${latest?.finished_at ? `<p>Last update: ${esc(localTime(latest.finished_at))}</p>` : ''}<div aria-label="Recent outcomes">${runs.map(run => `<span>${esc(run.outcome)} </span>`).join('')}</div>${failures.map(f => `<p>${esc(f.module)}: ${esc(f.signal)}</p>`).join('')}<p><button type="button" class="ui-button ui-button--secondary ui-button--small" data-update-action="check">Check for updates</button> <button type="button" class="ui-button ui-button--primary ui-button--small" data-update-action="now">Update now</button></p>`;
+          paintUpdate();
         } else if (selected === 'Modules') {
           content.innerHTML = list(modules, 'modules').map(m => `<article><strong>${esc(m.title || String(m.id || '').replace(/[-_]+/g, ' '))}</strong>${m.summary ? `<p>${esc(m.summary)}</p>` : ''}<label>Enabled <input type="checkbox" data-update-module="${esc(m.id)}" ${m.enabled === true ? 'checked' : ''} ${typeof m.enabled === 'boolean' ? '' : 'disabled'}></label></article>`).join('') || '<p>No modules available.</p>';
         } else if (selected === 'Schedule') {
@@ -101,7 +234,7 @@
         const tab = target?.closest('[data-update-view]');
         if (tab) { view = tab.dataset.updateView; await render(); return; }
         const action = target?.closest('[data-update-action]');
-        if (action) { action.disabled = true; const kind = action.dataset.updateAction; await post('update/' + kind, undefined, kind === 'now' ? 'Update started — the crown will restart when it completes' : 'Update check started.'); if (kind === 'check') await render(); if (action.isConnected) action.disabled = false; return; }
+        if (action) { const kind = action.dataset.updateAction; if (flight) return; if (kind === 'now') { await startUpdate(); return; } action.disabled = true; await post('update/' + kind, undefined, 'Update check started.'); if (kind === 'check') await render(); if (action.isConnected) action.disabled = false; return; }
         const item = target?.closest('[data-interactable-action]');
         if (item) { item.disabled = true; await post('interactables/' + encodeURIComponent(item.dataset.interactableId) + '/' + item.dataset.interactableAction, undefined, 'Interactable updated.'); await render(); return; }
         const copy = target?.closest('[data-copy-failure]');
