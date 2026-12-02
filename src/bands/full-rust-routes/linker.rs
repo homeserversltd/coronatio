@@ -195,7 +195,13 @@ fn linker_fragment(s: &LinkerState, _readback: Option<&CaduceusHttpReadback>) ->
     let naming = if s.mode == LinkerMode::Naming {
         let (path, field, label, submit) = if s.rename_naming { ("rename", "new_name", "New name", "Rename") } else { ("mkdir", "new_dir_name", "Folder name", "Create") };
         let input = xenia_kit::ux::Input { label: Some(label.into()), name: Some(field.into()), ..Default::default() }.render().into_string();
-        format!(r##"<form data-linker-naming data-hx-post="/admit/linker/{path}" data-hx-target="#linker-fragment" data-hx-swap="outerHTML">{input}<button type="submit">{submit}</button><button type="button" data-linker-act="cancel" data-hx-post="/admit/linker/cancel" data-hx-target="#linker-fragment" data-hx-swap="outerHTML">Cancel</button></form>"##)
+        let mut actions = xenia_kit::ux::ActionRow::new(
+            xenia_kit::ux::Button { button_type: true, tone: Some(xenia_kit::ux::ButtonTone::Secondary), ..xenia_kit::ux::Button::new("Cancel") },
+            xenia_kit::ux::Button { tone: Some(xenia_kit::ux::ButtonTone::Primary), ..xenia_kit::ux::Button::new(submit) },
+        );
+        actions.seats.back = linker_act("cancel", "data-hx-post", "/admit/linker/cancel".into());
+        let actions = actions.render().into_string();
+        format!(r##"<form data-linker-naming data-hx-post="/admit/linker/{path}" data-hx-target="#linker-fragment" data-hx-swap="outerHTML">{input}{actions}</form>"##)
     } else { String::new() };
     let hint = |key: &str, word: &str, action: Option<(&str, &str, String)>| {
         KeyHint { key: key.into(), word: word.into(), button: action.is_some(), seats: action.map(|(act, verb, url)| linker_act(act, verb, url)).unwrap_or_default() }
