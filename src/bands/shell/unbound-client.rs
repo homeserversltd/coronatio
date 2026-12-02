@@ -1,6 +1,6 @@
 fn shell_unbound_client() -> &'static str {
     r####"    const dnsUiState = { resolver: null, resolverReady: false, identityReady: false, pickedMac: null, selectedOctet: null, calendarStart: null, calendarEnd: null, calendarPage: 0, nameDefault: '', moveConfirmation: '', mutationBusy: false, binding: null, resolverDirty: new Set(), planReady: false, planText: '', plannedIp: '', planSequence: 0, planTimer: null, namesSort: { key: 'address', dir: 1 } };
-    function dnsCurrent(binding = dnsUiState.binding) { return Boolean(binding && dnsUiState.binding === binding && headerState.isAdmin && binding.guest === 'unbound' && window.scaffoldRegistry?.current(binding)); }
+    function dnsCurrent(binding = dnsUiState.binding) { return Boolean(binding && dnsUiState.binding === binding && headerState.isAdmin && ['unbound', 'devices'].includes(binding.guest) && window.scaffoldRegistry?.current(binding)); }
     function dnsIdentityCurrent(binding = dnsUiState.binding) { return dnsCurrent(binding) && identityState.binding === binding && ['roster','boundary','leases','reservations','dns'].every(key => identityState.ready[key] === true); }
     const dnsArray = value => Array.isArray(value) ? value : [];
     const dnsValue = (value, fallback = '—') => value === undefined || value === null || value === '' ? fallback : String(value);
@@ -351,9 +351,9 @@ fn shell_unbound_client() -> &'static str {
         if(!receipt||!dnsCurrent(binding))return;
         const result=dnsFindObject(receipt,node=>typeof node.outcome==='string');
         if(action==='add'&&['applied','held','unchanged'].includes(result?.outcome)&&input&&input.value.trim()===url)input.value='';
-        await hydrateDns({supersede:true});
+        await dnsReadResolver(binding,{supersede:true});
         dnsBlocklistOutcome(receipt);
-      } catch(failure) { if(dnsCurrent(binding)) { await hydrateDns({supersede:true}); dnsSetState(`DNS change unavailable: ${failure?.message||'Blocklist change failed'}`); } }
+      } catch(failure) { if(dnsCurrent(binding)) { await dnsReadResolver(binding,{supersede:true}); dnsSetState(`DNS change unavailable: ${failure?.message||'Blocklist change failed'}`); } }
       finally { if(dnsCurrent(binding))dnsSetMutationBusy(false); }
     }
     async function updateDnsBlocklist() {
@@ -362,10 +362,10 @@ fn shell_unbound_client() -> &'static str {
         dnsSetMutationBusy(true);
         try{const receipt=await dnsMutation(binding,'blocklist','/api/v1/network/dns/blocklist/update',{method:'POST'});
           if(receipt&&dnsCurrent(binding)){
-            await hydrateDns({supersede:true});
+            await dnsReadResolver(binding,{supersede:true});
             dnsBlocklistOutcome(receipt);
             }}catch(failure){if(dnsCurrent(binding)){showCoronatioToast(failure?.message||'Blocklist update failed','error');
-            await hydrateDns({supersede:true});
+            await dnsReadResolver(binding,{supersede:true});
             }}finally{if(dnsCurrent(binding))dnsSetMutationBusy(false);
           }
     }
@@ -376,9 +376,9 @@ fn shell_unbound_client() -> &'static str {
         try{const receipt=await dnsMutation(binding,'adblock','/api/v1/network/dns/adblock',{method:'POST',body:JSON.stringify({enabled})});
           if(receipt&&dnsCurrent(binding)){dnsUiState.resolverDirty.delete('adblock');
             showCoronatioToast(`Ad blocking ${enabled?'enabled':'disabled'}.`,'success');
-            await hydrateDns({supersede:true});
+            await dnsReadResolver(binding,{supersede:true});
             }}catch(failure){if(dnsCurrent(binding)){dnsUiState.resolverDirty.delete('adblock');showCoronatioToast(failure?.message||'Ad blocking change failed','error');
-            await hydrateDns({supersede:true});
+            await dnsReadResolver(binding,{supersede:true});
             }}finally{if(dnsCurrent(binding))dnsSetMutationBusy(false);
           }
     }
@@ -396,9 +396,9 @@ fn shell_unbound_client() -> &'static str {
       try{const receipt=await dnsMutation(binding,'upstream','/api/v1/network/dns/upstream',{method:'POST',body:JSON.stringify(payload)});
           if(receipt&&dnsCurrent(binding)){dnsUiState.resolverDirty.delete('upstreams');
             showCoronatioToast('Resolver settings saved.','success');
-            await hydrateDns({supersede:true});
+            await dnsReadResolver(binding,{supersede:true});
             }}catch(failure){if(dnsCurrent(binding)){showCoronatioToast(failure?.message||'Resolver change failed','error');
-            await hydrateDns({supersede:true});
+            await dnsReadResolver(binding,{supersede:true});
             }}finally{if(dnsCurrent(binding))dnsSetMutationBusy(false);
           }
     }
@@ -430,30 +430,26 @@ fn shell_unbound_client() -> &'static str {
             }});
 
     }
+    function dnsAdopt(binding) {
+      if (!binding || !headerState.isAdmin || !['unbound', 'devices'].includes(binding.guest) || !scaffoldRegistry.current(binding)) return false;
+      if (dnsUiState.binding !== binding) {
+        dnsUiState.binding = binding; dnsUiState.identityReady = false; dnsUiState.resolver = null;
+        dnsUiState.resolverReady = false; dnsUiState.mutationBusy = false; dnsUiState.resolverDirty.clear();
+        scaffoldRegistry.onRetire(binding, () => {
+          if (dnsUiState.binding !== binding) return;
+          dnsUiState.identityReady = false; dnsUiState.resolverReady = false; dnsUiState.resolver = null;
+          dnsUiState.mutationBusy = false; dnsUiState.resolverDirty.clear();
+          dnsSetResolverControls(); dnsSetIdentityControls(); dnsUiState.binding = null;
+        });
+      }
+      return dnsCurrent(binding);
+    }
     async function hydrateDns(options={}) {
       const binding=scaffoldRegistry.capture('unbound');
-        if(!binding||!headerState.isAdmin||!viewportFamilyAdmitted('unbound'))return false;
-        if(dnsUiState.binding!==binding){dnsUiState.binding=binding;
-          dnsUiState.identityReady=false;
-          dnsUiState.resolverReady=false;
-          dnsUiState.mutationBusy=false;
-          scaffoldRegistry.onRetire(binding,()=>{if(dnsUiState.binding!==binding)return;
-            dnsUiState.identityReady=false;
-            dnsUiState.resolverReady=false;
-            dnsUiState.mutationBusy=false;
-            dnsSetResolverControls();
-            dnsSetIdentityControls();
-            });
-          }if(!dnsCurrent(binding))return false;
-        dnsSetResolverControls(true);
-        dnsSetIdentityControls(true);
-        renderDnsNames(true);
-        renderDnsModalRoster();
-        renderDnsModalRecords();
-        if(dnsUiState.pickedMac)renderDnsIpCalendar();
-        const outcomes=await Promise.all([hydrateIdentity(options),dnsReadResolver(binding,options)]);
-        return outcomes.every(Boolean);
-
+      if(!binding||!viewportFamilyAdmitted('unbound')||!dnsAdopt(binding))return false;
+      dnsSetIdentityControls(true); renderDnsNames(true); renderDnsModalRoster(); renderDnsModalRecords();
+      if(dnsUiState.pickedMac)renderDnsIpCalendar();
+      return hydrateIdentity(options);
     }
     document.addEventListener('coronatio:network-identity-started',event=>{
       const binding=event.detail?.binding;
@@ -518,7 +514,7 @@ fn shell_unbound_client() -> &'static str {
         if(target.closest('[data-dns-blocklist-add]'))return changeDnsBlocklistSource('add',binding.root.querySelector('[data-dns-blocklist-url]')?.value.trim()||'');
         if(target.closest('[data-dns-blocklist-update]'))return updateDnsBlocklist();
         if(target.closest('[data-dns-upstream-save]'))return saveDnsUpstream();
-        if(target.closest('[data-dns-upstream-cancel]')){dnsUiState.resolverDirty.delete('upstreams');renderResolverStatus(dnsUiState.resolver);return;}
+        if(target.closest('[data-dns-upstream-cancel]')){dnsUiState.resolverDirty.delete('upstreams');renderResolverStatus(dnsUiState.resolver);return dnsReadResolver(binding,{supersede:true});}
         if(target.closest('[data-dns-refresh]'))return hydrateDns({supersede:true});
         },true);
 
@@ -570,10 +566,10 @@ fn shell_unbound_client() -> &'static str {
         dnsUiState.mutationBusy=false;
         dnsUiState.binding=null;
         dnsUiState.resolverDirty.clear();
-        document.querySelectorAll('[data-pane-panel="unbound"] [data-dns-names], [data-pane-panel="unbound"] [data-dns-device-roster], [data-pane-panel="unbound"] [data-dns-modal-records], [data-pane-panel="unbound"] [data-dns-service-status]').forEach(node=>node.replaceChildren());
-        document.querySelectorAll('[data-pane-panel="unbound"] [data-dns-new-name], [data-pane-panel="unbound"] [data-dns-upstream-custom-addresses]').forEach(node=>{node.value='';
+        document.querySelectorAll('[data-pane-panel="unbound"] [data-dns-names], [data-pane-panel="unbound"] [data-dns-device-roster], [data-pane-panel="unbound"] [data-dns-modal-records], [data-pane-panel="devices"] [data-dns-service-status]').forEach(node=>node.replaceChildren());
+        document.querySelectorAll('[data-pane-panel="unbound"] [data-dns-new-name], [data-pane-panel="devices"] [data-dns-upstream-custom-addresses]').forEach(node=>{node.value='';
           });
-        document.querySelectorAll('[data-pane-panel="unbound"] [data-dns-adblock], [data-pane-panel="unbound"] [data-dns-dot], [data-pane-panel="unbound"] [data-dns-upstream-provider], [data-pane-panel="unbound"] [data-dns-upstream-custom-toggle], [data-pane-panel="unbound"] [data-dns-resolver-control], [data-pane-panel="unbound"] [data-dns-add-name], [data-pane-panel="unbound"] [data-dns-add-save]').forEach(node=>{if('checked'in node)node.checked=false;
+        document.querySelectorAll('[data-pane-panel="devices"] [data-dns-adblock], [data-pane-panel="devices"] [data-dns-dot], [data-pane-panel="devices"] [data-dns-upstream-provider], [data-pane-panel="devices"] [data-dns-upstream-custom-toggle], [data-pane-panel="devices"] [data-dns-resolver-control], [data-pane-panel="unbound"] [data-dns-add-name], [data-pane-panel="unbound"] [data-dns-add-save]').forEach(node=>{if('checked'in node)node.checked=false;
           node.disabled=true;
           });
         document.querySelectorAll('[data-pane-panel="unbound"] [data-dns-add-modal]').forEach(node=>closeCrownDialog(node));

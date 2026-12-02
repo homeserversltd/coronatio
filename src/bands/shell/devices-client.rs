@@ -274,9 +274,10 @@ fn shell_devices_client() -> &'static str {
       if (error) { error.hidden = true; error.textContent = ''; }
       const read = ++deviceSettingsRead;
       openCrownDialog(dialog, opener);
-      hydrateDhcpBoundary({binding, supersede:true}).then(results => {
+      const resolver = dnsAdopt(binding) ? dnsReadResolver(binding, {supersede:true}) : Promise.resolve(false);
+      Promise.all([hydrateDhcpBoundary({binding, supersede:true}), resolver]).then(([results, resolverReady]) => {
         if (read !== deviceSettingsRead || !identityCurrent(binding) || !dialog.open || !error) return;
-        if (!Array.isArray(results) || results.some(result => !result)) {
+        if (!resolverReady || !Array.isArray(results) || results.some(result => !result)) {
           error.textContent = 'Could not read settings. Close and open Settings to try again.';
           error.hidden = false;
         }
