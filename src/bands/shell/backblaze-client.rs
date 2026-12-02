@@ -12,6 +12,7 @@ fn shell_backblaze_client() -> &'static str {
       drivesStale: false,
       drivesRefreshTimer: null,
       pairs: [],
+      pairsReady: false,
       boxDrives: new Map(),
       boxCandidates: [],
       selectedPair: null,
@@ -232,7 +233,7 @@ fn shell_backblaze_client() -> &'static str {
       if (state.drivesRefreshTimer !== null) clearTimeout(state.drivesRefreshTimer);
       state.drivesRefreshTimer = null;
       const generation = ++state.mainGeneration;
-      state.statusStale = true; state.statusPending = true; state.drivesPending = true; state.ledgerPending = true;
+      state.statusStale = true; state.statusPending = true; state.drivesPending = true; state.ledgerPending = true; state.pairsReady = false;
       state.readErrors = {}; state.mainOutstanding = 4;
       let statusAnswered = false;
       const active = () => current(binding) && state.mainGeneration === generation;
@@ -252,7 +253,7 @@ fn shell_backblaze_client() -> &'static str {
           if (key === 'status') state.statusStale = true;
           if (key === 'drives') { state.drives = []; state.drivesReady = false; }
           if (key === 'ledger') { state.summaryRows = []; state.summaryReady = false; }
-          if (key === 'pairs') { state.pairs = []; state.boxDrives = new Map(); }
+          if (key === 'pairs') { state.pairs = []; state.pairsReady = false; state.boxDrives = new Map(); }
         }
         state.mainOutstanding -= 1;
         renderMain(binding);
@@ -297,7 +298,7 @@ fn shell_backblaze_client() -> &'static str {
         if (!context.current() || !active()) return;
         try {
           if (body?.ok === false || !Array.isArray(body?.pairs)) throw new Error(body?.reason || body?.signal || body?.firstMissingSignal || 'Pairs unavailable');
-          state.pairs = body.pairs.filter(isRecord); state.boxDrives = new Map();
+          state.pairs = body.pairs.filter(isRecord); state.pairsReady = true; state.boxDrives = new Map();
           finish('pairs'); void loadBoxDrives(binding);
         } catch (error) { finish('pairs', error.message); }
       }, { slots: [], timeoutMs: 25000, slowMs: 1500, retry: false, supersede: true, onFailure: failure('pairs') });
@@ -352,17 +353,20 @@ fn shell_backblaze_client() -> &'static str {
       const asked = state.pairs.filter(pair => pair.state === 'asked');
       host.innerHTML = asked.length ? `<strong>Waiting for a yes</strong>${asked.map(pair => `<p>Waiting for ${esc(pair.hostname || pair.mac)} to say yes, asked ${esc(formatDate(pair.asked_at))} <button type="button" data-pair-cancel="${esc(pair.mac)}">Cancel</button></p>`).join('')}` : '';
       const empty = el('[data-backups-room-empty]', binding);
-      if (empty) empty.hidden = state.pairs.some(pair => pair.state === 'asked' || pair.state === 'accepted');
+      if (empty) empty.hidden = !state.pairsReady || state.pairs.some(pair => pair.state === 'asked' || pair.state === 'accepted');
     }
     async function refreshPairs(binding = state.binding) {
       const controller = actionController(binding);
       try {
         const body = await getJson('/api/backups/pairs', { method: 'POST', headers: {'Content-Type':'application/json'}, body: '{}', signal: controller.signal }, binding);
         if (!current(binding) || body?.ok === false || !Array.isArray(body?.pairs)) throw new Error('Pairs unavailable');
-        state.pairs = body.pairs.filter(isRecord);
+        state.pairs = body.pairs.filter(isRecord); state.pairsReady = true;
         const accepted = new Set(state.pairs.filter(pair => pair.state === 'accepted').map(pair => pair.mac));
         state.boxDrives = new Map([...state.boxDrives].filter(([mac]) => accepted.has(mac)));
         renderPairWaiting(binding); renderDriveCards(binding);
+      } catch (error) {
+        if (current(binding)) { state.pairsReady = false; renderPairWaiting(binding); }
+        throw error;
       } finally { actions.delete(controller); }
     }
     async function loadBoxDrives(binding = state.binding) {
@@ -701,7 +705,7 @@ fn shell_backblaze_client() -> &'static str {
     function scrubProtectedState(pane) {
       if (state.drivesRefreshTimer !== null) clearTimeout(state.drivesRefreshTimer); state.drivesRefreshTimer = null; state.drivesStale = false;
       state.mainGeneration++; state.mainOutstanding = 0; state.statusPending = false; state.drivesPending = false; state.ledgerPending = false;
-      state.data = null; state.statusReady = false; state.statusStale = true; state.drives = []; state.drivesReady = false;
+      state.data = null; state.statusReady = false; state.statusStale = true; state.drives = []; state.drivesReady = false; state.pairsReady = false;
       state.summaryRows = []; state.summaryReady = false; state.ledgerRows = []; state.ledgerNext = null; state.ledgerLoading = false; state.ledgerFilter = 'all'; state.ledgerError = '';
       state.readErrors = {}; state.scheduleBaseline = null; state.menuBucket = null; state.snapshots = []; state.activeModal = null; state.returnFocus = null; state.addMode = 'add'; state.editBucket = null;
       scrubAddModal({ root: pane }); scrubSkipModal({ root: pane }); scrubFolderModal({ root: pane });
