@@ -59,6 +59,7 @@ fn shell_devices_client() -> &'static str {
     }
     function renderDeviceTiles(binding) {
       if (!identityCurrent(binding)) return;
+      renderDeviceBuiltInNames(binding);
       if (identityState.ready.roster === true) deviceRosterBinding = binding;
       const host = binding.root.querySelector('[data-devices-tiles]');
       const template = binding.root.querySelector('template[data-device-tile]');
@@ -263,7 +264,19 @@ fn shell_devices_client() -> &'static str {
       const confirm = pane?.querySelector('[data-devices-confirm]'); if (confirm) { closeCrownDialog(confirm); clearDeviceConfirm(confirm); }
       const dialog = pane?.querySelector('[data-devices-window]'); if (dialog) { closeCrownDialog(dialog); dialog.replaceChildren(); delete dialog.dataset.mac; }
     }
-    let deviceSettingsRead = 0;
+    let deviceSettingsRead = 0, deviceBuiltInAnswer = null, deviceBuiltInReady = null;
+    function renderDeviceBuiltInNames(binding, force = false) {
+      const dialog = binding.root.querySelector('[data-devices-settings]');
+      const list = dialog?.querySelector('[data-devices-built-in-names]');
+      if (!list || (!dialog.open && !force)) return;
+      const ready = identityState.ready.dns === true, answer = identityState.dns;
+      if (!force && deviceBuiltInAnswer === answer && deviceBuiltInReady === ready) return;
+      deviceBuiltInAnswer = answer; deviceBuiltInReady = ready;
+      list.replaceChildren();
+      const rows = ready ? dnsNameRows().filter(row => row.where === 'known-good').sort((a, b) => a.name.localeCompare(b.name)) : [];
+      if (!ready) { const li = document.createElement('li'); li.textContent = 'Names are not available right now.'; list.appendChild(li); return; }
+      rows.forEach(row => { const li = document.createElement('li'); li.textContent = `${deviceMasked(row.name, 'hostname')} — ${deviceMasked(row.address, 'ip')}`; list.appendChild(li); });
+    }
     function openDevicesSettings(binding, opener) {
       if (!identityCurrent(binding) || binding.guest !== 'devices') return;
       const dialog = binding.root.querySelector('[data-devices-settings]');
@@ -273,6 +286,7 @@ fn shell_devices_client() -> &'static str {
       const error = dialog.querySelector('[data-devices-settings-error]');
       if (error) { error.hidden = true; error.textContent = ''; }
       const read = ++deviceSettingsRead;
+      renderDeviceBuiltInNames(binding, true);
       openCrownDialog(dialog, opener);
       const resolver = dnsAdopt(binding) ? dnsReadResolver(binding, {supersede:true}) : Promise.resolve(false);
       Promise.all([hydrateDhcpBoundary({binding, supersede:true}), resolver]).then(([results, resolverReady]) => {
@@ -283,10 +297,15 @@ fn shell_devices_client() -> &'static str {
         }
       });
     }
+    document.addEventListener('coronatio:network-identity-failed', event => {
+      const {binding, key} = event.detail || {};
+      if (key === 'dns' && identityCurrent(binding) && binding.guest === 'devices') renderDeviceBuiltInNames(binding);
+    });
     document.addEventListener('change', event => {
       const toggle = event.target.closest?.('[data-devices-anonymize]'), binding = identityState.binding;
       if (!toggle || !identityCurrent(binding) || binding.guest !== 'devices' || !binding.root.contains(toggle)) return;
       identityState.anonymized = toggle.checked;
+      renderDeviceBuiltInNames(binding, true);
       renderDeviceTiles(binding);
     }, true);
     function numberFields(row) {
@@ -299,6 +318,11 @@ fn shell_devices_client() -> &'static str {
       if (!row || row.heard || !identityState.ready.dns) return [];
       const fields = deviceFields(row), labels = new Set(fields.names.map(name => dnsNormalizeBareLabel(name).label).filter(Boolean));
       return dnsNameRows().filter(name => name.removable && name.address === fields.address && labels.has(dnsNormalizeBareLabel(name.name).label));
+    }
+    function deviceAdoptableNames(row) {
+      if (!row || row.heard || !identityState.ready.dns) return [];
+      const fields = deviceFields(row), labels = new Set(fields.names.map(name => dnsNormalizeBareLabel(name).label).filter(Boolean));
+      return dnsNameRows().filter(name => name.adoptable && name.address === fields.address && labels.has(dnsNormalizeBareLabel(name.name).label));
     }
     function renderDeviceManage(row, sheet) {
       const group = sheet.querySelector('[data-device-manage]'), template = identityState.binding.root.querySelector('template[data-device-rows]');
@@ -322,9 +346,10 @@ fn shell_devices_client() -> &'static str {
         return item;
       };
       if (!row.heard && (row.observed_lease || identityReservation(row))) {
-        const names = deviceFields(row).names, removable = deviceRemovableNames(row);
+        const names = deviceFields(row).names, removable = deviceRemovableNames(row), adoptable = deviceAdoptableNames(row);
         const actions = [[names.length ? 'Add another…' : 'Add a name…', names.length ? 'secondary' : 'primary', 'deviceNameAdd']];
         if (removable.length) actions.push(['Remove…', 'danger', 'deviceNameRemove']);
+        if (adoptable.length) actions.push(['Adopt…', 'secondary', 'deviceNameAdopt']);
         add('Name', names.length ? names.map(name => deviceMasked(name, 'hostname')).join(', ') : 'No name yet', names.length ? `Other devices reach it by ${names.length === 1 ? 'this name' : 'these names'}.` : "Other devices can't call it by name yet.", 'A name is easier to remember than a number. Other devices at home can reach this one by its name.', actions);
       }
       const fields = numberFields(row);
@@ -391,24 +416,25 @@ fn shell_devices_client() -> &'static str {
     function openDeviceConfirm(mac, mode, opener) {
       const binding = identityState.binding, row = deviceRow(mac), reservation = identityReservation(row);
       if (!identityCurrent(binding) || binding.guest !== 'devices' || identityState.writeBusy || !row) return;
-      const naming = mode === 'name-add' || mode === 'name-remove';
-      if (naming ? (!identityHas(binding, ['roster','dns']) || row.heard || !(reservation || row.observed_lease) || (mode === 'name-remove' && !deviceRemovableNames(row).length)) : mode === 'note' ? (!identityHas(binding, ['roster']) || deviceNotesBinding !== binding) : (!identityHas(binding, ['roster','reservations']) || !reservation)) return;
+      const naming = ['name-add', 'name-remove', 'name-adopt'].includes(mode);
+      if (naming ? (!identityHas(binding, ['roster','dns']) || row.heard || !(reservation || row.observed_lease) || (mode === 'name-remove' && !deviceRemovableNames(row).length) || (mode === 'name-adopt' && !deviceAdoptableNames(row).length)) : mode === 'note' ? (!identityHas(binding, ['roster']) || deviceNotesBinding !== binding) : (!identityHas(binding, ['roster','reservations']) || !reservation)) return;
       const dialog = binding.root.querySelector('[data-devices-confirm]'); if (!dialog) return;
       dialog.dataset.mac = mac; dialog.dataset.mode = mode; dialog.dataset.saved = mode === 'note' ? deviceNote(row) : reservation?.ip || '';
-      dialog.querySelector('#devices-confirm-title').textContent = mode === 'name-add' ? 'Add a name' : mode === 'name-remove' ? 'Remove a name' : mode === 'note' ? 'Device note' : mode === 'edit' ? 'Change saved number' : 'Unpin device';
-      dialog.querySelector('[data-devices-confirm-words]').textContent = mode === 'name-add' && !reservation && row.observed_lease ? 'This device is on a lease, so adding a name pins it to the next free number and names it, in one step.' : mode === 'remove' ? 'Unpin this device? It takes any free number each time it connects.' : '';
+      dialog.querySelector('#devices-confirm-title').textContent = mode === 'name-add' ? 'Add a name' : mode === 'name-remove' ? 'Remove a name' : mode === 'name-adopt' ? 'Adopt a name' : mode === 'note' ? 'Device note' : mode === 'edit' ? 'Change saved number' : 'Unpin device';
+      dialog.querySelector('[data-devices-confirm-words]').textContent = mode === 'name-adopt' ? 'An earlier version of the HomeServer wrote this name. Adopt it so it is managed here like the names you add.' : mode === 'name-add' && !reservation && row.observed_lease ? 'This device is on a lease, so adding a name pins it to the next free number and names it, in one step.' : mode === 'remove' ? 'Unpin this device? It takes any free number each time it connects.' : '';
       const input = dialog.querySelector('input[name="ip"]'); input.value = reservation?.ip || ''; input.closest('label').hidden = mode !== 'edit';
       const noteInput = dialog.querySelector('input[name="note"]'); noteInput.value = mode === 'note' ? deviceNote(row) : ''; noteInput.closest('label').hidden = mode !== 'note';
       const nameInput = dialog.querySelector('input[name="name"]'); nameInput.value = ''; nameInput.closest('label').hidden = mode !== 'name-add';
       nameInput.closest('label').firstChild.nodeValue = `Name for ${deviceMasked(deviceFields(row).name, 'hostname')}`;
       const error = dialog.querySelector('[data-devices-name-error]'); error.textContent = ''; error.hidden = true;
-      const list = dialog.querySelector('[data-devices-names-list]'); list.replaceChildren(); list.hidden = mode !== 'name-remove';
-      if (mode === 'name-remove') deviceRemovableNames(row).forEach(name => {
+      const list = dialog.querySelector('[data-devices-names-list]'); list.replaceChildren(); list.hidden = mode !== 'name-remove' && mode !== 'name-adopt';
+      if (!list.hidden) (mode === 'name-adopt' ? deviceAdoptableNames(row) : deviceRemovableNames(row)).forEach(name => {
         const li = document.createElement('li'), text = document.createElement('span'), remove = document.createElement('button');
-        text.textContent = deviceMasked(name.name, 'hostname'); remove.type = 'button'; remove.className = 'ui-button ui-button--danger ui-button--small';
-        remove.dataset.deviceRemoveName = name.name; remove.dataset.deviceNameAddress = name.address; remove.textContent = 'Remove'; li.append(text, remove); list.appendChild(li);
+        text.textContent = deviceMasked(name.name, 'hostname'); remove.type = 'button'; remove.className = `ui-button ui-button--${mode === 'name-adopt' ? 'secondary' : 'danger'} ui-button--small`;
+        if (mode === 'name-adopt') remove.dataset.deviceAdoptName = name.name; else remove.dataset.deviceRemoveName = name.name;
+        remove.dataset.deviceNameAddress = name.address; remove.textContent = mode === 'name-adopt' ? 'Adopt' : 'Remove'; li.append(text, remove); list.appendChild(li);
       });
-      dialog.querySelector('[data-devices-confirm-save]').hidden = mode === 'remove' || mode === 'name-remove';
+      dialog.querySelector('[data-devices-confirm-save]').hidden = mode === 'remove' || mode === 'name-remove' || mode === 'name-adopt';
       dialog.querySelector('[data-devices-confirm-save]').textContent = mode === 'name-add' ? 'Add name' : 'Save';
       dialog.querySelector('[data-devices-confirm-save]').disabled = true;
       dialog.querySelector('[data-devices-confirm-unpin]').hidden = mode !== 'remove';
@@ -433,24 +459,25 @@ fn shell_devices_client() -> &'static str {
     async function changeDeviceName(button = null) {
       const binding = identityState.binding, dialog = binding?.root.querySelector('[data-devices-confirm]');
       if (!dialog?.open || !identityHas(binding, ['roster','dns']) || binding.guest !== 'devices' || identityState.writeBusy) return;
-      const row = deviceRow(dialog.dataset.mac), adding = dialog.dataset.mode === 'name-add';
-      if (!row || row.heard || (!adding && dialog.dataset.mode !== 'name-remove')) return;
-      const target = adding ? null : deviceRemovableNames(row).find(name => name.name === button?.dataset.deviceRemoveName && name.address === button?.dataset.deviceNameAddress);
+      const row = deviceRow(dialog.dataset.mac), adding = dialog.dataset.mode === 'name-add', adopting = dialog.dataset.mode === 'name-adopt';
+      if (!row || row.heard || (!adding && !adopting && dialog.dataset.mode !== 'name-remove')) return;
+      const target = adding ? null : (adopting ? deviceAdoptableNames(row) : deviceRemovableNames(row)).find(name => name.name === (adopting ? button?.dataset.deviceAdoptName : button?.dataset.deviceRemoveName) && name.address === button?.dataset.deviceNameAddress);
       if (!adding && !target) return;
       const normalized = dnsNormalizeBareLabel(adding ? dialog.querySelector('input[name="name"]').value : target.name);
       const error = dialog.querySelector('[data-devices-name-error]');
       if (normalized.error) { error.textContent = normalized.error; error.hidden = false; return; }
       error.textContent = ''; error.hidden = true;
-      const route = adding ? '/api/v1/network/identity/device/add' : '/api/v1/network/dns/device-name/remove';
-      const body = adding ? {mac:row.mac, hostname:normalized.label, ip:null, move:false} : {hostname:normalized.label, ip:target.address};
+      const route = adding ? '/api/v1/network/identity/device/add' : adopting ? '/api/v1/network/dns/device-name/create' : '/api/v1/network/dns/device-name/remove';
+      const body = adding ? {mac:row.mac, hostname:normalized.label, ip:null, move:false} : adopting ? {hostname:normalized.label, adopt:true} : {hostname:normalized.label, ip:target.address};
       identityState.writeBusy = true; identitySetControls(binding);
       try {
         const receipt = await deviceNameWrite(binding, route, body);
-        if (receipt && identityCurrent(binding)) { closeCrownDialog(dialog); showCoronatioToast(adding ? 'Name added.' : 'Name removed.', 'success'); await startIdentityReads(binding, {supersede:true}); }
+        if (receipt && identityCurrent(binding)) { closeCrownDialog(dialog); showCoronatioToast(adding ? 'Name added.' : adopting ? 'Name adopted.' : 'Name removed.', 'success'); await startIdentityReads(binding, {supersede:true}); }
       } catch (failure) {
         if (identityCurrent(binding)) {
           const message = failure?.message || 'DNS request failed';
-          if (adding) { error.textContent = message.endsWith('name-elsewhere') ? 'That name belongs to another device. Remove it there first.' : message; error.hidden = false; }
+          if (adopting) { const messages = {'dns-adopt-not-adoptable':'This name cannot be adopted.', 'dns-adopt-not-cleanly-squared':'This name cannot be cleanly adopted.', 'dns-adopt-source-moved':'The source changed; close this and try again.'}; error.textContent = messages[message] || message; error.hidden = false; }
+          else if (adding) { error.textContent = message.endsWith('name-elsewhere') ? 'That name belongs to another device. Remove it there first.' : message; error.hidden = false; }
           else showCoronatioToast(message, 'error');
         }
       } finally { if (identityState.binding === binding) { identityState.writeBusy = false; identitySetControls(binding); } }
@@ -674,8 +701,8 @@ fn shell_devices_client() -> &'static str {
       const wake = target.closest('[data-device-wake]'), note = target.closest('[data-device-note]');
       if (wake && binding?.root.contains(wake)) { wakeDevice(wake, binding); return; }
       if (note && binding?.root.contains(note)) { openDeviceConfirm(note.dataset.deviceNote, 'note', note); return; }
-      const nameAdd = target.closest('[data-device-name-add]'), nameRemove = target.closest('[data-device-name-remove]');
-      if ((nameAdd || nameRemove) && binding?.root.contains(nameAdd || nameRemove)) { const button = nameAdd || nameRemove; openDeviceConfirm(nameAdd ? button.dataset.deviceNameAdd : button.dataset.deviceNameRemove, nameAdd ? 'name-add' : 'name-remove', button); return; }
+      const nameAdd = target.closest('[data-device-name-add]'), nameRemove = target.closest('[data-device-name-remove]'), nameAdopt = target.closest('[data-device-name-adopt]');
+      if ((nameAdd || nameRemove || nameAdopt) && binding?.root.contains(nameAdd || nameRemove || nameAdopt)) { const button = nameAdd || nameRemove || nameAdopt; openDeviceConfirm(nameAdd ? button.dataset.deviceNameAdd : nameRemove ? button.dataset.deviceNameRemove : button.dataset.deviceNameAdopt, nameAdd ? 'name-add' : nameRemove ? 'name-remove' : 'name-adopt', button); return; }
       const change = target.closest('[data-device-change]'), unpin = target.closest('[data-device-unpin]');
       if ((change || unpin) && binding?.root.contains(change || unpin)) { const button = change || unpin; openDeviceConfirm(change ? button.dataset.deviceChange : button.dataset.deviceUnpin, change ? 'edit' : 'remove', button); return; }
       const confirm = target.closest('[data-devices-confirm]');
@@ -683,6 +710,7 @@ fn shell_devices_client() -> &'static str {
         if (target.closest('[data-devices-confirm-cancel]')) { closeCrownDialog(confirm); return; }
         if (target.closest('[data-devices-confirm-save]') && !target.closest('[data-devices-confirm-save]').disabled) { if (confirm.dataset.mode === 'name-add') changeDeviceName(); else if (confirm.dataset.mode === 'note') saveDeviceWindowNote(); else saveDeviceNumber('edit'); return; }
         const removeName = target.closest('[data-device-remove-name]'); if (removeName) { changeDeviceName(removeName); return; }
+        const adoptName = target.closest('[data-device-adopt-name]'); if (adoptName) { changeDeviceName(adoptName); return; }
         if (target.closest('[data-devices-confirm-unpin]')) { saveDeviceNumber('remove'); return; }
       }
       const face = target.closest('[data-device-open]');

@@ -362,6 +362,11 @@ fn devices_pane() -> String {
                 }
                 (maud::PreEscaped(dns_settings()))
                 div class="dns-status-line" role="status" { span data-dns-service-status { "Unbound unavailable · Resolver unavailable · encryption unavailable" } span data-dns-state aria-live="polite" {} }
+                div {
+                    h3 { "Built-in names" }
+                    p { "Your HomeServer set these names up for its own apps. They are kept by the HomeServer itself and are not changed from here, so its apps keep working." }
+                    ul data-devices-built-in-names { li { "Names are not available right now." } }
+                }
                 div class="ui-modal-actions" { (button("Close", xenia_kit::ux::ButtonTone::Secondary, "data-devices-settings-close", true)) }
             }
             dialog class="crown-dialog" data-size="medium" data-devices-sites aria-labelledby="devices-sites-title" {
