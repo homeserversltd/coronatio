@@ -313,7 +313,7 @@ fn shell_devices_client() -> &'static str {
       ++deviceViewRead;
       scope.querySelectorAll('[data-tab-id]').forEach(tab => { const selected = tab.dataset.tabId === 'devices'; tab.classList.toggle('active', selected); tab.classList.toggle('ui-tab--active', selected); tab.setAttribute('aria-selected', String(selected)); });
       scope.querySelectorAll('[data-tab-panel]').forEach(panel => panel.classList.toggle('active', panel.dataset.tabPanel === 'devices'));
-      for (const [id, html] of deviceViewInitial.get(scope) || []) { const panel = scope.querySelector(`[data-tab-panel="${id}"]`); if (panel) panel.innerHTML = html; }
+      for (const [id, html] of deviceViewInitial.get(scope) || []) { const panel = scope.querySelector(`[data-tab-panel="${id}"]`); if (panel) { panel.innerHTML = html; panel.querySelectorAll('[data-explain-scope]').forEach(explain => explain.removeAttribute('data-explain-on')); } }
       scope.querySelectorAll('[data-devices-view-error]').forEach(error => { error.hidden = true; error.textContent = ''; });
       const names = scope.querySelector('[data-devices-built-in-names]'); if (names) names.replaceChildren();
       deviceBuiltInAnswer = null; deviceBuiltInReady = null;

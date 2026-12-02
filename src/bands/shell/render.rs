@@ -351,13 +351,31 @@ fn devices_pane() -> String {
     let dns = dns_settings();
     let (adblock, resolver) = dns.split_once("<section class=\"dns-group dns-resolver-section").expect("resolver group");
     let resolver = format!("<section class=\"dns-group dns-resolver-section{resolver}");
-    let tab = |id: &str, label: &str, content| SubTab { id: id.into(), label: label.into(), content, ..Default::default() };
+    let tab = |id: &str, label: &str, lines: [maud::Markup; 3], content: maud::Markup| {
+        let scope = format!("devices-{id}");
+        let content = html! {
+            div data-explain-scope=(scope) {
+                div class="ui-utility-row__actions" { (button("ⓘ Explain", xenia_kit::ux::ButtonTone::Accent, "data-explain-toggle aria-pressed=\"false\"", false)) }
+                @for line in lines { (maud::PreEscaped(line.into_string().replacen("<p data-explain-line", "<p data-explain data-explain-line", 1))) }
+                (content)
+            }
+        };
+        SubTab { id: id.into(), label: label.into(), content, ..Default::default() }
+    };
     let views = SubTabs {
         scope: "devices-views".into(), label: "Devices views".into(), depth: 1,
         trailing: Some(html! { (maud::PreEscaped(xenia_kit::ux::Toggle { label: Some("Anonymize".into()), size: Some(xenia_kit::ux::Size::Medium), ..Default::default() }.render().into_string().replacen("<input ", "<input data-devices-anonymize ", 1))) }),
         tabs: vec![
-            tab("devices", "Devices", html! { div data-scaffold-slot="identity-roster" data-scaffold-placeholder="network device roster" { div data-devices-tiles { div class="ui-skeleton" aria-hidden="true" { span class="ui-skeleton__line" {} } } } }),
-            tab("numbers", "Numbers", html! { p data-devices-view-error role="alert" hidden {}
+            tab("devices", "Devices", [
+                xenia_kit::explain_line!("Devices", "Each tile is one device your HomeServer knows on your network.", Does, "The dot shows if it is here now, and the big number is its place on the network.").render(),
+                xenia_kit::explain_line!("Pinned", "A pin means the device always gets the same number.", Put, "Press Claim on a dashed tile to pin a device that is here on a lease.").render(),
+                xenia_kit::explain_line!("Manage", "A tile opens that device's window.", Does, "There you name it, change its number, limit its internet, wake it and keep a note.").render(),
+            ], html! { div data-scaffold-slot="identity-roster" data-scaffold-placeholder="network device roster" { div data-devices-tiles { div class="ui-skeleton" aria-hidden="true" { span class="ui-skeleton__line" {} } } } }),
+            tab("numbers", "Numbers", [
+                xenia_kit::explain_line!("Numbers", "Every device on your network needs a number, and your HomeServer hands them out.", Does, "The strip shows all the numbers and who they are for.").render(),
+                xenia_kit::explain_line!("Reserved", "Reserved numbers are kept for devices you have pinned.", Does, "A pinned device gets the same number every time, so other devices can always find it.").render(),
+                xenia_kit::explain_line!("Lease pool", "The lease pool is for everything else that joins, such as a guest's phone.", Limit, "A leased number can change the next time that device connects.").render(),
+            ], html! { p data-devices-view-error role="alert" hidden {}
                     span hidden data-scaffold-slot="dhcp-statistics" data-scaffold-placeholder="DHCP statistics" data-scaffold-state="ready" {}
                     div data-scaffold-slot="dhcp-pool-boundary" data-scaffold-placeholder="DHCP pool boundary" data-scaffold-state="ready" {
                         div data-network-overview hidden {
@@ -369,11 +387,23 @@ fn devices_pane() -> String {
                         (maud::PreEscaped(range_row.clone()))
                     }
             }),
-            tab("ad-blocking", "Ad blocking", html! { p data-devices-view-error role="alert" hidden {} (maud::PreEscaped(adblock.to_string())) }),
-            tab("resolver", "Resolver", html! { p data-devices-view-error role="alert" hidden {} (maud::PreEscaped(resolver))
+            tab("ad-blocking", "Ad blocking", [
+                xenia_kit::explain_line!("Ad blocking", "Many pages load ads and trackers from other companies' sites.", Does, "With this on, your HomeServer refuses lookups for those sites, for every device at home.").render(),
+                xenia_kit::explain_line!("Lists", "A list is a catalog of sites to refuse, kept by people outside your home.", Put, "Add a list for stronger blocking, or remove one if a site you need stops working.").render(),
+                xenia_kit::explain_line!("Updates", "Lists change as new ad sites appear.", Does, "Your HomeServer fetches fresh copies with each update, and Update now fetches them at once.").render(),
+            ], html! { p data-devices-view-error role="alert" hidden {} (maud::PreEscaped(adblock.to_string())) }),
+            tab("resolver", "Resolver", [
+                xenia_kit::explain_line!("Looking up a site", "A website's name has to be turned into its address before a device can reach it.", Does, "Your HomeServer does that lookup for every device in your home.").render(),
+                xenia_kit::explain_line!("Resolver", "The resolver is who your HomeServer asks when it does not already know an address.", Put, "Pick one below; they differ in speed, privacy and what they filter.").render(),
+                xenia_kit::explain_line!("Encrypted DNS", "Encrypted DNS seals each lookup on its way out of your home.", Does, "Your internet company can no longer read which sites your home visits.").render(),
+            ], html! { p data-devices-view-error role="alert" hidden {} (maud::PreEscaped(resolver))
                 div class="dns-status-line" role="status" { span data-dns-service-status { "Unbound unavailable · Resolver unavailable · encryption unavailable" } span data-dns-state aria-live="polite" {} }
             }),
-            tab("names", "Names", html! {
+            tab("names", "Names", [
+                xenia_kit::explain_line!("Names", "A local name is an easy label for something at home, such as books.home.arpa.", Does, "When a device asks for that name, your HomeServer answers with its number.").render(),
+                xenia_kit::explain_line!("Built in", "Built-in names belong to your HomeServer's own apps.", Limit, "They are not changed from here, so those apps keep opening.").render(),
+                xenia_kit::explain_line!("Your devices", "A device's own name is set from its tile on the Devices view.", Put, "Open the tile, then Name, and type a short name such as office-printer.").render(),
+            ], html! {
                 p { "Names that are not one device's own. Built-in names are kept by your HomeServer for its own apps so they keep working. None of these are changed from here." }
                 div data-devices-built-in-names { (names_empty.render()) }
             }),
