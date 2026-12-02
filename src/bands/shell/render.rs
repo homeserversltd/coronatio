@@ -269,15 +269,16 @@ fn drive_sheet_template() -> String {
 
 fn devices_pane() -> String {
     use maud::{html, Render};
-    use xenia_kit::{composite::{DeviceTile, DeviceTileSeats, DeviceTiles, DetailFact, DetailGroup, DetailSheet, DetailSheetSeats, EmptyState, MarkTone, StatusMark, UtilityRow, UtilityRowSeats, UtilityRows, Segmented, SegmentedOption, StatTile, StatTileSeats, StatTiles, SubTab, SubTabs, ScaleStrip, ScaleBand, ScaleBandSeats, ScaleMark, ScaleTone}, fragment::DataSeat, ux::{Badge, Cell, Size, Table, Tone}};
+    use xenia_kit::{composite::{DeviceTile, DeviceTileSeats, DeviceTiles, DetailFact, DetailGroup, DetailSheet, DetailSheetSeats, EmptyState, ExplainCards, MarkTone, StatusMark, UtilityRow, UtilityRowSeats, UtilityRows, Segmented, SegmentedOption, StatTile, StatTileSeats, StatTiles, SubTab, SubTabs, ScaleStrip, ScaleBand, ScaleBandSeats, ScaleMark, ScaleTone}, fragment::DataSeat, ux::{Badge, Cell, Size, Table, Tone}};
     let seat = |name| vec![DataSeat::new(name, None).expect("valid device seat")];
+    let part = |name: &str| DataSeat::new("data-explain-part", Some(name.into())).expect("valid explain part");
     let mut tile = DeviceTile::new("", "");
     tile.claim = Some("Claim".into());
     tile.pinned = true;
     tile.seats = DeviceTileSeats {
-        tile: seat("data-device-tile"), face: seat("data-device-open"), dot: seat("data-device-dot"),
+        tile: vec![DataSeat::new("data-device-tile", None).unwrap(), part("device-tile")], face: seat("data-device-open"), dot: seat("data-device-dot"),
         name: seat("data-device-name"), number: seat("data-device-number"), line: seat("data-device-line"),
-        pin: seat("data-device-pin"), claim: seat("data-dhcp-pin"),
+        pin: vec![DataSeat::new("data-device-pin", None).unwrap(), part("device-pin")], claim: seat("data-dhcp-pin"),
         gauge: seat("data-device-gauge"), gauge_label: seat("data-device-gauge-label"),
     };
     let tiles = DeviceTiles { label: "Devices".into(), tiles: vec![tile] };
@@ -327,54 +328,63 @@ fn devices_pane() -> String {
             Cell::Badge(Badge { text: word.into(), tone, size: Some(Size::Small), pill: true, outline, ..Default::default() }),
         ]).collect(), ..Default::default()
     };
+    let mut names_markup = names_table.render().into_string().replacen("<table ", "<table data-explain-part=\"names-table\" ", 1);
+    for (index, name) in [(0, "built-in-badge"), (1, "nickname-badge")] {
+        if let Cell::Badge(badge) = &names_table.rows[index][2] {
+            let markup = badge.render().into_string();
+            let marked = markup.replacen("<span ", &format!("<span data-explain-part=\"{name}\" "), 1);
+            names_markup = names_markup.replacen(&markup, &marked, 1);
+        }
+    }
     let names_empty = EmptyState { title: "Names are not available right now.".into(), ..Default::default() };
     let bands = [("home", "HomeServer", ScaleTone::Primary), ("reserved", "Reserved", ScaleTone::Accent),
                  ("lease", "Lease pool", ScaleTone::Success), ("spare", "Spare", ScaleTone::Muted)]
         .into_iter().map(|(id, name, tone)| {
             let keyed = |key| vec![DataSeat::new(key, Some(id.into())).expect("valid scale seat")];
             ScaleBand { id: id.into(), name: name.into(), first: 1, last: 1, tone: Some(tone),
-                seats: ScaleBandSeats { band: keyed("data-network-band"), inside: keyed("data-network-inside"),
+                seats: ScaleBandSeats { band: if id == "reserved" || id == "lease" { vec![DataSeat::new("data-network-band", Some(id.into())).unwrap(), part(id)] } else { keyed("data-network-band") }, inside: keyed("data-network-inside"),
                     range: keyed("data-network-range"), caption: keyed("data-network-caption") }, ..Default::default() }
         }).collect();
     let strip = ScaleStrip { label: "Network numbers".into(), first: 1, last: 254, bands,
-        seats: seat("data-network-strip"), marks_seats: seat("data-network-marks"), ..Default::default() };
+        seats: vec![DataSeat::new("data-network-strip", None).unwrap(), part("network-strip")], marks_seats: seat("data-network-marks"), ..Default::default() };
     let mark_example = ScaleStrip { first: 1, last: 254, marks: vec![ScaleMark { unit: 1, label: String::new() }], ..Default::default() };
     let range_row = UtilityRows { label: "Reserved addresses".into(), rows: vec![UtilityRow {
         label: "Reserved addresses".into(), state: "RANGE_STATE".into(),
         sub: Some("The first numbers are kept for pinned devices. The rest go to whoever walks in, first come first served. Slide to keep more or fewer, then press Apply.".into()),
         actions: Some(html! { (button("Apply", xenia_kit::ux::ButtonTone::Primary, "data-dhcp-boundary-save disabled", false)) }),
         body: Some(html! { (maud::PreEscaped(xenia_kit::ux::Slider { min: 0, max: 249, value: 0, step: None, disabled: true, dhcp_boundary: false, hx: Default::default() }.render().into_string().replacen("<input ", "<input id=\"devices-reservation-boundary\" aria-label=\"Reserved addresses\" data-dhcp-boundary ", 1))) }),
-        seats: UtilityRowSeats { row: seat("data-dhcp-boundary-control"), note: seat("data-dhcp-range-warning"), ..Default::default() },
+        seats: UtilityRowSeats { row: vec![DataSeat::new("data-dhcp-boundary-control", None).unwrap(), part("range-row")], note: seat("data-dhcp-range-warning"), ..Default::default() },
         ..Default::default()
     }] }.render().into_string().replacen("RANGE_STATE", "<span data-dhcp-boundary-value>—</span> (<span data-dhcp-boundary-min>—</span>–<span data-dhcp-boundary-max>—</span>)", 1)
         .replacen("data-dhcp-range-warning", "data-dhcp-range-warning hidden", 1);
-    let dns = dns_settings();
-    let (adblock, resolver) = dns.split_once("<section class=\"dns-group dns-resolver-section").expect("resolver group");
-    let resolver = format!("<section class=\"dns-group dns-resolver-section{resolver}");
-    let tab = |id: &str, label: &str, lines: [maud::Markup; 3], content: maud::Markup| {
-        let scope = format!("devices-{id}");
-        let content = html! {
-            div data-explain-scope=(scope) {
-                div class="ui-utility-row__actions" { (button("ⓘ Explain", xenia_kit::ux::ButtonTone::Accent, "data-explain-toggle aria-pressed=\"false\"", false)) }
-                @for line in lines { (maud::PreEscaped(line.into_string().replacen("<p data-explain-line", "<p data-explain data-explain-line", 1))) }
-                (content)
-            }
-        };
+    let dns = dns_settings()
+        .replacen("<label class=\"ui-toggle ui-toggle--medium\" aria-label=\"Ad blocking\"", "<label data-explain-part=\"adblock-switch\" class=\"ui-toggle ui-toggle--medium\" aria-label=\"Ad blocking\"", 1)
+        .replacen("data-dns-blocklist-update", "data-explain-part=\"update-lists\" data-dns-blocklist-update", 1)
+        .replacen("data-dns-blocklist-sources", "data-explain-part=\"blocklists\" data-dns-blocklist-sources", 1)
+        .replacen("<section class=\"dns-group dns-resolver-section", "<section data-explain-part=\"resolver-group\" class=\"dns-group dns-resolver-section", 1)
+        .replacen("role=\"radiogroup\" aria-label=\"Resolver\"", "data-explain-part=\"resolver-choices\" role=\"radiogroup\" aria-label=\"Resolver\"", 1)
+        .replacen("<label class=\"ui-toggle ui-toggle--medium\"><span class=\"ui-toggle__label\">Encrypted DNS", "<label data-explain-part=\"encrypted-dns\" class=\"ui-toggle ui-toggle--medium\"><span class=\"ui-toggle__label\">Encrypted DNS", 1);
+    let (adblock, resolver) = dns.split_once("<section data-explain-part=\"resolver-group\" class=\"dns-group dns-resolver-section").expect("resolver group");
+    let resolver = format!("<section data-explain-part=\"resolver-group\" class=\"dns-group dns-resolver-section{resolver}");
+    let tab = |id: &str, label: &str, cards: Vec<xenia_kit::explain::Card>, content: maud::Markup| {
+        let content = html! { (content) (ExplainCards { name: "devices".into(), cards }.render()) };
         SubTab { id: id.into(), label: label.into(), content, ..Default::default() }
     };
     let views = SubTabs {
         scope: "devices-views".into(), label: "Devices views".into(), depth: 1,
-        trailing: Some(html! { (maud::PreEscaped(xenia_kit::ux::Toggle { label: Some("Anonymize".into()), size: Some(xenia_kit::ux::Size::Medium), ..Default::default() }.render().into_string().replacen("<input ", "<input data-devices-anonymize ", 1))) }),
+        trailing: Some(html! { (button("ⓘ Explain", xenia_kit::ux::ButtonTone::Accent, "data-explain-cards-open=\"devices\"", false)) (maud::PreEscaped(xenia_kit::ux::Toggle { label: Some("Anonymize".into()), size: Some(xenia_kit::ux::Size::Medium), ..Default::default() }.render().into_string().replacen("<input ", "<input data-explain-part=\"anonymize\" data-devices-anonymize ", 1))) }),
         tabs: vec![
-            tab("devices", "Devices", [
-                xenia_kit::explain_line!("Devices", "Each tile is one device your HomeServer knows on your network.", Does, "The dot shows if it is here now, and the big number is its place on the network.").render(),
-                xenia_kit::explain_line!("Pinned", "A pin means the device always gets the same number.", Put, "Press Claim on a dashed tile to pin a device that is here on a lease.").render(),
-                xenia_kit::explain_line!("Manage", "A tile opens that device's window.", Does, "There you name it, change its number, limit its internet, wake it and keep a note.").render(),
+            tab("devices", "Devices", vec![
+                xenia_kit::explain_card!("tile-grid", "Your devices", "Each tile is one device your HomeServer knows.", Does, "The dot shows if it is here now, and the big number is its place on your network."),
+                xenia_kit::explain_card!("device-pin", "Pinned or passing through", "A solid tile always gets the same number.", Put, "A dashed tile is here on a borrowed number; press Claim to pin it."),
+                xenia_kit::explain_card!("device-tile", "The front door", "Open a tile to manage that device.", Does, "Your HomeServer is the front door: each device is let out to the internet, kept home, or let out only to places you list."),
+                xenia_kit::explain_card!("anonymize", "Anonymize", "Hides names and numbers on this screen so you can show it to someone.", Limit, "Nothing on your network changes."),
             ], html! { div data-scaffold-slot="identity-roster" data-scaffold-placeholder="network device roster" { div data-devices-tiles { div class="ui-skeleton" aria-hidden="true" { span class="ui-skeleton__line" {} } } } }),
-            tab("numbers", "Numbers", [
-                xenia_kit::explain_line!("Numbers", "Every device on your network needs a number, and your HomeServer hands them out.", Does, "The strip shows all the numbers and who they are for.").render(),
-                xenia_kit::explain_line!("Reserved", "Reserved numbers are kept for devices you have pinned.", Does, "A pinned device gets the same number every time, so other devices can always find it.").render(),
-                xenia_kit::explain_line!("Lease pool", "The lease pool is for everything else that joins, such as a guest's phone.", Limit, "A leased number can change the next time that device connects.").render(),
+            tab("numbers", "Numbers", vec![
+                xenia_kit::explain_card!("network-strip", "The ticket counter", "Your HomeServer is a deli counter for your network.", Does, "Every device that walks in takes a numbered ticket, and that number is how it is found."),
+                xenia_kit::explain_card!("reserved", "Reserved", "The first tickets are set aside for devices you pinned.", Does, "Each gets the same number every visit, like a regular with a standing order."),
+                xenia_kit::explain_card!("lease", "Lease pool", "Everyone else pulls the next ticket off the roll, such as a guest's phone.", Limit, "They may get a different number next visit."),
+                xenia_kit::explain_card!("range-row", "The roll", "The roll has 254 tickets and no more.", Does, "The slider moves the line between tickets set aside and tickets on the roll."),
             ], html! { p data-devices-view-error role="alert" hidden {}
                     span hidden data-scaffold-slot="dhcp-statistics" data-scaffold-placeholder="DHCP statistics" data-scaffold-state="ready" {}
                     div data-scaffold-slot="dhcp-pool-boundary" data-scaffold-placeholder="DHCP pool boundary" data-scaffold-state="ready" {
@@ -387,22 +397,22 @@ fn devices_pane() -> String {
                         (maud::PreEscaped(range_row.clone()))
                     }
             }),
-            tab("ad-blocking", "Ad blocking", [
-                xenia_kit::explain_line!("Ad blocking", "Many pages load ads and trackers from other companies' sites.", Does, "With this on, your HomeServer refuses lookups for those sites, for every device at home.").render(),
-                xenia_kit::explain_line!("Lists", "A list is a catalog of sites to refuse, kept by people outside your home.", Put, "Add a list for stronger blocking, or remove one if a site you need stops working.").render(),
-                xenia_kit::explain_line!("Updates", "Lists change as new ad sites appear.", Does, "Your HomeServer fetches fresh copies with each update, and Update now fetches them at once.").render(),
+            tab("ad-blocking", "Ad blocking", vec![
+                xenia_kit::explain_card!("adblock-switch", "Blocked callers", "Pages call out to ad and tracking companies as they load.", Does, "With this on, your HomeServer keeps a blocked-callers list and those calls never connect, for every device at home."),
+                xenia_kit::explain_card!("blocklists", "The lists", "A list is a catalog of ad sites, kept by people outside your home.", Put, "Add one for stronger blocking, or remove one if a site you need stops working."),
+                xenia_kit::explain_card!("update-lists", "Keeping them fresh", "New ad sites appear every day.", Does, "Your HomeServer fetches fresh lists with each update, and Update now fetches them at once."),
             ], html! { p data-devices-view-error role="alert" hidden {} (maud::PreEscaped(adblock.to_string())) }),
-            tab("resolver", "Resolver", [
-                xenia_kit::explain_line!("Looking up a site", "A website's name has to be turned into its address before a device can reach it.", Does, "Your HomeServer does that lookup for every device in your home.").render(),
-                xenia_kit::explain_line!("Resolver", "The resolver is who your HomeServer asks when it does not already know an address.", Put, "Pick one below; they differ in speed, privacy and what they filter.").render(),
-                xenia_kit::explain_line!("Encrypted DNS", "Encrypted DNS seals each lookup on its way out of your home.", Does, "Your internet company can no longer read which sites your home visits.").render(),
+            tab("resolver", "Resolver", vec![
+                xenia_kit::explain_card!("resolver-group", "Looking up a site", "Devices reach a website by its number, not its name.", Does, "Your HomeServer looks the number up, like a contact list that turns a name into a phone number."),
+                xenia_kit::explain_card!("resolver-choices", "Resolver", "When your HomeServer does not know a number, it asks a directory service.", Put, "The one you pick here is who it asks."),
+                xenia_kit::explain_card!("encrypted-dns", "Encrypted DNS", "This seals the question in an envelope.", Does, "Your internet company carries it but cannot read which site was asked for."),
             ], html! { p data-devices-view-error role="alert" hidden {} (maud::PreEscaped(resolver))
                 div class="dns-status-line" role="status" { span data-dns-service-status { "Unbound unavailable · Resolver unavailable · encryption unavailable" } span data-dns-state aria-live="polite" {} }
             }),
-            tab("names", "Names", [
-                xenia_kit::explain_line!("Names", "A local name is an easy label for something at home, such as books.home.arpa.", Does, "When a device asks for that name, your HomeServer answers with its number.").render(),
-                xenia_kit::explain_line!("Built in", "Built-in names belong to your HomeServer's own apps.", Limit, "They are not changed from here, so those apps keep opening.").render(),
-                xenia_kit::explain_line!("Your devices", "A device's own name is set from its tile on the Devices view.", Put, "Open the tile, then Name, and type a short name such as office-printer.").render(),
+            tab("names", "Names", vec![
+                xenia_kit::explain_card!("names-table", "Local names", "A local name is a contact you saved: a short name for something at home.", Does, "Ask for the name and your HomeServer answers with its number."),
+                xenia_kit::explain_card!("built-in-badge", "Built in", "These contacts came with your HomeServer, for its own apps.", Limit, "They are not changed from here, so those apps keep opening."),
+                xenia_kit::explain_card!("nickname-badge", "Your devices", "A device gets its name from its own tile.", Put, "Open the tile on the Devices view, then Name, and type a short name such as office-printer."),
             ], html! {
                 p { "Names that are not one device's own. Built-in names are kept by your HomeServer for its own apps so they keep working. None of these are changed from here." }
                 div data-devices-built-in-names { (names_empty.render()) }
@@ -420,9 +430,9 @@ fn devices_pane() -> String {
                 span hidden data-scaffold-slot="identity-mutation" data-scaffold-placeholder="network change" {}
                 (views.render())
             }
-            template data-device-names-table { (names_table.render()) }
+            template data-device-names-table { (maud::PreEscaped(names_markup)) }
             template data-device-names-empty { (names_empty.render()) }
-            template data-device-tile { (tiles.render()) }
+            template data-device-tile { (maud::PreEscaped(tiles.render().into_string().replacen("<ul ", "<ul data-explain-part=\"tile-grid\" ", 1))) }
             template data-device-sheet { (sheet.render()) }
             template data-device-rows { (rows.render()) }
             template data-device-ways { (ways.render()) }
