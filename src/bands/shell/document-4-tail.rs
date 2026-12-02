@@ -475,6 +475,7 @@ fn shell_document_4_tail() -> &'static str {
         case 'keyman-crown-timeout-or-unavailable':
         case 'caduceus-attendance-connect-refused': case 'caduceus-attendance-connect-failed': case 'caduceus-attendance-timeout':
         case 'caduceus-attendance-socket-config-failed': case 'caduceus-attendance-write-failed': case 'caduceus-attendance-read-failed':
+        case 'caduceus-attendance-task-failed':
           return 'The HomeServer did not answer in time. Check the key slots before you try again.';
         case 'keyman-device-slots-full': return 'This drive has no free key slot.';
         case 'keyman-external-device-not-mounted': return 'No NAS drive is mounted.';
