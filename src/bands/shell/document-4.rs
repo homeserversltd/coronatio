@@ -1804,7 +1804,7 @@ fn shell_document_4() -> &'static str {
       if (!(dialog instanceof HTMLDialogElement) || !dialog.matches('.crown-dialog')) return;
       event.preventDefault();
     }, true);
-    const coronatioModalConfirmControls = '[data-pin-confirm-button], [data-upload-pin-confirm], [data-dhcp-modal-confirm], [data-note-confirm], [data-manager-confirm]';
+    const coronatioModalConfirmControls = '[data-pin-confirm-button], [data-upload-pin-confirm], [data-note-confirm], [data-manager-confirm]';
     const modalFamily = '.modal-backdrop, .ui-modal-backdrop, .ux-modal-backdrop, .modal-overlay, .portal-modal-overlay, .backup-overlay, .manager-modal-backdrop';
     function openCoronatioModal() {
       const dialogs = document.querySelectorAll('dialog.crown-dialog:modal');

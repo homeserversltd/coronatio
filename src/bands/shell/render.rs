@@ -566,7 +566,7 @@ fn render_admin_role_skeleton_templates(shell: &str, session: Session) -> String
     let guest_stats = render_stats_elements_fragment(session);
     let admin_stats = render_stats_elements_fragment(Session::Admin);
     let admin_role_shell = shell.replacen(&guest_stats, &admin_stats, 1);
-    ["upload", "stats", "dhcp"]
+    ["upload", "stats"]
         .into_iter()
         .filter_map(|id| {
             let (_, _, open_end) = pane_fragment_range(&admin_role_shell, id)?;
@@ -678,7 +678,7 @@ fn remove_admin_only_markup_from_fragment(mut shell: String) -> String {
 }
 
 fn remove_admin_only_markup(mut shell: String) -> String {
-    for pane in ["stats", "upload", "dhcp"] {
+    for pane in ["stats", "upload"] {
         let Some((start, end, _)) = pane_fragment_range(&shell, pane) else { continue; };
         let guest_projection = remove_admin_only_markup_from_fragment(shell[start..end].to_string());
         shell.replace_range(start..end, &guest_projection);

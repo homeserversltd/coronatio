@@ -68,17 +68,6 @@ fn native_crown_panes() -> Vec<CrownPane> {
             state_route: "/admit/linker".to_string(),
         },
         CrownPane {
-            id: "dhcp".to_string(),
-            title: "DHCP".to_string(),
-            role: "hidden original tab".to_string(),
-            summary: "Kea DHCP leases and reservations, read and managed through Caduceus.".to_string(),
-            order: 80,
-            admin_only: false,
-            install_mode: InstallMode::FirstPartyNative,
-            route: "/#dhcp".to_string(),
-            state_route: "/api/panes/dhcp".to_string(),
-        },
-        CrownPane {
             id: "devices".to_string(),
             title: "Devices".to_string(),
             role: "device roster".to_string(),
@@ -158,10 +147,7 @@ fn native_tab_contracts() -> Vec<CoronatioTabContract> {
     native_crown_panes()
         .into_iter()
         .map(|pane| {
-            let mut visibility = TabVisibility::default();
-            if pane.id == "dhcp" {
-                visibility.tab = false;
-            }
+            let visibility = TabVisibility::default();
             CoronatioTabContract {
                 id: pane.id.clone(),
                 display_name: pane.title.clone(),

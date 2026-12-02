@@ -3,14 +3,13 @@ const APPLIANCE_CONFIG_JSON: &str = "/etc/appliance/config.json";
 
 const INSTALLED_STATIC_ROOT: &str = "/opt/coronatio/source/static";
 const DEFAULT_STATIC_ROOT: &str = "static";
-const PRIMARY_TABS: [&str; 8] = [
+const PRIMARY_TABS: [&str; 7] = [
     "admin",
     "portals",
     "upload",
     "stats",
     "backblaze",
 
-    "dhcp",
     "devices",
     "unbound",
 ];

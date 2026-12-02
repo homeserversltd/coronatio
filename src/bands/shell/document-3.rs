@@ -87,7 +87,7 @@ fn shell_document_3() -> &'static str {
     }
     function retireAdminDocumentSkeletons() {
       ['admin', 'backblaze', 'devices', 'unbound'].forEach(id => window.nativePaneSkeletonFloor?.retire(id));
-      ['upload', 'stats', 'dhcp'].forEach(id => window.nativePaneSkeletonFloor?.retire(id, 'admin'));
+      ['upload', 'stats'].forEach(id => window.nativePaneSkeletonFloor?.retire(id, 'admin'));
     }
     function installAdminDocumentPatch(patch, tabsHtml) {
       if (typeof patch !== 'string' || typeof tabsHtml !== 'string' || !immortalFloorGuestSlot) return false;
@@ -101,7 +101,7 @@ fn shell_document_3() -> &'static str {
       const installedIds = new Set(panesToInstall.map(node => node.dataset.panePanel));
       const roleIds = new Set(roleTemplates.map(node => node.dataset.nativeRoleSkeleton));
       if (!marker || panesToInstall.length !== paneIds.length || paneIds.some(id => !installedIds.has(id))
-          || roleTemplates.length !== 3 || ['upload', 'stats', 'dhcp'].some(id => !roleIds.has(id))) return false;
+          || roleTemplates.length !== 2 || ['upload', 'stats'].some(id => !roleIds.has(id))) return false;
       immortalFloorGuestSlot.querySelectorAll('[data-admin-document-patch-owned], [data-admin-document-patch="true"]').forEach(node => node.remove());
       marker.setAttribute('data-admin-document-patch-owned', 'true');
       immortalFloorGuestSlot.appendChild(marker);
@@ -1705,7 +1705,6 @@ __NATIVE_HTMX_OWNER__
       resumeIncompleteNativeReads(active);
       if (active === 'stats') { hydrateStats(); connectPulseStream(); }
       if (active === 'upload') hydrateUploadPolicy();
-      if (active === 'dhcp') hydrateDhcp();
       if (active === 'test') hydrateTestNetworkCatalog();
       if (active === 'unbound') hydrateDns();
       if (active === 'devices') hydrateDevices();
