@@ -341,6 +341,7 @@ fn shell_devices_client() -> &'static str {
       const toggle = event.target.closest?.('[data-devices-anonymize]'), binding = identityState.binding;
       if (!toggle || !identityCurrent(binding) || binding.guest !== 'devices' || !binding.root.contains(toggle)) return;
       identityState.anonymized = toggle.checked;
+      dhcpPaintNetwork(binding);
       renderDeviceBuiltInNames(binding, true);
       renderDeviceTiles(binding);
     }, true);

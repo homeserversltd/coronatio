@@ -75,6 +75,7 @@ fn shell_dhcp_client() -> &'static str {
     function identityRender(binding) {
       if (!identityCurrent(binding)) return;
       if (binding.guest === 'devices') renderDeviceTiles(binding);
+      dhcpPaintNetwork(binding);
       identitySetControls(binding);
     }
     function startIdentityReads(binding, options = {}) {
@@ -151,6 +152,40 @@ fn shell_dhcp_client() -> &'static str {
       identitySetControls(binding);
     }
     function dhcpIpNumber(ip) { const m=/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(String(ip || '').trim()); return m ? m.slice(1).reduce((a,p)=>a*256+Number(p),0) : null; }
+    function dhcpPaintNetwork(binding) {
+      if (!identityCurrent(binding)) return;
+      const root=binding.root, overview=root.querySelector('[data-network-overview]'); if (!overview) return;
+      const pool=Array.isArray(identityState.dhcpBoundary) ? identityState.dhcpBoundary[0] : null;
+      const match=/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.0\/24$/.exec(String(pool?.subnet || ''));
+      const prefix=match && match.slice(1).every(part => Number(part) <= 255) ? match.slice(1).join('.') : null;
+      const unit=ip => { const parts=String(ip || '').split('.'); return prefix && parts.length===4 && parts.slice(0,3).join('.')===prefix && /^\d{1,3}$/.test(parts[3]) && Number(parts[3])<=255 ? Number(parts[3]) : null; };
+      const home=unit(identityState.statistics?.homeserver_ip), start=unit(pool?.start), end=unit(pool?.end), leaseCount=dhcpNumber(identityState.statistics?.leases_total);
+      if (!prefix || home!==1 || start===null || end===null || leaseCount===null || start<2 || end<start || end+leaseCount>254) { overview.hidden=true; return; }
+      const changed=identityState.dhcpBoundaryChoice !== null && identityState.dhcpBoundaryChoice !== identityState.dhcpBoundaryCommitted;
+      const reservedEnd=changed ? start+identityState.dhcpBoundaryChoice-1 : end, leaseEnd=end+leaseCount;
+      if (reservedEnd<start-1 || reservedEnd>leaseEnd) { overview.hidden=true; return; }
+      overview.hidden=false;
+      dhcpText(root,'[data-network-summary]',`Your home network: ${pool.subnet}, 254 numbers to hand out.`);
+      dhcpText(root,'[data-network-home]',`${identityState.statistics.homeserver_ip} is your HomeServer. Every device asks it for a number and for names, and goes through it to reach the internet.`);
+      for (const [id, first, last] of [['home',1,1],['reserved',start,reservedEnd],['lease',reservedEnd+1,leaseEnd],['spare',leaseEnd+1,254]]) {
+        const band=root.querySelector(`[data-network-band="${id}"]`), range=root.querySelector(`[data-network-range="${id}"]`), caption=root.querySelector(`[data-network-caption="${id}"]`), inside=root.querySelector(`[data-network-inside="${id}"]`);
+        if (!band || !range || !caption || !inside) continue;
+        const count=Math.max(0,last-first+1), legend=range.closest('.ui-scale-strip__legend');
+        band.hidden=count===0; band.style.display=count===0 ? 'none' : ''; if (legend) legend.hidden=count===0;
+        band.style.setProperty('--scale-first',first); band.style.setProperty('--scale-last',last);
+        range.textContent=first===last ? `.${first}` : `.${first} – .${last}`;
+        caption.textContent=`${count} ${count===1 ? 'number' : 'numbers'}`;
+        inside.textContent=id==='reserved'||id==='lease' ? `${Math.round(count*100/254)}%` : '';
+      }
+      const layer=root.querySelector('[data-network-marks]'), example=root.querySelector('template[data-network-mark-template]')?.content.querySelector('.ui-scale-strip__mark');
+      if (!layer || !example) return;
+      layer.replaceChildren();
+      for (const row of identityState.roster) {
+        const ip=identityReservation(row)?.ip, value=unit(ip); if (value===null || value<1 || value>254) continue;
+        const mark=example.cloneNode(true), label=`${deviceMasked(deviceFields(row).name,'hostname')}, ${deviceMasked(ip,'ip')}`;
+        mark.style.setProperty('--scale-unit',value); mark.setAttribute('aria-label',label); mark.title=label; layer.appendChild(mark);
+      }
+    }
     function dhcpPaintRangeNote(binding) {
       const note=binding?.root?.querySelector('[data-dhcp-range-warning]'); if (!note) return;
       const pool=Array.isArray(identityState.dhcpBoundary) ? identityState.dhcpBoundary[0] : null; const start=dhcpIpNumber(pool?.start), end=dhcpIpNumber(pool?.end);
@@ -177,6 +212,7 @@ fn shell_dhcp_client() -> &'static str {
       }
       dhcpText(binding.root,'[data-dhcp-boundary-min]',minValue); dhcpText(binding.root,'[data-dhcp-boundary-max]',maxValue); dhcpText(binding.root,'[data-dhcp-boundary-value]',value);
       binding.root.querySelectorAll('[data-dhcp-boundary]').forEach(slider => { slider.min=String(minValue); slider.max=String(maxValue); slider.value=String(value); });
+      dhcpPaintNetwork(binding);
       identitySetControls(binding);
     }
     function dhcpRead(binding, key, route, slotName, validate, apply, options = {}) {
@@ -206,7 +242,7 @@ fn shell_dhcp_client() -> &'static str {
       return Promise.all([stats,pool]);
     }
     function hydrateIdentity(options = {}) { const guest=viewportFamilyAdmitted('devices')?'devices':null;const binding=guest && scaffoldRegistry.capture(guest);if(!binding||!identityAdopt(binding))return Promise.resolve(false);return startIdentityReads(binding,options); }
-    document.addEventListener('input', event => { const binding=identityState.binding;const slider=event.target.closest?.('[data-dhcp-boundary]');if(slider&&!slider.disabled&&identityCurrent(binding)&&binding.root.contains(slider)&&identityState.dhcpReady.statistics&&identityState.dhcpReady.pool&&!identityState.writeBusy){identityState.dhcpBoundaryChoice=dhcpNumber(Number(slider.value));dhcpText(binding.root,'[data-dhcp-boundary-value]',slider.value);identitySetControls(binding);} },true);
+    document.addEventListener('input', event => { const binding=identityState.binding;const slider=event.target.closest?.('[data-dhcp-boundary]');if(slider&&!slider.disabled&&identityCurrent(binding)&&binding.root.contains(slider)&&identityState.dhcpReady.statistics&&identityState.dhcpReady.pool&&!identityState.writeBusy){identityState.dhcpBoundaryChoice=dhcpNumber(Number(slider.value));dhcpText(binding.root,'[data-dhcp-boundary-value]',slider.value);dhcpPaintNetwork(binding);identitySetControls(binding);} },true);
     document.addEventListener('click', async event => {
       const binding=identityState.binding; const target=event.target instanceof Element?event.target:null; if(!target)return;
       const wake=target.closest('[data-identity-wake]');
@@ -230,7 +266,7 @@ fn shell_dhcp_client() -> &'static str {
         return;
       }
       const saveBoundary=target.closest('[data-dhcp-boundary-save]');
-      if(saveBoundary){if(!binding?.root.contains(saveBoundary)||!identityCurrent(binding)||saveBoundary.disabled||!identityState.dhcpReady.statistics||!identityState.dhcpReady.pool||identityState.writeBusy)return;const slider=binding.root.querySelector('[data-dhcp-boundary]');if(!slider||identityState.dhcpBoundaryChoice===null||Number(slider.value)!==identityState.dhcpBoundaryChoice)return;const chosen=identityState.dhcpBoundaryChoice;identityState.dhcpBoundaryChoice=null;identityState.writeBusy=true;identitySetControls(binding);try{const receipt=await identityWrite(binding,'pool-boundary-save','/api/dhcp/pool-boundary',{method:'POST',body:JSON.stringify({max_reservations:chosen})},['dhcp.statistics','dhcp.pool'],value=>value?.success!==false&&value?.ok!==false);if(receipt&&identityCurrent(binding)){await hydrateDhcpBoundary({supersede:true,binding});showCoronatioToast('Reserved-address boundary applied.','success');}}catch(failure){if(identityCurrent(binding)){slider.value=String(identityState.dhcpBoundaryCommitted ?? '');dhcpText(binding.root,'[data-dhcp-boundary-value]',identityState.dhcpBoundaryCommitted ?? '—');showCoronatioToast(failure?.message||'DHCP boundary request failed','error');}}finally{if(identityState.binding===binding){identityState.writeBusy=false;identitySetControls(binding);}}return;}
+      if(saveBoundary){if(!binding?.root.contains(saveBoundary)||!identityCurrent(binding)||saveBoundary.disabled||!identityState.dhcpReady.statistics||!identityState.dhcpReady.pool||identityState.writeBusy)return;const slider=binding.root.querySelector('[data-dhcp-boundary]');if(!slider||identityState.dhcpBoundaryChoice===null||Number(slider.value)!==identityState.dhcpBoundaryChoice)return;const chosen=identityState.dhcpBoundaryChoice;identityState.dhcpBoundaryChoice=null;identityState.writeBusy=true;identitySetControls(binding);try{const receipt=await identityWrite(binding,'pool-boundary-save','/api/dhcp/pool-boundary',{method:'POST',body:JSON.stringify({max_reservations:chosen})},['dhcp.statistics','dhcp.pool'],value=>value?.success!==false&&value?.ok!==false);if(receipt&&identityCurrent(binding)){await hydrateDhcpBoundary({supersede:true,binding});showCoronatioToast('Reserved-address boundary applied.','success');}}catch(failure){if(identityCurrent(binding)){slider.value=String(identityState.dhcpBoundaryCommitted ?? '');dhcpText(binding.root,'[data-dhcp-boundary-value]',identityState.dhcpBoundaryCommitted ?? '—');dhcpPaintNetwork(binding);showCoronatioToast(failure?.message||'DHCP boundary request failed','error');}}finally{if(identityState.binding===binding){identityState.writeBusy=false;identitySetControls(binding);}}return;}
       const pin=target.closest('[data-dhcp-pin]');if(pin){if(binding?.root.contains(pin)&&!pin.disabled)return pinDhcpLease(pin.dataset.dhcpPin);return;}
     },true);
     window.addEventListener('coronatio:privileged-state-retired', () => {

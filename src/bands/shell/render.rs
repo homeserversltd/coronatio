@@ -139,6 +139,7 @@ static SHELL_UX_CONTENTS: std::sync::LazyLock<Vec<&'static str>> = std::sync::La
 static LINKER_KIT_SHEETS: std::sync::LazyLock<Vec<&'static str>> = std::sync::LazyLock::new(|| vec![
     shared_sheet!("library/_listing.css"),
     shared_sheet!("library/_result-line.css"),
+    shared_sheet!("library/_scale-strip.css"),
     shared_sheet!("library/_inline-review.css"),
     shared_sheet!("library/_key-hints.css"),
 ]);
@@ -268,7 +269,7 @@ fn drive_sheet_template() -> String {
 
 fn devices_pane() -> String {
     use maud::{html, Render};
-    use xenia_kit::{composite::{DeviceTile, DeviceTileSeats, DeviceTiles, DetailFact, DetailGroup, DetailSheet, DetailSheetSeats, EmptyState, MarkTone, StatusMark, UtilityRow, UtilityRowSeats, UtilityRows, Segmented, SegmentedOption, StatTile, StatTileSeats, StatTiles, SubTab, SubTabs}, fragment::DataSeat, ux::{Badge, Cell, Size, Table, Tone}};
+    use xenia_kit::{composite::{DeviceTile, DeviceTileSeats, DeviceTiles, DetailFact, DetailGroup, DetailSheet, DetailSheetSeats, EmptyState, MarkTone, StatusMark, UtilityRow, UtilityRowSeats, UtilityRows, Segmented, SegmentedOption, StatTile, StatTileSeats, StatTiles, SubTab, SubTabs, ScaleStrip, ScaleBand, ScaleBandSeats, ScaleMark, ScaleTone}, fragment::DataSeat, ux::{Badge, Cell, Size, Table, Tone}};
     let seat = |name| vec![DataSeat::new(name, None).expect("valid device seat")];
     let mut tile = DeviceTile::new("", "");
     tile.claim = Some("Claim".into());
@@ -327,14 +328,17 @@ fn devices_pane() -> String {
         ]).collect(), ..Default::default()
     };
     let names_empty = EmptyState { title: "Names are not available right now.".into(), ..Default::default() };
-    let ranges = StatTiles { label: "Address ranges".into(), row: true, tiles: [
-        ("Reserved block", "data-dhcp-reserved-reading", "data-dhcp-reserved-detail"),
-        ("Lease pool", "data-dhcp-lease-reading", "data-dhcp-lease-detail"),
-    ].into_iter().map(|(label, reading, detail)| StatTile {
-        label: label.into(), reading: "—".into(), raised: true,
-        seats: StatTileSeats { reading: seat(reading), detail: seat(detail), ..Default::default() },
-        ..Default::default()
-    }).collect() };
+    let bands = [("home", "HomeServer", ScaleTone::Primary), ("reserved", "Reserved", ScaleTone::Accent),
+                 ("lease", "Lease pool", ScaleTone::Success), ("spare", "Spare", ScaleTone::Muted)]
+        .into_iter().map(|(id, name, tone)| {
+            let keyed = |key| vec![DataSeat::new(key, Some(id.into())).expect("valid scale seat")];
+            ScaleBand { id: id.into(), name: name.into(), first: 1, last: 1, tone: Some(tone),
+                seats: ScaleBandSeats { band: keyed("data-network-band"), inside: keyed("data-network-inside"),
+                    range: keyed("data-network-range"), caption: keyed("data-network-caption") }, ..Default::default() }
+        }).collect();
+    let strip = ScaleStrip { label: "Network numbers".into(), first: 1, last: 254, bands,
+        seats: seat("data-network-strip"), marks_seats: seat("data-network-marks"), ..Default::default() };
+    let mark_example = ScaleStrip { first: 1, last: 254, marks: vec![ScaleMark { unit: 1, label: String::new() }], ..Default::default() };
     let range_row = UtilityRows { label: "Reserved addresses".into(), rows: vec![UtilityRow {
         label: "Reserved addresses".into(), state: "RANGE_STATE".into(),
         sub: Some("The first numbers are kept for pinned devices. The rest go to whoever walks in, first come first served. Slide to keep more or fewer, then press Apply.".into()),
@@ -356,7 +360,12 @@ fn devices_pane() -> String {
             tab("numbers", "Numbers", html! { p data-devices-view-error role="alert" hidden {}
                     span hidden data-scaffold-slot="dhcp-statistics" data-scaffold-placeholder="DHCP statistics" data-scaffold-state="ready" {}
                     div data-scaffold-slot="dhcp-pool-boundary" data-scaffold-placeholder="DHCP pool boundary" data-scaffold-state="ready" {
-                        (ranges.render())
+                        div data-network-overview hidden {
+                            p data-network-summary {}
+                            (strip.render())
+                            p data-network-home {}
+                        }
+                        template data-network-mark-template { (mark_example.render()) }
                         (maud::PreEscaped(range_row.clone()))
                     }
             }),
