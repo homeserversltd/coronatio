@@ -129,7 +129,7 @@ fn shell_linker_client() -> &'static str {
         const target = event.target instanceof Element ? event.target : null;
         const root = target?.closest('#linker-fragment');
         if (!root || !activePane(root) || event.ctrlKey || event.altKey || event.metaKey) return;
-        if (target.closest('[data-linker-keys]') || root.querySelector('[data-linker-keys][open]')) return;
+        if (target.closest('[data-linker-keys], [data-explain-cards="linker"]') || root.querySelector('[data-linker-keys][open], [data-explain-cards="linker"][open]')) return;
         const key = event.key.toLowerCase();
         const act = name => root.querySelector(`[data-linker-act="${name}"]`);
         if (key === 'escape' || key === 'esc') {

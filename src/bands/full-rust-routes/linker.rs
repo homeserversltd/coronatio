@@ -177,7 +177,8 @@ fn linker_fragment(s: &LinkerState, _readback: Option<&CaduceusHttpReadback>) ->
         seats.push(linker_seat("data-hx-vals", serde_json::json!({"path":path}).to_string()));
         PocketItem { path: path.clone(), seats }
     }).collect();
-    let pathline = PathLine { label: "Where you are".into(), trail: crumbs, pocket, seats: PathLineSeats { nav: vec![linker_seat("data-linker-tree", "")], empty: linker_act("empty", "data-hx-post", "/admit/linker/empty".into()), ..Default::default() } }.render().into_string();
+    let pathline = PathLine { label: "Where you are".into(), trail: crumbs, pocket, seats: PathLineSeats { nav: vec![linker_seat("data-linker-tree", "")], empty: linker_act("empty", "data-hx-post", "/admit/linker/empty".into()), ..Default::default() } }.render().into_string()
+        .replacen("<summary class=\"ui-collapsible__header\"", "<summary data-explain-part=\"pocket\" class=\"ui-collapsible__header\"", 1);
     let rows = s.entries.iter().map(|e| {
         let mut input = linker_hx("data-hx-post", "/admit/linker/select".into());
         input.push(linker_seat("data-hx-vals", serde_json::json!({"path":e.path}).to_string()));
@@ -204,7 +205,11 @@ fn linker_fragment(s: &LinkerState, _readback: Option<&CaduceusHttpReadback>) ->
         format!(r##"<form data-linker-naming data-hx-post="/admit/linker/{path}" data-hx-target="#linker-fragment" data-hx-swap="outerHTML">{input}{actions}</form>"##)
     } else { String::new() };
     let hint = |key: &str, word: &str, action: Option<(&str, &str, String)>| {
-        KeyHint { key: key.into(), word: word.into(), button: action.is_some(), seats: action.map(|(act, verb, url)| linker_act(act, verb, url)).unwrap_or_default() }
+        KeyHint { key: key.into(), word: word.into(), button: action.is_some(), seats: action.map(|(act, verb, url)| {
+            let mut seats = linker_act(act, verb, url);
+            if matches!(act, "drop" | "delete") { seats.push(linker_seat("data-explain-part", act)); }
+            seats
+        }).unwrap_or_default() }
     };
     let up = if s.path.starts_with(&(root.clone()+"/")) { let parent = s.path.rsplit_once('/').map(|(p,_)| p).unwrap_or(&root); Some(("up", "data-hx-get", format!("/admit/linker?path={}", linker_url(parent)))) } else { None };
     let post = |act: &'static str, route: &str| Some((act, "data-hx-post", format!("/admit/linker/{route}")));
@@ -216,6 +221,7 @@ fn linker_fragment(s: &LinkerState, _readback: Option<&CaduceusHttpReadback>) ->
         hint("r", "rename", post("rename", "rename")),
         hint("n", "new folder", post("new", "naming")),
         KeyHint { key: "?".into(), word: "keys".into(), button: true, seats: vec![linker_seat("data-linker-act", "keys"), linker_seat("data-key-hints-keyboard-only", "")] },
+        KeyHint { key: "ⓘ".into(), word: "Explain".into(), button: true, seats: vec![linker_seat("data-explain-cards-open", "linker")] },
     ]);
     let hints = KeyHints { label: "Linker actions".into(), rows: vec![acts] }.render().into_string();
     let key_lines = KeyHints { label: "Linker keys".into(), rows: [
@@ -231,7 +237,13 @@ fn linker_fragment(s: &LinkerState, _readback: Option<&CaduceusHttpReadback>) ->
         ("?", "this list"),
     ].into_iter().map(|(key, word)| vec![hint(key, word, None)]).collect() }.render().into_string();
     let dialog = format!(r##"<dialog class="crown-dialog" data-size="small" data-linker-keys aria-labelledby="linker-keys-title"><button type="button" class="crown-dialog__close" data-modal-dismiss aria-label="Close">×</button><h2 class="crown-dialog__title" id="linker-keys-title">Keys on the Linker tab</h2><div class="crown-dialog__body">{key_lines}</div></dialog>"##);
-    format!(r##"<section id="linker-fragment" data-linker-state="{}" data-linker-path="{}" data-linker-root="{}">{}{}{}{}{}<div class="linker-list">{}</div>{}</section>"##, s.mode.as_str(), linker_escape(&s.path), linker_escape(&root), pathline, hints, linker_result(s), review, naming, listing, dialog)
+    let cards = xenia_kit::composite::ExplainCards { name: "linker".into(), cards: vec![
+        xenia_kit::explain_card!("listing", "One file, two shelves", "A link is a second name for the same file.", Does, "The file shows up in two folders and uses disk space once, so a download can also sit in your library."),
+        xenia_kit::explain_card!("pocket", "The pocket", "Tick a file to put it in the pocket.", Does, "The pocket rides along while you walk to another folder."),
+        xenia_kit::explain_card!("drop", "Drop here", "Drop places a link to each pocketed file in the folder you are standing in.", Limit, "Nothing is copied and nothing is overwritten."),
+        xenia_kit::explain_card!("delete", "Deleting", "Deleting one name leaves the file safe in its other folder.", Limit, "A file's last copy is never deleted from here."),
+    ] }.render().into_string();
+    format!(r##"<section id="linker-fragment" data-linker-state="{}" data-linker-path="{}" data-linker-root="{}">{}{}{}{}{}<div class="linker-list" data-explain-part="listing">{}</div>{}{}</section>"##, s.mode.as_str(), linker_escape(&s.path), linker_escape(&root), pathline, hints, linker_result(s), review, naming, listing, dialog, cards)
 }
 fn linker_response(
     s: &LinkerState,
