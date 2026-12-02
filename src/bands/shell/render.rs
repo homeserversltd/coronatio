@@ -337,7 +337,7 @@ fn devices_pane() -> String {
     }).collect() };
     let range_row = UtilityRows { label: "Reserved addresses".into(), rows: vec![UtilityRow {
         label: "Reserved addresses".into(), state: "RANGE_STATE".into(),
-        sub: Some("The first numbers are kept for pinned devices. The rest go to whoever walks in, first come first served.".into()),
+        sub: Some("The first numbers are kept for pinned devices. The rest go to whoever walks in, first come first served. Slide to keep more or fewer, then press Apply.".into()),
         actions: Some(html! { (button("Apply", xenia_kit::ux::ButtonTone::Primary, "data-dhcp-boundary-save disabled", false)) }),
         body: Some(html! { (maud::PreEscaped(xenia_kit::ux::Slider { min: 0, max: 249, value: 0, step: None, disabled: true, dhcp_boundary: false, hx: Default::default() }.render().into_string().replacen("<input ", "<input id=\"devices-reservation-boundary\" aria-label=\"Reserved addresses\" data-dhcp-boundary ", 1))) }),
         seats: UtilityRowSeats { row: seat("data-dhcp-boundary-control"), note: seat("data-dhcp-range-warning"), ..Default::default() },
@@ -354,7 +354,6 @@ fn devices_pane() -> String {
         tabs: vec![
             tab("devices", "Devices", html! { div data-scaffold-slot="identity-roster" data-scaffold-placeholder="network device roster" { div data-devices-tiles { div class="ui-skeleton" aria-hidden="true" { span class="ui-skeleton__line" {} } } } }),
             tab("numbers", "Numbers", html! { p data-devices-view-error role="alert" hidden {}
-                    p { "The first numbers are kept for pinned devices. The rest go to whoever walks in, first come first served. Slide to keep more or fewer numbers for pinned devices, then press Apply." }
                     span hidden data-scaffold-slot="dhcp-statistics" data-scaffold-placeholder="DHCP statistics" data-scaffold-state="ready" {}
                     div data-scaffold-slot="dhcp-pool-boundary" data-scaffold-placeholder="DHCP pool boundary" data-scaffold-state="ready" {
                         (ranges.render())
