@@ -273,9 +273,19 @@ fn shell_devices_client() -> &'static str {
       if (!force && deviceBuiltInAnswer === answer && deviceBuiltInReady === ready) return;
       deviceBuiltInAnswer = answer; deviceBuiltInReady = ready;
       list.replaceChildren();
-      const rows = ready ? dnsNameRows().filter(row => row.where === 'known-good').sort((a, b) => a.name.localeCompare(b.name)) : [];
       if (!ready) { const li = document.createElement('li'); li.textContent = 'Names are not available right now.'; list.appendChild(li); return; }
-      rows.forEach(row => { const li = document.createElement('li'); li.textContent = `${deviceMasked(row.name, 'hostname')} — ${deviceMasked(row.address, 'ip')}`; list.appendChild(li); });
+      const rows = [];
+      dnsArray(dnsReadRoot(answer).devices).forEach(device => {
+        dnsArray(device.a_records).forEach(record => {
+          if (record.where !== 'owned') rows.push({name: device.name, address: record.address, kind: record.where});
+        });
+      });
+      dnsEnvelopeNodes(answer).forEach(node => dnsArray(node.aliases).forEach(alias => {
+        rows.push({name: alias.name || alias.alias, address: alias.target || alias.cname || alias.address, kind: 'nickname'});
+      }));
+      rows.sort((a, b) => String(a.name).localeCompare(String(b.name)) || dnsCompareAddress(a.address, b.address));
+      const kinds = {'known-good': 'built in', 'hand-written': 'written by hand', 'old-staff-file': 'older name'};
+      rows.forEach(row => { const li = document.createElement('li'); li.textContent = `${deviceMasked(row.name, 'hostname')} — ${deviceMasked(row.address, 'ip')} — ${kinds[row.kind] ?? row.kind}`; list.appendChild(li); });
     }
     function openDevicesSettings(binding, opener) {
       if (!identityCurrent(binding) || binding.guest !== 'devices') return;
