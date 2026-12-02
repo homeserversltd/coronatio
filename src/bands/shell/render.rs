@@ -453,12 +453,12 @@ fn portal_more_options() -> String {
     let body = html! {
         div class="form-group" {
             label for="portal-services" { "Programs that run it" (xenia_kit::explain_dot!("Programs that run it", "The background programs behind this app, like jellyfin.", Put, "Separate several with commas.", Limit, "The box watches whether they're running.")) }
-            input id="portal-services" name="services" type="text";
+            input id="portal-services" name="services" type="text" placeholder="jellyfin";
             span class="error-text" data-portal-error-for="services" hidden {}
         }
         div class="form-group" {
             label for="portal-port" { "Port" (xenia_kit::explain_dot!("Port", "The number the app listens on, like 8096.", Put, "Use a number from 1 to 65535.")) }
-            input id="portal-port" name="port" type="number" min="1" max="65535";
+            input id="portal-port" name="port" type="number" min="1" max="65535" placeholder="8096";
             span class="error-text" data-portal-error-for="port" hidden {}
         }
     };
