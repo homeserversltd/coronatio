@@ -1,7 +1,6 @@
 fn shell_dhcp_client() -> &'static str {
     r####"    // One active binding owns this bounded last-good projection; reads stay independent.
     const identityState = { roster: [], boundary: {}, dhcpBoundary: {}, dhcpBoundaryCommitted: null, dhcpBoundaryChoice: null, leases: [], reservations: [], dns: {}, notes: {}, anonymized: false, binding: null, ready: { roster: false, boundary: false, leases: false, reservations: false, dns: false }, dhcpReady: { statistics: false, pool: false }, statistics: null, writeBusy: false };
-    const identityWakeInFlight = new Set();
     const identityPerspective = Object.freeze({
       liveness: Object.freeze({ lead: ['MAC', 'Last activity', 'Observed IP'], emphasis: 'liveness' }),
     });
@@ -103,7 +102,7 @@ fn shell_dhcp_client() -> &'static str {
       const text = elapsed < 60 ? 'just now' : elapsed < 3600 ? `${Math.floor(elapsed / 60)} min ago` : elapsed < 86400 ? `${Math.floor(elapsed / 3600)} h ago` : elapsed < 2592000 ? `${days} ${days === 1 ? 'day' : 'days'} ago` : instant.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
       return { text, title: instant.toLocaleString() };
     }
-        function identityRosterMarkup(row, perspective) { const cfg = identityPerspective[perspective]; const names = (row.dns_names || []).join(', ') || '—'; const marks = (row.mismatches || []).map(identityText).join(', ') || 'None'; const observed = identityIp(row, 'observed_lease'); const wakeIp = row?.observed_lease?.ip || row?.declared_reservation?.ip || ''; const wake = wakeIp ? `<button type="button" class="ui-button ui-button--secondary ui-button--small" data-admin-only="true" ${headerState.isAdmin ? '' : 'hidden aria-hidden="true"'} data-identity-wake data-mac="${escapeHtml(row.mac)}" data-ip="${escapeHtml(wakeIp)}" ${identityWakeInFlight.has(String(row.mac)) ? 'disabled' : ''}>Wake</button><span data-identity-wake-result aria-live="polite"></span>` : ''; const activity = identityLastActivityView(row, Date.now()); const canonicalMac = canonicalNetworkNoteMac(row.mac), note = canonicalMac ? identityState.notes[canonicalMac] ?? '' : '', pencil = headerState.isAdmin ? `<button type="button" class="edit-note-button" data-edit-note-button data-mac="${escapeHtml(row.mac)}" data-note="${escapeHtml(note)}" title="Edit device note" aria-label="Edit note for ${escapeHtml(row.mac)}"><i class="fas fa-pencil-alt" aria-hidden="true"></i></button>` : ''; return `<tr data-device-mac="${escapeHtml(row.mac)}" data-scaffold-key="identity-row:${escapeHtml(row.mac)}" data-roster-emphasis="${cfg.emphasis}"><td><code>${dhcpMasked(row.mac, 'mac')}</code></td><td title="${identityState.anonymized ? '' : escapeHtml(activity.title)}">${dhcpMasked(activity.text, 'hostname')}</td><td>${dhcpMasked(observed, 'ip')}</td><td>${dhcpMasked(names, 'hostname')}</td><td class="device-note-cell" data-label="Note:"><span class="note-text" data-note-text data-mac="${escapeHtml(row.mac)}">${dhcpMasked(note, 'hostname')}</span>${pencil}</td><td>${escapeHtml(row.claim_state || 'unclaimed')}</td><td>${escapeHtml(marks)}</td><td>${wake}</td></tr>`; }
+        function identityRosterMarkup(row, perspective) { const cfg = identityPerspective[perspective]; const names = (row.dns_names || []).join(', ') || '—'; const marks = (row.mismatches || []).map(identityText).join(', ') || 'None'; const observed = identityIp(row, 'observed_lease'); const activity = identityLastActivityView(row, Date.now()); const canonicalMac = canonicalNetworkNoteMac(row.mac), note = canonicalMac ? identityState.notes[canonicalMac] ?? '' : '', pencil = headerState.isAdmin ? `<button type="button" class="edit-note-button" data-edit-note-button data-mac="${escapeHtml(row.mac)}" data-note="${escapeHtml(note)}" title="Edit device note" aria-label="Edit note for ${escapeHtml(row.mac)}"><i class="fas fa-pencil-alt" aria-hidden="true"></i></button>` : ''; return `<tr data-device-mac="${escapeHtml(row.mac)}" data-scaffold-key="identity-row:${escapeHtml(row.mac)}" data-roster-emphasis="${cfg.emphasis}"><td><code>${dhcpMasked(row.mac, 'mac')}</code></td><td title="${identityState.anonymized ? '' : escapeHtml(activity.title)}">${dhcpMasked(activity.text, 'hostname')}</td><td>${dhcpMasked(observed, 'ip')}</td><td>${dhcpMasked(names, 'hostname')}</td><td class="device-note-cell" data-label="Note:"><span class="note-text" data-note-text data-mac="${escapeHtml(row.mac)}">${dhcpMasked(note, 'hostname')}</span>${pencil}</td><td>${escapeHtml(row.claim_state || 'unclaimed')}</td><td>${escapeHtml(marks)}</td></tr>`; }
     function renderIdentityRoster(perspective, suppliedBinding = null, preserveReadySlots = false) {
       const binding = suppliedBinding || (identityCurrent() ? identityState.binding : scaffoldRegistry.capture('stats'));
       if (!binding || !scaffoldRegistry.current(binding)) return;
@@ -111,8 +110,8 @@ fn shell_dhcp_client() -> &'static str {
       targets.forEach(target => {
         if (!scaffoldReadProjectionAllowed(target, preserveReadySlots)) return;
         const cfg = identityPerspective[perspective]; if (!cfg) return;
-        const headings = `<th>${cfg.lead[0]}</th><th>${cfg.lead[1]}</th><th>${cfg.lead[2]}</th><th>Names</th><th>Note</th><th>Claim state</th><th>Mismatches</th><th></th>`;
-        const columns = 8; const tableClass = 'identity-roster';
+        const headings = `<th>${cfg.lead[0]}</th><th>${cfg.lead[1]}</th><th>${cfg.lead[2]}</th><th>Names</th><th>Note</th><th>Claim state</th><th>Mismatches</th>`;
+        const columns = 7; const tableClass = 'identity-roster';
         const html = `<table class="${tableClass}"><thead><tr>${headings}</tr></thead><tbody>${identityState.roster.map(row => identityRosterMarkup(row, perspective)).join('') || `<tr data-scaffold-key="identity-empty-${perspective}"><td colspan="${columns}">${identityState.ready.roster ? 'No devices reported.' : 'Reading device identities…'}</td></tr>`}</tbody></table>`;
         morphLivePane(target, html);
       });
@@ -245,26 +244,7 @@ fn shell_dhcp_client() -> &'static str {
     document.addEventListener('input', event => { const binding=identityState.binding;const slider=event.target.closest?.('[data-dhcp-boundary]');if(slider&&!slider.disabled&&identityCurrent(binding)&&binding.root.contains(slider)&&identityState.dhcpReady.statistics&&identityState.dhcpReady.pool&&!identityState.writeBusy){identityState.dhcpBoundaryChoice=dhcpNumber(Number(slider.value));dhcpText(binding.root,'[data-dhcp-boundary-value]',slider.value);dhcpPaintNetwork(binding);identitySetControls(binding);} },true);
     document.addEventListener('click', async event => {
       const binding=identityState.binding; const target=event.target instanceof Element?event.target:null; if(!target)return;
-      const wake=target.closest('[data-identity-wake]');
-      if (wake) {
-        const statsBinding = scaffoldRegistry.capture('stats');
-        const mac = wake.dataset.mac || '', ip = wake.dataset.ip || '';
-        if (!statsAuthorizedBinding(statsBinding) || !statsBinding.root.contains(wake) || wake.disabled || identityWakeInFlight.has(mac)) return;
-        const result = wake.parentElement?.querySelector('[data-identity-wake-result]');
-        identityWakeInFlight.add(mac); wake.disabled = true;
-        if (result) { result.textContent = ''; delete result.dataset.wakeSignal; }
-        try {
-          const response = await fetch('/api/wakeonlan/wake', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mac, ip }) });
-          const body = await response.json().catch(() => ({}));
-          if (result && wake.isConnected && statsAuthorizedBinding(statsBinding)) { result.textContent = response.ok ? 'Sent' : 'Not sent'; if (!response.ok) result.dataset.wakeSignal = body.firstMissingSignal || ''; }
-        } catch (_) {
-          if (result && wake.isConnected && statsAuthorizedBinding(statsBinding)) { result.textContent = 'Not sent'; result.dataset.wakeSignal = ''; }
-        } finally {
-          identityWakeInFlight.delete(mac);
-          if (statsAuthorizedBinding(statsBinding)) statsBinding.root.querySelectorAll('[data-identity-wake]').forEach(button => { if (button.dataset.mac === mac) button.disabled = false; });
-        }
-        return;
-      }
+
       const saveBoundary=target.closest('[data-dhcp-boundary-save]');
       if(saveBoundary){if(!binding?.root.contains(saveBoundary)||!identityCurrent(binding)||saveBoundary.disabled||!identityState.dhcpReady.statistics||!identityState.dhcpReady.pool||identityState.writeBusy)return;const slider=binding.root.querySelector('[data-dhcp-boundary]');if(!slider||identityState.dhcpBoundaryChoice===null||Number(slider.value)!==identityState.dhcpBoundaryChoice)return;const chosen=identityState.dhcpBoundaryChoice;identityState.dhcpBoundaryChoice=null;identityState.writeBusy=true;identitySetControls(binding);try{const receipt=await identityWrite(binding,'pool-boundary-save','/api/dhcp/pool-boundary',{method:'POST',body:JSON.stringify({max_reservations:chosen})},['dhcp.statistics','dhcp.pool'],value=>value?.success!==false&&value?.ok!==false);if(receipt&&identityCurrent(binding)){await hydrateDhcpBoundary({supersede:true,binding});showCoronatioToast('Reserved-address boundary applied.','success');}}catch(failure){if(identityCurrent(binding)){slider.value=String(identityState.dhcpBoundaryCommitted ?? '');dhcpText(binding.root,'[data-dhcp-boundary-value]',identityState.dhcpBoundaryCommitted ?? '—');dhcpPaintNetwork(binding);showCoronatioToast(failure?.message||'DHCP boundary request failed','error');}}finally{if(identityState.binding===binding){identityState.writeBusy=false;identitySetControls(binding);}}return;}
       const pin=target.closest('[data-dhcp-pin]');if(pin){if(binding?.root.contains(pin)&&!pin.disabled)return pinDhcpLease(pin.dataset.dhcpPin);return;}
