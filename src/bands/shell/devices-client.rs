@@ -341,10 +341,11 @@ fn shell_devices_client() -> &'static str {
       const {binding, key} = event.detail || {};
       if (key === 'dns' && identityCurrent(binding) && binding.guest === 'devices') renderDeviceBuiltInNames(binding);
     });
-    document.addEventListener('change', event => {
-      const toggle = event.target.closest?.('[data-devices-anonymize]'), binding = identityState.binding;
-      if (!toggle || !identityCurrent(binding) || binding.guest !== 'devices' || !binding.root.contains(toggle)) return;
-      identityState.anonymized = toggle.checked;
+    document.addEventListener('click', event => {
+      const button = event.target.closest?.('[data-devices-anonymize]'), binding = identityState.binding;
+      if (!button || !identityCurrent(binding) || binding.guest !== 'devices' || !binding.root.contains(button)) return;
+      identityState.anonymized = !identityState.anonymized;
+      button.setAttribute('aria-pressed', String(identityState.anonymized));
       dhcpPaintNetwork(binding);
       renderDeviceBuiltInNames(binding, true);
       renderDeviceTiles(binding);

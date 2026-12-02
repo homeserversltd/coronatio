@@ -374,7 +374,7 @@ fn devices_pane() -> String {
     };
     let views = SubTabs {
         scope: "devices-views".into(), label: "Devices views".into(), depth: 1,
-        trailing: Some(html! { (button("ⓘ Explain", xenia_kit::ux::ButtonTone::Accent, "data-explain-cards-open=\"devices\"", false)) (maud::PreEscaped(xenia_kit::ux::Toggle { label: Some("Anonymize".into()), size: Some(xenia_kit::ux::Size::Medium), ..Default::default() }.render().into_string().replacen("<input ", "<input data-explain-part=\"anonymize\" data-devices-anonymize ", 1))) }),
+        trailing: Some(html! { (button("ⓘ Explain", xenia_kit::ux::ButtonTone::Accent, "data-explain-cards-open=\"devices\"", false)) (button("Anonymize", xenia_kit::ux::ButtonTone::Accent, "data-explain-part=\"anonymize\" data-devices-anonymize aria-pressed=\"false\"", false)) }),
         tabs: vec![
             tab("devices", "Devices", vec![
                 xenia_kit::explain_card!("tile-grid", "Your devices", "Each tile is one device your HomeServer knows.", Does, "The dot shows if it is here now, and the big number is its place on your network."),

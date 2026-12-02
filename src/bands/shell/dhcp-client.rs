@@ -46,6 +46,7 @@ fn shell_dhcp_client() -> &'static str {
       identityState.roster = []; identityState.boundary = {}; identityState.dhcpBoundary = {}; identityState.dhcpBoundaryCommitted = null;
       identityState.leases = []; identityState.reservations = []; identityState.dns = {}; identityState.notes = {};
       identityState.anonymized = false; identityState.writeBusy = false;
+      pane.querySelector('[data-devices-anonymize]')?.setAttribute('aria-pressed', 'false');
       Object.keys(identityState.ready).forEach(key => { identityState.ready[key] = false; });
       identityState.dhcpReady.statistics = false; identityState.dhcpReady.pool = false; identityState.dhcpBoundaryChoice = null; identityState.statistics = null; identityState.binding = null;
     });
