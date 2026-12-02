@@ -165,14 +165,15 @@ fn shell_dhcp_client() -> &'static str {
       if (reservations === null || leases === null || configured === null) { identityState.dhcpReady.pool=false; identitySetControls(binding); return; }
       const minValue=reservations; const maxValue=Math.max(reservations, configured, 249-leases);
       const value=Math.max(reservations,configured); identityState.dhcpBoundary=boundary; identityState.dhcpBoundaryCommitted=value; identityState.dhcpBoundaryChoice=null;
-      dhcpText(binding.root,'[data-dhcp-range-configured]',`Configured range: ${configured}`);
+      dhcpText(binding.root,'[data-dhcp-reserved-detail]',`${configured} numbers`);
+      dhcpText(binding.root,'[data-dhcp-lease-detail]',leasesTotal === null ? '' : `${leasesTotal} numbers`);
       dhcpPaintRangeNote(binding);
       const pool=Array.isArray(boundary) ? boundary[0] : null;
       const n=ip => String(ip || '').split('.').reduce((a,p)=>a*256+Number(p),0);
       if (pool && /^\d+(\.\d+){3}$/.test(pool.start || '') && /^\d+(\.\d+){3}$/.test(pool.end || '')) {
         const end=n(pool.end), start=n(pool.start), short=x=>'.'+(x%256);
-        const poolText=leasesTotal === null ? '' : leasesTotal === 0 ? ' · lease pool empty' : ` · lease pool ${short(end+1)} – ${short(end+leasesTotal)}`;
-        dhcpText(binding.root,'[data-dhcp-range-summary]',`reserved ${short(start)} – ${short(end)}${poolText}`);
+        dhcpText(binding.root,'[data-dhcp-reserved-reading]',`${short(start)} – ${short(end)}`);
+        dhcpText(binding.root,'[data-dhcp-lease-reading]',leasesTotal === null ? '—' : leasesTotal === 0 ? 'empty' : `${short(end+1)} – ${short(end+leasesTotal)}`);
       }
       dhcpText(binding.root,'[data-dhcp-boundary-min]',minValue); dhcpText(binding.root,'[data-dhcp-boundary-max]',maxValue); dhcpText(binding.root,'[data-dhcp-boundary-value]',value);
       binding.root.querySelectorAll('[data-dhcp-boundary]').forEach(slider => { slider.min=String(minValue); slider.max=String(maxValue); slider.value=String(value); });

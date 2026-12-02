@@ -279,7 +279,7 @@ fn shell_devices_client() -> &'static str {
       if (!force && deviceBuiltInAnswer === answer && deviceBuiltInReady === ready) return;
       deviceBuiltInAnswer = answer; deviceBuiltInReady = ready;
       list.replaceChildren();
-      if (!ready) { const li = document.createElement('li'); li.textContent = 'Names are not available right now.'; list.appendChild(li); return; }
+      if (!ready) { const empty = binding.root.querySelector('template[data-device-names-empty]'); if (empty) list.appendChild(empty.content.cloneNode(true)); return; }
       const rows = [];
       dnsArray(dnsReadRoot(answer).devices).forEach(device => {
         dnsArray(device.a_records).forEach(record => {
@@ -292,8 +292,20 @@ fn shell_devices_client() -> &'static str {
       rows.sort((a, b) => String(a.name).localeCompare(String(b.name)) || dnsCompareAddress(a.address, b.address));
       // The serve answers one record per config line; a name, address and kind are listed once.
       const listed = new Set(), once = rows.filter(row => { const key = [row.name, row.address, row.kind].join('\u0000'); return listed.has(key) ? false : (listed.add(key), true); });
-      const kinds = {'known-good': 'built in', 'hand-written': 'written by hand', 'old-staff-file': 'older name'};
-      once.forEach(row => { const li = document.createElement('li'); li.textContent = `${deviceMasked(row.name, 'hostname')} — ${deviceMasked(row.address, 'ip')} — ${kinds[row.kind] ?? row.kind}`; list.appendChild(li); });
+      const kinds = {'known-good': 'built in', 'nickname': 'nickname', 'hand-written': 'written by hand', 'old-staff-file': 'older name'};
+      const template = binding.root.querySelector('template[data-device-names-table]'); if (!template) return;
+      const table = template.content.cloneNode(true), body = table.querySelector('tbody');
+      const examples = [...body.querySelectorAll('tr')]; body.replaceChildren();
+      once.forEach(row => {
+        const word = Object.prototype.hasOwnProperty.call(kinds, row.kind) ? kinds[row.kind] : 'other';
+        const example = examples.find(item => item.cells[2]?.textContent === word); if (!example) return;
+        const item = example.cloneNode(true);
+        item.cells[0].textContent = deviceMasked(row.name, 'hostname');
+        item.cells[1].textContent = deviceMasked(row.address, 'ip');
+        if (word === 'other') item.cells[2].querySelector('.ui-badge').textContent = row.kind;
+        body.appendChild(item);
+      });
+      list.appendChild(table);
     }
     function resetDeviceViews(pane) {
       const scope = pane?.querySelector('[data-tab-scope="devices-views"]');

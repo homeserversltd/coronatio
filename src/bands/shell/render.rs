@@ -268,7 +268,7 @@ fn drive_sheet_template() -> String {
 
 fn devices_pane() -> String {
     use maud::{html, Render};
-    use xenia_kit::{composite::{DeviceTile, DeviceTileSeats, DeviceTiles, DetailFact, DetailGroup, DetailSheet, DetailSheetSeats, MarkTone, StatusMark, UtilityRow, UtilityRowSeats, UtilityRows, Segmented, SegmentedOption, StatTile, StatTileSeats, StatTiles, SubTab, SubTabs}, fragment::DataSeat};
+    use xenia_kit::{composite::{DeviceTile, DeviceTileSeats, DeviceTiles, DetailFact, DetailGroup, DetailSheet, DetailSheetSeats, EmptyState, MarkTone, StatusMark, UtilityRow, UtilityRowSeats, UtilityRows, Segmented, SegmentedOption, StatTile, StatTileSeats, StatTiles, SubTab, SubTabs}, fragment::DataSeat, ux::{Badge, Cell, Size, Table, Tone}};
     let seat = |name| vec![DataSeat::new(name, None).expect("valid device seat")];
     let mut tile = DeviceTile::new("", "");
     tile.claim = Some("Claim".into());
@@ -317,6 +317,33 @@ fn devices_pane() -> String {
         let markup = xenia_kit::ux::Button { text: text.into(), tone: Some(tone), size: Some(xenia_kit::ux::Size::Small), button_type: true, modal_dismiss: dismiss, ..Default::default() }.render().into_string();
         maud::PreEscaped(markup.replacen("<button ", &format!("<button {marker} "), 1))
     };
+    let names_table = Table {
+        headers: ["Name", "Points to", "Kind"].into_iter().map(String::from).collect(),
+        rows: [("built in", Some(Tone::Secondary), false), ("nickname", Some(Tone::Info), false),
+               ("older name", Some(Tone::Warning), false), ("written by hand", Some(Tone::Primary), false),
+               ("other", None, true)].into_iter().map(|(word, tone, outline)| vec![
+            Cell::Text(String::new()), Cell::Text(String::new()),
+            Cell::Badge(Badge { text: word.into(), tone, size: Some(Size::Small), pill: true, outline, ..Default::default() }),
+        ]).collect(), ..Default::default()
+    };
+    let names_empty = EmptyState { title: "Names are not available right now.".into(), ..Default::default() };
+    let ranges = StatTiles { label: "Address ranges".into(), row: true, tiles: [
+        ("Reserved block", "data-dhcp-reserved-reading", "data-dhcp-reserved-detail"),
+        ("Lease pool", "data-dhcp-lease-reading", "data-dhcp-lease-detail"),
+    ].into_iter().map(|(label, reading, detail)| StatTile {
+        label: label.into(), reading: "—".into(), raised: true,
+        seats: StatTileSeats { reading: seat(reading), detail: seat(detail), ..Default::default() },
+        ..Default::default()
+    }).collect() };
+    let range_row = UtilityRows { label: "Reserved addresses".into(), rows: vec![UtilityRow {
+        label: "Reserved addresses".into(), state: "RANGE_STATE".into(),
+        sub: Some("The first numbers are kept for pinned devices. The rest go to whoever walks in, first come first served.".into()),
+        actions: Some(html! { (button("Apply", xenia_kit::ux::ButtonTone::Primary, "data-dhcp-boundary-save disabled", false)) }),
+        body: Some(html! { (maud::PreEscaped(xenia_kit::ux::Slider { min: 0, max: 249, value: 0, step: None, disabled: true, dhcp_boundary: false, hx: Default::default() }.render().into_string().replacen("<input ", "<input id=\"devices-reservation-boundary\" aria-label=\"Reserved addresses\" data-dhcp-boundary ", 1))) }),
+        seats: UtilityRowSeats { row: seat("data-dhcp-boundary-control"), note: seat("data-dhcp-range-warning"), ..Default::default() },
+        ..Default::default()
+    }] }.render().into_string().replacen("RANGE_STATE", "<span data-dhcp-boundary-value>—</span> (<span data-dhcp-boundary-min>—</span>–<span data-dhcp-boundary-max>—</span>)", 1)
+        .replacen("data-dhcp-range-warning", "data-dhcp-range-warning hidden", 1);
     let dns = dns_settings();
     let (adblock, resolver) = dns.split_once("<section class=\"dns-group dns-resolver-section").expect("resolver group");
     let resolver = format!("<section class=\"dns-group dns-resolver-section{resolver}");
@@ -330,14 +357,8 @@ fn devices_pane() -> String {
                     p { "The first numbers are kept for pinned devices. The rest go to whoever walks in, first come first served. Slide to keep more or fewer numbers for pinned devices, then press Apply." }
                     span hidden data-scaffold-slot="dhcp-statistics" data-scaffold-placeholder="DHCP statistics" data-scaffold-state="ready" {}
                     div data-scaffold-slot="dhcp-pool-boundary" data-scaffold-placeholder="DHCP pool boundary" data-scaffold-state="ready" {
-                        p data-dhcp-range-summary { "Reading ranges…" }
-                        p data-dhcp-range-configured {}
-                        p data-dhcp-range-warning hidden {}
-                        div class="reservation-slider" data-dhcp-boundary-control {
-                            label id="devices-boundary-label" for="devices-reservation-boundary" { "Reserved addresses: " strong data-dhcp-boundary-value { "—" } " (" span data-dhcp-boundary-min { "—" } "–" span data-dhcp-boundary-max { "—" } ")" }
-                            (maud::PreEscaped(xenia_kit::ux::Slider { min: 0, max: 249, value: 0, step: None, disabled: true, dhcp_boundary: false, hx: Default::default() }.render().into_string().replacen("<input ", "<input id=\"devices-reservation-boundary\" aria-labelledby=\"devices-boundary-label\" data-dhcp-boundary ", 1)))
-                            (button("Apply", xenia_kit::ux::ButtonTone::Primary, "data-dhcp-boundary-save disabled", false))
-                        }
+                        (ranges.render())
+                        (maud::PreEscaped(range_row.clone()))
                     }
             }),
             tab("ad-blocking", "Ad blocking", html! { p data-devices-view-error role="alert" hidden {} (maud::PreEscaped(adblock.to_string())) }),
@@ -346,7 +367,7 @@ fn devices_pane() -> String {
             }),
             tab("names", "Names", html! {
                 p { "Names that are not one device's own. Built-in names are kept by your HomeServer for its own apps so they keep working. None of these are changed from here." }
-                ul data-devices-built-in-names { li { "Names are not available right now." } }
+                div data-devices-built-in-names { (names_empty.render()) }
             }),
         ], ..Default::default()
     };
@@ -361,6 +382,8 @@ fn devices_pane() -> String {
                 span hidden data-scaffold-slot="identity-mutation" data-scaffold-placeholder="network change" {}
                 (views.render())
             }
+            template data-device-names-table { (names_table.render()) }
+            template data-device-names-empty { (names_empty.render()) }
             template data-device-tile { (tiles.render()) }
             template data-device-sheet { (sheet.render()) }
             template data-device-rows { (rows.render()) }
