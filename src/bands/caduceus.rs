@@ -165,8 +165,6 @@ struct KeymanDoorRequest {
     old_password: Option<String>,
     #[serde(default, alias = "new_password")]
     new_password: Option<String>,
-    #[serde(default)]
-    planned: bool,
 }
 
 fn keyman_text(value: Option<String>) -> Option<String> {
@@ -218,44 +216,57 @@ fn keyman_input_error(signal: &str) -> (StatusCode, Json<serde_json::Value>) {
     )
 }
 
+// Allow time for the receipt after the companion door's stand-in child deadline (300 s).
+const KEYMAN_MUTATION_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(310);
+
+async fn keyman_mutation_readback(
+    headers: axum::http::HeaderMap,
+    path: &'static str,
+    body: serde_json::Value,
+) -> CaduceusHttpReadback {
+    load_trace::spawn_blocking_with_trace(move || {
+        caduceus_actuate_json_with_timeout(&mutation_authority(), &headers, path, body, KEYMAN_MUTATION_TIMEOUT)
+    }).await.unwrap_or_else(|_| mutation_task_failure_readback(path))
+}
+
 async fn caduceus_keyman_create_key_route(headers: axum::http::HeaderMap, Json(request): Json<KeymanDoorRequest>) -> impl IntoResponse {
     let (Some(target), Some(strategy), Some(password)) = (keyman_text(request.target), keyman_text(request.strategy), request.password.filter(|value| !value.is_empty())) else {
         return keyman_input_error("keyman-create-fields-required");
     };
-    keyman_response(caduceus_actuate_json(
-        &mutation_authority(), &headers,
+    keyman_response(keyman_mutation_readback(
+        headers,
         "/api/v1/storage/keyman-vault/add-a-new-key-to-a-named-target-of-vault-external-or-both-under-a-named-strategy",
-        serde_json::json!({"target": target, "strategy": strategy, "password": password, "planned": request.planned}),
-    ))
+        serde_json::json!({"target": target, "strategy": strategy, "password": password}),
+    ).await)
 }
 
 async fn caduceus_keyman_update_key_route(headers: axum::http::HeaderMap, Json(request): Json<KeymanDoorRequest>) -> impl IntoResponse {
     let (Some(device), Some(strategy), Some(current_password)) = (keyman_text(request.device), keyman_text(request.strategy), request.current_password.filter(|value| !value.is_empty())) else {
         return keyman_input_error("keyman-update-fields-required");
     };
-    keyman_response(caduceus_actuate_json(
-        &mutation_authority(), &headers,
+    keyman_response(keyman_mutation_readback(
+        headers,
         "/api/v1/storage/keyman-vault/rekey-the-named-device-under-a-named-strategy-with-the-current-password",
-        serde_json::json!({"device": device, "strategy": strategy, "current_password": current_password, "planned": request.planned}),
-    ))
+        serde_json::json!({"device": device, "strategy": strategy, "current_password": current_password}),
+    ).await)
 }
 
 async fn caduceus_keyman_admin_password_route(headers: axum::http::HeaderMap, Json(request): Json<KeymanDoorRequest>) -> impl IntoResponse {
     let (Some(old_password), Some(new_password)) = (request.old_password.filter(|value| !value.is_empty()), request.new_password.filter(|value| !value.is_empty())) else {
         return keyman_input_error("keyman-admin-password-fields-required");
     };
-    keyman_response(caduceus_actuate_json(
-        &mutation_authority(), &headers,
+    keyman_response(keyman_mutation_readback(
+        headers,
         "/api/v1/storage/keyman-vault/set-the-keyman-admin-password-from-an-old-password-to-a-new-password",
-        serde_json::json!({"old_password": old_password, "new_password": new_password, "planned": request.planned}),
-    ))
+        serde_json::json!({"old_password": old_password, "new_password": new_password}),
+    ).await)
 }
 
-async fn caduceus_keyman_key_status_route(headers: axum::http::HeaderMap, Json(request): Json<KeymanDoorRequest>) -> impl IntoResponse {
+async fn caduceus_keyman_key_status_route(headers: axum::http::HeaderMap, Json(_): Json<KeymanDoorRequest>) -> impl IntoResponse {
     keyman_response(caduceus_actuate_json(
         &mutation_authority(), &headers,
         "/api/v1/storage/keyman-vault/status-the-keyman-vault-key-state",
-        serde_json::json!({"planned": request.planned}),
+        serde_json::json!({}),
     ))
 }
 
