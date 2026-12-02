@@ -136,7 +136,7 @@ fn shell_devices_client() -> &'static str {
     }
     function readDeviceHealth(binding) {
       if (!deviceInternetCurrent(binding)) return Promise.resolve(false);
-      deviceHealth.busy = true; deviceHealth.failed = false; redrawDeviceHealth(binding);
+      deviceHealth.busy = true; if (deviceHealth.askedAt !== null) deviceHealth.failed = false; redrawDeviceHealth(binding);
       return scaffoldRegistry.run(binding, 'devices-health', async ctx => {
         const body = await ctx.fetchJson('/api/network/health');
         if (!ctx.current() || !deviceInternetCurrent(binding)) return false;
