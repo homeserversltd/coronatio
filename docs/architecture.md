@@ -4,7 +4,7 @@ Coronatio is a Rust process that presents a self-hosted appliance through one we
 
 ## Native tabs
 
-Native tabs are compiled into Coronatio. The current set is Admin, Portals, Upload, Stats, backBlaze, Test, Linker, and Devices. Admin, Linker, and Devices require admin mode. The LAN Overview cartridge offers an admin-only Wake key on each device card.
+Native tabs are compiled into Coronatio. The current set is Admin, Portals, Upload, Stats, backBlaze, Test, Linker, and Devices. Admin, Linker, and Devices require admin mode. The Devices tab lists every device once; a device's window holds its name, number, internet access, Wake, note and, for a body that reports them, its health readings.
 
 Each native tab has an explicit route and state source. Native tabs are the right place for features that need direct integration with Coronatio's rendering, session filtering, or typed routes.
 
