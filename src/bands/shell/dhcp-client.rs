@@ -198,7 +198,7 @@ fn shell_dhcp_client() -> &'static str {
       if (!identityCurrent(binding)) return;
       const statistics=identityState.statistics || {}; const reservations=dhcpNumber(statistics.reservations_count), leases=dhcpNumber(statistics.leases_count), configured=dhcpNumber(statistics.reservations_total), leasesTotal=dhcpNumber(statistics.leases_total);
       if (reservations === null || leases === null || configured === null) { identityState.dhcpReady.pool=false; identitySetControls(binding); return; }
-      const minValue=reservations; const maxValue=Math.max(reservations, configured, 249-leases);
+      const minValue=reservations; const maxValue=Math.max(reservations, configured, 253-leases);
       const value=Math.max(reservations,configured); identityState.dhcpBoundary=boundary; identityState.dhcpBoundaryCommitted=value; identityState.dhcpBoundaryChoice=null;
       dhcpText(binding.root,'[data-dhcp-reserved-detail]',`${configured} numbers`);
       dhcpText(binding.root,'[data-dhcp-lease-detail]',leasesTotal === null ? '' : `${leasesTotal} numbers`);
