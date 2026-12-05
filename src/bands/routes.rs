@@ -86,6 +86,7 @@ async fn api_root_route(State(state): State<AppState>) -> impl IntoResponse {
             "/api/caduceus/update/status".to_string(),
             "/api/caduceus/update/modules".to_string(),
             "/api/caduceus/update/modules/:id".to_string(),
+            "/api/caduceus/update/module-mode".to_string(),
             "/api/caduceus/update/history".to_string(),
             "/api/caduceus/interactables".to_string(),
             "/api/caduceus/interactables/:id/:action".to_string(),

@@ -153,6 +153,7 @@ fn app(state: AppState) -> Router {
         .route("/api/caduceus/update/status", get(update_manager_status))
         .route("/api/caduceus/update/modules", get(update_manager_modules))
         .route("/api/caduceus/update/modules/:id", post(update_manager_module))
+        .route("/api/caduceus/update/module-mode", post(update_manager_module_mode))
         .route("/api/caduceus/update/history", get(update_manager_history))
         .route("/api/caduceus/interactables", get(update_manager_interactables))
         .route("/api/caduceus/interactables/:id/:action", post(update_manager_interactable))
@@ -219,7 +220,16 @@ fn app(state: AppState) -> Router {
         .nest_service("/static", ServeDir::new(static_root()))
         .nest_service("/tabs", ServeDir::new((*state.tab_root).clone()))
         .fallback(face_stage_fallback)
-        .route_layer(axum::middleware::from_fn(face_stage_route_gate))
+        .route_layer(axum::middleware::from_fn(
+            |request: axum::extract::Request, next: axum::middleware::Next| async move {
+                // The module-mode handler checks the vault after local validation.
+                if request.method() == Method::POST && request.uri().path() == "/api/caduceus/update/module-mode" {
+                    next.run(request).await
+                } else {
+                    face_stage_route_gate(request, next).await
+                }
+            },
+        ))
         .route("/admit/admin/action/:action_id", post(admin_action_fragment_route).get(admin_action_fragment_route)
             .layer(axum::middleware::from_fn(admin_action_fragment_gate)))
         .with_state(state)

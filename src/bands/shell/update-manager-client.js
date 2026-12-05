@@ -10,9 +10,9 @@
       const content = modal.querySelector('[data-update-content]');
       const esc = value => escapeDiskHtml(String(value ?? '')).replace(/"/g, '&quot;').replace(/'/g, '&#39;');
       const localTime = value => { const date = new Date(value); return value && !Number.isNaN(date.valueOf()) ? date.toLocaleString() : ''; };
-      const read = async (path, onOffline) => {
+      const read = async (path, {onOffline, ...options} = {}) => {
         let response;
-        try { response = await fetch('/api/caduceus/' + path, {cache:'no-store'}); }
+        try { response = await fetch('/api/caduceus/' + path, {cache:'no-store', ...options}); }
         catch (_) { if (onOffline) onOffline(); return null; }
         try {
           const result = await response.json();
@@ -107,7 +107,7 @@
           return;
         }
         let offline = false;
-        const history = await read('update/history', () => { offline = true; });
+        const history = await read('update/history', {onOffline: () => { offline = true; }});
         if (!currentFlight(run)) return;
         if (offline) {
           run.phase = 'restarting';
@@ -166,9 +166,10 @@
       async function render() {
         const current = ++generation, selected = view;
         content.textContent = 'Reading updates…';
-        const [status, history, interactables, modules, service, stats] = await Promise.all([
+        const [status, history, interactables, modules, modeState, service, stats] = await Promise.all([
           read('update/status'), read('update/history'), read('interactables'),
           selected === 'Modules' ? read('update/modules') : null,
+          selected === 'Modules' ? read('update/module-mode', {method:'POST', headers:{'Content-Type':'application/json'}, body:'{}'}) : null,
           selected === 'Schedule' ? read('update/service/status') : null,
           selected === 'Overview' ? read('appliance/stats') : null
         ]);
@@ -192,7 +193,9 @@
           content.innerHTML = `<div data-update-progress aria-live="polite"></div><p><strong>${esc(headline)}</strong></p>${details.length ? `<p>${esc(details.join(' · '))}</p>` : ''}${latest?.finished_at ? `<p>Last update: ${esc(localTime(latest.finished_at))}</p>` : ''}<div aria-label="Recent outcomes">${runs.map(run => `<span>${esc(run.outcome)} </span>`).join('')}</div>${failures.map(f => `<p>${esc(f.module)}: ${esc(f.signal)}</p>`).join('')}<p><button type="button" class="ui-button ui-button--secondary ui-button--small" data-update-action="check">Check for updates</button> <button type="button" class="ui-button ui-button--primary ui-button--small" data-update-action="now">Update now</button></p>`;
           paintUpdate();
         } else if (selected === 'Modules') {
-          content.innerHTML = list(modules, 'modules').map(m => `<article><strong>${esc(m.title || String(m.id || '').replace(/[-_]+/g, ' '))}</strong>${m.summary ? `<p>${esc(m.summary)}</p>` : ''}<label>Enabled <input type="checkbox" data-update-module="${esc(m.id)}" ${m.enabled === true ? 'checked' : ''} ${typeof m.enabled === 'boolean' ? '' : 'disabled'}></label></article>`).join('') || '<p>No modules available.</p>';
+          const safeKnown = Array.isArray(modeState?.safe_modules);
+          const safeSet = new Set(safeKnown ? modeState.safe_modules : []);
+          content.innerHTML = list(modules, 'modules').map(m => `<article><strong>${esc(m.title || String(m.id || '').replace(/[-_]+/g, ' '))}</strong>${m.summary ? `<p>${esc(m.summary)}</p>` : ''}<label>Enabled <input type="checkbox" data-update-module="${esc(m.id)}" ${m.enabled === true ? 'checked' : ''} ${typeof m.enabled === 'boolean' ? '' : 'disabled'}></label> <label>Safe mode <input type="checkbox" data-update-module-mode="${esc(m.id)}" ${safeSet.has(m.id) ? 'checked' : ''} ${safeKnown ? '' : 'disabled'}></label></article>`).join('') || '<p>No modules available.</p>';
         } else if (selected === 'Schedule') {
           const enabled = typeof service?.enabledBool === 'boolean' ? service.enabledBool : typeof service?.enabled === 'boolean' ? service.enabled : null;
           const known = typeof enabled === 'boolean';
@@ -245,6 +248,11 @@
         if (!(input instanceof HTMLInputElement)) return;
         if (input.matches('[data-update-schedule]')) { const state = input.checked ? 'on' : 'off'; input.disabled = true; await post('update/service/toggle', {state}, `Automatic updates turned ${state}.`); await render(); }
         else if (input.matches('[data-update-module]')) { const enabled = input.checked; input.disabled = true; await post('update/modules/' + encodeURIComponent(input.dataset.updateModule), {enabled}, 'Module updated.'); await render(); }
+        else if (input.matches('[data-update-module-mode]')) {
+          input.disabled = true;
+          await post('update/module-mode', {module: input.dataset.updateModuleMode, mode: input.checked ? 'safe' : 'developer'}, 'Module mode updated.');
+          await render();
+        }
       });
       void render();
     }

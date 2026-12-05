@@ -136,6 +136,33 @@ async fn update_manager_module(headers: axum::http::HeaderMap, Path(id): Path<St
     update_manager_mutation(&headers, "/api/v1/appliance/harmonia-module-profile/set-one-module-enabled-state-by-its-id", Some(serde_json::json!({"id":id,"state":if enabled { "on" } else { "off" }})))
 }
 
+async fn update_manager_module_mode(
+    headers: axum::http::HeaderMap,
+    Json(body): Json<serde_json::Value>,
+) -> (StatusCode, Json<serde_json::Value>) {
+    let valid = match body.as_object() {
+        Some(fields) if fields.is_empty() => true,
+        Some(fields) if fields.len() == 2 => {
+            let module = fields.get("module").and_then(serde_json::Value::as_str);
+            let mode = fields.get("mode").and_then(serde_json::Value::as_str);
+            // Module IDs follow the Caduceus update/module-mode seat.
+            module.is_some_and(|id| {
+                id.len() <= 64
+                    && id.as_bytes().first().is_some_and(u8::is_ascii_lowercase)
+                    && id.bytes().all(|b| matches!(b, b'a'..=b'z' | b'0'..=b'9' | b'-'))
+            }) && matches!(mode, Some("safe" | "developer"))
+        }
+        _ => false,
+    };
+    if !valid {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"ok": false})));
+    }
+    if matches!(face_stage_async().await, FaceStage::Vault) {
+        return (StatusCode::LOCKED, Json(serde_json::json!({"code": "face-stage-vault"})));
+    }
+    update_manager_mutation(&headers, "/api/v1/update/module-mode", Some(body))
+}
+
 async fn update_manager_interactable(headers: axum::http::HeaderMap, Path((id, action)): Path<(String, String)>) -> (StatusCode, Json<serde_json::Value>) {
     let Some(_) = update_manager_segment(&id) else { return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"ok":false}))); };
     if !matches!(action.as_str(), "run" | "silence" | "unsilence") { return (StatusCode::NOT_FOUND, Json(serde_json::json!({"ok":false}))); }
