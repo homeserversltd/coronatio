@@ -16,6 +16,7 @@ fn shell_immortal_floor_owner_client() -> &'static str {
       }));
       function expose(next, detail = '') {
         if (!immortalFloorStates.includes(next)) throw new Error('Invalid Immortal Floor state: ' + next);
+        const wasBareFloor = state === 'BareFloor';
         state = next;
         if (next !== 'Seated') retireAdminDiskSnapshot();
         document.documentElement.dataset.immortalFloorState = next;
@@ -30,6 +31,9 @@ fn shell_immortal_floor_owner_client() -> &'static str {
         if (immortalFloorGuestSlot) immortalFloorGuestSlot.dataset.slotEmpty = String(!activeGuest && next !== 'Seated');
         const message = immortalFloorShell?.querySelector('[data-immortal-floor-message]');
         if (message) message.textContent = detail || ({ BootFloor: 'Preparing your controls…', GuestRevolution: 'Changing view…', BareFloor: 'Controls remain available. Choose a tab to try again.', Seated: '' }[next]);
+        const refresh = immortalFloorShell?.querySelector('[data-immortal-floor-refresh]');
+        if (refresh) refresh.hidden = next !== 'BareFloor';
+        if (wasBareFloor || next === 'BareFloor') applyTabBarVisibility();
       }
       function emptySlot() {
         const resetIds = new Set([activeGuest, crossingGuest].filter(Boolean));
@@ -434,7 +438,9 @@ fn shell_immortal_floor_owner_client() -> &'static str {
         try {
           const sameGuestRefresh = hadHealthyFloor && outgoing === selected;
           if (!ownsVisibleActivation(crossing, selected, epoch)) return false;
-          if (!nativePaneContracts[selected]?.held) await admitFreshGuest(selected, crossing, sameGuestRefresh, epoch);
+          if (selected !== 'headless' && !nativePaneContracts[selected]?.held) {
+            await admitFreshGuest(selected, crossing, sameGuestRefresh, epoch);
+          }
           if (!ownsVisibleActivation(crossing, selected, epoch)) return false;
           if (!await seatGuest(selected, crossing, epoch, options.detail)) {
             if (!ownsVisibleActivation(crossing, selected, epoch)) return false;

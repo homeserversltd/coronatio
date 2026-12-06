@@ -24,3 +24,10 @@
   line-height: 1.25;
 }
 .headless-tablet small { color: var(--text-secondary); }
+
+[data-immortal-floor-state="BareFloor"] .immortal-floor-loader { display: none; }
+[data-immortal-floor-state="BareFloor"] .immortal-floor-underlay-card { pointer-events: auto; }
+[data-immortal-floor-refresh] {
+  justify-self: start;
+  margin-top: var(--theme-spacing-xs);
+}

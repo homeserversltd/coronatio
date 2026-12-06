@@ -49,7 +49,11 @@ fn shell_document_2() -> &'static str {
       <aside class="immortal-floor-admission-frame" data-immortal-floor-layer="1" aria-live="polite">
         <div class="immortal-floor-underlay-card">
           <span class="immortal-floor-loader" aria-hidden="true"></span>
-          <div><strong>HOMESERVER</strong><span data-immortal-floor-message>Preparing your controls…</span></div>
+          <div>
+            <strong>HOMESERVER</strong>
+            <span data-immortal-floor-message>Preparing your controls…</span>
+            <button type="button" class="ui-button ui-button--secondary ui-button--medium" data-immortal-floor-refresh hidden>Refresh</button>
+          </div>
         </div>
       </aside>
       <div class="immortal-floor-guest-slot" data-immortal-floor-layer="2" data-slot-empty="true">

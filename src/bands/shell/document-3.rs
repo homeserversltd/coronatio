@@ -1553,7 +1553,7 @@ fn shell_document_3() -> &'static str {
       }, 15000);
     }
     function connectCoreStream() {
-      if (!window.EventSource || coreStream) return;
+      if (coronatioAttendanceRuntime.inactivityHeadless || !window.EventSource || coreStream) return;
       coreStream = new EventSource('/api/core/pulse');
       coreStream.addEventListener('core.open', event => {
         let data = {};
@@ -1586,13 +1586,15 @@ fn shell_document_3() -> &'static str {
       return Boolean(tab && tab.dataset.visibility !== 'hidden' && (tab.dataset.adminOnly !== 'true' || headerState.isAdmin));
     }
     function lawfulPaneCandidate(id) {
-      if (id === 'headless' && coronatioAttendanceRuntime.inactivityHeadless) return id;
+      if (coronatioAttendanceRuntime.inactivityHeadless) return 'headless';
       return sessionLawfulTab(id) ? id : firstVisibleTab();
     }
     function applyTabBarVisibility() {
       if (!tabBar) return;
       const selected = currentActiveTabId();
-      const hidden = coronatioAttendanceRuntime.inactivityHeadless || (!headerState.isAdmin && (selected === fallbackTab || eligibleRegularTabs().length <= 2));
+      const bareFloor = immortalFloorShell?.dataset.immortalFloorState === 'BareFloor';
+      const hidden = coronatioAttendanceRuntime.inactivityHeadless
+        || (!bareFloor && !headerState.isAdmin && (selected === fallbackTab || eligibleRegularTabs().length <= 2));
       tabBar.classList.toggle('hidden', hidden);
       tabBar.dataset.hidden = String(hidden);
     }
@@ -1889,6 +1891,7 @@ __IMMORTAL_FLOOR_OWNER__
     reconcileAdmittedPaneHosts();
     bindTabControls();
     document.querySelector('[data-crown-headless-reload]')?.addEventListener('click', () => window.location.reload());
+    document.querySelector('[data-immortal-floor-refresh]')?.addEventListener('click', () => window.location.reload());
     async function fetchInto(route, target, method = 'GET') {
       const el = document.getElementById(target);"####
 }
