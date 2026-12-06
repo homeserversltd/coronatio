@@ -941,6 +941,183 @@ fn admin_html_fragment_response(status: StatusCode, body: String) -> Response {
     response
 }
 
+const KEYMAN_USER_KEYS_LIST: &str = "/api/v1/storage/keyman-vault/list-the-user-managed-keys-in-the-secrets-register";
+const KEYMAN_USER_KEYS_PUT: &str = "/api/v1/storage/keyman-vault/set-a-named-value-into-the-keyman-vault-with-an-optional-about-note";
+const KEYMAN_USER_KEYS_DELETE: &str = "/api/v1/storage/keyman-vault/delete-a-user-managed-key-from-the-keyman-vault-and-secrets-register";
+
+async fn admin_user_keys_attendance_gate(
+    mut request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> Response {
+    let context = MutationRequestContext::attended_document_from_headers(request.headers());
+    if context.document.is_none() || context.attendance.is_none() {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    match load_trace::spawn_blocking_with_trace(move || mutation_authority().authorize(&context)).await {
+        Ok(Ok(attendance)) => {
+            request.extensions_mut().insert(attendance);
+            next.run(request).await
+        }
+        _ => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
+#[derive(Deserialize)]
+struct AdminUserKeyPut {
+    name: String,
+    about: Option<String>,
+    value: String,
+}
+
+#[derive(Deserialize)]
+struct AdminUserKeyDelete {
+    name: String,
+}
+
+fn valid_user_key_name(name: &str) -> bool {
+    (1..=64).contains(&name.len()) && name.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+}
+
+fn admin_user_keys_call(
+    attendance: &MutationAttendance,
+    path: &str,
+    payload: serde_json::Value,
+    timeout_seconds: u64,
+) -> CaduceusHttpReadback {
+    caduceus_http_json_with_attendance_and_document_timeout(
+        "POST", path, payload, Some(&attendance.proof), Some(&attendance.document),
+        Duration::from_secs(timeout_seconds),
+    )
+}
+
+async fn admin_user_keys_fragment_route(axum::Extension(attendance): axum::Extension<MutationAttendance>) -> Response {
+    refresh_admin_user_keys(attendance, Ok(None)).await
+}
+
+async fn admin_user_keys_put_route(
+    axum::Extension(attendance): axum::Extension<MutationAttendance>,
+    form: Result<Form<AdminUserKeyPut>, axum::extract::rejection::FormRejection>,
+) -> Response {
+    let action = match form {
+        Ok(Form(AdminUserKeyPut { name, about, value })) if valid_user_key_name(&name) && !value.is_empty() => {
+            let about = about.filter(|note| !note.trim().is_empty());
+            if name.contains(&value) || about.as_deref().is_some_and(|note| note.contains(&value)) {
+                Err("Keep the key value out of the name and public note.")
+            } else {
+                Ok(Some(AdminUserKeysAction::Put { name, about, value }))
+            }
+        }
+        _ => Err("Enter a key name (letters, numbers and underscores only) and a value."),
+    };
+    refresh_admin_user_keys(attendance, action).await
+}
+
+async fn admin_user_keys_delete_route(
+    axum::Extension(attendance): axum::Extension<MutationAttendance>,
+    form: Result<Form<AdminUserKeyDelete>, axum::extract::rejection::FormRejection>,
+) -> Response {
+    let action = match form {
+        Ok(Form(AdminUserKeyDelete { name })) if valid_user_key_name(&name) => Ok(Some(AdminUserKeysAction::Delete { name })),
+        _ => Err("Choose a valid key name to delete."),
+    };
+    refresh_admin_user_keys(attendance, action).await
+}
+
+enum AdminUserKeysAction {
+    Put { name: String, about: Option<String>, value: String },
+    Delete { name: String },
+}
+
+impl AdminUserKeysAction {
+    fn status(self, attendance: &MutationAttendance) -> &'static str {
+        // Allow the declared Caduceus deadlines to finish. Mutation replies are
+        // never rendered, even when upstream returns diagnostic text.
+        let (readback, success, unconfirmed) = match self {
+            Self::Put { name, about, value } => (
+                admin_user_keys_call(attendance, KEYMAN_USER_KEYS_PUT, serde_json::json!({"name": name, "about": about, "value": value}), 72),
+                "Key saved.", "The vault did not confirm the save.",
+            ),
+            Self::Delete { name } => (
+                admin_user_keys_call(attendance, KEYMAN_USER_KEYS_DELETE, serde_json::json!({"name": name}), 62),
+                "Key deleted.", "The vault did not confirm the deletion.",
+            ),
+        };
+        if readback.ok && (200..300).contains(&readback.status) && readback.body.get("ok").and_then(|ok| ok.as_bool()) == Some(true) {
+            success
+        } else {
+            unconfirmed
+        }
+    }
+}
+
+async fn refresh_admin_user_keys(
+    attendance: MutationAttendance,
+    action: Result<Option<AdminUserKeysAction>, &'static str>,
+) -> Response {
+    // Keep upstream reply fields out of load traces on this sensitive surface.
+    let markup = tokio::task::spawn_blocking(move || {
+        let status = match action {
+            Ok(action) => action.map(|action| action.status(&attendance)),
+            Err(message) => Some(message),
+        };
+        let readback = admin_user_keys_call(&attendance, KEYMAN_USER_KEYS_LIST, serde_json::json!({}), 32);
+        let entries = (readback.ok && (200..300).contains(&readback.status))
+            .then(|| readback.body.get("entries").and_then(serde_json::Value::as_array))
+            .flatten();
+        render_admin_user_keys(entries.map(Vec::as_slice), status)
+    }).await.unwrap_or_else(|_| render_admin_user_keys(None, None));
+    admin_html_fragment_response(StatusCode::OK, markup)
+}
+
+fn render_admin_user_key_form(key: Option<(&str, &str)>) -> String {
+    let (name_field, note, caption) = match key {
+        Some((name, about)) => (format!(r#"<input type="hidden" name="name" value="{name}">"#), about, "Replace"),
+        None => (r#"<label class="form-group">Key name <input class="ui-input" name="name" required maxlength="64" pattern="[A-Za-z0-9_]{1,64}"></label>"#.to_owned(), "", "Add"),
+    };
+    format!(r##"<form method="post" action="{ADMIN_USER_KEYS_PUT}" hx-post="{ADMIN_USER_KEYS_PUT}" hx-target="#admin-user-keys-slot" hx-swap="innerHTML" data-admin-user-key-put>
+  {name_field}
+  <label class="form-group">About (optional, not secret) <input class="ui-input" name="about" maxlength="200" value="{note}"></label>
+  <label class="form-group">Key value <input class="ui-input" name="value" type="password" autocomplete="new-password" required></label>
+  <button type="submit" class="ui-button ui-button--primary">{caption}</button>
+</form>"##)
+}
+
+fn render_admin_user_keys(entries: Option<&[serde_json::Value]>, status: Option<&'static str>) -> String {
+    let mut body = format!(r#"<section class="crown-dialog__body" aria-label="User-managed keys"><p data-admin-user-keys-status role="status">{}</p>"#, status.unwrap_or_default());
+    if let Some(entries) = entries {
+        let mut items = String::new();
+        for entry in entries {
+            // The producer omits this flag after filtering the register. Also
+            // refuse explicitly non-user entries if a reply carries the flag.
+            if !matches!(entry.get("builtin"), None | Some(serde_json::Value::Bool(false))) {
+                continue;
+            }
+            let Some(name) = entry.get("name").and_then(|name| name.as_str()).filter(|name| valid_user_key_name(name)) else { continue; };
+            let name = html_escape(name);
+            let about = html_escape(entry.get("about").and_then(|about| about.as_str()).unwrap_or_default());
+            let replace_form = render_admin_user_key_form(Some((&name, &about)));
+            items.push_str(&format!(r##"<li><h3>{name}</h3><p>{about}</p>
+  <details><summary>Replace {name}</summary>{replace_form}</details>
+  <form method="post" action="{ADMIN_USER_KEYS_DELETE}">
+    <input type="hidden" name="name" value="{name}">
+    <button type="button" class="ui-button ui-button--danger" aria-label="Delete key {name}" hx-post="{ADMIN_USER_KEYS_DELETE}" hx-target="#admin-user-keys-slot" hx-swap="innerHTML" hx-confirm="Delete the key {name}?" data-admin-user-key-delete>Delete</button>
+  </form>
+</li>"##));
+        }
+        if items.is_empty() {
+            body.push_str(r#"<p>No user-managed keys yet. Add keys for your own scripts and read them locally with <code>cli.py keyman secret get &lt;name&gt; --raw</code>.</p>"#);
+        } else {
+            body.push_str(&format!("<ul>{items}</ul>"));
+        }
+        body.push_str("<h3>Add a key</h3><p>If the name already exists, this replaces the key.</p>");
+        body.push_str(&render_admin_user_key_form(None));
+    } else {
+        body.push_str("<p>Your keys could not be listed. Close and reopen this window to try again.</p>");
+    }
+    body.push_str("</section>");
+    body
+}
+
 const ADMIN_SSH_STATUS_PATH: &str = "/api/v1/settings/ssh/status";
 const ADMIN_SAMBA_STATUS_PATH: &str = "/api/v1/settings/samba/status";
 const ADMIN_SERVICE_ACTION_TIMEOUT: Duration = Duration::from_secs(120);

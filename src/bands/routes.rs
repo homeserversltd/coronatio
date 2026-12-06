@@ -26,6 +26,19 @@ async fn crown_theme_script_route() -> impl IntoResponse {
     ([(header::CONTENT_TYPE, "application/javascript; charset=utf-8")], xenia_kit::style::THEME_SCRIPT)
 }
 
+const ADMIN_USER_KEYS_PUT: &str = "/admit/admin/user-keys/put";
+const ADMIN_USER_KEYS_DELETE: &str = "/admit/admin/user-keys/delete";
+
+fn admin_user_keys_routes() -> Router<AppState> {
+    Router::new()
+        .route("/admit/admin/user-keys", get(admin_user_keys_fragment_route))
+        .route(ADMIN_USER_KEYS_PUT, post(admin_user_keys_put_route))
+        .route(ADMIN_USER_KEYS_DELETE, post(admin_user_keys_delete_route))
+        .route_layer(axum::extract::DefaultBodyLimit::max(8 * 1024))
+        .route_layer(axum::middleware::from_fn(face_stage_route_gate))
+        .route_layer(axum::middleware::from_fn(admin_user_keys_attendance_gate))
+}
+
 const CORONATIO_SOURCE_SHA: &str = match option_env!("CORONATIO_SOURCE_SHA") {
     Some(value) => value,
     None => "",

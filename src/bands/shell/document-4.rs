@@ -1791,6 +1791,7 @@ fn shell_document_4() -> &'static str {
     }
     function closeCrownDialog(dialog) {
       if (!(dialog instanceof HTMLDialogElement)) return;
+      if (dialog.id === 'admin-user-keys') clearAdminUserKeysDialog(dialog);
       if (dialog.open) dialog.close();
       guestCrownDialogs.delete(dialog);
       if (!document.querySelector('dialog.crown-dialog:modal')) document.body.classList.remove('crown-dialog-open');
@@ -1799,6 +1800,97 @@ fn shell_document_4() -> &'static str {
     }
     window.openCrownDialog = openCrownDialog;
     window.closeCrownDialog = closeCrownDialog;
+
+    const adminUserKeysPath = '/admit/admin/user-keys';
+    const adminUserKeysSlotId = 'admin-user-keys-slot';
+    const adminUserKeysRequests = new WeakMap();
+    const isAdminUserKeysPath = path => path === adminUserKeysPath
+      || path === `${adminUserKeysPath}/put` || path === `${adminUserKeysPath}/delete`;
+
+    function clearAdminUserKeysDialog(dialog) {
+      const slot = dialog.querySelector(`#${adminUserKeysSlotId}`);
+      if (!slot) return;
+      const request = adminUserKeysRequests.get(slot);
+      adminUserKeysRequests.delete(slot);
+      slot.querySelectorAll('input[type="password"]').forEach(input => { input.value = ''; });
+      slot.replaceChildren();
+      slot.removeAttribute('aria-busy');
+      request?.abort();
+    }
+    document.addEventListener('close', event => {
+      const dialog = event.target;
+      if (dialog instanceof HTMLDialogElement && dialog.id === 'admin-user-keys' && !dialog.open) {
+        clearAdminUserKeysDialog(dialog);
+      }
+    }, true);
+    function closeAdminUserKeysIn(root) {
+      const dialog = root?.querySelector('dialog#admin-user-keys');
+      if (dialog) closeCrownDialog(dialog);
+    }
+    window.addEventListener('coronatio:native-pane-reset', event => {
+      if (event.detail?.id === 'admin') closeAdminUserKeysIn(event.detail.pane);
+    });
+    window.addEventListener('coronatio:privileged-state-retired', () => closeAdminUserKeysIn(document));
+
+    function showAdminUserKeysNotice(slot, message) {
+      const notice = document.createElement('p');
+      notice.className = 'crown-dialog__body';
+      notice.setAttribute('role', 'status');
+      notice.textContent = message;
+      slot.replaceChildren(notice);
+    }
+    document.body.addEventListener('htmx:beforeRequest', event => {
+      const { elt: source, target, xhr, requestConfig, pathInfo } = event.detail || {};
+      const path = requestConfig?.path;
+      if (target?.id !== adminUserKeysSlotId && !isAdminUserKeysPath(path)) return;
+      const pane = source?.closest('[data-pane-panel="admin"]');
+      const dialog = pane?.querySelector('dialog#admin-user-keys');
+      const slot = dialog?.querySelector(`#${adminUserKeysSlotId}`);
+      const opener = pane?.querySelector('button[data-crown-dialog-open="admin-user-keys"]');
+      const read = path === adminUserKeysPath && requestConfig.verb === 'get'
+        && source === opener && opener?.getAttribute('hx-get') === path;
+      const write = requestConfig?.verb === 'post' && source?.getAttribute('hx-post') === path
+        && dialog?.matches(':modal') && slot?.contains(source)
+        && ((path === `${adminUserKeysPath}/put` && source.matches('form[data-admin-user-key-put]'))
+          || (path === `${adminUserKeysPath}/delete` && source.matches('button[data-admin-user-key-delete]')));
+      if (!xhr || !slot || target !== slot || pathInfo?.finalRequestPath !== path
+          || !headerState.isAdmin || !coronatioAttendanceRuntime.currentAttendance
+          || !(read || write) || source.getAttribute('hx-swap') !== 'innerHTML'
+          || adminUserKeysRequests.has(slot)) {
+        event.preventDefault();
+        if (slot && opener && source === opener && headerState.isAdmin && !adminUserKeysRequests.has(slot)) {
+          showAdminUserKeysNotice(slot, 'Your keys are unavailable. Close and try again.');
+        }
+        return;
+      }
+      if (read) showAdminUserKeysNotice(slot, 'Loading your keys…');
+      else {
+        const password = source.querySelector('input[type="password"]');
+        // HTMX has collected the form parameters; keep the value out of the DOM.
+        if (password) password.value = '';
+        const status = slot.querySelector('[data-admin-user-keys-status]');
+        if (status) status.textContent = 'Updating your keys…';
+      }
+      adminUserKeysRequests.set(slot, xhr);
+      slot.setAttribute('aria-busy', 'true');
+      xhr.timeout = 120000;
+      xhr.addEventListener('loadend', () => {
+        if (adminUserKeysRequests.get(slot) !== xhr) return;
+        adminUserKeysRequests.delete(slot);
+        slot.removeAttribute('aria-busy');
+        if (xhr.status !== 200 && dialog.open && slot.isConnected && headerState.isAdmin) {
+          showAdminUserKeysNotice(slot, 'Your keys could not be refreshed. Close and reopen to try again.');
+        }
+      }, { once: true });
+    });
+    document.body.addEventListener('htmx:beforeSwap', event => {
+      const { target, xhr, requestConfig } = event.detail || {};
+      if (target?.id !== adminUserKeysSlotId && !isAdminUserKeysPath(requestConfig?.path)) return;
+      if (!xhr || target?.id !== adminUserKeysSlotId || adminUserKeysRequests.get(target) !== xhr
+          || !target.closest('dialog#admin-user-keys:modal') || !headerState.isAdmin
+          || !coronatioAttendanceRuntime.currentAttendance) event.detail.shouldSwap = false;
+    });
+
     document.addEventListener('cancel', event => {
       const dialog = event.target;
       if (!(dialog instanceof HTMLDialogElement) || !dialog.matches('.crown-dialog')) return;

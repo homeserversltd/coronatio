@@ -38,6 +38,7 @@ fn shell_admin_document_patch() -> &'static str {
                   <button type="button" class="ui-button ui-button--primary ui-button--large ui-button--full-width" data-manager-open="create-key" title="Choose a new encryption password for the system vault, your mounted NAS drives, or both."><span>+ Set New Encryption Key</span></button>
                   <button type="button" class="ui-button ui-button--primary ui-button--large ui-button--full-width" data-manager-open="update-key" title="Copy this HomeServer's current NAS key from the vault onto an encrypted drive."><span>⟳ Sync Vault Key to Drive</span></button>
                   <button type="button" class="ui-button ui-button--primary ui-button--large ui-button--full-width" data-manager-open="admin-password" title="Update the system administrator password"><span>🔒 Admin Password</span></button>
+                  <button type="button" class="ui-button ui-button--secondary ui-button--large ui-button--full-width" data-admin-only="true" data-crown-dialog-open="admin-user-keys" aria-haspopup="dialog" aria-controls="admin-user-keys" hx-get="/admit/admin/user-keys" hx-trigger="click queue:none" hx-target="#admin-user-keys-slot" hx-swap="innerHTML">Your Keys</button>
                 </div></div>
               </div>
             </div>
@@ -62,6 +63,11 @@ fn shell_admin_document_patch() -> &'static str {
           <h2 class="crown-dialog__title" id="admin-appliance-logs-title">Appliance Logs</h2>
           <!-- Keep one swap target without wrapping the scrolling body and pinned actions in a layout box. -->
           <div id="admin-log-slot" style="display: contents"></div>
+        </dialog>
+        <dialog class="crown-dialog" id="admin-user-keys" data-size="large" aria-labelledby="admin-user-keys-title" data-modal-sticky>
+          <button type="button" class="crown-dialog__close" data-modal-dismiss aria-label="Close">×</button>
+          <h2 class="crown-dialog__title" id="admin-user-keys-title">Your Keys</h2>
+          <div id="admin-user-keys-slot" style="display: contents"></div>
         </dialog>
       </section>
 "####

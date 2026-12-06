@@ -232,6 +232,7 @@ fn app(state: AppState) -> Router {
         ))
         .route("/admit/admin/action/:action_id", post(admin_action_fragment_route).get(admin_action_fragment_route)
             .layer(axum::middleware::from_fn(admin_action_fragment_gate)))
+        .merge(admin_user_keys_routes())
         .with_state(state)
         .layer(axum::middleware::from_fn(load_trace::load_trace_middleware_fn))
 }
