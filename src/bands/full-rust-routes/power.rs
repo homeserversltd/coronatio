@@ -55,16 +55,24 @@ async fn power_calibration_get_route() -> Response {
         None,
     )).await;
     let body = match result {
-        Ok(readback) if (200..300).contains(&readback.status) => serde_json::json!({
-            "schema":"coronatio.power.calibration.v1",
-            "ok":readback.body.get("ok"),
-            "factor":readback.body.get("factor"),
-            "minimum":readback.body.get("minimum"),
-            "maximum":readback.body.get("maximum"),
-            "firstMissingSignal":readback.body.get("firstMissingSignal")
-        }),
+        Ok(readback) if (200..300).contains(&readback.status) => {
+            let metadata = readback.ok.then_some(&readback.body);
+            serde_json::json!({
+                "schema":"coronatio.power.calibration.v1",
+                "ok":readback.body.get("ok"),
+                "factor":readback.body.get("factor"),
+                "default":metadata.and_then(|body| body.get("default")),
+                "processor":metadata.and_then(|body| body["processor"].as_str()).unwrap_or_default(),
+                "known":metadata.and_then(|body| body["known"].as_bool()).unwrap_or(false),
+                "overridden":metadata.and_then(|body| body["overridden"].as_bool()).unwrap_or(false),
+                "minimum":readback.body.get("minimum"),
+                "maximum":readback.body.get("maximum"),
+                "firstMissingSignal":readback.body.get("firstMissingSignal")
+            })
+        },
         _ => serde_json::json!({
             "schema":"coronatio.power.calibration.v1","ok":false,"factor":1.0,
+            "default":null,"processor":"","known":false,"overridden":false,
             "minimum":null,"maximum":null,"firstMissingSignal":"power-calibration-config-unavailable"
         }),
     };
@@ -107,4 +115,28 @@ async fn power_calibration_post_route(headers: axum::http::HeaderMap, body: Byte
     if readback.ok { indicators::invalidate_indicator_household_config(); }
     let status = caduceus_source_status(&readback);
     (status, Json(readback.body)).into_response()
+}
+
+async fn power_calibration_reset_route(headers: axum::http::HeaderMap) -> Response {
+    if session_projection_from_headers(&headers).await != Session::Admin {
+        return (StatusCode::UNAUTHORIZED, Json(serde_json::json!({
+            "schema":"coronatio.power.calibration.v1","ok":false,"accepted":false,
+            "firstMissingSignal":"admin-session-required"
+        }))).into_response();
+    }
+    let readback = tokio::task::spawn_blocking(move || caduceus_actuate_json_with_timeout(
+        &mutation_authority(), &headers,
+        "/api/v1/appliance/power-calibration/reset-the-power-calibration-factor-to-the-processor-default",
+        serde_json::json!({}),
+        std::time::Duration::from_secs(30),
+    )).await;
+    let readback = match readback {
+        Ok(readback) => readback,
+        Err(_) => return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+            "schema":"coronatio.power.calibration.v1","ok":false,"accepted":false,
+            "firstMissingSignal":"power-calibration-reset-task-failed"
+        }))).into_response(),
+    };
+    if readback.ok { indicators::invalidate_indicator_household_config(); }
+    (caduceus_source_status(&readback), Json(readback.body)).into_response()
 }

@@ -118,6 +118,7 @@ fn full_rust_route_table() -> Router<AppState> {
         .route("/api/status/power/usage", get(power_usage_route))
         .route("/status/power/usage", get(power_usage_route))
         .route("/api/status/power/calibration", get(power_calibration_get_route).post(power_calibration_post_route))
+        .route("/api/status/power/calibration/reset", post(power_calibration_reset_route))
         .route("/api/status/attendance/limit", get(attendance_limit_get_route))
         .route("/api/kea-leases", get(homeserver_rust_read_route))
         .route("/api/network/notes", get(network_notes_read_route).put(network_notes_write_route))
