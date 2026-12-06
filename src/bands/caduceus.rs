@@ -192,6 +192,10 @@ struct KeymanDoorRequest {
     old_password: Option<String>,
     #[serde(default, alias = "new_password")]
     new_password: Option<String>,
+    #[serde(default, alias = "old_vault_password")]
+    old_vault_password: Option<String>,
+    #[serde(default, alias = "old_device_passwords")]
+    old_device_passwords: Option<std::collections::BTreeMap<String, String>>,
 }
 
 fn keyman_text(value: Option<String>) -> Option<String> {
@@ -260,10 +264,27 @@ async fn caduceus_keyman_create_key_route(headers: axum::http::HeaderMap, Json(r
     let (Some(target), Some(strategy), Some(password)) = (keyman_text(request.target), keyman_text(request.strategy), request.password.filter(|value| !value.is_empty())) else {
         return keyman_input_error("keyman-create-fields-required");
     };
+    let mut body = serde_json::json!({"target": target, "strategy": strategy, "password": password});
+    if matches!(target.as_str(), "vault" | "both") {
+        let Some(old_password) = request.old_vault_password.filter(|value| !value.is_empty()) else {
+            return keyman_input_error("keyman-current-password-required");
+        };
+        body["old_vault_password"] = serde_json::Value::String(old_password);
+    }
+    if matches!(target.as_str(), "external" | "both") {
+        let Some(old_passwords) = request.old_device_passwords.filter(|passwords| {
+            !passwords.is_empty() && passwords.iter().all(|(device, password)| {
+                device.starts_with("/dev/") && !password.is_empty()
+            })
+        }) else {
+            return keyman_input_error("keyman-current-password-required");
+        };
+        body["old_device_passwords"] = serde_json::json!(old_passwords);
+    }
     keyman_response(keyman_mutation_readback(
         headers,
         "/api/v1/storage/keyman-vault/add-a-new-key-to-a-named-target-of-vault-external-or-both-under-a-named-strategy",
-        serde_json::json!({"target": target, "strategy": strategy, "password": password}),
+        body,
     ).await)
 }
 

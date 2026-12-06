@@ -35,8 +35,8 @@ fn shell_admin_document_patch() -> &'static str {
                   </div>
                 </div>
                 <div class="key-manager-right"><div class="key-actions">
-                  <button type="button" class="ui-button ui-button--primary ui-button--large ui-button--full-width" data-manager-open="create-key" title="Create or manage keys for NAS drives, system vault, or both. Advanced options allow replacing specific keys or adding additional keys."><span>+ Create New Key</span></button>
-                  <button type="button" class="ui-button ui-button--primary ui-button--large ui-button--full-width" data-manager-open="update-key" title="Apply the current NAS key from the vault to external encrypted drives."><span>⟳ Update Key on Drive</span></button>
+                  <button type="button" class="ui-button ui-button--primary ui-button--large ui-button--full-width" data-manager-open="create-key" title="Choose a new encryption password for the system vault, your mounted NAS drives, or both."><span>+ Set New Encryption Key</span></button>
+                  <button type="button" class="ui-button ui-button--primary ui-button--large ui-button--full-width" data-manager-open="update-key" title="Copy this HomeServer's current NAS key from the vault onto an encrypted drive."><span>⟳ Sync Vault Key to Drive</span></button>
                   <button type="button" class="ui-button ui-button--primary ui-button--large ui-button--full-width" data-manager-open="admin-password" title="Update the system administrator password"><span>🔒 Admin Password</span></button>
                 </div></div>
               </div>

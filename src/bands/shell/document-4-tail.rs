@@ -400,9 +400,9 @@ fn shell_document_4_tail() -> &'static str {
       return backdrop;
     }
     const keymanTargets = {
-      external: ['External Device(s)', 'Update keys for external encrypted devices.', 'external drives'],
-      vault: ['System Vault', 'Update keys for the system vault.', 'the system vault'],
-      both: ['Both', 'Update keys for both external devices and system vault.', 'both external drives and system vault'],
+      external: ['External Device(s)', 'Write the new password to mounted external NAS drives.', 'external drives'],
+      vault: ['System Vault', 'Write the new password to the system vault.', 'the system vault'],
+      both: ['Both', 'Write the new password to both mounted NAS drives and the system vault.', 'both external drives and system vault'],
     };
     const keymanOperations = {
       replace_primary: ['Replace Primary Key', 'This operation replaces the primary key. Use with caution as this affects the main access key.'],
@@ -421,8 +421,8 @@ fn shell_document_4_tail() -> &'static str {
       'Note: Updating the admin password will also update the Samba (NAS file sharing) owner credentials. This ensures your new admin password is synchronized for both system and network file access.',
     ];
     const keymanActions = {
-      'create-key': { title: 'Create New Key', action: 'Create Key', busy: 'Creating Keys...', success: 'Key created successfully. Remember to securely store this key!', failure: 'Failed to create key' },
-      'update-key': { title: 'Update Key on Drive', action: 'Update Key', busy: 'Updating...', success: 'Key updated successfully', failure: 'Failed to update key' },
+      'create-key': { title: 'Set New Encryption Key', action: 'Set New Key', busy: 'Setting Key...', success: 'Encryption key set successfully. Remember to securely store this key!', failure: 'Failed to set encryption key' },
+      'update-key': { title: 'Sync Vault Key to Drive', action: 'Sync Key to Drive', busy: 'Syncing...', success: 'Vault key synced to drive.', failure: 'Failed to sync vault key to drive.' },
       'admin-password': { title: 'Update Admin Password', action: 'Update Password', busy: 'Updating...', success: 'Admin password updated successfully', failure: 'Failed to update admin password' },
     };
     const keymanOptions = (choices, selected) => Object.entries(choices).map(([value, [label]]) =>
@@ -432,9 +432,12 @@ fn shell_document_4_tail() -> &'static str {
     }
     function keymanFields(kind) {
       if (kind === 'create-key') return `
+        <p data-keyman-create-intro hidden></p>
         <div><label>Target Device:<select class="ui-input ui-input--medium" data-manager-target>${keymanOptions(keymanTargets, 'both')}</select></label><p data-keyman-target-line hidden></p></div>
         <p data-keyman-slots aria-live="polite" hidden></p>
         <div><label>Key Operation:<select class="ui-input ui-input--medium" data-manager-strategy>${keymanOptions(keymanOperations, 'safe_rotation')}</select></label><p data-keyman-strategy-line hidden></p></div>
+        <div data-keyman-current-vault hidden>${keymanPassword('Current Vault Password:', 'old-vault-password', 'current-password', 'Enter current vault password')}</div>
+        <div data-keyman-current-devices hidden></div>
         <div>${keymanPassword('New Password:', 'password', 'new-password')}<p data-keyman-password-line hidden></p></div>
         ${keymanPassword('Confirm Password:', 'confirm-password', 'new-password')}
         <p data-keyman-match aria-live="polite" hidden></p>`;
@@ -480,6 +483,8 @@ fn shell_document_4_tail() -> &'static str {
         case 'keyman-device-slots-full': return 'This drive has no free key slot.';
         case 'keyman-external-device-not-mounted': return 'No NAS drive is mounted.';
         case 'keyman-device-password-invalid': return 'The current device password was not accepted.';
+        case 'keyman-vault-password-invalid': return 'The current vault password was not accepted.';
+        case 'keyman-current-password-required': return 'Enter the current password for every selected target.';
         case 'keyman-admin-password-invalid': return 'The current admin password was not accepted.';
         default:
           if (signal && (/^(?:caduceus-attendance-|exousia-pin-)/.test(signal) || ['caduceus-access-refused', 'caduceus-stale-incarnation'].includes(signal))) {
@@ -535,9 +540,17 @@ fn shell_document_4_tail() -> &'static str {
       const state = field('[data-manager-route-state]'), target = field('[data-manager-target]');
       const strategy = field('[data-manager-strategy]'), device = field('[data-manager-device]');
       const current = field('[data-manager-current-password]'), old = field('[data-manager-old-password]');
+      const oldVault = field('[data-manager-old-vault-password]'), currentDevices = field('[data-keyman-current-devices]');
       const password = field(create ? '[data-manager-password]' : '[data-manager-new-password]');
       const confirmation = field('[data-manager-confirm-password]'), match = field('[data-keyman-match]');
-      const controls = [...modal.querySelectorAll('input,select,[data-manager-close]')];
+      const controls = () => [...modal.querySelectorAll('input,select,[data-manager-close]')];
+      const needsVaultPassword = () => target.value === 'vault' || target.value === 'both';
+      const needsDevicePasswords = () => target.value === 'external' || target.value === 'both';
+      const devicePasswords = () => [...modal.querySelectorAll('[data-manager-old-device-password]')];
+      const devicePasswordsReady = () => {
+        const inputs = devicePasswords();
+        return Array.isArray(slotRows) && inputs.length > 0 && inputs.every(input => input.value !== '');
+      };
       let sending = false, reviewedCreation = null, slotRows, warningShown = true, refreshDriveChoices;
       const currentDriveCensus = () => {
         const owner = adminDiskSnapshotOwner;
@@ -552,7 +565,8 @@ fn shell_document_4_tail() -> &'static str {
           keymanLines(match, line ? [line] : []);
         }
         const choiceConfirmed = !reviewedCreation || (reviewedCreation.readable && reviewedCreation.target === target.value && reviewedCreation.strategy === strategy.value);
-        const valid = warningShown && choiceConfirmed && (create ? Boolean(matches && Object.hasOwn(keymanTargets, target.value) && Object.hasOwn(keymanOperations, strategy.value))
+        const valid = warningShown && choiceConfirmed && (create ? Boolean(matches && Object.hasOwn(keymanTargets, target.value) && Object.hasOwn(keymanOperations, strategy.value)
+          && (!needsVaultPassword() || oldVault.value) && (!needsDevicePasswords() || devicePasswordsReady()))
           : update ? Boolean(currentDriveCensus() && device.value && current.value && Object.hasOwn(keymanStrategies, strategy.value)) : Boolean(old.value && matches));
         action.disabled = !valid;
         return valid;
@@ -582,6 +596,16 @@ fn shell_document_4_tail() -> &'static str {
       const paintTarget = () => {
         const choice = keymanTargets[target.value];
         if (choice) keymanExplain(field('[data-keyman-target-line]'), 'line', choice[1]);
+        field('[data-keyman-current-vault]').hidden = !needsVaultPassword();
+        currentDevices.hidden = !needsDevicePasswords();
+        // The modal reads key status once. Keep the inputs when the target changes so their values survive.
+        if (!currentDevices.hidden && Array.isArray(slotRows) && !currentDevices.firstElementChild) {
+          currentDevices.innerHTML = slotRows.map(row => {
+            const shortName = keymanDeviceName(row?.device);
+            if (row?.role === 'vault' || !shortName) return '';
+            return `<label>Current Password for ${shortName}:<input class="ui-input ui-input--medium" type="password" data-manager-old-device-password="${row.device}" autocomplete="current-password" placeholder="Enter current device password"></label>`;
+          }).join('');
+        }
         paintSlots(); validate();
       };
       const paintStrategy = () => {
@@ -590,10 +614,11 @@ fn shell_document_4_tail() -> &'static str {
         validate();
       };
       if (create) {
+        keymanExplain(field('[data-keyman-create-intro]'), 'card', 'Choose a new encryption password and write it to the system vault, your mounted NAS drives, or both. Enter your current password(s) below to authorize the change.');
         keymanExplain(field('[data-keyman-password-line]'), 'line', 'Password can contain any characters including letters, numbers, and special symbols.');
         target.addEventListener('change', paintTarget); paintTarget();
       } else if (update) {
-        keymanExplain(field('[data-keyman-update-intro]'), 'card', 'This operation will apply the existing NAS key from the system vault to the selected drive. The NAS key is securely stored in the vault and will be automatically retrieved during the update process.');
+        keymanExplain(field('[data-keyman-update-intro]'), 'card', "Copy this HomeServer's existing NAS key from the vault onto a plugged-in encrypted drive. Enter the drive's current password so the HomeServer can enroll its key.");
         const syncDevice = () => {
           current.value = '';
           field('[data-keyman-device-password]').hidden = !device.value;
@@ -642,7 +667,8 @@ fn shell_document_4_tail() -> &'static str {
         if (!modal.isConnected) return;
         const rows = result?.receipt?.details?.rows;
         slotRows = httpOk && result?.ok === true && Array.isArray(rows) ? rows : null;
-        paintSlots();
+        if (create) paintTarget();
+        else paintSlots();
       });
       fields.addEventListener('input', validate);
       fields.addEventListener('change', validate);
@@ -661,7 +687,7 @@ fn shell_document_4_tail() -> &'static str {
         if (!modal.isConnected || (update && !refreshDriveChoices()) || !validate()) return;
         if (create && !reviewedCreation) {
           const chosen = keymanTargets[target.value][2];
-          const question = keymanExplain(field('[data-keyman-approval-target]'), 'line', `Are you sure you want to create a new key for ${chosen}?`);
+          const question = keymanExplain(field('[data-keyman-approval-target]'), 'line', `Are you sure you want to set a new encryption key for ${chosen}?`);
           const permanent = keymanExplain(field('[data-keyman-permanent]'), 'line', 'This action is permanent with no backups available.');
           const replaceWarning = field('[data-keyman-replace-warning]');
           const replace = strategy.value === 'replace_primary';
@@ -676,15 +702,17 @@ fn shell_document_4_tail() -> &'static str {
         const payload = create ? { target: target.value, strategy: strategy.value, password: password.value }
           : update ? { device: device.value, strategy: strategy.value, currentPassword: current.value }
             : { oldPassword: old.value, newPassword: password.value };
+        if (create && needsVaultPassword()) payload.oldVaultPassword = oldVault.value;
+        if (create && needsDevicePasswords()) payload.oldDevicePasswords = Object.fromEntries(devicePasswords().map(input => [input.dataset.managerOldDevicePassword, input.value]));
         sending = true;
-        controls.forEach(control => { control.disabled = true; });
+        controls().forEach(control => { control.disabled = true; });
         action.disabled = true; action.textContent = copy.busy;
         keymanLines(state, create ? ['This may take up to 5 minutes for multiple devices'] : []);
         try { await submitKeyman(modal, kind, payload, copy); }
         finally {
           modal.querySelectorAll('input[type="password"]').forEach(input => { input.value = ''; });
           sending = false;
-          controls.forEach(control => { control.disabled = false; });
+          controls().forEach(control => { control.disabled = false; });
           if (create) showApproval(null);
           else action.textContent = copy.action;
           validate();
@@ -695,7 +723,7 @@ fn shell_document_4_tail() -> &'static str {
       return modal;
     }
     function managerGuideModal() {
-      const guide = `<section><h4>🛡 It is Strongly Recommended to use the defaults:</h4><p>Creating a new key with the default settings will replace the onboard service suite key, and set both the vault and nas keys to use the password you provide. Providing you access to your home server via the password that came with the device, and the password you have set.</p></section><section><h4>ⓘ Understanding Key Operations:</h4><p><strong>Create New Key:</strong></p><p>This is used to generate and implement a new primary encryption key for the vault and/or NAS drives. This sets the sole <code>service_suite.key</code> and <code>nas.key</code> files stored in your vault. These are set the same unless specified otherwise by performing other than the default settings. You can add new keys, replace all keys with your new password alone, or add inplace a single slot your prefered password; this is the recommended path.</p><p><strong>Update Key on Drive:</strong></p><p>While the &quot;Create New Key&quot; operation (especially with default settings) aims to update the vault and all currently managed/attached NAS drives with the new Service Suite Key, this &quot;Update Key on Drive&quot; function is primarily for:</p><p>Applying the current <code>nas.key</code> (from the vault) to encrypted drives that were not attached, unlocked, or managed by the system during the initial &quot;Create New Key&quot; process.</p><p>Synchronizing newly introduced encrypted drives with your system's existing NAS key.</p><p>If &quot;Create New Key&quot; (using defaults) has just successfully updated all relevant drives, this step might not be immediately necessary for those drives. However, it remains essential for managing keys on drives added or reconnected later. This function uses the <code>nas.key</code> file stored in your vault to add/update the decryption key on the selected drive, ensuring consistent access.</p></section><section class="warning-section"><h4>⚠ Critical Warning:</h4><p>If you change the vault's password or a primary NAS encryption passphrase without correctly updating the key slots on all associated drives, those drives may become inaccessible. This could lead to data loss or require complex manual recovery procedures. Always verify changes and ensure drive keys are updated. Home server can only unlock your drive if the keys it has stored work on your drive. If you change the keys, you must update the keys on your drive.</p></section>`;
+      const guide = `<section><h4>🛡 It is Strongly Recommended to use the defaults:</h4><p>Creating a new key with the default settings will replace the onboard service suite key, and set both the vault and nas keys to use the password you provide. Providing you access to your home server via the password that came with the device, and the password you have set.</p></section><section><h4>ⓘ Understanding Key Operations:</h4><p><strong>Set New Encryption Key:</strong></p><p>This is used to generate and implement a new primary encryption key for the vault and/or NAS drives. This sets the sole <code>service_suite.key</code> and <code>nas.key</code> files stored in your vault. These are set the same unless specified otherwise by performing other than the default settings. You can add new keys, replace all keys with your new password alone, or add inplace a single slot your prefered password; this is the recommended path.</p><p><strong>Sync Vault Key to Drive:</strong></p><p>While the &quot;Set New Encryption Key&quot; operation (especially with default settings) aims to update the vault and all currently managed/attached NAS drives with the new Service Suite Key, this &quot;Sync Vault Key to Drive&quot; function is primarily for:</p><p>Applying the current <code>nas.key</code> (from the vault) to encrypted drives that were not attached, unlocked, or managed by the system during the initial &quot;Set New Encryption Key&quot; process.</p><p>Synchronizing newly introduced encrypted drives with your system's existing NAS key.</p><p>If &quot;Set New Encryption Key&quot; (using defaults) has just successfully updated all relevant drives, this step might not be immediately necessary for those drives. However, it remains essential for managing keys on drives added or reconnected later. This function uses the <code>nas.key</code> file stored in your vault to add/update the decryption key on the selected drive, ensuring consistent access.</p></section><section class="warning-section"><h4>⚠ Critical Warning:</h4><p>If you change the vault's password or a primary NAS encryption passphrase without correctly updating the key slots on all associated drives, those drives may become inaccessible. This could lead to data loss or require complex manual recovery procedures. Always verify changes and ensure drive keys are updated. Home server can only unlock your drive if the keys it has stored work on your drive. If you change the keys, you must update the keys on your drive.</p></section>`;
       const modal = managerModal('key-guide', 'Key Management Guide', guide, 'Close'); modal.querySelector('[data-manager-confirm]').disabled = false; modal.querySelector('[data-manager-confirm]').addEventListener('click', () => modal.remove());
     }
     function escapeDiskHtml(value) { const node = document.createElement('span'); node.textContent = String(value); return node.innerHTML; }
