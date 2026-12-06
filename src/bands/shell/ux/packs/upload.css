@@ -149,28 +149,32 @@
   height: 20px;
   background: var(--hiddenTabBackground);
   color: var(--text);
+  border: 1px solid var(--border);
   border-radius: 10px;
   overflow: hidden;
   position: relative;
 }
 
 .progress-bar {
+  margin: 0;
   height: 100%;
   border-radius: 10px;
-  background: var(--hiddenTabBackground);
-  color: var(--text);
+  background: var(--secondary);
+  color: var(--background);
   position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
   min-width: 24px;
+  transition: width .3s ease-out;
 }
 
 .progress-text {
-  color: var(--text);
+  color: inherit;
   font-size: 0.8em;
-  font-weight: 500;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
   z-index: 1;
 }
 
@@ -195,18 +199,36 @@
   border-left: 3px solid var(--statusDown);
 }
 
-.upload-progress.pending .progress-bar,
+.upload-progress.pending .progress-bar {
+  background: var(--warning);
+}
+
 .upload-progress.uploading .progress-bar {
-  background-image: linear-gradient(45deg, 
-    rgba(255,255,255,.15) 25%, 
-    transparent 25%, 
-    transparent 50%, 
-    rgba(255,255,255,.15) 50%, 
-    rgba(255,255,255,.15) 75%, 
-    transparent 75%, 
-    transparent);
+  background-color: var(--primary);
+  background-image: repeating-linear-gradient(
+    45deg,
+    var(--primary), var(--primary) 8px,
+    var(--primaryHover), var(--primaryHover) 16px
+  );
   background-size: 1rem 1rem;
   animation: progress-stripes 1s linear infinite;
+}
+
+.upload-progress.completed .progress-bar {
+  background: var(--status-up);
+}
+
+.upload-progress.error .progress-bar {
+  background: var(--status-down);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .progress-bar {
+    transition: none;
+  }
+  .upload-progress.uploading .progress-bar {
+    animation: none;
+  }
 }
 
 @keyframes progress-stripes {
