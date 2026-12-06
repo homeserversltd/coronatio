@@ -656,12 +656,21 @@ fn shell_document_3() -> &'static str {
       if (node) { node.textContent = message; node.dataset.state = kind; }
     }
     function updatePowerCalibrationMeta(data, replace = false) {
-      const defaultFactor = Number.isFinite(data?.default) ? data.default : null;
+      const defaultFactor = validPowerFactor(data?.default) ? data.default : null;
       const processor = typeof data?.processor === 'string' ? data.processor : null;
       if (replace || defaultFactor !== null) powerState.defaultFactor = defaultFactor;
       if (replace || processor !== null) powerState.processor = processor ?? '';
-      if (replace || typeof data?.known === 'boolean') powerState.known = data?.known === true;
-      if (replace || typeof data?.overridden === 'boolean') powerState.overridden = data?.overridden === true;
+      if (typeof data?.known === 'boolean') powerState.known = data.known;
+      else if (replace) powerState.known = null;
+      if (typeof data?.overridden === 'boolean') powerState.overridden = data.overridden;
+      else if (replace) powerState.overridden = null;
+    }
+    function confirmsProcessorPowerDefault(data) {
+      return data?.overridden === false && validPowerFactor(data.factor) && data.factor === data.default;
+    }
+    function powerCalibrationSource(data) {
+      if (data?.overridden === true) return 'custom override';
+      return confirmsProcessorPowerDefault(data) ? 'processor default' : 'calibration source unconfirmed';
     }
     function syncPowerCalibrationMeta(modal) {
       const processor = modal.querySelector('[data-power-processor]');
@@ -669,7 +678,7 @@ fn shell_document_3() -> &'static str {
       const reset = modal.querySelector('[data-power-factor-reset]');
       const defaultLabel = Number.isFinite(powerState.defaultFactor) ? `×${powerState.defaultFactor.toFixed(2)}` : '';
       if (processor) processor.textContent = `Processor: ${powerState.processor || 'Unavailable'}`;
-      if (knownDefault) knownDefault.textContent = defaultLabel ? `Known default: ${defaultLabel}${powerState.known ? '' : ' (no table entry)'}` : 'Known default: —';
+      if (knownDefault) knownDefault.textContent = defaultLabel ? `Known default: ${defaultLabel}${powerState.known === false ? ' (no table entry)' : ''}` : 'Known default: —';
       if (reset) {
         reset.textContent = defaultLabel ? `Reset to default (${defaultLabel})` : 'Reset to default';
         reset.disabled = !headerState.isAdmin || !defaultLabel || powerResetPending;
@@ -769,10 +778,10 @@ fn shell_document_3() -> &'static str {
         const response = await fetch('/api/status/power/calibration', { cache: 'no-store' });
         const data = await response.json().catch(() => ({}));
         if (!isCurrent()) return;
-        updatePowerCalibrationMeta(response.ok ? data : null, true);
         powerState.minimum = response.ok && Number.isFinite(data?.minimum) ? data.minimum : null;
         powerState.maximum = response.ok && Number.isFinite(data?.maximum) ? data.maximum : null;
         if (!calibrationReadSucceeded(response, data)) {
+          updatePowerCalibrationMeta(null, true);
           powerState.minimum = null;
           powerState.maximum = null;
           syncPowerCalibrationControls(modal, undefined, !hasPreview());
@@ -782,10 +791,11 @@ fn shell_document_3() -> &'static str {
           else setPowerCalibrationStatus(modal, message, 'error');
           return;
         }
+        updatePowerCalibrationMeta(data, true);
         powerState.calibrationFactor = data.factor;
         powerState.calibrationReadbackConfirmed = true;
         powerState.calibrationSignal = '';
-        const message = `Current saved factor ×${data.factor.toFixed(2)} (${powerState.overridden ? 'custom override' : 'processor default'}).`;
+        const message = `Current saved factor ×${data.factor.toFixed(2)} (${powerCalibrationSource(data)}).`;
         if (hasPreview()) {
           syncPowerCalibrationControls(modal, undefined, false);
           preservePreviewStatus(message);
@@ -837,7 +847,6 @@ fn shell_document_3() -> &'static str {
         const receipt = await response.json().catch(() => ({}));
         const accepted = response.ok && (receipt?.ok === true || receipt?.accepted === true || receipt?.success === true) && receipt?.ok !== false && receipt?.accepted !== false && receipt?.success !== false && receipt?.refused !== true && !signal(receipt);
         if (!isCurrent()) return;
-        updatePowerCalibrationMeta(receipt);
         if (!accepted) {
           const refusal = signal(receipt) || receipt?.error || receipt?.refusal || 'power-calibration-write-refused';
           setPowerCalibrationStatus(modal, 'Calibration not confirmed: ' + String(refusal), 'error');
@@ -850,13 +859,14 @@ fn shell_document_3() -> &'static str {
           return;
         }
         const actual = receipt.factor;
+        updatePowerCalibrationMeta(receipt);
         powerState.calibrationFactor = actual;
         powerState.calibrationReadbackConfirmed = true;
         powerState.calibrationSignal = '';
         const matches = Math.abs(actual - requested) <= 1e-9 * Math.max(1, Math.abs(requested));
         if (matches && powerState.previewFactor === requested) powerState.previewFactor = null;
         if (powerState.previewFactor === null) syncPowerCalibrationControls(modal, actual);
-        const source = typeof receipt.overridden === 'boolean' ? ` (${powerState.overridden ? 'custom override' : 'processor default'})` : '';
+        const source = ` (${powerCalibrationSource(receipt)})`;
         setPowerCalibrationStatus(modal, matches ? `Saved factor ×${actual.toFixed(2)}${source}.` : `Saved factor read back as ×${actual.toFixed(2)}${source}; requested ×${requested.toFixed(2)}.`, matches ? 'saved' : 'mismatch');
         hydratePowerIndicator();
         renderPowerModal();
@@ -873,27 +883,26 @@ fn shell_document_3() -> &'static str {
       const isCurrent = () => powerModalIsCurrent(generation, modal, true);
       if (!isCurrent() || powerResetPending || !Number.isFinite(powerState.defaultFactor)) return;
       powerResetPending = true;
-      cancelPowerCalibrationEditing();
-      syncPowerCalibrationControls(modal);
-      syncPowerCalibrationMeta(modal);
-      setPowerCalibrationStatus(modal, 'Resetting calibration…', 'pending');
       try {
+        cancelPowerCalibrationEditing();
+        syncPowerCalibrationControls(modal);
+        syncPowerCalibrationMeta(modal);
+        setPowerCalibrationStatus(modal, 'Resetting calibration…', 'pending');
         const response = await fetch('/api/status/power/calibration/reset', {
           method: 'POST', headers: { 'Content-Type': 'application/json' }, cache: 'no-store', body: JSON.stringify({})
         });
         const receipt = await response.json().catch(() => ({}));
-        updatePowerCalibrationMeta(receipt);
         const signal = readSignal(receipt, 'firstMissingSignal', 'first_missing_signal');
         const actual = receipt?.factor;
-        if (!response.ok || receipt?.ok !== true || signal || !Number.isFinite(actual)) {
+        if (!response.ok || receipt?.ok !== true || signal || receipt?.accepted === false || receipt?.success === false || receipt?.refused === true || !confirmsProcessorPowerDefault(receipt)) {
           const refusal = signal || receipt?.error || 'power-calibration-reset-not-confirmed';
           if (isCurrent()) setPowerCalibrationStatus(modal, 'Reset not confirmed: ' + String(refusal), 'error');
           return;
         }
+        updatePowerCalibrationMeta(receipt);
         powerState.calibrationFactor = actual;
         powerState.calibrationReadbackConfirmed = true;
         powerState.calibrationSignal = '';
-        powerState.overridden = false;
         if (isCurrent()) setPowerCalibrationStatus(modal, `Reset to processor default ×${actual.toFixed(2)}.`, 'saved');
       } catch (_) {
         if (isCurrent()) setPowerCalibrationStatus(modal, 'Reset not confirmed: power-calibration-reset-failed', 'error');

@@ -56,15 +56,17 @@ async fn power_calibration_get_route() -> Response {
     )).await;
     let body = match result {
         Ok(readback) if (200..300).contains(&readback.status) => {
-            let metadata = readback.ok.then_some(&readback.body);
+            let metadata = |key: &str, unavailable: serde_json::Value| {
+                if readback.ok { readback.body[key].clone() } else { unavailable }
+            };
             serde_json::json!({
                 "schema":"coronatio.power.calibration.v1",
                 "ok":readback.body.get("ok"),
                 "factor":readback.body.get("factor"),
-                "default":metadata.and_then(|body| body.get("default")),
-                "processor":metadata.and_then(|body| body["processor"].as_str()).unwrap_or_default(),
-                "known":metadata.and_then(|body| body["known"].as_bool()).unwrap_or(false),
-                "overridden":metadata.and_then(|body| body["overridden"].as_bool()).unwrap_or(false),
+                "default":metadata("default", serde_json::Value::Null),
+                "processor":metadata("processor", "".into()),
+                "known":metadata("known", false.into()),
+                "overridden":metadata("overridden", false.into()),
                 "minimum":readback.body.get("minimum"),
                 "maximum":readback.body.get("maximum"),
                 "firstMissingSignal":readback.body.get("firstMissingSignal")
@@ -77,6 +79,23 @@ async fn power_calibration_get_route() -> Response {
         }),
     };
     (StatusCode::OK, Json(body)).into_response()
+}
+
+static POWER_CALIBRATION_WRITE_TURN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+async fn actuate_power_calibration_write(
+    headers: axum::http::HeaderMap,
+    path: &'static str,
+    payload: serde_json::Value,
+) -> Result<CaduceusHttpReadback, tokio::task::JoinError> {
+    let turn = POWER_CALIBRATION_WRITE_TURN.lock().await;
+    tokio::task::spawn_blocking(move || {
+        // Keep the turn through staff readback even if the browser drops its request.
+        let _turn = turn;
+        caduceus_actuate_json_with_timeout(
+            &mutation_authority(), &headers, path, payload, std::time::Duration::from_secs(30),
+        )
+    }).await
 }
 
 async fn power_calibration_post_route(headers: axum::http::HeaderMap, body: Bytes) -> Response {
@@ -97,14 +116,11 @@ async fn power_calibration_post_route(headers: axum::http::HeaderMap, body: Byte
         Some(factor) => serde_json::json!({"factor": factor}),
         None => payload,
     };
-    let request_headers = headers.clone();
-    // The set door receives the viewer's validated document attendance unchanged.
-    let readback = tokio::task::spawn_blocking(move || caduceus_actuate_json_with_timeout(
-        &mutation_authority(), &request_headers,
+    let readback = actuate_power_calibration_write(
+        headers,
         "/api/v1/appliance/power-calibration/set-the-power-calibration-factor-by-its-value",
         door_payload,
-        std::time::Duration::from_secs(30),
-    )).await;
+    ).await;
     let readback = match readback {
         Ok(readback) => readback,
         Err(_) => return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
@@ -124,12 +140,11 @@ async fn power_calibration_reset_route(headers: axum::http::HeaderMap) -> Respon
             "firstMissingSignal":"admin-session-required"
         }))).into_response();
     }
-    let readback = tokio::task::spawn_blocking(move || caduceus_actuate_json_with_timeout(
-        &mutation_authority(), &headers,
+    let readback = actuate_power_calibration_write(
+        headers,
         "/api/v1/appliance/power-calibration/reset-the-power-calibration-factor-to-the-processor-default",
         serde_json::json!({}),
-        std::time::Duration::from_secs(30),
-    )).await;
+    ).await;
     let readback = match readback {
         Ok(readback) => readback,
         Err(_) => return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
