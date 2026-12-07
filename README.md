@@ -1,48 +1,52 @@
+![Coronatio — One Fast Rust Front Door for Your Whole House](assets/hero.png)
+
 # Coronatio
 
-Coronatio is a Rust web interface for a self-hosted appliance. It puts system status, service links, file upload, network controls, and other local tools behind one consistent tabbed interface.
+**One fast Rust front door for your whole HomeServer.**
 
-The binary ships with native tabs for Admin, Portals, Upload, Stats, backBlaze, Test, Linker, and Devices. Some tabs are available only in admin mode. The Devices tab lists every device once; a device's window holds its name, number, internet access, Wake, note and, for a body that reports them, its health readings.
+Coronatio is the web crown for [HOMESERVER LLC](https://arpaservers.com) **HomeServer**. It brings every service, portal, backup, drive, and loadable Xenia cartridge onto one unified page at `home.arpa` — server-rendered in Rust with Axum and Maud, updated live over SSE with zero browser polling, and guarded by a single-PIN Admin Mode.
 
-## Loadable cartridges
+---
 
-Any web interface on your network can become a Coronatio tab. In admin mode, select the `+` button in the tab bar, enter a title and URL, and choose whether the tab is admin-only. Coronatio stores the cartridge through its privileged actuator and loads the target in a sandboxed iframe; no rebuild is required.
+## How it works
 
-The target service must allow embedding. A service that sends `X-Frame-Options: SAMEORIGIN` or `DENY`, or a restrictive Content-Security-Policy `frame-ancestors` rule, will show an empty pane. See [Loadable cartridges](docs/cartridges.md) for setup, validation rules, and troubleshooting.
+![How Coronatio Serves Your House — Collect, Render, Push, Extend](assets/how-it-works.png)
 
-A cartridge displays the target service as it is. It does not restyle that service to match Coronatio. Its value is giving you one place to view and control the web services on your network.
+- **Collect:** Reads live appliance state and service status from [Caduceus](https://github.com/homeserversltd/caduceus) into one typed projection.
+- **Render:** Server-renders clean HTML with Maud and themed styles from [xenia-kit](https://github.com/homeserversltd/xenia-kit).
+- **Push:** Sends short SSE state pokes so the browser pulls fresh data only when something changes.
+- **Extend:** Discovers and mounts loadable **Xenia** cartridges as native tabs without rebuilding the crown.
 
-## Run it locally
+See [docs/architecture.md](docs/architecture.md) and [docs/cartridges.md](docs/cartridges.md) for the cartridge registry and projection design.
 
-You need a current Rust toolchain.
+---
+
+## Run locally
 
 ```bash
 cargo run
 ```
 
-Open `http://127.0.0.1:8090`. Coronatio listens on port `8090` by default and on all interfaces. Set `CORONATIO_PORT` to choose another port.
-
-A local run may not have access to the configuration or privileged actuator available on the appliance. You can point read-only configuration and cartridge discovery at development files:
+Open `http://127.0.0.1:8090` (override with `CORONATIO_PORT`). For local development outside an appliance, point read-only config and cartridge discovery at local files:
 
 ```bash
 CORONATIO_HOMESERVER_JSON=/path/to/config.json \
-CORONATIO_CARTRIDGE_REGISTRY=/path/to/cartridges.json \
+CORONATIO_CARTRIDGES_JSON=/path/to/cartridges.json \
 cargo run
 ```
 
-`CORONATIO_STATIC_ROOT` can select a static asset directory.
+---
 
-## Documentation
+## Part of the Sovereign 3
 
-- [Documentation index](docs/README.md)
-- [Loadable cartridges](docs/cartridges.md)
-- [Architecture](docs/architecture.md)
-- [Theme tokens](docs/development/theme-tokens.md)
+Coronatio is one piece of the [HOMESERVER LLC](https://arpaservers.com) Sovereign 3 appliance stack:
 
-## Check a change
+- **[Harmonia](https://github.com/homeserversltd/harmonia)** — Self-healing transactional Rust update engine
+- **[Noesis](https://github.com/homeserversltd/noesis)** — Rust web face for HomeSI
+- **[Caduceus](https://github.com/homeserversltd/caduceus)** — Single-door Rust control plane and CLI/HTTP API
+- **[Rebis](https://github.com/homeserversltd/rebis)** — Zero-dependency Rust fail-closed network posture engine
+- **[Keyman](https://github.com/homeserversltd/keyman)** — Zeroizing encrypted credential vault and offline Ed25519 signing
 
-```bash
-cargo fmt --check
-cargo test
-cargo build --release
-```
+## License
+
+Licensed under the **Business Source License 1.1**, automatically converting to **GNU Affero General Public License v3.0 (AGPL v3.0)** three years after each version's release. See [license](license). For commercial licensing or upfitter inquiries, contact `owner@arpaservers.com`.
