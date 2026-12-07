@@ -6,7 +6,6 @@ const NOTIFICATIONS_ICON: &str = r#"<svg class="indicator-icon" viewBox="0 0 24 
 #[derive(Clone, PartialEq, Eq)]
 struct NotificationView {
     id: String,
-    #[allow(dead_code)]
     kind: String,
     #[allow(dead_code)]
     state: String,
@@ -249,6 +248,11 @@ fn notifications_modal_html(
                         @for (index, name) in names.iter().enumerate() {
                             (xenia_kit::ux::Input { label: Some(if index == 0 { "Portal name".into() } else { format!("Alias {index}") }), name: Some("names".into()), value: Some(name.clone()), ..Default::default() })
                         }
+                        @if item.kind == "house-link-up" {
+                            label class="ui-input-label" { (format!("{}'s PIN", item.hostname))
+                                input class="ui-input" type="password" name="child_pin" autocomplete="off";
+                            }
+                        }
                         button type="submit" hidden {}
                     }
                 })
@@ -312,6 +316,11 @@ fn notifications_message(signal: &str) -> &'static str {
         "link-up-name-invalid" => "Choose a valid name ending in .home.arpa, such as noesis.home.arpa",
         "link-up-admin-required" => "Enter Admin Mode to manage this request",
         "link-up-accept-on-homeserver" => "Accept this request on your HomeServer",
+        "link-up-child-pin-required" => "Enter this device's PIN to connect it",
+        "link-up-child-pin-wrong" => "That PIN was not accepted by this device",
+        "link-up-child-sub-ca-prepare-failed" => "This device did not answer its certificate request. Try again.",
+        "link-up-child-sub-ca-sign-failed" => "Your HomeServer could not sign this device's certificate.",
+        "link-up-child-sub-ca-install-failed" => "This device could not install its HTTPS certificate. Try again.",
         signal if signal.starts_with("caduceus-attendance-") || signal == "caduceus-access-refused"
             || signal == "exousia-pin-required"
             || signal == "exousia-pin-wrong" => "Enter Admin Mode to manage this request",
@@ -482,13 +491,27 @@ async fn notifications_action_route(
     if action == "copy-now" { return notifications_copy_route(headers, id, query).await; }
     if action == "update-now" { return notifications_update_route(headers, id, query, body).await; }
     let started = Instant::now();
-    let names = if headers.get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).is_some_and(|v| v.starts_with("application/json")) {
-        serde_json::from_slice::<serde_json::Value>(&body).ok()
-            .and_then(|value| value.get("names").and_then(serde_json::Value::as_array).cloned())
-            .unwrap_or_default().iter().filter_map(serde_json::Value::as_str).map(str::to_owned).collect::<Vec<_>>()
+    let (names, child_pin) = if action != "accept" {
+        (Vec::new(), None)
+    } else if headers.get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).is_some_and(|v| v.starts_with("application/json")) {
+        let value: serde_json::Value = serde_json::from_slice(&body).unwrap_or_default();
+        let names = value.get("names").and_then(serde_json::Value::as_array).into_iter().flatten()
+            .filter_map(serde_json::Value::as_str).map(str::to_owned).collect::<Vec<_>>();
+        let child_pin = value.get("child_pin").and_then(serde_json::Value::as_str).map(str::to_owned);
+        (names, child_pin)
     } else {
-        url::form_urlencoded::parse(&body).filter(|(key, _)| key == "names").map(|(_, value)| value.into_owned()).collect::<Vec<_>>()
+        let mut names = Vec::new();
+        let mut child_pin = None;
+        for (key, value) in url::form_urlencoded::parse(&body) {
+            match key.as_ref() {
+                "names" => names.push(value.into_owned()),
+                "child_pin" if child_pin.is_none() => child_pin = Some(value.into_owned()),
+                _ => {}
+            }
+        }
+        (names, child_pin)
     };
+    drop(body);
     let forwarded_names: Vec<&str> = names.iter().map(|name| name.trim()).filter(|name| !name.is_empty()).collect();
     let path = match action.as_str() {
         "hide" => "/api/v1/appliance/household-notification-ledger/set-one-household-notification-hidden-on-by-its-id".to_owned(),
@@ -497,8 +520,13 @@ async fn notifications_action_route(
         _ => "/api/v1/appliance/household-notification-ledger/retire-one-household-notification-from-view-by-its-id".to_owned(),
     };
     let request_body = match action.as_str() {
-        "hide" | "unhide" => serde_json::json!({"id":id}),
-        "accept" => serde_json::json!({"id":id, "names":forwarded_names}),
+        "accept" => {
+            let mut payload = serde_json::json!({"id":id, "names":forwarded_names});
+            if let Some(pin) = child_pin.filter(|pin| !pin.is_empty()) {
+                payload["child_pin"] = serde_json::Value::String(pin);
+            }
+            payload
+        }
         _ => serde_json::json!({"id":id}),
     };
     let request_headers = headers.clone();
@@ -519,11 +547,13 @@ async fn notifications_action_route(
     } else { notifications_message(signal) };
     let deed_signal = if ok { "none" } else {
         match signal {
-            "link-up-name-invalid" | "link-up-name-taken" | "link-up-admin-required" | "link-up-accept-on-homeserver" => signal,
+            "link-up-name-invalid" | "link-up-name-taken" | "link-up-admin-required" | "link-up-accept-on-homeserver"
+            | "link-up-child-pin-required" | "link-up-child-pin-wrong" | "link-up-child-sub-ca-prepare-failed"
+            | "link-up-child-sub-ca-sign-failed" | "link-up-child-sub-ca-install-failed" => signal,
             _ => "notification-action-refused",
         }
     };
-    // A change is one short deed; neither the names nor any request/receipt body is logged.
+    // A change is one short deed; neither the names, PIN nor request/receipt body is logged.
     eprintln!("{}", serde_json::json!({"actor":"coronatio","verb":action,"target":"notification",
         "id":id.chars().take(128).collect::<String>(),"outcome":if ok {"ok"} else {"refused"},
         "durationMs":started.elapsed().as_millis(),"signal":deed_signal,
