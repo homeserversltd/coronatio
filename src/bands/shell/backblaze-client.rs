@@ -348,6 +348,12 @@ fn shell_backblaze_client() -> &'static str {
         <p>Connected by ${esc(transport)} <span>${esc(mount)}</span></p>
       </article>`;
     }
+    function isAcceptedDrivePair(pair) {
+      return pair.state === 'accepted' && pair.has_backup_drive !== false;
+    }
+    function isFolderOnlyPair(pair) {
+      return pair.state === 'accepted' && pair.has_backup_drive === false;
+    }
     function renderPairWaiting(binding = state.binding) {
       const host = el('[data-backups-pair-waiting]', binding); if (!host) return;
       const asked = state.pairs.filter(pair => pair.state === 'asked');
@@ -361,7 +367,7 @@ fn shell_backblaze_client() -> &'static str {
         const body = await getJson('/api/backups/pairs', { method: 'POST', headers: {'Content-Type':'application/json'}, body: '{}', signal: controller.signal }, binding);
         if (!current(binding) || body?.ok === false || !Array.isArray(body?.pairs)) throw new Error('Pairs unavailable');
         state.pairs = body.pairs.filter(isRecord); state.pairsReady = true;
-        const accepted = new Set(state.pairs.filter(pair => pair.state === 'accepted').map(pair => pair.mac));
+        const accepted = new Set(state.pairs.filter(isAcceptedDrivePair).map(pair => pair.mac));
         state.boxDrives = new Map([...state.boxDrives].filter(([mac]) => accepted.has(mac)));
         renderPairWaiting(binding); renderDriveCards(binding);
       } catch (error) {
@@ -370,17 +376,17 @@ fn shell_backblaze_client() -> &'static str {
       } finally { actions.delete(controller); }
     }
     async function loadBoxDrives(binding = state.binding) {
-      if (!state.pairs.some(pair => pair.state === 'accepted')) return;
+      if (!state.pairs.some(isAcceptedDrivePair)) return;
       const controller = actionController(binding);
       try {
         const body = await getJson('/api/backups/box-drives', { method: 'POST', signal: controller.signal }, binding);
         if (!current(binding)) return;
-        const accepted = new Set(state.pairs.filter(pair => pair.state === 'accepted').map(pair => pair.mac));
+        const accepted = new Set(state.pairs.filter(isAcceptedDrivePair).map(pair => pair.mac));
         state.boxDrives = new Map((Array.isArray(body?.answers) ? body.answers : []).filter(row => accepted.has(row.mac)).map(row => [row.mac, row]));
         for (const mac of accepted) if (!state.boxDrives.has(mac)) state.boxDrives.set(mac, { signal: 'unavailable', answer: null });
         renderDriveCards(binding);
       } catch (_) {
-        if (current(binding)) { for (const pair of state.pairs.filter(pair => pair.state === 'accepted')) state.boxDrives.set(pair.mac, {signal:'unavailable', answer:null}); renderDriveCards(binding); }
+        if (current(binding)) { for (const pair of state.pairs.filter(isAcceptedDrivePair)) state.boxDrives.set(pair.mac, {signal:'unavailable', answer:null}); renderDriveCards(binding); }
       } finally { actions.delete(controller); }
     }
     function boxCard(pair) {
@@ -393,6 +399,15 @@ fn shell_backblaze_client() -> &'static str {
       const report = pair.report_outcome === 'ok' ? `Last good copy ${formatDate(pair.report_at)}` : ['failed','refused'].includes(pair.report_outcome) ? `Missed its last copy · ${pair.report_signal || '—'} · ${formatDate(pair.report_at)}` : 'No copy yet';
       return `<article class="backup-drive-card backup-drive-card--backup ui-panel ui-panel--filled"><strong>Backup drive · in ${esc(name)}</strong><span class="backup-health backup-health--${tone}">${esc(health)}</span><p>${drive ? esc(drive.model || 'Model unavailable') + ' · ' + esc(formatBytes(drive.sizeBytes)) : esc(health)}</p>${drive ? `<div class="backup-meter" role="img" aria-label="${esc(formatBytes(drive.usedBytes))} used of ${esc(formatBytes(drive.sizeBytes))}"><span style="width:${percent.toFixed(1)}%"></span></div><p>${esc(formatBytes(drive.usedBytes))} used · ${esc(formatBytes(drive.freeBytes))} free</p><p>Read errors this boot <strong>${esc(drive.readErrors ?? '—')}</strong></p>` : ''}<p class="${['failed','refused'].includes(pair.report_outcome) ? 'backup-result--paused' : ''}">${esc(report)}</p><button type="button" data-pair-copy="${esc(pair.mac)}">Copy now</button> <button type="button" data-pair-remove="${esc(pair.mac)}">Remove…</button></article>`;
     }
+    function folderOnlySummary(pairs, open) {
+      const count = pairs.length;
+      if (!count) return '';
+      const rows = pairs.map(pair => {
+        const name = pair.hostname || pair.mac;
+        return `<li><strong>${esc(name)}</strong> · Linked <button type="button" class="ui-button ui-button--secondary ui-button--small" data-pair-remove="${esc(pair.mac)}" aria-label="Remove ${esc(name)}">Remove</button></li>`;
+      }).join('');
+      return `<details data-backups-folder-only${open ? ' open' : ''}><summary>Folders from other boxes · ${count} ${count === 1 ? 'box' : 'boxes'} saving folders to this HomeServer</summary><ul>${rows}</ul></details>`;
+    }
     function renderDriveCards(binding = state.binding) {
       const host = el('[data-backups-drives]', binding);
       if (!host) return;
@@ -402,7 +417,12 @@ fn shell_backblaze_client() -> &'static str {
       const cards = state.drivesPending && !state.drivesReady ? [skeleton('Main'), skeleton('Backup')] : state.drivesReady ? [driveCard(mains[0], 'main', 0, binding), ...(backups.length ? backups.map((drive, index) => driveCard(drive, 'backup', index, binding)) : [driveCard(null, 'backup', 0, binding)])] : [`<p class="backup-empty">Drive details are unavailable: ${esc(state.readErrors.drives || 'the box did not answer')}.</p>`];
       host.innerHTML = cards.join('') + (state.drivesReady && state.drivesStale ? '<p class="backup-refreshing" role="status">Refreshing…</p>' : '');
       const paired = el('[data-backups-paired-boxes]', binding);
-      if (paired) paired.innerHTML = state.pairs.filter(pair => pair.state === 'accepted').map(boxCard).join('');
+      if (paired) {
+        const drivePairs = state.pairs.filter(isAcceptedDrivePair);
+        const folderOnlyPairs = state.pairs.filter(isFolderOnlyPair);
+        const open = paired.querySelector('[data-backups-folder-only]')?.open;
+        paired.innerHTML = drivePairs.map(boxCard).join('') + folderOnlySummary(folderOnlyPairs, open);
+      }
     }
     function newestNasSync(rows = state.summaryRows) {
       return rows.find(row => row.target === 'nas-sync' || String(row.verb || '').startsWith('nas-sync-')) || null;
@@ -1242,7 +1262,7 @@ fn shell_backblaze_client() -> &'static str {
         if (!current(binding) || state.activeModal !== 'pair-ask') return;
         const own = typeof body?.seat?.mac === 'string' ? body.seat.mac.toLowerCase() : '';
         if (body?.ok === false || !own || !Array.isArray(body?.answers)) throw new Error('unavailable');
-        const occupied = new Set(state.pairs.map(pair => String(pair.mac || '').toLowerCase()));
+        const occupied = new Set(state.pairs.filter(pair => !isFolderOnlyPair(pair)).map(pair => String(pair.mac || '').toLowerCase()));
         state.boxCandidates = body.answers.filter(row => isRecord(row) && typeof row.mac === 'string' && row.mac && row.mac.toLowerCase() !== own && !occupied.has(row.mac.toLowerCase()) && !row.signal && isRecord(row.answer) && row.answer.ok !== false);
         const host = el('[data-pair-candidates]', binding);
         if (host) host.innerHTML = state.boxCandidates.length ? state.boxCandidates.map(row => {
@@ -1264,7 +1284,7 @@ fn shell_backblaze_client() -> &'static str {
     function choosePair(mac, binding) {
       if (!current(binding) || !roleAuthorized()) return;
       const box = state.boxCandidates.find(row => row.mac === mac);
-      if (!box || state.pairs.some(row => String(row.mac || '').toLowerCase() === mac.toLowerCase())) return;
+      if (!box || state.pairs.some(pair => !isFolderOnlyPair(pair) && String(pair.mac || '').toLowerCase() === mac.toLowerCase())) return;
       state.selectedPair = box;
       const name = box.hostname || box.mac;
       el('[data-pair-picker-step]', binding).hidden = true;
@@ -1299,7 +1319,10 @@ fn shell_backblaze_client() -> &'static str {
       const pair = state.pairs.find(row => row.mac === mac && row.state === expected);
       if (!pair) return;
       state.selectedPair = pair;
-      setText('[data-pair-remove-question]', pair.state === 'asked' ? `Stop asking ${pair.hostname || pair.mac} to hold a backup drive?` : `Stop backing up to ${pair.hostname || 'Box'}'s drive? The copies already on it stay there.`, binding);
+      const question = pair.state === 'asked' ? `Stop asking ${pair.hostname || pair.mac} to hold a backup drive?`
+        : isFolderOnlyPair(pair) ? `Stop saving folders from ${pair.hostname || pair.mac} to this HomeServer?`
+        : `Stop backing up to ${pair.hostname || 'Box'}'s drive? The copies already on it stay there.`;
+      setText('[data-pair-remove-question]', question, binding);
       openModal(kind, button, binding);
     }
     async function pairAct(kind, pair, binding = state.binding) {
@@ -1326,7 +1349,7 @@ fn shell_backblaze_client() -> &'static str {
       if (target.closest('[data-pair-cancel]')) { openPair('pair-remove', target.closest('[data-pair-cancel]'), binding); return; }
       if (target.closest('[data-pair-remove]')) { openPair('pair-remove', target.closest('[data-pair-remove]'), binding); return; }
       if (target.closest('[data-pair-remove-submit]')) { void pairAct('revoke', state.selectedPair, binding); return; }
-      if (target.closest('[data-pair-copy]')) { const mac = target.closest('[data-pair-copy]').dataset.pairCopy; void pairAct('copy-now', state.pairs.find(pair => pair.mac === mac && pair.state === 'accepted'), binding); return; }
+      if (target.closest('[data-pair-copy]')) { const mac = target.closest('[data-pair-copy]').dataset.pairCopy; void pairAct('copy-now', state.pairs.find(pair => pair.mac === mac && isAcceptedDrivePair(pair)), binding); return; }
       const open = target.closest('[data-backups-open]');
       if (open) { openModal(open.dataset.backupsOpen, open, binding); return; }
       if (target.closest('[data-backups-close]')) {
