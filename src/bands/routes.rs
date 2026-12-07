@@ -28,6 +28,7 @@ async fn crown_theme_script_route() -> impl IntoResponse {
 
 const ADMIN_USER_KEYS_PUT: &str = "/admit/admin/user-keys/put";
 const ADMIN_USER_KEYS_DELETE: &str = "/admit/admin/user-keys/delete";
+const UPDATE_MANAGER_LEDGER: &str = "/api/caduceus/update/ledger";
 
 fn admin_user_keys_routes() -> Router<AppState> {
     Router::new()
@@ -37,6 +38,13 @@ fn admin_user_keys_routes() -> Router<AppState> {
         .route_layer(axum::extract::DefaultBodyLimit::max(8 * 1024))
         .route_layer(axum::middleware::from_fn(face_stage_route_gate))
         .route_layer(axum::middleware::from_fn(admin_user_keys_attendance_gate))
+        // This merge is after the user-key-only gate; the ledger uses the attended read bridge.
+        .merge(
+            Router::new()
+                .route(UPDATE_MANAGER_LEDGER, post(update_manager_ledger))
+                .route_layer(axum::extract::DefaultBodyLimit::max(8 * 1024))
+                .route_layer(axum::middleware::from_fn(face_stage_route_gate)),
+        )
 }
 
 const CORONATIO_SOURCE_SHA: &str = match option_env!("CORONATIO_SOURCE_SHA") {
@@ -101,6 +109,7 @@ async fn api_root_route(State(state): State<AppState>) -> impl IntoResponse {
             "/api/caduceus/update/modules/:id".to_string(),
             "/api/caduceus/update/module-mode".to_string(),
             "/api/caduceus/update/history".to_string(),
+            UPDATE_MANAGER_LEDGER.to_string(),
             "/api/caduceus/interactables".to_string(),
             "/api/caduceus/interactables/:id/:action".to_string(),
             "/api/caduceus/receipts/latest".to_string(),

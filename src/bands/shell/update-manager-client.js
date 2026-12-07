@@ -1,6 +1,6 @@
     function systemUpdateManager() {
       if (!headerState.isAdmin) return;
-      const names = ['Overview', 'Modules', 'Schedule', 'Interactables', 'History'];
+      const names = ['Overview', 'Modules', 'Schedule', 'Interactables', 'History', 'Ledger'];
       const body = `<nav aria-label="Update manager views">${names.map(name => `<button type="button" class="ui-button ui-button--secondary ui-button--small" data-update-view="${name}">${name}</button>`).join(' ')}</nav><div data-update-content aria-live="polite"></div>`;
       const modal = managerModal('updates', 'System Update Manager', body);
 
@@ -34,6 +34,8 @@
         } catch (_) { showCoronatioToast('This action could not be completed.', 'warning'); }
       };
       let view = 'Overview', generation = 0, flight = null, resultLine = '';
+      let ledgerPage = 1, ledgerModule = '';
+      const currentView = current => modal.isConnected && generation === current && headerState.isAdmin;
       const currentFlight = run => flight === run && modal.isConnected && headerState.isAdmin;
       const idsFrom = history => Array.isArray(history?.runs) ? new Set(history.runs.map(row => row?.run_id).filter(id => id != null)) : null;
       function paintUpdate() {
@@ -163,8 +165,43 @@
           run.timer = window.setTimeout(() => void watchUpdate(run), 3000);
         } catch (_) { settleUpdate(run, 'The website did not answer. The update may not have started.', 'warning'); }
       }
+      function paintLedger(ledger, modules) {
+        const moduleIds = new Set(list(modules, 'modules').map(row => row?.id).filter(id => typeof id === 'string' && id));
+        if (ledgerModule) moduleIds.add(ledgerModule);
+        const options = [...moduleIds].sort().map(id => `<option value="${esc(id)}"${id === ledgerModule ? ' selected' : ''}>${esc(id)}</option>`).join('');
+        const filter = `<label>Module <select class="ui-input ui-input--medium" data-update-ledger-module><option value="">All modules</option>${options}</select></label>`;
+        const {page, totalPages, totalEntries, entries} = ledger ?? {};
+        if (!Number.isSafeInteger(page) || page < 1 || !Number.isSafeInteger(totalPages) || totalPages < 1 || !Number.isSafeInteger(totalEntries) || totalEntries < 0 || !Array.isArray(entries)) {
+          content.innerHTML = filter + '<p>No receipt ledger available.</p>';
+          return;
+        }
+        ledgerPage = page;
+        const text = value => typeof value === 'string' ? value : '';
+        const rows = entries.map(row => row?.entry).filter(entry => typeof entry?.module_id === 'string' && typeof entry.ok === 'boolean').map(entry => {
+          const signal = text(entry.first_missing_signal);
+          const error = text(entry.error), step = text(entry.step);
+          const details = [signal && signal !== 'none' && `Signal: ${signal}`, error && `Error: ${error}`, step && `Step: ${step}`].filter(Boolean);
+          const outcome = entry.ok ? 'OK' : 'Failed';
+          const changed = entry.changed === true ? 'Changed' : entry.changed === false ? 'Unchanged' : 'Change unknown';
+          const summary = [localTime(text(entry.recorded_at)), entry.module_id, outcome, changed].filter(Boolean).join(' · ');
+          const copy = entry.ok ? '' : ` <button type="button" data-copy-failure="${esc([summary, ...details].join('\n'))}">Copy</button>`;
+          return `<article><p>${esc(summary)}${copy}</p>${details.map(detail => `<p>${esc(detail)}</p>`).join('')}</article>`;
+        }).join('');
+        const pager = `<p><button type="button" class="ui-button ui-button--secondary ui-button--small" data-update-ledger-page="previous"${page <= 1 ? ' disabled' : ''}>Previous</button> Page ${esc(page)} of ${esc(totalPages)} (${esc(totalEntries)} entries) <button type="button" class="ui-button ui-button--secondary ui-button--small" data-update-ledger-page="next"${page >= totalPages ? ' disabled' : ''}>Next</button></p>`;
+        content.innerHTML = filter + pager + (rows || '<p>No receipts found.</p>');
+      }
       async function render() {
         const current = ++generation, selected = view;
+        if (selected === 'Ledger') {
+          content.textContent = 'Reading receipts…';
+          const body = {page:ledgerPage, per_page:10, ...(ledgerModule ? {module:ledgerModule} : {})};
+          const [ledger, modules] = await Promise.all([
+            read('update/ledger', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)}),
+            read('update/modules')
+          ]);
+          if (currentView(current)) paintLedger(ledger, modules);
+          return;
+        }
         content.textContent = 'Reading updates…';
         const [status, history, interactables, modules, modeState, service, stats] = await Promise.all([
           read('update/status'), read('update/history'), read('interactables'),
@@ -173,7 +210,7 @@
           selected === 'Schedule' ? read('update/service/status') : null,
           selected === 'Overview' ? read('appliance/stats') : null
         ]);
-        if (!modal.isConnected || generation !== current || !headerState.isAdmin) return;
+        if (!currentView(current)) return;
         const runs = recent(history), rows = list(interactables, 'interactables').filter(row => typeof row?.target_path === 'string' && row.target_path.length > 0);
         if (selected === 'Overview') {
           const latest = runs[0];
@@ -190,7 +227,7 @@
           const proposals = answer?.config?.proposals ?? answer?.config_proposals;
           if (validCount(proposals) && proposals > 0) details.push(`${proposals} files to review`);
           const failures = failed && Array.isArray(latest.failures) ? latest.failures.slice(0,3) : [];
-          content.innerHTML = `<div data-update-progress aria-live="polite"></div><p><strong>${esc(headline)}</strong></p>${details.length ? `<p>${esc(details.join(' · '))}</p>` : ''}${latest?.finished_at ? `<p>Last update: ${esc(localTime(latest.finished_at))}</p>` : ''}<div aria-label="Recent outcomes">${runs.map(run => `<span>${esc(run.outcome)} </span>`).join('')}</div>${failures.map(f => `<p>${esc(f.module)}: ${esc(f.signal)}</p>`).join('')}<p><button type="button" class="ui-button ui-button--secondary ui-button--small" data-update-action="check">Check for updates</button> <button type="button" class="ui-button ui-button--primary ui-button--small" data-update-action="now">Update now</button></p>`;
+          content.innerHTML = `<div data-update-progress aria-live="polite"></div><p><strong>${esc(headline)}</strong></p>${details.length ? `<p>${esc(details.join(' · '))}</p>` : ''}${latest?.finished_at ? `<p>Last update: ${esc(localTime(latest.finished_at))}</p>` : ''}<div aria-label="Recent outcomes">${runs.map(run => `<button type="button" class="ui-button ui-button--secondary ui-button--small" data-update-view="History">${esc(run.outcome)}</button>`).join(' ')}</div>${failures.map(f => `<p>${esc(f.module)}: ${esc(f.signal)}</p>`).join('')}<p><button type="button" class="ui-button ui-button--secondary ui-button--small" data-update-action="check">Check for updates</button> <button type="button" class="ui-button ui-button--primary ui-button--small" data-update-action="now">Update now</button></p>`;
           paintUpdate();
         } else if (selected === 'Modules') {
           const safeKnown = Array.isArray(modeState?.safe_modules);
@@ -235,6 +272,12 @@
         const target = event.target instanceof Element ? event.target : null;
         const tab = target?.closest('[data-update-view]');
         if (tab) { view = tab.dataset.updateView; await render(); return; }
+        const pager = target?.closest('[data-update-ledger-page]');
+        if (view === 'Ledger' && pager && !pager.disabled) {
+          ledgerPage += pager.dataset.updateLedgerPage === 'previous' ? -1 : 1;
+          await render();
+          return;
+        }
         const action = target?.closest('[data-update-action]');
         if (action) { const kind = action.dataset.updateAction; if (flight) return; if (kind === 'now') { await startUpdate(); return; } action.disabled = true; await post('update/' + kind, undefined, 'Update check started.'); if (kind === 'check') await render(); if (action.isConnected) action.disabled = false; return; }
         const item = target?.closest('[data-interactable-action]');
@@ -245,6 +288,12 @@
       modal.addEventListener('change', async event => {
         if (!headerState.isAdmin || !modal.isConnected) return;
         const input = event.target;
+        if (view === 'Ledger' && input instanceof HTMLSelectElement && input.matches('[data-update-ledger-module]')) {
+          ledgerModule = input.value;
+          ledgerPage = 1;
+          await render();
+          return;
+        }
         if (!(input instanceof HTMLInputElement)) return;
         if (input.matches('[data-update-schedule]')) { const state = input.checked ? 'on' : 'off'; input.disabled = true; await post('update/service/toggle', {state}, `Automatic updates turned ${state}.`); await render(); }
         else if (input.matches('[data-update-module]')) { const enabled = input.checked; input.disabled = true; await post('update/modules/' + encodeURIComponent(input.dataset.updateModule), {enabled}, 'Module updated.'); await render(); }
