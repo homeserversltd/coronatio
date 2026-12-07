@@ -2,13 +2,13 @@
 
 Shared sheets, the theme catalog, and author-face names live in xenia-kit `style/`; changes to them belong in xenia-kit.
 
-Audience: humans and small open-source-trained models adding a Coronatio tab or cartridge.
+This guide is for contributors adding a Coronatio tab or cartridge.
 
-The Theme Net has two levels. The shell owns the full system lattice and its beauty materials. A tab sees the shallow author face only. This is progressive disclosure, not a second theme system: see `pali:agentics-theme-net-indra-skin-tablet`, `pali:agentics-theme-net-projection-membrane-tablet`, and `pali:agentics-theme-net-tab-author-face-tablet`.
+The shell uses the full theme system. Tab authors use a smaller set of tokens from that same system, the author face, so tabs follow the active theme without depending on shell internals.
 
 ## Build ladder
 
-1. Compose existing `.ux-*` and `ui-*` library classes first (`.ux-stack`, `.ux-row`, `.ux-grid`, `.ux-card`, `.ux-button`, `.ux-tab`, `.ux-field`, `.ux-badge`, `.ui-progress-bar` and its `__container`, `__fill`, `__labels`, `__text`, size, variant, state, and indeterminate classes, plus other focused library components). Progress semantics and the upload-domain reflection are governed by `pali:agentics-ux-progress-constitution-tablet` and `pali:workflow-coronatio-progress-primitive-binding-tablet`.
+1. Compose existing `.ux-*` and `ui-*` library classes first (`.ux-stack`, `.ux-row`, `.ux-grid`, `.ux-card`, `.ux-button`, `.ux-tab`, `.ux-field`, `.ux-badge`, `.ui-progress-bar` and its `__container`, `__fill`, `__labels`, `__text`, size, variant, state, and indeterminate classes, plus other focused library components).
 2. Add small pack CSS only when composition cannot express the domain need.
 3. In pack CSS, use `var(--name)` only from the author face below.
 4. If a domain needs a local emphasis, rebind one author-face name at its root:
@@ -52,4 +52,4 @@ Missing, empty, nonnumeric, fractional, or out-of-range values use the existing
 
 ## One-to-one port
 
-Coronatio remains the HOMESERVER one-to-one port (`pali:coronatio-original-website-firmware-port-law`). Familiar paint names are allowed here so small authors can build a tab without learning the deep lattice. The shallow face is the only public paint membrane; the Theme Net remains alive beneath it.
+Preserve the original HomeServer interface's visible behavior when porting a tab. Use the author-face tokens for tab styling and leave the rest of the theme system to the shell.

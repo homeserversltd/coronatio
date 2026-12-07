@@ -22,7 +22,7 @@ cargo run
 
 Open `http://127.0.0.1:8090`. Coronatio listens on port `8090` by default and on all interfaces. Set `CORONATIO_PORT` to choose another port.
 
-A local run may not have the appliance configuration and privileged actuator used by installed systems. You can point read-only configuration and cartridge discovery at development files:
+A local run may not have access to the configuration or privileged actuator available on the appliance. You can point read-only configuration and cartridge discovery at development files:
 
 ```bash
 CORONATIO_HOMESERVER_JSON=/path/to/config.json \

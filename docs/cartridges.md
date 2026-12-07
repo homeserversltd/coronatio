@@ -14,7 +14,7 @@ The same dialog lists current cartridges and provides a **Remove** button for ea
 
 ## Registry format
 
-The installed registry is `/etc/appliance/cartridges.json`:
+On the appliance, Coronatio reads the cartridge registry from `/etc/appliance/cartridges.json`:
 
 ```json
 {

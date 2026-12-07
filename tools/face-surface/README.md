@@ -81,9 +81,8 @@ missing/different artifacts and stale HTML names without changing them. Ordinary
 generation writes only changed artifacts. Stale files are reported, never silently
 deleted. Unknown additive instance fields survive regeneration.
 
-For the parent's HTTP comparison, take the Test fragment's original response
-text (not a browser DOM serialization), select the same outermost `.ui-badge`
-elements beneath `data-og-category-section="badges"`, and concatenate their exact
-source ranges. Compare with `showcase/badge.html`. The parent owns release build,
-HTTP evidence, schema-seat judgment, and publication; generation alone does not
-close those boundaries.
+To compare the generated badge showcase with the served Test pane, use the
+original fragment response text, not a browser DOM serialization. Select the
+same outermost `.ui-badge` elements beneath `data-og-category-section="badges"`
+and concatenate their exact source ranges. Compare the result with
+`showcase/badge.html`. Generation alone does not verify the served HTML.

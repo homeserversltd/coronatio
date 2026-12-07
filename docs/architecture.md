@@ -20,7 +20,7 @@ See [Loadable cartridges](cartridges.md) for the registry format, validation rul
 
 ## Configuration
 
-The installed configuration is `/etc/appliance/config.json`. It stores shared choices such as the selected theme, favorite and visible tabs, portal settings, and upload defaults. Development runs can select another file with `CORONATIO_HOMESERVER_JSON`. Factory portal readback uses `/etc/appliance/config.factory`.
+On the appliance, `/etc/appliance/config.json` stores shared choices such as the selected theme, favorite and visible tabs, portal settings, and upload defaults. Development runs can select another file with `CORONATIO_HOMESERVER_JSON`. Factory portal readback uses `/etc/appliance/config.factory`.
 
 The browser may retain short-lived presentation state, but persistent appliance settings come from server-side configuration.
 

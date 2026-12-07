@@ -1,15 +1,11 @@
 # Scaffold-fill primitive design
 
-## Review brief
+## Scope
 
-- **Base:** `672a1c78ed33df6949a9260b4002ba98ba494843`
-- **Ground:** Coronatio ground for `coronatio-scaffold-fill-primitive-design`
-- **Scope:** design documentation only, in this file
-- **Status:** proposal; no implementation, schema, or verification is claimed
-
-This design addresses progressive settlement of a guest's already-admitted
-scaffold. It does not redesign admission, invent a second lifecycle, or turn a
-pulse into a data transport.
+This proposal describes how parts of a guest pane could fill progressively
+after its initial scaffold is admitted. It does not redesign admission, invent
+a second lifecycle, or turn a pulse into a data transport. The options below
+are not descriptions of shipped behavior.
 
 ## Contract and current shape
 
@@ -44,10 +40,6 @@ network refresh must not re-enter each other. This design therefore separates
 scaffold discovery, data acquisition, and filling even where an option keeps
 the same endpoint.
 
-The two historical audit documents named by the governing brief are not
-present in this base's documentation tree. This document does not describe
-them as local files or use them as local evidence.
-
 ## Primitive invariants
 
 Every option below obeys these invariants:
@@ -71,11 +63,10 @@ Every option below obeys these invariants:
 5. **No hot-loop door.** A one-second `stats.tick` cannot cause unbounded
    source work. In-flight deduplication, held collector state, TTLs, and
    coalescing are required wherever a source is expensive.
-6. **Wire ownership is explicit.** A browser-only attribute contract is not a
-   public HTTP schema. If an option adds or changes a public event envelope,
-   route payload, or other public wire schema, it requires an unresolved later
-   ticket governed by `pali:fulcrum-schema-root-folder-law`; the one public seat
-   is under `caduceus/schema/`, not Coronatio.
+6. **Browser markup and public schemas are separate.** Slot attributes are
+   local to the browser. Changes to public event envelopes or route payloads
+   are separate API work. Shared schemas belong in `caduceus/schema/`, not in
+   Coronatio.
 
 ---
 
@@ -260,12 +251,10 @@ existing `elements.changed` topic remains structural only; it continues to
 invoke `pullHeldElementFragments()` and `morphLivePane`, never a group data
 morph.
 
-Adding public group-specific event names or changing public group payloads is
-an unresolved later wire/schema ticket. It must be governed by
-`pali:fulcrum-schema-root-folder-law` and seat its one public schema in
-`caduceus/schema/`, not in Coronatio. An implementation could initially reuse
-existing data-free topics and private route contracts, but it must not hide a
-new public envelope in Coronatio merely to make the prototype convenient.
+Adding public group-specific events or changing public group payloads would
+require a separate API change, with any shared schema defined in
+`caduceus/schema/`. An initial implementation could reuse existing data-free
+topics and internal routes without adding a public event envelope.
 
 The transport split also changes collector accounting. Two source groups mean
 two freshness policies, two error faces, two route authorizations, and two
@@ -416,12 +405,11 @@ poke; the adapter performs the same session-projected pull and fills slots.
 fragment, passes it through `morphLivePane`, and then rebinds the registry. A
 data poke never calls `morphLivePane`.
 
-The DOM attributes and registration API are private client contracts in this
-rider. They do not require a public HTTP schema. If a later adapter introduces
-new group routes or public invalidation envelopes, that is a separate,
-unresolved later ticket under `pali:fulcrum-schema-root-folder-law`; its one
-public schema belongs under `caduceus/schema/`, never in Coronatio. This keeps
-the durable primitive from forcing an early wire split.
+The DOM attributes and registration API stay in the browser and do not
+require a public HTTP schema. A later adapter that introduces group routes or
+public invalidation envelopes would be a separate API change. Any shared
+schema would belong in `caduceus/schema/`, not in Coronatio. The browser
+primitive does not require an early split in the public API.
 
 ### Stats before and after
 
@@ -509,8 +497,8 @@ produce that progress, but it immediately multiplies transport, invalidation,
 collector cadence, authorization, freshness, and schema concerns while still
 encoding a Stats-specific grouping model. Option 3 separates the durable DOM
 and client contract from that transport choice. When measured latency justifies
-it, an independently pulled adapter can be added behind the same registry and
-reviewed as its own wire/schema ticket.
+it, an independently pulled adapter can be proposed behind the same registry
+as a separate API change.
 
 The weighed downside is real: Option 3 asks Coronatio to maintain a shared
 client seam and makes lifecycle mistakes more subtle. The guardrail is that the
@@ -519,16 +507,11 @@ and filling, and remains subordinate to the four-state `ImmortalFloor`;
 `morphLivePane` remains the sole structural morph path and pulse events remain
 data-free invalidations.
 
-## Explicit non-scope and later tickets
+## Out of scope
 
 - No fifth `ImmortalFloor` state, parallel guest machine, or slot-owned
   admission path.
 - No change here to Rust, JavaScript, CSS, routes, collectors, pulse topics,
   or public schemas.
-- No public schema is authored in Coronatio. Any later public event or payload
-  change must be a separate ticket under
-  `pali:fulcrum-schema-root-folder-law`, seated in `caduceus/schema/`.
-- No claim is made that the historical audit documents absent from this base
-  were inspected locally.
-- This file records the design and its boundaries only; implementation and
-  verification belong to a separately authorized change.
+- Any later change to a public event or payload is separate API work. Shared
+  schemas belong in `caduceus/schema/`.

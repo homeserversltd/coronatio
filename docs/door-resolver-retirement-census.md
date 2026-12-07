@@ -285,6 +285,6 @@ Candidate: `none`
 
 The literal `:bucket` patterns are pre-existing defects, not intentional shape matching. The historical typed seat contained no matching bucket rows except the config alias; the stale resolver therefore already returned unmapped. Every former crossing remains explicit translation debt. The exact bucket templates are `/api/backblaze/buckets/:bucket`, `/api/backblaze/buckets/:bucket/items`, `/api/backblaze/buckets/:bucket/run`, `/api/backblaze/buckets/:bucket/toggle`, and `/api/backblaze/buckets/:bucket/verify`; they must not be interpreted as authorization to materialize a bucket identifier into an upstream path.
 
-## Operational artifact boundary
+## Resolver cache
 
-`/var/lib/coronatio/doors-cache.json` is now an unreferenced live operational artifact. Remove it by hand only after an admitted new binary is running. This contract does not delete it live.
+Coronatio no longer reads the legacy resolver cache at `/var/lib/coronatio/doors-cache.json`.

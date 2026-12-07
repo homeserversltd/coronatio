@@ -4,22 +4,20 @@ Shared sheets, the theme catalog, and author-face names live in xenia-kit `style
 
 `src/main.rs` is the thin Rust process face. These bands hold the Coronatio crown contracts, runtime router, Caduceus membrane, legacy-compatible route readbacks, crown law, shell, and tests in infinite-infinite order.
 
-## One-to-one port doctrine
+## Compatibility with the original interface
 
-Coronatio's migration intent is a one-to-one port of the old Flask/React HOMESERVER user experience into Rust-owned firmware.
+Coronatio aims to match the original Flask/React HomeServer interface. Given the same viewport, theme, session, configuration, and data, the controls, placement, labels, action outcomes, and layout should match. Preserve state transitions, persistence keys, and data boundaries unless a deliberate difference is documented.
 
-A port is not a reinterpretation, redesign, summary, scaffold, or inspired-by rebuild. A port directly queries the original Flask/React source and live quarry for intended behavior, then reproduces the same visible controls, control placement, labels, click outcomes, state transitions, persistence keys, layout/feel, data boundaries, and result class in Coronatio unless an explicit approved divergence is recorded.
-
-Identical means indistinguishable to the user under the same viewport, theme, session/admin state, configuration, and data state. Implementation substrate may change from Flask/React/Python to Rust/Caduceus/Harmonia; the experienced surface may not drift. Tests that only prove word presence, contract existence, or approximate semantics are not acceptance for port work. Every port tranche must cite or inspect the original source/living quarry, name the old behavior, reproduce it in Rust, and prove the same user-visible behavior once.
+Compare what the user sees and what happens when they use a control. Checking for matching labels alone does not establish compatibility.
 
 
 ## Central HomeServer state authority
 
-Coronatio is a one-to-one port before it is a new product surface. The central appliance config file, `/etc/appliance/config.json`, is the first runtime state authority for config, theme, favorites, tabs, portals, upload defaults, and starred/default route behavior. Sidecar JSON may exist only as fixture or packed firmware default; it is not the living user-state authority.
+Coronatio reads active settings from `/etc/appliance/config.json`, including the theme, favorites, tabs, portals, upload defaults, and the default tab. Sidecar JSON can supply development fixtures or shipped defaults, but it does not store active user settings.
 
-## Favorite and first-load manifest law
+## Favorites and first load
 
-Original first load is governed by the Flask tab registry and favorite system: `flask-0-7-tabdrawing.md` loads `get_starred_tab() or get_first_visible_tab()` into the root template; `flask-0-8-favoritecomponent.md` loads `/api/get_starred_tab`, updates exactly one visible non-admin favorite, and updates the star UI. Coronatio records that law in the single HomeServer config, `homeserver.json`: `tabs.starred` selects the default route and `tabs.<tab>.config` plus `tabs.<tab>.visibility` define visible/admin tab state. `/api/favorites` and `/api/get_starred_tab` project that one config truth; they do not read a Coronatio sidecar favorites JSON. The star is the favorite/default-route control. The eye is the visibility control: in admin mode it hides or shows a tab without deleting, disabling, uninstalling, or marking it failed.
+In `homeserver.json`, `tabs.starred` stores the appliance's default tab, and `tabs.<tab>.config` and `tabs.<tab>.visibility` define tab access and visibility. A regular tab is eligible as the appliance default only if it is visible, enabled, and available outside admin mode. `/api/favorites` and `/api/get_starred_tab` read that configuration, not a separate favorites file. In admin mode, the eye control hides or shows a tab without removing it, disabling it, or changing its health.
 
 ## Adding a crown pane
 
@@ -30,6 +28,6 @@ Coronatio SHALL add a crown pane through this five-step ladder:
 3. Splice the pane through a `__PLACEHOLDER__` in `render_crown_shell()` so the shell owns placement while the pane owns its body.
 4. Put visible CSS in the right UX hierarchy home: xenia-kit `style/library/` for shared primitives, `src/bands/shell/ux/packs/` for crown-only pane packs, and `src/bands/shell/ux/shell/` for crown-only shell substrate; then add the file to `src/bands/shell/ux/index.json` in serve order.
 4. Deliver server state as HTMX `/admit/<pane>` fragments with `Cache-Control: no-store`.
-5. Bind interactivity through delegated body listeners keyed by `data-*` attributes. A pane fragment SHALL NOT bind listeners at init time, because HTMX swaps orphan them; break-glass commit `17bf406` proves delegated chrome survives while init-time bindings die.
+5. Bind interactivity through delegated body listeners keyed by `data-*` attributes. Do not bind listeners when a pane fragment initializes: HTMX swaps replace the fragment, but the delegated body listeners remain.
 
 Pane HTML lives in `r#""#` `format!` bodies; literal braces are escaped as `{{ }}`.
