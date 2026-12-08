@@ -611,6 +611,63 @@ Holding-pen drain: system/key/disk/admin-tablet selectors are owned here; sessio
 .manager-modal .ui-input { width: 100%; }
 .manager-route-state { color: var(--warning); border-left: 3px solid var(--warning); padding-left: .6rem; }
 
+[data-drive-modal] [data-drive-fact="device"],
+[data-drive-modal] [data-drive-fact="partition"],
+[data-drive-modal] [data-drive-fact="serial"],
+[data-drive-modal] [data-drive-fact="mount"] {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 13px;
+}
+
+[data-drive-modal] [data-drive-result],
+[data-drive-modal] [data-drive-test],
+[data-drive-modal] [data-drive-share],
+[data-drive-modal] [data-drive-receipt] {
+  margin: 12px 0 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-soft);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+[data-drive-modal] [data-drive-test] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 8px;
+}
+
+[data-drive-modal] [data-drive-share] p { margin: 0; }
+[data-drive-modal] [data-drive-share] p + p { margin-top: 6px; }
+[data-drive-modal] [data-drive-share] p:first-child,
+[data-drive-modal] [data-drive-receipt] summary {
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+[data-drive-modal] [data-drive-receipt] summary { cursor: pointer; }
+[data-drive-modal] [data-drive-receipt] pre {
+  margin: 8px 0 0;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface-soft);
+  white-space: pre-wrap;
+}
+
+[data-drive-modal] [data-drive-options][hidden],
+[data-drive-modal] [data-drive-danger][hidden],
+[data-drive-modal] [data-drive-result]:empty,
+[data-drive-modal] [data-drive-test]:empty,
+[data-drive-modal] [data-drive-share]:empty,
+[data-drive-modal] [data-drive-receipt]:empty,
+[data-drive-modal] [data-drive-prefire]:empty {
+  display: none;
+}
+
 /* Update Manager modules and Safe mode. */
 .update-modules-grid {
   display: grid;

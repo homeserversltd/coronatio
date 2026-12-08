@@ -1381,6 +1381,7 @@ fn shell_document_4_tail() -> &'static str {
         line.appendChild(text);
         if (typeof value === 'string' && value) {
           const copy = document.createElement('button');
+          copy.className = 'ui-button ui-button--secondary ui-button--small';
           copy.type = 'button'; copy.dataset.driveCopy = ''; copy.textContent = 'Copy';
           copy.addEventListener('click', async () => { try { await navigator.clipboard.writeText(address); } catch (_) {} });
           line.append(document.createTextNode(' '), copy);
@@ -1566,8 +1567,9 @@ fn shell_document_4_tail() -> &'static str {
       dialog.querySelector('[data-drive-sheet-name]').textContent = row.label || name;
       dialog.querySelector('[data-drive-sheet-subtitle]').textContent = [row.model, driveConnectionWord(row), driveSizeText(row)].filter(part => typeof part === 'string' && part && part !== '—').join(' · ');
       const kind = driveKindOf(row);
+      const isAttachedNas = (kind === 'nas-primary' && attachedAt(row, 'primary')) || (kind === 'nas-backup' && attachedAt(row, 'backup'));
       const role = dialog.querySelector('[data-drive-sheet-role]');
-      role.dataset.tone = (kind === 'nas-primary' && attachedAt(row, 'primary')) || (kind === 'nas-backup' && attachedAt(row, 'backup')) ? 'good' : 'idle';
+      role.dataset.tone = isAttachedNas ? 'good' : 'idle';
       role.querySelector('.ui-status-mark__word').textContent = { 'nas-primary': 'Your NAS', 'nas-backup': 'Your backup', 'nas-foreign': 'From another HomeServer', data: 'Data drive', blank: 'Blank drive', 'locked-foreign': 'Locked drive' }[kind];
       const space = row.space;
       const meter = dialog.querySelector('[data-drive-sheet-meter]');
@@ -1590,50 +1592,73 @@ fn shell_document_4_tail() -> &'static str {
         if (key === 'driveResult') { node.setAttribute('role', 'status'); node.setAttribute('aria-live', 'polite'); }
         options.before(node);
       }
+      const danger = document.createElement('details');
+      danger.className = 'ui-detail-sheet__danger';
+      danger.setAttribute('data-drive-danger', '');
+      danger.innerHTML = `<summary>Advanced &amp; destructive tools</summary>
+        <div class="ui-detail-sheet__danger-body">
+          <p class="ui-detail-sheet__danger-note" data-drive-prefire></p>
+          <div class="ui-detail-sheet__danger-actions" data-drive-danger-options></div>
+        </div>`;
+      options.hidden = true;
+      danger.hidden = true;
+      options.before(danger);
+      const prefireNote = danger.querySelector('[data-drive-prefire]');
+      const dangerOptions = danger.querySelector('[data-drive-danger-options]');
+      const testSlot = modal.querySelector('[data-drive-test-slot]');
       const labels = { 'open': 'Open', 'copy-nas': 'Copy into NAS', 'test': 'Test', 'unlock-foreign': 'Unlock with the old password', 'restore-forge': 'Restore my Forgejo from this drive', 'eject-drive': 'Eject safely', 'eject-nas': 'Eject safely', 'try-again': 'Try again', 'make-nas': 'Make this my NAS', 'make-backup': 'Use as backup drive', 'flash-backup': 'Flash it' };
       const snapshot = owner.devices;
       const prefireRole = driveRoleHeld(snapshot, 'primary') ? 'backup' : 'primary';
       const current = () => modal.isConnected && adminDiskSnapshotCurrent(owner) && owner.dataReady && !owner.stale && owner.devices === snapshot;
       const renderOptions = prefire => {
-      options.replaceChildren(); modal.querySelector('[data-drive-test-slot]').replaceChildren();
-      for (const key of driveOptionsFor(row, snapshot, prefire)) {
-        const button = document.createElement('button');
-        button.type = 'button'; button.className = 'ui-button ui-button--secondary ui-button--small';
-        button.dataset.driveOption = key; button.textContent = labels[key];
-        button.addEventListener('click', () => {
-          if (driveRequestInFlight) { modal.querySelector('[data-drive-result]').textContent = 'Working…'; return; }
-          if (key === 'unlock-foreign') { openForeignUnlock(owner, row); return; }
-          if (key === 'restore-forge') { openForgeRestore(owner, row); return; }
-          if (!current()) return;
-          if (key === 'make-nas' || key === 'make-backup' || key === 'flash-backup') { openNasSetupConfirmation(owner, name, key === 'make-nas' ? 'primary' : key === 'make-backup' ? 'backup' : prefireRole, key === 'flash-backup'); return; }
-          if (key === 'test') {
-            const target = modal.querySelector('[data-drive-test]');
-            target.innerHTML = '<label>Test type<select data-drive-test-mode><option value="quick">Quick</option><option value="full">Full</option></select></label><button type="button" data-drive-test-start>Start test</button>';
-            target.querySelector('[data-drive-test-start]').addEventListener('click', () => driveSubmit(modal, key, name, row, target.querySelector('[data-drive-test-mode]').value));
-            return;
-          }
-          driveSubmit(modal, key, name, row);
-        });
-        (key === 'test' ? modal.querySelector('[data-drive-test-slot]') : options).appendChild(button);
-      }
+        options.replaceChildren();
+        dangerOptions.replaceChildren();
+        testSlot.replaceChildren();
+        for (const key of driveOptionsFor(row, snapshot, prefire)) {
+          const destructive = key === 'restore-forge' || key === 'flash-backup';
+          const advanced = destructive || key === 'make-nas' || key === 'make-backup' || key === 'unlock-foreign';
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.className = destructive ? 'ui-button ui-button--danger ui-button--small' : 'ui-button ui-button--secondary ui-button--small';
+          button.dataset.driveOption = key; button.textContent = labels[key];
+          button.addEventListener('click', () => {
+            if (driveRequestInFlight) { modal.querySelector('[data-drive-result]').textContent = 'Working…'; return; }
+            if (key === 'unlock-foreign') { openForeignUnlock(owner, row); return; }
+            if (key === 'restore-forge') { openForgeRestore(owner, row); return; }
+            if (!current()) return;
+            if (key === 'make-nas' || key === 'make-backup' || key === 'flash-backup') { openNasSetupConfirmation(owner, name, key === 'make-nas' ? 'primary' : key === 'make-backup' ? 'backup' : prefireRole, key === 'flash-backup'); return; }
+            if (key === 'test') {
+              const target = modal.querySelector('[data-drive-test]');
+              target.innerHTML = '<label>Test type<select data-drive-test-mode><option value="quick">Quick</option><option value="full">Full</option></select></label><button type="button" class="ui-button ui-button--secondary ui-button--small" data-drive-test-start>Start test</button>';
+              target.querySelector('[data-drive-test-start]').addEventListener('click', () => driveSubmit(modal, key, name, row, target.querySelector('[data-drive-test-mode]').value));
+              return;
+            }
+            driveSubmit(modal, key, name, row);
+          });
+          const slot = key === 'test' ? testSlot : advanced ? dangerOptions : options;
+          slot.appendChild(button);
+        }
+        options.hidden = options.childElementCount === 0;
+        danger.hidden = dangerOptions.childElementCount === 0 && !prefireNote.textContent.trim();
       };
       document.body.appendChild(modal);
       if (!current()) return;
-      const result = modal.querySelector('[data-drive-result]');
-      result.textContent = 'Checking drive…';
+      if (!isAttachedNas) prefireNote.textContent = 'Checking drive…';
       renderOptions(null);
-      drivePost('/api/v1/storage/nas/prefire', {device: '/dev/' + bareDiskName(name), role: prefireRole}).then(({response, body}) => {
-        if (!current()) return;
-        if (body?.lockedIn === true) result.textContent = 'Locked in';
-        else if (body?.firstMissingSignal === 'nas-main-size-unknown') result.textContent = driveSignalWords(body.firstMissingSignal);
-        else if (body?.fits === false && Number.isFinite(body?.mainSizeBytes)) result.textContent = `Too small for your NAS (needs at least ${diskFormatBytes(body.mainSizeBytes * 0.9667)})`;
-        else if (!response.ok || body?.ok !== true) result.textContent = driveSignalWords(body?.firstMissingSignal || 'nas-prefire-unavailable');
-        else {
-          const parts = Array.isArray(body.contents) ? body.contents.map(item => [item?.partlabel || 'Unlabelled', item?.type || 'Unknown type', Number.isFinite(item?.sizeBytes) ? diskFormatBytes(item.sizeBytes) : 'Unknown size'].join(' · ')).join('; ') : '';
-          result.textContent = `${prefireRole === 'backup' ? 'Fits your NAS. ' : ''}${body.blank ? 'Blank drive.' : (parts || 'This drive holds something.')}`;
-        }
-        renderOptions(response.ok ? body : null);
-      }).catch(() => { if (current()) result.textContent = driveSignalWords('nas-prefire-unavailable'); });
+      if (!isAttachedNas) {
+        drivePost('/api/v1/storage/nas/prefire', {device: '/dev/' + bareDiskName(name), role: prefireRole}).then(({response, body}) => {
+          if (!current()) return;
+          if (body?.lockedIn === true) prefireNote.textContent = 'Locked in';
+          else if (body?.firstMissingSignal === 'nas-main-size-unknown') prefireNote.textContent = driveSignalWords(body.firstMissingSignal);
+          else if (body?.fits === false && Number.isFinite(body?.mainSizeBytes)) prefireNote.textContent = `Too small for your NAS (needs at least ${diskFormatBytes(body.mainSizeBytes * 0.9667)})`;
+          else if (!response.ok || body?.ok !== true) prefireNote.textContent = driveSignalWords(body?.firstMissingSignal || 'nas-prefire-unavailable');
+          else {
+            const parts = Array.isArray(body.contents) ? body.contents.map(item => [item?.partlabel || 'Unlabelled', item?.type || 'Unknown type', Number.isFinite(item?.sizeBytes) ? diskFormatBytes(item.sizeBytes) : 'Unknown size'].join(' · ')).join('; ') : '';
+            prefireNote.textContent = `${prefireRole === 'backup' ? 'Fits your NAS. ' : ''}${body.blank ? 'Blank drive.' : (parts || 'This drive holds something.')}`;
+          }
+          renderOptions(response.ok ? body : null);
+        }).catch(() => { if (current()) prefireNote.textContent = driveSignalWords('nas-prefire-unavailable'); });
+      }
     }
     document.body.addEventListener('click', event => {
       const target = event.target instanceof Element ? event.target : null;
