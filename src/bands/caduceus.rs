@@ -1412,7 +1412,7 @@ async fn admin_restart_service_fragment_route(headers: axum::http::HeaderMap, Pa
 async fn admin_ssh_service_toggle_fragment(headers: axum::http::HeaderMap) -> Response {
     let (status_readback, ok, message, first_missing_signal) = load_trace::spawn_blocking_with_trace(move || {
         let read_status = || {
-            admin_fragment_caduceus_json_request(&headers, "GET", ADMIN_SSH_STATUS_PATH, serde_json::json!({}))
+            admin_fragment_caduceus_request(&headers, "GET", ADMIN_SSH_STATUS_PATH)
         };
         let before = read_status();
         let active = before.body.pointer("/readback/service/active")
@@ -1490,7 +1490,7 @@ async fn admin_toggle_fragment_route(headers: axum::http::HeaderMap, Path(toggle
     let read_id = toggle_id.clone();
     let (status_readback, ok, message, first_missing_signal) = load_trace::spawn_blocking_with_trace(move || {
         let read_status = || {
-            admin_fragment_caduceus_json_request(&headers, "GET", status_path, serde_json::json!({}))
+            admin_fragment_caduceus_request(&headers, "GET", status_path)
         };
         let mut before = read_status();
         let state = caduceus_admin_service_state(&read_id, &before);
@@ -1546,7 +1546,7 @@ async fn admin_service_card_fragment_route(headers: axum::http::HeaderMap, Path(
         );
     };
     let readback = if matches!(toggle_id.as_str(), "ssh-password-authentication" | "ssh-service" | "samba-file-sharing") {
-        admin_fragment_caduceus_json_request(&headers, "GET", path, serde_json::json!({}))
+        admin_fragment_caduceus_request(&headers, "GET", path)
     } else {
         admin_fragment_caduceus_json_request(&headers, "POST", path, serde_json::json!({}))
     };

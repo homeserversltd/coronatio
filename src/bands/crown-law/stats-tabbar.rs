@@ -16,8 +16,8 @@ fn admin_runtime_readback(session: Session, headers: &axum::http::HeaderMap) -> 
             source: "No live host state is read for a guest".to_string(),
         };
     }
-    let ssh = admin_fragment_caduceus_json_request(headers, "GET", ADMIN_SSH_STATUS_PATH, serde_json::json!({}));
-    let samba = admin_fragment_caduceus_json_request(headers, "GET", ADMIN_SAMBA_STATUS_PATH, serde_json::json!({}));
+    let ssh = admin_fragment_caduceus_request(headers, "GET", ADMIN_SSH_STATUS_PATH);
+    let samba = admin_fragment_caduceus_request(headers, "GET", ADMIN_SAMBA_STATUS_PATH);
     let census = admin_fragment_caduceus_json_request(headers, "POST", ADMIN_DISK_CENSUS_PATH, serde_json::json!({}));
     AdminRuntimeReadback {
         mount_destinations: admin_mount_destinations_from_census(census.ok.then_some(&census.body)),
