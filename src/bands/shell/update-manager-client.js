@@ -15,6 +15,7 @@
       const esc = value => escapeDiskHtml(String(value ?? '')).replace(/"/g, '&quot;').replace(/'/g, '&#39;');
       const explainCopy = (kind, text) => window.CrownExplainLint?.(kind, text) ? '' : esc(text);
       const localTime = value => { const date = new Date(value); return value && !Number.isNaN(date.valueOf()) ? date.toLocaleString() : ''; };
+      const historyStatusPill = (tone, outcomeLabel) => `<span class="ui-update-history__pill ui-update-history__pill--status" data-tone="${tone}"><span class="ui-update-history__dot" aria-hidden="true"></span>${esc(outcomeLabel)}</span>`;
       const read = async (path, {onOffline, ...options} = {}) => {
         let response;
         try { response = await fetch('/api/caduceus/' + path, {cache:'no-store', ...options}); }
@@ -245,14 +246,24 @@
           const signal = text(entry.first_missing_signal);
           const error = text(entry.error), step = text(entry.step);
           const details = [signal && signal !== 'none' && `Signal: ${signal}`, error && `Error: ${error}`, step && `Step: ${step}`].filter(Boolean);
+          const tone = entry.ok ? 'ok' : 'failed';
           const outcome = entry.ok ? 'OK' : 'Failed';
           const changed = entry.changed === true ? 'Changed' : entry.changed === false ? 'Unchanged' : 'Change unknown';
-          const summary = [localTime(text(entry.recorded_at)), entry.module_id, outcome, changed].filter(Boolean).join(' · ');
-          const copy = entry.ok ? '' : ` <button type="button" data-copy-failure="${esc([summary, ...details].join('\n'))}">Copy</button>`;
-          return `<article><p>${esc(summary)}${copy}</p>${details.map(detail => `<p>${esc(detail)}</p>`).join('')}</article>`;
+          const recordedAt = localTime(text(entry.recorded_at));
+          const summary = [recordedAt, entry.module_id, outcome, changed].filter(Boolean).join(' · ');
+          const copy = entry.ok ? '' : `<div class="ui-update-history__actions"><button type="button" class="ui-button ui-button--secondary ui-button--small" data-copy-failure="${esc([summary, ...details].join('\n'))}">Copy</button></div>`;
+          return `<li class="ui-update-history__item" data-tone="${tone}">
+            <div class="ui-update-history__head">
+              <strong class="ui-update-history__title">${esc(entry.module_id)}</strong>
+              <span class="ui-update-history__pill ui-update-history__time">${esc(recordedAt)}</span>
+            </div>
+            <div class="ui-update-history__badges">${historyStatusPill(tone, outcome)}<span class="ui-update-history__pill">${esc(changed)}</span></div>
+            ${details.map(detail => `<p class="ui-update-history__detail">${esc(detail)}</p>`).join('')}
+            ${copy}
+          </li>`;
         }).join('');
         const pager = `<p><button type="button" class="ui-button ui-button--secondary ui-button--small" data-update-ledger-page="previous"${page <= 1 ? ' disabled' : ''}>Previous</button> Page ${esc(page)} of ${esc(totalPages)} (${esc(totalEntries)} entries) <button type="button" class="ui-button ui-button--secondary ui-button--small" data-update-ledger-page="next"${page >= totalPages ? ' disabled' : ''}>Next</button></p>`;
-        content.innerHTML = filter + pager + (rows || '<p>No receipts found.</p>');
+        content.innerHTML = filter + pager + (rows ? `<ul class="ui-update-history__list">${rows}</ul>` : '<p>No receipts found.</p>');
       }
       async function render() {
         const current = ++generation, selected = view;
@@ -325,8 +336,21 @@
         } else {
           const failureOnly = Number.isInteger(history?.level) && history.level < 3;
           const note = failureOnly ? '<p>Only failed updates are recorded on this device.</p>' : '';
-          const entries = runs.map(run => `<article><p>${esc(localTime(run.finished_at))} · ${esc(run.outcome)} · ${esc(run.duration_ms)} ms · ${esc(run.module_count)} modules · ${esc(run.updated_count)} updated</p>${(Array.isArray(run.failures) ? run.failures : []).map(f => `<p>${esc(f.module)}: ${esc(f.signal)} <button type="button" data-copy-failure="${esc(`${f.module}: ${f.signal}`)}">Copy</button></p>`).join('')}</article>`).join('');
-          content.innerHTML = note + entries || (history === null ? '<p>No update history available.</p>' : '<p>No updates recorded yet.</p>');
+          const entries = runs.map(run => {
+            const tone = run.outcome === 'ok' || run.outcome === 'failed' ? run.outcome : 'unknown';
+            const outcomeLabel = tone === 'ok' ? 'OK' : tone === 'failed' ? 'Failed' : 'Unknown';
+            const failures = Array.isArray(run.failures) ? run.failures : [];
+            const failureRows = failures.map(f => `<div class="ui-update-history__failure"><span class="ui-update-history__signal">${esc(f.module)}: ${esc(f.signal)}</span><button type="button" class="ui-button ui-button--secondary ui-button--small" data-copy-failure="${esc(`${f.module}: ${f.signal}`)}">Copy</button></div>`).join('');
+            return `<li class="ui-update-history__item" data-tone="${tone}">
+              <div class="ui-update-history__head">
+                <div class="ui-update-history__badges">${historyStatusPill(tone, outcomeLabel)}</div>
+                <span class="ui-update-history__pill ui-update-history__time">${esc(localTime(run.finished_at))}</span>
+              </div>
+              <p class="ui-update-history__meta">${esc(run.duration_ms)} ms · ${esc(run.module_count)} modules · ${esc(run.updated_count)} updated</p>
+              ${failureRows ? `<div class="ui-update-history__failures">${failureRows}</div>` : ''}
+            </li>`;
+          }).join('');
+          content.innerHTML = note + (entries ? `<ol class="ui-update-history__list">${entries}</ol>` : '') || (history === null ? '<p>No update history available.</p>' : '<p>No updates recorded yet.</p>');
         }
       }
       modal.addEventListener('click', async event => {
