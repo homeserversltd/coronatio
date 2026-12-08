@@ -515,7 +515,7 @@
 
 /* Upload history empty state custom styles */
 .uploadHistoryModal.empty {
-  padding: 10px;
+  padding: 1.5rem 1rem;
   width: auto;
   height: auto;
   display: flex;
@@ -563,50 +563,6 @@
 .upload-tablet *::-webkit-scrollbar-thumb {
   /* Reset any overrides to allow inheritance */
   display: initial !important;
-}
-
-/* Upload History Modal Overrides */
-[data-floating-ui-portal] .modal:has(.upload-history-modal-content) {
-  max-width: 95vw !important;
-  width: 95vw !important;
-  max-height: 90vh !important;
-  height: 90vh !important;
-}
-
-/* Hide scrollbar on modal-content when it's a parent of our upload history modal */
-.modal-content:has(.upload-history-modal-content) {
-  scrollbar-width: none !important;
-  -ms-overflow-style: none !important;
-  height: 100% !important;
-  max-height: 90vh !important;
-}
-
-.modal-content:has(.upload-history-modal-content)::-webkit-scrollbar {
-  display: none !important;
-}
-
-.upload-history-modal-content {
-  display: flex;
-  flex-direction: column;
-  max-height: 90vh;
-  min-height: 200px;
-  min-width: 300px;
-  width: 100%;
-}
-
-.upload-history-list {
-  flex: 1;
-  overflow-y: auto;
-  padding: 4px;
-  height: calc(90vh - 130px); /* Account for header and buttons */
-  
-  @media (max-width: 480px) {
-    min-height: 0;
-    -webkit-overflow-scrolling: touch;
-    padding: 8px 12px 8px 8px;
-    width: 100%;
-    scrollbar-width: inherit;
-  }
 }
 
 /* Remove the old modal styles that might conflict */

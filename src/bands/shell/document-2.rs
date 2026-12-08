@@ -101,14 +101,14 @@ fn shell_document_2() -> &'static str {
               <button type="button" class="ui-button ui-button--primary ui-button--medium" data-upload-submit disabled>Upload Selected Files</button>
             </div>
           </div>
-          <dialog class="crown-dialog" data-size="full" data-upload-history-backdrop data-upload-history-modal aria-labelledby="upload-history-title">
+          <dialog class="crown-dialog" data-size="large" data-upload-history-backdrop data-upload-history-modal aria-labelledby="upload-history-title">
             <button type="button" class="crown-dialog__close" data-upload-modal-close data-modal-dismiss aria-label="Close">×</button>
             <h2 class="crown-dialog__title" id="upload-history-title">Upload History</h2>
             <div class="crown-dialog__body" tabindex="0" aria-label="Upload history entries">
               <div data-upload-history-empty hidden><div class="uploadHistoryModal empty"><div class="upload-history-empty-message">No upload history available</div></div></div>
               <div data-upload-history-list hidden></div>
             </div>
-            <div class="crown-dialog__actions"><button type="button" class="ui-button ui-button--danger ui-button--medium ui-button--full-width" data-upload-clear-history disabled>Clear History</button></div>
+            <div class="crown-dialog__actions">__UPLOAD_HISTORY_ACTION_ROW__</div>
           </dialog>
           <div class="modal-overlay" data-upload-blacklist-backdrop data-upload-blacklist-modal aria-hidden="true" hidden>
             <section class="modal" role="dialog" aria-modal="true" aria-labelledby="upload-blacklist-title">
@@ -460,8 +460,17 @@ fn shell_document_2() -> &'static str {
     };
     let info_row = action_row("data-info-modal-close", "data-info-modal-save", "Save now / retry", true)
         .replace("data-info-modal-save", "data-info-modal-save hidden");
+    let upload_history_row = {
+        let back = Button { tone: Some(ButtonTone::Secondary), size: Some(Size::Medium), ..Button::dismiss("Close") };
+        let confirm = Button { tone: Some(ButtonTone::Danger), size: Some(Size::Medium), button_type: true, disabled: true, ..Button::new("Clear History") };
+        let mut row = ActionRow::new(back, confirm);
+        row.seats.back.push(DataSeat::new("data-upload-modal-close", None).expect("valid close seat"));
+        row.seats.confirm.push(DataSeat::new("data-upload-clear-history", None).expect("valid action seat"));
+        row.render().into_string()
+    };
     render_backups_explainers(&template
         .replace("__INFO_ACTION_ROW__", &info_row)
+        .replace("__UPLOAD_HISTORY_ACTION_ROW__", &upload_history_row)
         .replace("__BLACKLIST_ACTION_ROW__", &action_row("data-upload-modal-close", "data-upload-blacklist-submit", "Submit", false))
         .replace("__BACKUPS_PAIR_ASK_ROW__", &row("data-backups-close", "data-pair-ask-submit", "Ask"))
         .replace("__BACKUPS_PAIR_REMOVE_ROW__", &row("data-backups-close", "data-pair-remove-submit", "Remove"))
