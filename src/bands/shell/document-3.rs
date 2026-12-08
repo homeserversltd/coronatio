@@ -25,6 +25,8 @@ fn shell_document_3() -> &'static str {
         el.setAttribute('aria-hidden', String(!headerState.isAdmin));
       });
       if (!headerState.isAdmin) {
+        const status = document.querySelector('[data-indicator="tailscale"]')?.dataset.tailscaleStatus || 'loading';
+        hydrateTailscaleModal({ status });
         document.querySelectorAll('[data-upload-history-backdrop], [data-upload-blacklist-backdrop]').forEach(closeUploadModal);
       }
       const vpnModal = infoBody.querySelector('[data-modal-kind-body="openvpn"]');
@@ -501,12 +503,15 @@ fn shell_document_3() -> &'static str {
       const ok = data && (data.ok === true || data.success === true);
       const signal = readSignal(data, 'firstMissingSignal', 'first_missing_signal');
       const missing = signal ? ' · ' + signal : '';
-      if (route === '/api/status/tailscale/config') return ok && typeof data.tailnet === 'string' ? data.tailnet : (signal || 'Tailnet unavailable');
+      if (route === '/api/status/tailscale/config') {
+        if (!headerState.isAdmin || !ok) return 'Unavailable';
+        return typeof data.tailnet === 'string' && data.tailnet.trim() ? data.tailnet : 'Not configured';
+      }
       if (route === '/api/status') {
         setInternetIndicatorState(data);
         return internetStatusModalText();
       }
-      if (route === '/api/status/tailscale') return ok ? 'Tailscale status: ' + String(data.status || 'unavailable') + missing : (signal || 'Tailscale status unavailable');
+      if (route === '/api/status/tailscale') return tailscaleStatusText(tailscaleStatusClass(data));
       if (route === '/api/status/vpn/pia') return data?.vpnStatus ? String(data.vpnStatus).toUpperCase() : (signal || 'VPN status unavailable');
       if (route === '/api/status/vpn/transmission') return data?.transmissionStatus ? String(data.transmissionStatus).toUpperCase() : (signal || 'Transmission status unavailable');
       if (route === '/api/status/services') return ok ? 'Services status: ' + String(data.status || 'unavailable') + missing : (signal || 'Services status unavailable');
@@ -976,15 +981,21 @@ fn shell_document_3() -> &'static str {
         return url.protocol === 'http:' || url.protocol === 'https:' ? url.href : null;
       } catch (_) { return null; }
     }
-    function projectionText(value) {
-      if (value === null || value === undefined || value === '') return 'Unavailable';
-      if (typeof value === 'number' && !Number.isFinite(value)) return 'Unavailable';
-      return String(value);
-    }
+    let tailscaleActionBusy = false;
+    const tailscaleDisabledByState = new WeakMap();
     function tailscaleStatusClass(data) {
       const status = data?.status;
-      if (status === 'loading') return 'loading';
-      return ['connected', 'disconnected', 'needs-login', 'absent'].includes(status) ? status : 'unavailable';
+      return ['loading', 'connected', 'disconnected', 'needs-login'].includes(status) ? status : 'unavailable';
+    }
+    function tailscaleStatusText(status) {
+      return status === 'loading' ? 'LOADING...' : status.replace('-', ' ').toUpperCase();
+    }
+    function updateTailscaleActionButtons(modal) {
+      if (!modal) return;
+      const disabledByState = tailscaleDisabledByState.get(modal);
+      modal.querySelectorAll('button[data-tailscale-action]').forEach(button => {
+        button.disabled = !headerState.isAdmin || tailscaleActionBusy || disabledByState?.[button.dataset.tailscaleAction] === true;
+      });
     }
     function setTailscaleIndicatorState(data) {
       const button = document.querySelector('[data-indicator="tailscale"]');
@@ -994,43 +1005,57 @@ fn shell_document_3() -> &'static str {
       const indicatorClass = status === 'connected' ? 'ok' : (status === 'needs-login' ? 'warn' : (status === 'loading' ? 'loading' : 'error'));
       button.classList.add(indicatorClass);
       button.dataset.tailscaleStatus = status;
-      const signal = readSignal(data, 'firstMissingSignal');
-      button.title = status === 'loading' ? 'Checking Tailscale status…' : `Tailscale: ${status}${signal ? ' · ' + signal : ''}`;
+      let title = {
+        loading: 'Checking Tailscale status…',
+        connected: 'Tailscale: connected',
+        'needs-login': 'Tailscale: needs login - click to authenticate',
+        disconnected: 'Tailscale: disconnected',
+        unavailable: 'Tailscale: unavailable'
+      }[status];
+      if (headerState.isAdmin && status === 'connected') {
+        if (typeof data?.ip === 'string' && data.ip) title += ` (${data.ip})`;
+        if (typeof data?.tailnet === 'string' && data.tailnet) title += ` - Tailnet: ${data.tailnet}`;
+      }
+      button.title = title;
       button.setAttribute('aria-label', 'Tailscale Status ' + status);
     }
     function hydrateTailscaleModal(data) {
+      setTailscaleIndicatorState(data);
       const modal = infoBody.querySelector('[data-modal-kind-body="tailscale"]');
       const statusNode = modal?.querySelector('[data-modal-status]');
       if (!modal || !statusNode) return;
       const status = tailscaleStatusClass(data);
-      setTailscaleIndicatorState(data);
       statusNode.className = 'status-text ' + status;
       const ip = headerState.isAdmin && typeof data?.ip === 'string' && data.ip ? ` (${data.ip})` : '';
-      statusNode.textContent = status === 'loading' ? 'LOADING...' : status.toUpperCase() + ip;
-      const interfaceNode = modal.querySelector('[data-tailscale-interface]');
-      if (interfaceNode) interfaceNode.textContent = projectionText(data?.interface);
-      const timestampNode = modal.querySelector('[data-tailscale-timestamp]');
-      if (timestampNode) timestampNode.textContent = projectionText(data?.timestamp ?? data?.ts);
-      const firstMissing = modal.querySelector('[data-tailscale-first-missing-signal]');
-      if (firstMissing) firstMissing.textContent = readSignal(data, 'firstMissingSignal') || (data?.ok === true ? 'none' : 'tailscale-status-unavailable');
-      const ipNode = modal.querySelector('[data-tailscale-ip]');
-      if (ipNode) ipNode.textContent = headerState.isAdmin ? projectionText(data?.ip) : 'Unavailable';
-      const enabledNode = modal.querySelector('[data-tailscale-enabled]');
-      if (enabledNode) enabledNode.textContent = data?.isEnabled === true ? 'Enabled' : (data?.isEnabled === false ? 'Disabled' : 'Unavailable');
-      const enabledSignalNode = modal.querySelector('[data-tailscale-enabled-signal]');
-      if (enabledSignalNode) enabledSignalNode.textContent = readSignal(data, 'enabledFirstMissingSignal') || (typeof data?.isEnabled === 'boolean' ? 'none' : 'Unavailable');
+      statusNode.textContent = tailscaleStatusText(status) + ip;
+      if (headerState.isAdmin) tailscaleDisabledByState.set(modal, {
+        connect: status === 'connected',
+        disconnect: status === 'disconnected',
+        enable: data?.isEnabled === true,
+        disable: data?.isEnabled === false
+      });
+      updateTailscaleActionButtons(modal);
       const loginSection = modal.querySelector('[data-tailscale-login-section]');
       const loginLink = modal.querySelector('[data-tailscale-login-url]');
       const copyButton = modal.querySelector('[data-copy-login-url]');
       const loginUnavailable = modal.querySelector('[data-tailscale-login-unavailable]');
-      const login = headerState.isAdmin && status === 'needs-login' ? safeHttpUrl(data?.loginUrl) : null;
-      if (loginSection) loginSection.hidden = !(headerState.isAdmin && status === 'needs-login');
-      if (loginLink) { loginLink.hidden = !login; if (login) { loginLink.href = login; loginLink.textContent = login; } else loginLink.removeAttribute('href'); }
+      const needsLogin = headerState.isAdmin && status === 'needs-login';
+      const login = needsLogin ? safeHttpUrl(data?.loginUrl) : null;
+      if (loginSection) loginSection.hidden = !needsLogin;
+      if (loginLink) {
+        loginLink.hidden = !login;
+        loginLink.textContent = login || '';
+        if (login) loginLink.href = login;
+        else loginLink.removeAttribute('href');
+      }
       if (copyButton) copyButton.hidden = !login;
-      if (loginUnavailable) loginUnavailable.hidden = Boolean(login) || !(headerState.isAdmin && status === 'needs-login');
+      if (loginUnavailable) loginUnavailable.hidden = Boolean(login) || !needsLogin;
       if (copyButton && copyButton.dataset.copyBound !== 'true') {
         copyButton.dataset.copyBound = 'true';
-        copyButton.addEventListener('click', () => { const href = modal.querySelector('[data-tailscale-login-url]')?.href; if (href) void navigator.clipboard?.writeText(href); });
+        copyButton.addEventListener('click', () => {
+          const href = loginLink?.getAttribute('href');
+          if (headerState.isAdmin && !copyButton.hidden && href) void navigator.clipboard?.writeText(href);
+        });
       }
     }
     function hydrateServicesModal(data) {
@@ -1184,6 +1209,7 @@ fn shell_document_3() -> &'static str {
           const transmissionRoute = kind === 'openvpn' && (route === '/api/status/vpn/pia' || route === '/api/status/vpn/transmission');
           const powerRoute = kind === 'power-meter' && route === '/api/status/power/usage';
           if (tailscaleStatusRoute) hydrateTailscaleModal(unavailable);
+          else if (kind === 'tailscale' && route === '/api/status/tailscale/config') node.textContent = 'Unavailable';
           else if (servicesRoute) hydrateServicesModal(unavailable);
           else if (transmissionRoute) hydrateTransmissionModal(unavailable, expectedModal);
           else if (node.matches('ul')) node.innerHTML = `<li>${fallback}</li>`;
@@ -1220,16 +1246,23 @@ fn shell_document_3() -> &'static str {
       const section = modal?.querySelector('[data-tailscale-action-login-section]');
       const link = modal?.querySelector('[data-tailscale-action-login-url]');
       const raw = typeof value === 'string' ? value : '';
-      const safe = secret && raw.includes(secret) ? null : safeHttpUrl(raw);
+      const safe = headerState.isAdmin && !(secret && raw.includes(secret)) ? safeHttpUrl(raw) : null;
       if (section) section.hidden = !safe;
-      if (link) { if (safe) { link.href = safe; link.textContent = safe; } else { link.removeAttribute('href'); link.textContent = ''; } }
+      if (link) {
+        link.textContent = safe ? 'Open Tailscale login' : '';
+        if (safe) link.href = safe;
+        else link.removeAttribute('href');
+      }
+      return Boolean(safe);
     }
     function wireModalFetches() {
       async function runAction(event, button) {
         if (event.type === 'submit') event.preventDefault();
         const vpnView = button.closest('[data-vpn-view]');
         if (button.disabled || vpnView?.hidden) return;
-        const output = infoBody.querySelector('[data-modal-output]');
+        const route = button.dataset.modalFetch || '';
+        const isTailscaleAction = route.startsWith('/api/status/tailscale/') && route !== '/api/status/tailscale/config';
+        const output = isTailscaleAction ? null : infoBody.querySelector('[data-modal-output]');
         const outputRevision = vpnModalViewRevision;
         const showOutput = message => {
           // A reply can update readback after Back, but cannot restore cleared output.
@@ -1237,17 +1270,17 @@ fn shell_document_3() -> &'static str {
           output.textContent = message;
           if (vpnView) output.hidden = !message;
         };
-        const route = button.dataset.modalFetch || '';
-        const requiresAdmin = Boolean(button.closest('[data-admin-only]')) || route.startsWith('/api/transmission/keys') || route === '/api/service/control';
+        const requiresAdmin = isTailscaleAction || Boolean(button.closest('[data-admin-only]')) || route.startsWith('/api/transmission/keys') || route === '/api/service/control';
         if (!headerState.isAdmin && requiresAdmin) { showOutput('Enter Admin Mode'); return; }
+        if (isTailscaleAction && (tailscaleActionBusy || button.disabled)) return;
         const originalLabel = button.textContent;
         const isSpeedTest = button.hasAttribute('data-speed-test-button');
         if (isSpeedTest && internetState.isSpeedTesting) return;
         const isTransmissionKeysMutation = route === '/api/transmission/keys/replace' || route === '/api/transmission/keys/rotate';
-        const isTailscaleAction = route.startsWith('/api/status/tailscale/') && route !== '/api/status/tailscale/config';
         let requestSecret = '';
         const requestGeneration = infoModalGeneration;
         const requestModal = infoBody.querySelector('[data-modal-kind-body]');
+        const feedback = isTailscaleAction ? requestModal?.querySelector('[data-tailscale-feedback]') : null;
         const expectedAdmin = headerState.isAdmin;
         const isCurrent = () => modalResponseIsCurrent(requestGeneration, requestModal, expectedAdmin);
         const requestAttendance = isSpeedTest ? coronatioAttendanceRuntime.currentAttendance : null;
@@ -1262,6 +1295,15 @@ fn shell_document_3() -> &'static str {
         } else if (button.dataset.operationLabel) button.textContent = button.dataset.operationLabel;
         button.classList.add('pending-operation');
         button.disabled = true;
+        if (isTailscaleAction) {
+          tailscaleActionBusy = true;
+          updateTailscaleActionButtons(requestModal);
+          setTailscaleActionLogin(requestModal, null);
+          if (feedback) {
+            feedback.hidden = false;
+            feedback.textContent = button.dataset.operationLabel || 'Working…';
+          }
+        }
         showOutput(isTransmissionKeysMutation ? 'Submitting key operation…' : ('Loading ' + route + '…'));
         let requestBody;
         try {
@@ -1301,10 +1343,18 @@ fn shell_document_3() -> &'static str {
             const success = response.ok && explicitSuccess && parsed?.ok !== false && parsed?.accepted !== false && parsed?.success !== false && parsed?.refused !== true && !refusalSignal;
             const action = route.split('/').pop() || 'action';
             const safeReceipt = redactTailscaleAuthkeyReceipt(parsed, requestSecret);
-            const safeSignal = requestSecret ? String(refusalSignal || parsed?.error || parsed?.refusal || '').split(requestSecret).join('[redacted]') : (refusalSignal || parsed?.error || parsed?.refusal || 'tailscale-action-refused');
-            showOutput(`${success ? 'Accepted' : 'Refused'} Tailscale ${action}${success ? '' : ': ' + safeSignal}\n${safeReceipt ? JSON.stringify(safeReceipt, null, 2) : (requestSecret ? text.split(requestSecret).join('[redacted]') : text)}`);
-            if (action === 'connect') setTailscaleActionLogin(requestModal, success ? parsed?.loginUrl : null, requestSecret);
-            requestSecret = '';
+            const signal = readSignal(safeReceipt, 'firstMissingSignal', 'first_missing_signal', 'error', 'refusal').trim();
+            const safeSignal = /^[A-Za-z0-9._:-]{1,160}$/.test(signal) ? signal : 'tailscale-action-refused';
+            const showLogin = success && action === 'connect' && setTailscaleActionLogin(requestModal, safeReceipt?.loginUrl, requestSecret);
+            const completed = {
+              connect: showLogin ? 'Sign in to finish connecting.' : 'Connected.',
+              disconnect: 'Disconnected.',
+              enable: 'Service enabled.',
+              disable: 'Service disabled.',
+              'update-tailnet': 'Tailnet updated.',
+              authkey: 'Authenticated.'
+            }[action];
+            if (feedback) feedback.textContent = success ? (completed || 'Action completed.') : `Refused: ${safeSignal}`;
           } else if (output) {
             showOutput(parsed ? JSON.stringify(parsed, null, 2) : text);
           }
@@ -1316,6 +1366,7 @@ fn shell_document_3() -> &'static str {
             openInfoModal('Internet Status', 'internet');
             return;
           }
+          if (feedback) feedback.textContent = 'Refused: tailscale-request-failed';
           showOutput(isTransmissionKeysMutation ? 'transmission-keys-request-failed' : ('fetch failed: ' + (error?.message || 'request-failed')));
         } finally {
           requestBody = undefined;
@@ -1332,7 +1383,17 @@ fn shell_document_3() -> &'static str {
           if (isCurrent()) {
             button.textContent = originalLabel;
             button.classList.remove('pending-operation');
-            button.disabled = false;
+            if (!isTailscaleAction) button.disabled = false;
+          }
+          if (isTailscaleAction) {
+            try {
+              if (headerState.isAdmin && infoBackdrop.classList.contains('open') && infoBody.querySelector('[data-modal-kind-body="tailscale"]')) {
+                await hydrateModalRouteReads('tailscale');
+              }
+            } finally {
+              tailscaleActionBusy = false;
+              updateTailscaleActionButtons(infoBody.querySelector('[data-modal-kind-body="tailscale"]'));
+            }
           }
         }
       }
@@ -1350,6 +1411,7 @@ fn shell_document_3() -> &'static str {
       infoTitle.textContent = title;
       resetInfoSave(kind);
       infoBody.innerHTML = modalTemplate(kind);
+      if (kind === 'tailscale') updateTailscaleActionButtons(infoBody.querySelector('[data-modal-kind-body="tailscale"]'));
       infoBackdrop.toggleAttribute('data-modal-sticky', kind === 'openvpn' || kind === 'tailscale');
       if (window.htmx) window.htmx.process(infoBody);
       themeChoiceRow.hidden = kind !== 'theme';
@@ -1652,8 +1714,8 @@ fn shell_document_3() -> &'static str {
       }
       if (topicId === 'internet.status') setInternetIndicatorState(data);
       if (topicId === 'tailscale.status') {
-        setTailscaleIndicatorState(data);
         if (infoBackdrop.classList.contains('open') && infoBody.querySelector('[data-modal-kind-body="tailscale"]')) hydrateTailscaleModal(data);
+        else setTailscaleIndicatorState(data);
       }
       if (topicId === 'services.status') {
         setServicesIndicatorState(data);
