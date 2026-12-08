@@ -6,6 +6,9 @@ fn shell_document_1() -> &'static str {
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="coronatio-port-doctrine" content="one-to-one port; homeserver.json before any Coronatio-local fallback or firmware default">
   <title>Coronatio</title>
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <link rel="icon" type="image/svg+xml" href="/static/crown/favicon.svg">
+  <link rel="apple-touch-icon" sizes="180x180" href="/static/crown/apple-touch-icon.png">
   <style>
 "####
 }

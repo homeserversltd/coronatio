@@ -205,7 +205,7 @@ async fn face_stage_fallback(method: Method, uri: Uri) -> Response {
 fn face_stage_exempts_gate(method: &Method, path: &str) -> bool {
     path == "/static"
         || path.starts_with("/static/")
-        || (*method == Method::GET && matches!(path, "/" | "/health" | "/stage"))
+        || (*method == Method::GET && matches!(path, "/" | "/health" | "/stage" | "/favicon.ico"))
         || (*method == Method::POST && path == "/api/v1/storage/vault/unlock")
 }
 

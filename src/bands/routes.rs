@@ -26,6 +26,40 @@ async fn crown_theme_script_route() -> impl IntoResponse {
     ([(header::CONTENT_TYPE, "application/javascript; charset=utf-8")], xenia_kit::style::THEME_SCRIPT)
 }
 
+const CROWN_FAVICON_ICO_PATH: &str = "/favicon.ico";
+const CROWN_FAVICON_SVG_PATH: &str = "/static/crown/favicon.svg";
+const CROWN_APPLE_TOUCH_ICON_PATH: &str = "/static/crown/apple-touch-icon.png";
+
+async fn crown_favicon_ico_route() -> impl IntoResponse {
+    (
+        [
+            (header::CONTENT_TYPE, "image/x-icon"),
+            (header::CACHE_CONTROL, "no-cache"),
+        ],
+        xenia_kit::style::CORONATIO_FAVICON_ICO,
+    )
+}
+
+async fn crown_favicon_svg_route() -> impl IntoResponse {
+    (
+        [
+            (header::CONTENT_TYPE, "image/svg+xml; charset=utf-8"),
+            (header::CACHE_CONTROL, "no-cache"),
+        ],
+        xenia_kit::style::CORONATIO_FAVICON_SVG,
+    )
+}
+
+async fn crown_apple_touch_icon_route() -> impl IntoResponse {
+    (
+        [
+            (header::CONTENT_TYPE, "image/png"),
+            (header::CACHE_CONTROL, "no-cache"),
+        ],
+        xenia_kit::style::CORONATIO_APPLE_TOUCH_ICON_PNG,
+    )
+}
+
 const ADMIN_USER_KEYS_PUT: &str = "/admit/admin/user-keys/put";
 const ADMIN_USER_KEYS_DELETE: &str = "/admit/admin/user-keys/delete";
 const UPDATE_MANAGER_LEDGER: &str = "/api/caduceus/update/ledger";
