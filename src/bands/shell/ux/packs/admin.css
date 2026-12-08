@@ -730,8 +730,6 @@ Holding-pen drain: system/key/disk/admin-tablet selectors are owned here; sessio
   gap: var(--theme-spacing-sm);
 }
 
-dialog[data-update-mode-delta-dialog]::backdrop { background: var(--theme-overlay-scrim); }
-
 .update-mode-delta-card {
   background: var(--surface-soft, var(--background));
   overflow-wrap: anywhere;
