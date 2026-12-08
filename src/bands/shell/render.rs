@@ -486,7 +486,7 @@ fn devices_pane() -> String {
 fn portal_kind_dot(url: Option<&str>, pointer: bool) -> String {
     use maud::Render;
     use xenia_kit::explain::{Dot, ExplainId, Pointer, Second};
-    let dot = Dot::new("Kind", "What the tile opens and whether the box watches it.", Second::Does("A link only opens a page; an app on this box is kept running and watched; a script-started app needs a restart after a change."));
+    let dot = Dot::new("Kind", "What the tile opens and how the box controls it.", Second::Does("A link only opens a page; an app on this box starts and stops cleanly on its own; a script-started one runs once and needs a box reboot to reset."));
     let dot = if pointer { dot.pointer(Pointer { id: ExplainId::new("portal-kind").expect("valid explain id"), page: "admin/portals.md", about: "adding or removing a portal", url }) } else { dot };
     dot.render().0
 }
@@ -496,8 +496,8 @@ fn portal_kind_choice() -> String {
     use xenia_kit::composite::{Choice, ChoiceOption};
     let options = [
         ("link", "fa-link", "Just a link", "Opens a page. Nothing on this box to watch.", true),
-        ("systemd", "fa-cog", "App on this box", "Runs here all the time. The box keeps an eye on it.", false),
-        ("script", "fa-scroll", "Script-started", "Runs here, started by a script. Changes need a restart.", false),
+        ("systemd", "fa-cog", "App on this box", "Runs here all the time. Starts, stops, and restarts cleanly on its own.", false),
+        ("script", "fa-scroll", "Script-started", "One-shot setup script. State isn't reversible, so you restart the box to reset it.", false),
     ].into_iter().map(|(value, icon, title, line, checked)| ChoiceOption {
         value: value.into(), icon: icon.into(), title: title.into(), line: line.into(), checked,
     }).collect();
