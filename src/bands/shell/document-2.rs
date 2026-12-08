@@ -84,7 +84,6 @@ fn shell_document_2() -> &'static str {
             <div class="directory-browser" data-upload-regular="directory-browser" data-directory-browser>
               <div class="directory-browser-header">
                 <button type="button" class="ui-button ui-button--secondary ui-button--small" data-upload-refresh title="Refresh Directory Tree">🔄</button>
-                <button type="button" class="ui-button ui-button--secondary ui-button--small" data-admin-only data-admin-viewport="upload" data-upload-force-allow title="Force Allow Upload (Admin)">🛡️ Allow</button>
                 <button type="button" class="ui-button ui-button--secondary ui-button--small" data-admin-only data-admin-viewport="upload" data-upload-set-default title="Set as Default Directory (Admin)">📌 Default</button>
                 <button type="button" class="ui-button ui-button--secondary ui-button--small" data-admin-only data-admin-viewport="upload" data-upload-blacklist title="Manage Blacklist (Admin)">🚫 Blacklist</button>
                 <button type="button" class="ui-button ui-button--secondary ui-button--small" data-admin-only data-admin-viewport="upload" data-upload-history title="View Upload History (Admin)">📜 History</button>

@@ -80,6 +80,7 @@ fn full_rust_route_table() -> Router<AppState> {
         .route("/api/v1/transmission/vpn/settings", get(transmission_vpn_settings_get_route).post(transmission_vpn_settings_post_route))
         .route("/api/files/browse", get(upload_browse_hierarchical_route))
         .route("/api/files/browse-hierarchical", get(upload_browse_hierarchical_route))
+        .route("/api/upload/browse-hierarchical", get(upload_browse_hierarchical_route))
         .route("/api/files/upload", post(upload_file_route).layer(axum::extract::DefaultBodyLimit::disable()))
         .route("/api/files/upload/start", post(upload_start_route))
         .route(
@@ -90,7 +91,6 @@ fn full_rust_route_table() -> Router<AppState> {
         .route("/api/files/upload/:upload_id/complete", post(upload_complete_route))
         .route("/api/files/upload/:upload_id", delete(upload_delete_route))
         .route("/api/files/download", get(homeserver_rust_read_route))
-        .route("/api/upload/force-permissions", post(admin_class_generic_mutation_route))
         .route("/api/upload/history", get(upload_history_admin_route))
         .route("/api/upload/history/clear", post(admin_class_generic_mutation_route))
         .route("/api/upload/default-directory", get(upload_default_directory_route).post(upload_default_directory_update_route))
@@ -725,7 +725,6 @@ async fn admin_class_generic_mutation_route(headers: axum::http::HeaderMap, meth
     let payload = serde_json::from_slice(&body).unwrap_or_else(|_| serde_json::json!({}));
     if uri.path() == "/api/upload/blacklist/update" { return upload_blacklist_update(&headers, payload); }
     if uri.path() == "/api/upload/pin-required-status" { return upload_pin_required_update(&headers, payload); }
-    if uri.path() == "/api/upload/force-permissions" { return upload_force_permissions(&headers, payload); }
     homeserver_mutation_response(&headers, method.as_str(), uri.path())
 }
 
@@ -945,13 +944,13 @@ fn full_rust_route_inventory() -> &'static [(&'static str, &'static [&'static st
         ("/api/v1/transmission/vpn/settings", &["get", "post"]),
         ("/api/files/browse", &["get"]),
         ("/api/files/browse-hierarchical", &["get"]),
+        ("/api/upload/browse-hierarchical", &["get"]),
         ("/api/files/upload", &["post"]),
         ("/api/files/upload/start", &["post"]),
         ("/api/files/upload/:upload_id/chunk/:index", &["post"]),
         ("/api/files/upload/:upload_id/complete", &["post"]),
         ("/api/files/upload/:upload_id", &["delete"]),
         ("/api/files/download", &["get"]),
-        ("/api/upload/force-permissions", &["post"]),
         ("/api/upload/history", &["get"]),
         ("/api/upload/history/clear", &["post"]),
         ("/api/upload/default-directory", &["get", "post"]),

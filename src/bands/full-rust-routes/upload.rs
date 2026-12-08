@@ -84,6 +84,51 @@ fn upload_public_folders(root: &FsPath, display_root: &str, path: &FsPath) -> Re
     Ok(entries)
 }
 
+fn upload_admin_folders(
+    root: &FsPath,
+    display_root: &str,
+    path: &FsPath,
+    headers: &axum::http::HeaderMap,
+) -> Result<Vec<UploadDirectoryEntry>, String> {
+    let relative = path.strip_prefix(root).map_err(|_| "agathodaimon-nas-list-path-invalid".to_string())?;
+    // The caller has resolved the session; forward only these two headers to the attended door.
+    let (Some(attendance), Some(document)) = (
+        crate::caduceus_access::attendance_from_headers(headers),
+        crate::caduceus_access::document_incarnation_from_headers(headers),
+    ) else { return Err("caduceus-attendance-required".to_string()); };
+    let readback = caduceus_http_json_with_attendance_and_document(
+        "POST",
+        "/api/v1/storage/nas/list",
+        serde_json::json!({"path": relative.to_string_lossy()}),
+        Some(&attendance),
+        Some(&document),
+    );
+    if !readback.ok { return Err(readback.first_missing_signal); }
+    let mut entries = readback.body.get("folders").and_then(serde_json::Value::as_array)
+        .into_iter().flatten().filter_map(|folder| {
+            let name = folder.as_str()?.to_string();
+            Some(UploadDirectoryEntry {
+                path: upload_display_path(root, display_root, &path.join(&name)),
+                name, entry_type: "directory".to_string(), has_children: true,
+                is_expanded: false, children: None,
+            })
+        }).collect::<Vec<_>>();
+    entries.sort_by_key(|entry| entry.name.to_lowercase());
+    Ok(entries)
+}
+
+fn upload_folders(
+    root: &FsPath,
+    display_root: &str,
+    path: &FsPath,
+    admin_headers: Option<&axum::http::HeaderMap>,
+) -> Result<Vec<UploadDirectoryEntry>, String> {
+    match admin_headers {
+        Some(headers) => upload_admin_folders(root, display_root, path, headers),
+        None => upload_public_folders(root, display_root, path),
+    }
+}
+
 fn upload_html_escape(value: &str) -> String {
     value
         .replace('&', "&amp;")
@@ -140,7 +185,7 @@ fn upload_tree_subtree_id(path: &str) -> String {
     id
 }
 
-fn upload_tree_row_html(entry: &UploadDirectoryEntry, depth: usize, selected: &str, expanded: &BTreeSet<String>, _display_root: &str) -> String {
+fn upload_tree_row_html(entry: &UploadDirectoryEntry, depth: usize, selected: &str, expanded: &BTreeSet<String>, admin_headers: Option<&axum::http::HeaderMap>) -> String {
     let is_selected = entry.path == selected;
     let is_expanded = expanded.contains(&entry.path);
     let subtree_id = upload_tree_subtree_id(&entry.path);
@@ -171,32 +216,32 @@ fn upload_tree_row_html(entry: &UploadDirectoryEntry, depth: usize, selected: &s
         if is_selected { "" } else { " hidden" },
         upload_html_escape(&subtree_id),
         upload_html_escape(&entry.path),
-        if is_expanded { render_upload_tree_rows_for_path(&entry.path, depth + 1, selected, expanded) } else { String::new() }
+        if is_expanded { render_upload_tree_rows_for_path(&entry.path, depth + 1, selected, expanded, admin_headers) } else { String::new() }
     )
 }
 
-fn render_upload_tree_rows_for_path(path: &str, depth: usize, selected: &str, expanded: &BTreeSet<String>) -> String {
+fn render_upload_tree_rows_for_path(path: &str, depth: usize, selected: &str, expanded: &BTreeSet<String>, admin_headers: Option<&axum::http::HeaderMap>) -> String {
     let root = upload_root_path();
     let display_root = upload_display_root(&root);
     let Some(real_path) = upload_resolve_path(&root, &display_root, path) else {
         return r#"<div class="directory-error" data-upload-tree-error="invalid-path">Invalid directory</div>"#.to_string();
     };
-    let entries = match upload_public_folders(&root, &display_root, &real_path) {
+    let entries = match upload_folders(&root, &display_root, &real_path, admin_headers) {
         Ok(entries) => entries,
         Err(signal) if signal == "agathodaimon-nas-list-path-invalid" => return r#"<div class="directory-error" data-upload-tree-error="invalid-path">Invalid directory</div>"#.to_string(),
         Err(_) => return String::new(),
     };
-    upload_tree_rows(&entries, depth, selected, expanded, &display_root)
+    upload_tree_rows(&entries, depth, selected, expanded, admin_headers)
 }
 
-fn upload_tree_rows(entries: &[UploadDirectoryEntry], depth: usize, selected: &str, expanded: &BTreeSet<String>, display_root: &str) -> String {
+fn upload_tree_rows(entries: &[UploadDirectoryEntry], depth: usize, selected: &str, expanded: &BTreeSet<String>, admin_headers: Option<&axum::http::HeaderMap>) -> String {
     entries.iter()
-        .map(|entry| upload_tree_row_html(entry, depth, selected, expanded, display_root))
+        .map(|entry| upload_tree_row_html(entry, depth, selected, expanded, admin_headers))
         .collect::<Vec<_>>()
         .join("")
 }
 
-fn render_upload_tree_fragment(selected: Option<&str>, expanded: Option<&str>) -> String {
+fn render_upload_tree_fragment(selected: Option<&str>, expanded: Option<&str>, admin_headers: Option<&axum::http::HeaderMap>) -> String {
     let root = upload_root_path();
     let display_root = upload_display_root(&root);
     let configured = upload_config_value();
@@ -205,7 +250,7 @@ fn render_upload_tree_fragment(selected: Option<&str>, expanded: Option<&str>) -
         .and_then(serde_json::Value::as_str)
         .unwrap_or(&display_root);
     let selected = selected.unwrap_or(configured_default);
-    let Ok(entries) = upload_public_folders(&root, &display_root, &root) else {
+    let Ok(entries) = upload_folders(&root, &display_root, &root, admin_headers) else {
         return format!(
             r#"{}<div class="directory-error nas-unavailable" data-nas-unavailable="true" data-upload-directory-error>⚠️ NAS Storage Unavailable</div>"#,
             upload_tree_state_inputs(selected, &BTreeSet::new(), &display_root)
@@ -216,36 +261,37 @@ fn render_upload_tree_fragment(selected: Option<&str>, expanded: Option<&str>) -
     format!(
         r#"{}<div class="directory-error nas-unavailable" data-nas-unavailable="true" data-upload-directory-error hidden>⚠️ NAS Storage Unavailable</div>{}"#,
         upload_tree_state_inputs(selected, &expanded, &display_root),
-        upload_tree_rows(&entries, 0, selected, &expanded, &display_root)
+        upload_tree_rows(&entries, 0, selected, &expanded, admin_headers)
     )
 }
 
 /// Canonical hypermedia exemplar: the DOM is the index, hx-* attributes are child pointers, and the server is the resolver.
 async fn upload_tree_fragment_route(headers: axum::http::HeaderMap, Query(query): Query<UploadTreeQuery>) -> impl IntoResponse {
-    tokio::task::spawn_blocking(move || upload_tree_fragment_response(headers, query)).await
+    let is_admin = session_projection_from_headers(&headers).await == Session::Admin;
+    let is_hx_request = headers.get("hx-request").and_then(|value| value.to_str().ok()).map(|value| value.eq_ignore_ascii_case("true")).unwrap_or(false);
+    tokio::task::spawn_blocking(move || upload_tree_fragment_response(query, is_hx_request, is_admin.then_some(&headers))).await
         .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
 }
 
-fn upload_tree_fragment_response(headers: axum::http::HeaderMap, query: UploadTreeQuery) -> Response {
+fn upload_tree_fragment_response(query: UploadTreeQuery, is_hx_request: bool, admin_headers: Option<&axum::http::HeaderMap>) -> Response {
     let root = upload_root_path();
     let display_root = upload_display_root(&root);
     let path = query.path.as_deref().unwrap_or(&display_root);
     let depth = query.depth.unwrap_or(0);
-    let is_hx_request = headers.get("hx-request").and_then(|value| value.to_str().ok()).map(|value| value.eq_ignore_ascii_case("true")).unwrap_or(false);
     let body = if depth == 0 {
         let selected = if path == display_root { query.selected.as_deref().unwrap_or(path) } else { path };
-        render_upload_tree_fragment(Some(selected), query.expanded.as_deref())
+        render_upload_tree_fragment(Some(selected), query.expanded.as_deref(), admin_headers)
     } else if is_hx_request {
         let selected = query.selected.as_deref().unwrap_or(&display_root);
         let mut expanded = upload_expanded_set(query.expanded.as_deref());
         expanded.insert(display_root.clone());
         if path != display_root && !expanded.remove(path) { expanded.insert(path.to_string()); }
         let expanded_csv = upload_expanded_csv(&expanded);
-        render_upload_tree_fragment(Some(selected), Some(&expanded_csv))
+        render_upload_tree_fragment(Some(selected), Some(&expanded_csv), admin_headers)
     } else {
         let selected = query.selected.as_deref().unwrap_or(&display_root);
         let expanded = upload_expanded_set(query.expanded.as_deref());
-        render_upload_tree_rows_for_path(path, depth, selected, &expanded)
+        render_upload_tree_rows_for_path(path, depth, selected, &expanded, admin_headers)
     };
     let mut response = Html(body).into_response();
     response.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
@@ -253,12 +299,15 @@ fn upload_tree_fragment_response(headers: axum::http::HeaderMap, query: UploadTr
     response
 }
 
-async fn upload_browse_hierarchical_route(Query(query): Query<UploadBrowseQuery>) -> impl IntoResponse {
-    tokio::task::spawn_blocking(move || upload_browse_hierarchical_response(query)).await
-        .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+async fn upload_browse_hierarchical_route(headers: axum::http::HeaderMap, Query(query): Query<UploadBrowseQuery>) -> Response {
+    let is_admin = session_projection_from_headers(&headers).await == Session::Admin;
+    let mut response = tokio::task::spawn_blocking(move || upload_browse_hierarchical_response(query, is_admin.then_some(&headers))).await
+        .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response());
+    response.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    response
 }
 
-fn upload_browse_hierarchical_response(query: UploadBrowseQuery) -> Response {
+fn upload_browse_hierarchical_response(query: UploadBrowseQuery, admin_headers: Option<&axum::http::HeaderMap>) -> Response {
     let root = upload_root_path();
     let display_root = upload_display_root(&root);
     let requested = query.path.as_deref().unwrap_or(&display_root);
@@ -281,7 +330,7 @@ fn upload_browse_hierarchical_response(query: UploadBrowseQuery) -> Response {
             .into_response();
     };
     let Some(real_path) = upload_resolve_path(&root, &display_root, requested) else { return invalid(); };
-    let entries = match upload_public_folders(&root, &display_root, &real_path) {
+    let entries = match upload_folders(&root, &display_root, &real_path, admin_headers) {
         Ok(entries) => entries,
         Err(signal) if signal == "upload-path-blacklisted" => return (StatusCode::FORBIDDEN, Json(serde_json::json!({
             "schema":"coronatio.upload.browse_hierarchical.v1","ok":false,"success":false,
@@ -374,16 +423,3 @@ fn upload_pin_required_update(headers: &axum::http::HeaderMap, body: serde_json:
     let caduceus = caduceus_config_set(headers, "tabs.upload.data.isPinRequired", serde_json::json!(required));
     (if caduceus.ok { StatusCode::OK } else { mutation_response_status(&caduceus) }, Json(serde_json::json!({"ok":caduceus.ok,"isPinRequired":required,"firstMissingSignal":if caduceus.ok { "none".to_string() } else { caduceus.first_missing_signal }}))).into_response()
 }
-
-fn upload_force_permissions(headers: &axum::http::HeaderMap, _body: serde_json::Value) -> Response {
-    let caduceus = route_translation_debt(
-        &mutation_authority(),
-        headers,
-        "POST",
-        "/api/upload/force-permissions",
-        Some("/api/v1/upload/force-permissions"),
-        Some("/api/v1/portals/deploy"),
-    );
-    (if caduceus.ok { StatusCode::OK } else { mutation_response_status(&caduceus) }, Json(serde_json::json!({"success":caduceus.ok,"message":if caduceus.ok { "Permissions updated successfully" } else { "Permissions update failed" },"ok":caduceus.ok,"caduceus":caduceus,"firstMissingSignal":if caduceus.ok { "none".to_string() } else { caduceus.first_missing_signal }}))).into_response()
-}
-
