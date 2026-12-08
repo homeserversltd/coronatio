@@ -75,6 +75,9 @@
 .backup-dialog>button[data-backups-close]{justify-self:end}
 .backup-dialog>.ui-action-row{justify-self:stretch;min-width:0}
 .backup-dialog:has([data-pair-pin-step][hidden]) [data-pair-ask-submit]{display:none}
+[data-pair-refresh-picker],[data-pair-ask-back]{margin:.5rem 0}
+[data-pair-candidates]{display:grid;gap:.35rem}
+[data-pair-candidates] button{max-width:100%;white-space:normal;overflow-wrap:anywhere}
 .backup-note{padding:.85rem;border:1px solid var(--border);border-left:4px solid var(--accent);border-radius:.55rem;background:var(--background-alt)}
 .backup-note p{margin:.45rem 0}
 .backup-dialog code{display:block;padding:.6rem;border-radius:.35rem;background:var(--background);color:var(--text);overflow-wrap:anywhere}

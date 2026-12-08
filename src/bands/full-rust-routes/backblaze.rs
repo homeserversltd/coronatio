@@ -97,6 +97,13 @@ async fn backups_box_drives_route() -> Response {
     )).await.unwrap_or_else(|_| mutation_task_failure_readback(PATH));
     backups_pair_response(reply)
 }
+async fn backups_box_drives_verify_route() -> Response {
+    const PATH: &str = "/api/v1/network/ruyi-road-relay/verify-the-backup-drive-legitimacy-of-one-ruyi-seat-or-of-every-seat-by-its-mac-or-every";
+    let reply = tokio::task::spawn_blocking(|| caduceus_http_json_with_attendance_and_document_timeout(
+        "POST", PATH, serde_json::json!({"target": "every"}), None, None, Duration::from_secs(45)
+    )).await.unwrap_or_else(|_| mutation_task_failure_readback(PATH));
+    backups_pair_response(reply)
+}
 async fn backups_folders_route(headers: axum::http::HeaderMap, Json(body): Json<serde_json::Value>) -> Response {
     backblaze_readback_response(admin_fragment_caduceus_json_request(&headers, "POST", "/api/v1/storage/nas/list", body))
 }

@@ -45,6 +45,7 @@ fn shell_backblaze_client() -> &'static str {
       readErrors: {}
     };
     const actions = new Set();
+    let pairScan = null;
     const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
     const isRecord = value => Boolean(value && typeof value === 'object' && !Array.isArray(value));
     const validSkip = value => typeof value === 'string' && /^[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)?$/.test(value);
@@ -361,19 +362,19 @@ fn shell_backblaze_client() -> &'static str {
       const empty = el('[data-backups-room-empty]', binding);
       if (empty) empty.hidden = !state.pairsReady || state.pairs.some(pair => pair.state === 'asked' || pair.state === 'accepted');
     }
-    async function refreshPairs(binding = state.binding) {
-      const controller = actionController(binding);
+    async function refreshPairs(binding = state.binding, scan = null) {
+      const controller = scan || actionController(binding);
       try {
         const body = await getJson('/api/backups/pairs', { method: 'POST', headers: {'Content-Type':'application/json'}, body: '{}', signal: controller.signal }, binding);
-        if (!current(binding) || body?.ok === false || !Array.isArray(body?.pairs)) throw new Error('Pairs unavailable');
+        if (controller.signal.aborted || !current(binding) || body?.ok === false || !Array.isArray(body?.pairs)) throw new Error('Pairs unavailable');
         state.pairs = body.pairs.filter(isRecord); state.pairsReady = true;
         const accepted = new Set(state.pairs.filter(isAcceptedDrivePair).map(pair => pair.mac));
         state.boxDrives = new Map([...state.boxDrives].filter(([mac]) => accepted.has(mac)));
         renderPairWaiting(binding); renderDriveCards(binding);
       } catch (error) {
-        if (current(binding)) { state.pairsReady = false; renderPairWaiting(binding); }
+        if (!controller.signal.aborted && current(binding)) { state.pairsReady = false; renderPairWaiting(binding); }
         throw error;
-      } finally { actions.delete(controller); }
+      } finally { if (!scan) actions.delete(controller); }
     }
     async function loadBoxDrives(binding = state.binding) {
       if (!state.pairs.some(isAcceptedDrivePair)) return;
@@ -649,7 +650,7 @@ fn shell_backblaze_client() -> &'static str {
         window.setTimeout(() => { if (current(binding) && !modal.hidden) yes?.focus(); }, 0);
         return;
       }
-      const focus = modal.querySelector('input:not([type="checkbox"]):not([disabled]), select:not([disabled]), button:not([disabled])');
+      const focus = modal.querySelector(name === 'pair-ask' ? '[data-backups-close]' : 'input:not([type="checkbox"]):not([disabled]), select:not([disabled]), button:not([disabled])');
       window.setTimeout(() => { if (current(binding) && !modal.hidden) focus?.focus(); }, 0);
     }
     function closeModal(name, binding = state.binding) {
@@ -664,6 +665,7 @@ fn shell_backblaze_client() -> &'static str {
         modal?.querySelectorAll('input[type="password"]').forEach(input => { input.value = ''; });
         modalResult(name, '', binding); state.selectedPair = null;
       }
+      if (name === 'pair-ask') { pairScan?.abort(); state.boxCandidates = []; }
       if (name === 'add') {
         scrubAddModal(binding); state.addMode = 'add'; state.editBucket = null;
       }
@@ -1248,45 +1250,102 @@ fn shell_backblaze_client() -> &'static str {
       };
       return messages[signal] || 'Request unavailable.';
     }
-    async function openPairPicker(button, binding) {
-      if (!current(binding) || !roleAuthorized()) return;
-      state.selectedPair = null; state.boxCandidates = [];
+    function showPairPicker(binding) {
+      state.selectedPair = null;
+      el('[data-pair-ask-pin]', binding).value = '';
+      setText('[data-pair-ask-drive]', '', binding);
+      modalResult('pair-ask', '', binding);
       el('[data-pair-picker-step]', binding).hidden = false;
       el('[data-pair-pin-step]', binding).hidden = true;
-      setText('[data-pair-candidates]', 'Checking for other devices…', binding);
-      modalResult('pair-ask', '', binding); openModal('pair-ask', button, binding);
+    }
+    function openPairPicker(button, binding) {
+      if (!current(binding) || !roleAuthorized() || state.pairActing) return;
+      openModal('pair-ask', button, binding);
+      void scanPairCandidates(binding);
+    }
+    function unavailablePairReason(box) {
+      const { verify, card, hostname, mac, model, size, tooSmall } = box;
+      const name = hostname || mac;
+      if (verify?.legit === true && tooSmall) return `${model} · ${size} · smaller than your main drive`;
+      switch (verify?.firstMissingSignal) {
+        case 'backup-drive-locked': return `Backup drive is locked — unlock it on ${name} first`;
+        case 'backup-drive-not-mounted-rw': return `Backup drive is not mounted read-write on ${name}`;
+        case 'backup-drive-partlabel-mismatch':
+        case 'backup-drive-not-luks2':
+        case 'backup-drive-not-xfs': return `USB drive not prepared in NAS format — prepare it on ${name} first`;
+        default: return Array.isArray(card?.candidates) && card.candidates.length > 0
+          ? `USB drive not prepared — prepare it on ${name} first`
+          : 'No USB drive plugged in';
+      }
+    }
+    async function scanPairCandidates(binding) {
+      if (!current(binding) || !roleAuthorized() || state.activeModal !== 'pair-ask' || state.pairActing || (pairScan && !pairScan.signal.aborted)) return;
+      showPairPicker(binding);
+      state.boxCandidates = [];
+      const host = el('[data-pair-candidates]', binding);
+      const refresh = el('[data-pair-refresh-picker]', binding);
+      const noAnswer = 'No other device answered. Check that it is on and connected to your network, then try again.';
+      host.textContent = 'Checking for other devices…';
+      refresh.disabled = true;
       const controller = actionController(binding);
+      pairScan = controller;
+      const stillScanning = () => current(binding) && roleAuthorized() && state.activeModal === 'pair-ask' && !controller.signal.aborted;
       try {
-        await refreshPairs(binding);
-        const body = await getJson('/api/backups/box-drives', {method:'POST', signal:controller.signal}, binding);
-        if (!current(binding) || state.activeModal !== 'pair-ask') return;
-        const own = typeof body?.seat?.mac === 'string' ? body.seat.mac.toLowerCase() : '';
-        if (body?.ok === false || !own || !Array.isArray(body?.answers)) throw new Error('unavailable');
+        const init = { method: 'POST', signal: controller.signal };
+        const [verification, driveCards, pairs] = await Promise.allSettled([
+          getJson('/api/backups/box-drives-verify', init, binding),
+          getJson('/api/backups/box-drives', init, binding),
+          refreshPairs(binding, controller)
+        ]);
+        if (!stillScanning()) return;
+        if (pairs.status !== 'fulfilled') { host.textContent = 'The list of boxes is not available right now.'; return; }
+        const road = result => result.status === 'fulfilled' && result.value?.ok !== false && Array.isArray(result.value?.answers) ? result.value : null;
+        const sources = [['verify', road(verification)], ['card', road(driveCards)]];
+        const own = new Set(sources.map(([, body]) => body?.seat?.mac).filter(mac => typeof mac === 'string' && mac).map(mac => mac.toLowerCase()));
+        if (!own.size) { host.textContent = noAnswer; return; }
         const occupied = new Set(state.pairs.filter(pair => !isFolderOnlyPair(pair)).map(pair => String(pair.mac || '').toLowerCase()));
-        state.boxCandidates = body.answers.filter(row => isRecord(row) && typeof row.mac === 'string' && row.mac && row.mac.toLowerCase() !== own && !occupied.has(row.mac.toLowerCase()) && !row.signal && isRecord(row.answer) && row.answer.ok !== false);
-        const host = el('[data-pair-candidates]', binding);
-        if (host) host.innerHTML = state.boxCandidates.length ? state.boxCandidates.map(row => {
-          const candidates = Array.isArray(row.answer.candidates) ? row.answer.candidates.filter(isRecord) : [];
-          const mainSize = Number(state.drives.find(drive => drive.role === 'main' && drive.present === true)?.sizeBytes);
-          const tooSmall = candidate => mainSize > 0 && Number(candidate.sizeBytes) > 0 && Number(candidate.sizeBytes) < mainSize * 0.9667;
-          const disabled = row.answer.present !== true && candidates.length > 0 && candidates.every(tooSmall);
-          const labels = row.answer.present === true ? esc(row.answer.model || 'Model unavailable') + ' · ' + esc(formatBytes(row.answer.sizeBytes)) : candidates.length ? candidates.map(candidate => {
-            const model = candidate.model ? `${esc(candidate.model)} ` : '';
-            const status = tooSmall(candidate) ? 'smaller than your main drive' : candidate.blank === true ? 'blank (will format)' : 'has files (will erase)';
-            return `${model}${esc(formatBytes(candidate.sizeBytes))} · ${status}`;
-          }).join('; ') : 'No USB drive plugged in';
-          return `<p><button type="button" data-pair-choose="${esc(row.mac)}" ${disabled ? 'disabled' : ''}>${esc(row.hostname || row.mac)}</button> · ${labels}</p>`;
-        }).join('') : '<p>No other device answered. Check that it is on and connected to your network, then try again.</p>';
+        const byMac = new Map();
+        for (const [kind, body] of sources) {
+          for (const row of body?.answers ?? []) {
+            if (typeof row?.mac !== 'string' || !row.mac || !isRecord(row.answer)) continue;
+            const key = row.mac.toLowerCase();
+            if (own.has(key) || occupied.has(key)) continue;
+            const box = byMac.get(key) || { mac: row.mac };
+            if (!box.hostname && typeof row.hostname === 'string') box.hostname = row.hostname;
+            box[kind] = row.answer;
+            byMac.set(key, box);
+          }
+        }
+        const mainSize = Number(state.drives.find(drive => drive.role === 'main' && drive.present === true)?.sizeBytes);
+        state.boxCandidates = [...byMac.values()].map(box => {
+          const verify = box.verify;
+          const sizeBytes = Number(verify?.sizeBytes);
+          const tooSmall = mainSize > 0 && sizeBytes > 0 && sizeBytes < mainSize * 0.9667;
+          const ready = verify?.ok === true && verify?.legit === true && !tooSmall;
+          return { ...box, ready, tooSmall, model: verify?.model || 'Model unavailable', size: formatBytes(verify?.sizeBytes) };
+        }).sort((left, right) => Number(right.ready) - Number(left.ready));
+        if (!state.boxCandidates.length) { host.textContent = noAnswer; return; }
+        host.innerHTML = state.boxCandidates.map(box => {
+          const name = esc(box.hostname || box.mac);
+          const buttonClass = 'ui-button ui-button--secondary ui-button--small';
+          return box.ready
+            ? `<div><strong>${name}</strong> <button type="button" class="${buttonClass}" data-pair-choose="${esc(box.mac)}">${esc(box.model)} · ${esc(box.size)} · Ready</button></div>`
+            : `<div class="backup-muted"><strong>${name}</strong> <button type="button" class="${buttonClass}" disabled>${esc(unavailablePairReason(box))}</button></div>`;
+        }).join('');
       } catch (_) {
-        if (current(binding) && state.activeModal === 'pair-ask') setText('[data-pair-candidates]', 'No other device answered. Check that it is on and connected to your network, then try again.', binding);
-      } finally { actions.delete(controller); }
+        if (stillScanning()) host.textContent = noAnswer;
+      } finally {
+        actions.delete(controller);
+        if (pairScan === controller) { pairScan = null; refresh.disabled = false; }
+      }
     }
     function choosePair(mac, binding) {
-      if (!current(binding) || !roleAuthorized()) return;
+      if (!current(binding) || !roleAuthorized() || state.activeModal !== 'pair-ask' || state.pairActing) return;
       const box = state.boxCandidates.find(row => row.mac === mac);
-      if (!box || state.pairs.some(pair => !isFolderOnlyPair(pair) && String(pair.mac || '').toLowerCase() === mac.toLowerCase())) return;
+      if (box?.ready !== true || state.pairs.some(pair => !isFolderOnlyPair(pair) && String(pair.mac || '').toLowerCase() === mac.toLowerCase())) return;
       state.selectedPair = box;
       const name = box.hostname || box.mac;
+      setText('[data-pair-ask-drive]', `${name} · ${box.model} · ${box.size}`, binding);
       el('[data-pair-picker-step]', binding).hidden = true;
       el('[data-pair-pin-step]', binding).hidden = false;
       setText('[data-pair-ask-label]', `Type ${name}'s PIN`, binding);
@@ -1343,8 +1402,18 @@ fn shell_backblaze_client() -> &'static str {
       const target = event.target instanceof Element ? event.target : null;
       const binding = state.binding;
       if (!target || !binding || !root(binding)?.contains(target)) return;
-      if (target.closest('[data-pair-open-picker]')) { void openPairPicker(target.closest('[data-pair-open-picker]'), binding); return; }
-      if (target.closest('[data-pair-choose]')) { choosePair(target.closest('[data-pair-choose]').dataset.pairChoose, binding); return; }
+      const picker = target.closest('[data-pair-open-picker]');
+      if (picker) { openPairPicker(picker, binding); return; }
+      const refreshPicker = target.closest('[data-pair-refresh-picker]');
+      if (refreshPicker) { if (!refreshPicker.disabled) void scanPairCandidates(binding); return; }
+      const drive = target.closest('[data-pair-choose]');
+      if (drive) { if (!drive.disabled) choosePair(drive.dataset.pairChoose, binding); return; }
+      if (target.closest('[data-pair-ask-back]')) {
+        if (current(binding) && state.activeModal === 'pair-ask' && !state.pairActing) {
+          showPairPicker(binding); el('[data-pair-refresh-picker]', binding)?.focus();
+        }
+        return;
+      }
       if (target.closest('[data-pair-ask-submit]')) { void askPair(binding); return; }
       if (target.closest('[data-pair-cancel]')) { openPair('pair-remove', target.closest('[data-pair-cancel]'), binding); return; }
       if (target.closest('[data-pair-remove]')) { openPair('pair-remove', target.closest('[data-pair-remove]'), binding); return; }
