@@ -171,6 +171,7 @@ fn crown_chrome_js() -> String {
     .replace("__EXPLAIN_CLIENT__", xenia_kit::style::EXPLAIN_SCRIPT)
         .replace("__CHOICE_CLIENT__", xenia_kit::style::CHOICE_SCRIPT)
         .replace("__FOLDER_PICKER_CLIENT__", xenia_kit::style::FOLDER_PICKER_SCRIPT)
+        .replace("__TABLE_SORT_CLIENT__", xenia_kit::style::TABLE_SORT_SCRIPT)
     .replace("__DHCP_CLIENT__", shell_dhcp_client())
     .replace("__UNBOUND_CLIENT__", shell_unbound_client())
     .replace(
@@ -273,7 +274,7 @@ fn drive_sheet_template() -> String {
 
 fn devices_pane() -> String {
     use maud::{html, Render};
-    use xenia_kit::{composite::{DeviceTile, DeviceTileSeats, DeviceTiles, DetailFact, DetailGroup, DetailSheet, DetailSheetSeats, EmptyState, ExplainCards, MarkTone, StatusMark, UtilityRow, UtilityRowSeats, UtilityRows, Segmented, SegmentedOption, StatTile, StatTileSeats, StatTiles, SubTab, SubTabs, ScaleStrip, ScaleBand, ScaleBandSeats, ScaleMark, ScaleTone}, fragment::DataSeat, ux::{Badge, Cell, Size, Table, Tone}};
+    use xenia_kit::{composite::{DeviceTile, DeviceTileSeats, DeviceTiles, DetailFact, DetailGroup, DetailSheet, DetailSheetSeats, EmptyState, ExplainCards, MarkTone, StatusMark, UtilityRow, UtilityRowSeats, UtilityRows, Segmented, SegmentedOption, StatTile, StatTileSeats, StatTiles, SubTab, SubTabs, ScaleStrip, ScaleBand, ScaleBandSeats, ScaleMark, ScaleTone}, fragment::DataSeat, ux::{Badge, Cell, Size, SortDir, Table, Tone}};
     let seat = |name| vec![DataSeat::new(name, None).expect("valid device seat")];
     let part = |name: &str| DataSeat::new("data-explain-part", Some(name.into())).expect("valid explain part");
     let mut tile = DeviceTile::new("", "");
@@ -330,7 +331,9 @@ fn devices_pane() -> String {
                ("other", None, true)].into_iter().map(|(word, tone, outline)| vec![
             Cell::Text(String::new()), Cell::Text(String::new()),
             Cell::Badge(Badge { text: word.into(), tone, size: Some(Size::Small), pill: true, outline, ..Default::default() }),
-        ]).collect(), ..Default::default()
+        ]).collect(),
+        initial_sort: Some((0, SortDir::Asc)),
+        ..Default::default()
     };
     let mut names_markup = names_table.render().into_string().replacen("<thead>", "<thead data-explain-part=\"names-table\">", 1);
     for (index, name) in [(0, "built-in-badge"), (1, "nickname-badge")] {
@@ -569,6 +572,7 @@ fn build_crown_shell_source(session: Session) -> String {
         .replace("__EXPLAIN_CLIENT__", xenia_kit::style::EXPLAIN_SCRIPT)
         .replace("__CHOICE_CLIENT__", xenia_kit::style::CHOICE_SCRIPT)
         .replace("__FOLDER_PICKER_CLIENT__", xenia_kit::style::FOLDER_PICKER_SCRIPT)
+        .replace("__TABLE_SORT_CLIENT__", xenia_kit::style::TABLE_SORT_SCRIPT)
         .replace("__DHCP_CLIENT__", shell_dhcp_client())
         .replace("__UNBOUND_CLIENT__", shell_unbound_client())
         .replace(
