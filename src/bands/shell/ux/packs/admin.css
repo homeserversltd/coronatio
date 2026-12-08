@@ -611,6 +611,132 @@ Holding-pen drain: system/key/disk/admin-tablet selectors are owned here; sessio
 .manager-modal .ui-input { width: 100%; }
 .manager-route-state { color: var(--warning); border-left: 3px solid var(--warning); padding-left: .6rem; }
 
+/* Update Manager modules and Safe mode. */
+.update-modules-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr));
+  gap: var(--theme-spacing-sm);
+}
+
+.update-safe-breaker,
+.update-module-bubble,
+.update-mode-delta-card {
+  border: var(--theme-border-width) solid var(--border);
+  border-radius: var(--theme-radius-lg, var(--border-radius));
+  padding: var(--theme-spacing-md);
+  color: var(--text);
+}
+
+.update-safe-breaker {
+  display: grid;
+  gap: var(--theme-spacing-md);
+  background: var(--surface-soft, var(--background));
+}
+
+.update-safe-breaker[data-safe-mode="on"] {
+  --update-safe-tint: color-mix(in srgb, var(--success) 75%, var(--accent));
+  background: color-mix(in srgb, var(--update-safe-tint) 12%, var(--surface-soft, var(--background)));
+  border-color: color-mix(in srgb, var(--update-safe-tint) 65%, var(--border));
+}
+
+.update-safe-breaker[data-safe-mode="on"] .update-module-bubble {
+  background: color-mix(in srgb, var(--update-safe-tint) 9%, var(--background));
+  border-color: color-mix(in srgb, var(--update-safe-tint) 32%, var(--border));
+}
+
+.update-safe-breaker-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--theme-spacing-xs) var(--theme-spacing-sm);
+}
+
+.update-safe-breaker-bar > p {
+  flex: 0 0 100%;
+  min-width: 0;
+  margin: 0;
+}
+
+.update-safe-breaker-control .ui-switch__label {
+  font-size: var(--theme-font-size-lg);
+  font-weight: var(--theme-font-weight-bold);
+}
+
+.update-safe-breaker-control .ui-switch__control {
+  width: 3.5rem;
+  height: 1.75rem;
+}
+
+.update-safe-breaker-control .ui-switch__track::before {
+  top: 50%;
+  translate: 0 -50%;
+  width: 1.125rem;
+  height: 1.125rem;
+}
+
+.update-safe-breaker-control .ui-switch__input:checked + .ui-switch__track::before {
+  transform: translateX(1.875rem);
+}
+
+:is(.update-safe-breaker-control, .update-module-bubble) .ui-switch__track {
+  border-color: color-mix(in srgb, var(--text) 55%, var(--border));
+}
+
+:is(.update-safe-breaker-control, .update-module-bubble) .ui-switch__input:checked + .ui-switch__track::before {
+  background: var(--background);
+}
+
+:is(.update-safe-breaker-control, .update-module-bubble) .ui-switch__input:focus-visible + .ui-switch__track {
+  outline-color: var(--text);
+}
+
+.update-safe-breaker-control:has(.ui-switch__input:disabled),
+.update-module-bubble .ui-switch:has(.ui-switch__input:disabled) {
+  opacity: .65;
+  cursor: not-allowed;
+}
+
+.update-safe-breaker-info.ui-button {
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  padding: 0 var(--theme-spacing-xs);
+  font-size: var(--theme-font-size-lg);
+}
+
+.update-module-bubble {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--theme-spacing-xs);
+  background: var(--background);
+  overflow-wrap: anywhere;
+}
+
+.update-module-bubble p,
+.update-mode-delta-card p { margin: 0; }
+.update-module-bubble .ui-switch { margin-block-start: auto; }
+
+.update-other-modules { margin-block-start: var(--theme-spacing-sm); }
+.update-other-modules > h3 {
+  margin: 0 0 var(--theme-spacing-xs);
+  color: var(--text-secondary);
+  font-size: var(--theme-font-size-sm);
+}
+
+.update-mode-delta-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-content: start;
+  gap: var(--theme-spacing-sm);
+}
+
+dialog[data-update-mode-delta-dialog]::backdrop { background: var(--theme-overlay-scrim); }
+
+.update-mode-delta-card {
+  background: var(--surface-soft, var(--background));
+  overflow-wrap: anywhere;
+}
+.update-mode-delta-card h3 { margin: 0 0 var(--theme-spacing-xs); }
 
 /* Hestia public household trust download, composed in the original admin modal grammar. */
 .hestia-certificate-modal {

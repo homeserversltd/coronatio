@@ -1,3 +1,7 @@
+    const CORE_SYZYGY_MODULES = new Set([
+      'harmonia', 'caduceus', 'sbin', 'documentation', 'sudoers', 'keyman', 'coronatio', 'noesis', 'sway'
+    ]);
+
     function systemUpdateManager() {
       if (!headerState.isAdmin) return;
       const names = ['Overview', 'Modules', 'Schedule', 'Interactables', 'History', 'Ledger'];
@@ -9,6 +13,7 @@
       if (close) close.textContent = 'Close';
       const content = modal.querySelector('[data-update-content]');
       const esc = value => escapeDiskHtml(String(value ?? '')).replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+      const explainCopy = (kind, text) => window.CrownExplainLint?.(kind, text) ? '' : esc(text);
       const localTime = value => { const date = new Date(value); return value && !Number.isNaN(date.valueOf()) ? date.toLocaleString() : ''; };
       const read = async (path, {onOffline, ...options} = {}) => {
         let response;
@@ -35,6 +40,7 @@
       };
       let view = 'Overview', generation = 0, flight = null, resultLine = '';
       let ledgerPage = 1, ledgerModule = '';
+      let breakerPending = false;
       const currentView = current => modal.isConnected && generation === current && headerState.isAdmin;
       const currentFlight = run => flight === run && modal.isConnected && headerState.isAdmin;
       const idsFrom = history => Array.isArray(history?.runs) ? new Set(history.runs.map(row => row?.run_id).filter(id => id != null)) : null;
@@ -165,6 +171,64 @@
           run.timer = window.setTimeout(() => void watchUpdate(run), 3000);
         } catch (_) { settleUpdate(run, 'The website did not answer. The update may not have started.', 'warning'); }
       }
+      function paintModules(modules, modeState) {
+        const safeModules = modeState?.safe_modules;
+        const safeKnown = Array.isArray(safeModules) && safeModules.every(id => typeof id === 'string');
+        const safeSet = new Set(safeKnown ? safeModules : []);
+        const safeOn = safeSet.has('harmonia');
+        const safeMode = !safeKnown ? 'unknown' : safeOn ? 'on' : 'off';
+        const summary = !safeKnown ? 'Safe mode status unavailable.' : safeOn
+          ? 'Holding core updates to the signed Fire Seal with automatic rollback.'
+          : 'Taking newest module releases right away with no automatic rollback.';
+        const core = [], other = [];
+        for (const module of list(modules, 'modules')) {
+          if (typeof module?.id !== 'string' || !module.id) continue;
+          const title = esc(module.title || module.id.replace(/[-_]+/g, ' '));
+          const cards = CORE_SYZYGY_MODULES.has(module.id) || safeSet.has(module.id) ? core : other;
+          cards.push(`<article class="update-module-bubble">
+            <strong>${title}</strong>${module.summary ? `<p>${esc(module.summary)}</p>` : ''}
+            <label class="ui-switch"><span class="ui-switch__label">Enabled</span>
+              <span class="ui-switch__control"><input class="ui-switch__input" type="checkbox" role="switch" aria-label="Enabled: ${title}" data-update-module="${esc(module.id)}"${module.enabled === true ? ' checked' : ''}${typeof module.enabled === 'boolean' ? '' : ' disabled'}><span class="ui-switch__track" aria-hidden="true"></span></span>
+            </label>
+          </article>`);
+        }
+        const grid = cards => `<div class="update-modules-grid">${cards.join('')}</div>`;
+        content.innerHTML = `<section class="update-safe-breaker" data-safe-mode="${safeMode}">
+          <header class="update-safe-breaker-bar">
+            <label class="ui-switch update-safe-breaker-control"><span class="ui-switch__label">Safe mode</span>
+              <span class="ui-switch__control"><input class="ui-switch__input" type="checkbox" role="switch" data-update-safe-breaker aria-describedby="update-safe-breaker-summary"${safeOn ? ' checked' : ''}${!safeKnown || breakerPending ? ' disabled' : ''}><span class="ui-switch__track" aria-hidden="true"></span></span>
+            </label>
+            <button type="button" class="ui-button ui-button--secondary ui-button--medium update-safe-breaker-info" data-update-mode-delta-open aria-haspopup="dialog" aria-label="Compare Safe mode and Developer mode">ⓘ</button>
+            <p id="update-safe-breaker-summary">${explainCopy('line', summary)}</p>
+          </header>${core.length ? grid(core) : ''}
+        </section>${other.length ? `<section class="update-other-modules"><h3>Other modules</h3>${grid(other)}</section>` : ''}${!core.length && !other.length ? '<p>No modules available.</p>' : ''}`;
+      }
+      function openModeDelta(opener) {
+        if (modal.querySelector('[data-update-mode-delta-dialog]')) return;
+        const safe = explainCopy('card', 'Core system follows the signed Fire Seal. Failed updates roll back automatically. External packages wait 7 days after release.');
+        const developer = explainCopy('card', 'Modules take their newest release right away. No automatic rollback on a failed step. External packages update immediately.');
+        if (!safe || !developer) return;
+        const dialog = document.createElement('dialog');
+        dialog.className = 'crown-dialog';
+        dialog.dataset.size = 'small';
+        dialog.setAttribute('data-update-mode-delta-dialog', '');
+        dialog.setAttribute('aria-labelledby', 'update-mode-delta-title');
+        dialog.innerHTML = `<h2 class="crown-dialog__title" id="update-mode-delta-title">Safe mode and Developer mode</h2>
+          <div class="crown-dialog__body update-mode-delta-grid">
+            <section class="update-mode-delta-card"><h3>Safe mode</h3><p>${safe}</p></section>
+            <section class="update-mode-delta-card"><h3>Developer mode</h3><p>${developer}</p></section>
+          </div>
+          <div class="crown-dialog__actions"><button type="button" class="ui-button ui-button--secondary" data-modal-dismiss autofocus>Close</button></div>`;
+        dialog.querySelector('[data-modal-dismiss]').addEventListener('click', () => closeCrownDialog(dialog));
+        dialog.addEventListener('close', () => {
+          dialog.remove();
+          if (!opener.isConnected && modal.isConnected && headerState.isAdmin) {
+            (content.querySelector('[data-update-mode-delta-open]') ?? modal.querySelector('[data-update-view="Modules"]'))?.focus();
+          }
+        }, {once:true});
+        modal.append(dialog);
+        openCrownDialog(dialog, opener);
+      }
       function paintLedger(ledger, modules) {
         const moduleIds = new Set(list(modules, 'modules').map(row => row?.id).filter(id => typeof id === 'string' && id));
         if (ledgerModule) moduleIds.add(ledgerModule);
@@ -230,9 +294,7 @@
           content.innerHTML = `<div data-update-progress aria-live="polite"></div><p><strong>${esc(headline)}</strong></p>${details.length ? `<p>${esc(details.join(' · '))}</p>` : ''}${latest?.finished_at ? `<p>Last update: ${esc(localTime(latest.finished_at))}</p>` : ''}<div aria-label="Recent outcomes">${runs.map(run => `<button type="button" class="ui-button ui-button--secondary ui-button--small" data-update-view="History">${esc(run.outcome)}</button>`).join(' ')}</div>${failures.map(f => `<p>${esc(f.module)}: ${esc(f.signal)}</p>`).join('')}<p><button type="button" class="ui-button ui-button--secondary ui-button--small" data-update-action="check">Check for updates</button> <button type="button" class="ui-button ui-button--primary ui-button--small" data-update-action="now">Update now</button></p>`;
           paintUpdate();
         } else if (selected === 'Modules') {
-          const safeKnown = Array.isArray(modeState?.safe_modules);
-          const safeSet = new Set(safeKnown ? modeState.safe_modules : []);
-          content.innerHTML = list(modules, 'modules').map(m => `<article><strong>${esc(m.title || String(m.id || '').replace(/[-_]+/g, ' '))}</strong>${m.summary ? `<p>${esc(m.summary)}</p>` : ''}<label>Enabled <input type="checkbox" data-update-module="${esc(m.id)}" ${m.enabled === true ? 'checked' : ''} ${typeof m.enabled === 'boolean' ? '' : 'disabled'}></label> <label>Safe mode <input type="checkbox" data-update-module-mode="${esc(m.id)}" ${safeSet.has(m.id) ? 'checked' : ''} ${safeKnown ? '' : 'disabled'}></label></article>`).join('') || '<p>No modules available.</p>';
+          paintModules(modules, modeState);
         } else if (selected === 'Schedule') {
           const enabled = typeof service?.enabledBool === 'boolean' ? service.enabledBool : typeof service?.enabled === 'boolean' ? service.enabled : null;
           const known = typeof enabled === 'boolean';
@@ -272,6 +334,8 @@
         const target = event.target instanceof Element ? event.target : null;
         const tab = target?.closest('[data-update-view]');
         if (tab) { view = tab.dataset.updateView; await render(); return; }
+        const modeDelta = target?.closest('[data-update-mode-delta-open]');
+        if (view === 'Modules' && modeDelta) { openModeDelta(modeDelta); return; }
         const pager = target?.closest('[data-update-ledger-page]');
         if (view === 'Ledger' && pager && !pager.disabled) {
           ledgerPage += pager.dataset.updateLedgerPage === 'previous' ? -1 : 1;
@@ -297,16 +361,22 @@
         if (!(input instanceof HTMLInputElement)) return;
         if (input.matches('[data-update-schedule]')) { const state = input.checked ? 'on' : 'off'; input.disabled = true; await post('update/service/toggle', {state}, `Automatic updates turned ${state}.`); await render(); }
         else if (input.matches('[data-update-module]')) { const enabled = input.checked; input.disabled = true; await post('update/modules/' + encodeURIComponent(input.dataset.updateModule), {enabled}, 'Module updated.'); await render(); }
-        else if (input.matches('[data-update-module-mode]')) {
+        else if (view === 'Modules' && input.matches('[data-update-safe-breaker]') && !input.disabled && !breakerPending) {
+          breakerPending = true;
           input.disabled = true;
-          await post('update/module-mode', {module: input.dataset.updateModuleMode, mode: input.checked ? 'safe' : 'developer'}, 'Module mode updated.');
-          await render();
+          await post('update/module-mode', {module: 'harmonia', mode: input.checked ? 'safe' : 'developer'}, input.checked ? 'Safe mode enabled.' : 'Developer mode enabled.');
+          breakerPending = false;
+          if (view === 'Modules' && modal.isConnected && headerState.isAdmin) await render();
         }
       });
       void render();
     }
     window.addEventListener('coronatio:privileged-state-retired', () => {
-      document.querySelectorAll('[data-manager-modal="updates"]').forEach(modal => modal.remove());
+      document.querySelectorAll('[data-manager-modal="updates"]').forEach(modal => {
+        const dialog = modal.querySelector('[data-update-mode-delta-dialog]');
+        if (dialog) closeCrownDialog(dialog);
+        modal.remove();
+      });
     });
     document.body.addEventListener('click', event => {
       const target = event.target instanceof Element ? event.target : null;
