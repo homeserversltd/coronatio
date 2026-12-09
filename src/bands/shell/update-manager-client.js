@@ -302,7 +302,18 @@
           const proposals = answer?.config?.proposals ?? answer?.config_proposals;
           if (validCount(proposals) && proposals > 0) details.push(`${proposals} files to review`);
           const failures = failed && Array.isArray(latest.failures) ? latest.failures.slice(0,3) : [];
-          content.innerHTML = `<div data-update-progress aria-live="polite"></div><p><strong>${esc(headline)}</strong></p>${details.length ? `<p>${esc(details.join(' · '))}</p>` : ''}${latest?.finished_at ? `<p>Last update: ${esc(localTime(latest.finished_at))}</p>` : ''}<div aria-label="Recent outcomes">${runs.map(run => `<button type="button" class="ui-button ui-button--secondary ui-button--small" data-update-view="History">${esc(run.outcome)}</button>`).join(' ')}</div>${failures.map(f => `<p>${esc(f.module)}: ${esc(f.signal)}</p>`).join('')}<p><button type="button" class="ui-button ui-button--secondary ui-button--small" data-update-action="check">Check for updates</button> <button type="button" class="ui-button ui-button--primary ui-button--small" data-update-action="now">Update now</button></p>`;
+          content.innerHTML = `<div data-update-progress aria-live="polite"></div><p><strong>${esc(headline)}</strong></p>${details.length ? `<p>${esc(details.join(' · '))}</p>` : ''}${latest?.finished_at ? `<p>Last update: ${esc(localTime(latest.finished_at))}</p>` : ''}<div data-update-outcomes-host></div>${failures.map(f => `<p>${esc(f.module)}: ${esc(f.signal)}</p>`).join('')}<p><button type="button" class="ui-button ui-button--secondary ui-button--small" data-update-action="check">Check for updates</button> <button type="button" class="ui-button ui-button--primary ui-button--small" data-update-action="now">Update now</button></p>`;
+          const strip = document.querySelector('template[data-update-outcome-strip]').content.firstElementChild.cloneNode(true);
+          for (const run of runs) {
+            const tone = run.outcome === 'ok' || run.outcome === 'failed' ? run.outcome : 'unknown';
+            const label = tone === 'ok' ? 'OK' : tone === 'failed' ? 'Failed' : 'Unknown';
+            const pill = document.querySelector(`template[data-update-outcome-pill="${tone}"]`).content.firstElementChild.cloneNode(true);
+            const title = [localTime(run.finished_at), label].filter(Boolean).join(' · ');
+            pill.title = title;
+            if (title) pill.setAttribute('aria-label', `Open update history: ${title}`);
+            strip.append(pill);
+          }
+          content.querySelector('[data-update-outcomes-host]').replaceWith(strip);
           paintUpdate();
         } else if (selected === 'Modules') {
           paintModules(modules, modeState);

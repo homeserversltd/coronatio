@@ -1,3 +1,31 @@
+fn update_outcome_templates() -> String {
+    use maud::{html, Render};
+    use xenia_kit::{
+        composite::{UpdateOutcomePill, UpdateOutcomeStrip, UpdateOutcomeTone},
+        fragment::DataSeat,
+    };
+
+    let strip = UpdateOutcomeStrip {
+        label: "Recent outcomes".into(),
+        pills: vec![],
+        ..UpdateOutcomeStrip::default()
+    };
+    html! {
+        template data-update-outcome-strip { (strip.render()) }
+        @for tone in [UpdateOutcomeTone::Ok, UpdateOutcomeTone::Failed, UpdateOutcomeTone::Unknown] {
+            template data-update-outcome-pill=(tone.as_str()) {
+                (UpdateOutcomePill {
+                    tone,
+                    interactive: true,
+                    seats: vec![DataSeat::new("data-update-view", Some("History".into())).expect("fixed seat")],
+                    ..UpdateOutcomePill::default()
+                }.render())
+            }
+        }
+    }
+    .into_string()
+}
+
 fn shell_document_2() -> &'static str {
     static DOCUMENT: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     DOCUMENT.get_or_init(|| {
@@ -36,6 +64,7 @@ fn shell_document_2() -> &'static str {
       </section>
     </div>
     __INFO_DIALOG__
+    __UPDATE_OUTCOME_TEMPLATES__
     <nav class="tab-bar" aria-label="Coronatio primary tabs" role="tablist" data-admin-mode="false" data-hidden="false">__NAV__</nav>
     <section class="content" data-immortal-floor-shell data-startup-phase="Booting">
       <div class="immortal-floor-underlay" data-immortal-floor-layer="0" aria-hidden="true"></div>
@@ -474,6 +503,7 @@ fn shell_document_2() -> &'static str {
     };
     render_backups_explainers(&template
         .replace("__INFO_DIALOG__", &info_dialog.render().into_string())
+        .replace("__UPDATE_OUTCOME_TEMPLATES__", &update_outcome_templates())
         .replace("__UPLOAD_HISTORY_ACTION_ROW__", &upload_history_row)
         .replace("__BLACKLIST_ACTION_ROW__", &action_row("data-upload-modal-close", "data-upload-blacklist-submit", "Submit", false))
         .replace("__BACKUPS_PAIR_ASK_DIALOG__", &pair_ask_dialog.render().into_string())
