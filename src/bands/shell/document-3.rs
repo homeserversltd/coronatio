@@ -250,7 +250,7 @@ fn shell_document_3() -> &'static str {
       old.replaceWith(save);
     }
     function clearTransmissionSecrets(root = infoBody) {
-      root.querySelectorAll('[data-transmission-password], [data-transmission-username], [data-authkey-input]').forEach(input => { input.value = ''; });
+      root.querySelectorAll('[data-transmission-password], [data-transmission-username], [data-vpn-login] input[name="username"], [data-vpn-login] input[name="password"], [data-authkey-input]').forEach(input => { input.value = ''; });
     }
     let vpnModalViewRevision = 0;
     function setVpnModalView(modal, view = 'overview') {
@@ -324,6 +324,12 @@ fn shell_document_3() -> &'static str {
             : 'Key status unavailable.');
         const node = modal.querySelector(`[data-transmission-key-presence="${service}"]`);
         if (node) node.textContent = notice;
+        const badge = modal.querySelector(`[data-transmission-key-badge="${service}"]`);
+        if (badge) {
+          badge.textContent = value === true ? 'Set' : (value === false ? 'Not set' : 'Unavailable');
+          const tile = badge.closest('.ui-secret-tile');
+          if (tile) tile.dataset.state = value === true ? 'ok' : (value === false ? 'unset' : 'error');
+        }
         if (service === 'pia') {
           modal.dataset.vpnPiaKeySummary = shortState;
         } else {
@@ -1134,8 +1140,8 @@ fn shell_document_3() -> &'static str {
       if (route === '/api/transmission/keys/replace') {
         const form = button.form;
         const service = button.dataset.transmissionService || form?.dataset.vpnLogin;
-        const username = form?.querySelector('[data-transmission-username]')?.value || '';
-        const password = form?.querySelector('[data-transmission-password]')?.value || '';
+        const username = form?.querySelector('[data-transmission-username], input[name="username"]')?.value || '';
+        const password = form?.querySelector('[data-transmission-password], input[name="password"]')?.value || '';
         clearTransmissionSecrets();
         return JSON.stringify({ service, username, password });
       }

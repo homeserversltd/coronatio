@@ -8,11 +8,13 @@ fn render_openvpn_modal(ctx: IndicatorRenderContext) -> String {
     use maud::{html, Render};
     use xenia_kit::composite::{
         DrillDown, DrillDownSeats, DrillDownView, DrillDownViewSeats,
-        ManagedRow, ManagedRowSeats, ManagedRows, UtilityRow, UtilityRowSeats, UtilityRows,
+        ManagedRow, ManagedRowSeats, ManagedRows,
+        SecretTile, SecretTileField, SecretTileFieldKind, SecretTileSeats, SettingField, SettingForm,
+        StatTile, StatTileSeats, StatTiles,
     };
     use xenia_kit::layout::{ServiceAction, ServiceActions};
     use xenia_kit::review::{ResultLine, ResultLineSeats};
-    use xenia_kit::ux::{Button, ButtonTone, Card, CardBody, Form, Input, Select, SelectOption, Size};
+    use xenia_kit::ux::{Button, ButtonTone, Card, CardBody, Form, Select, SelectOption, Size};
 
     let _ = ctx.session;
     let seat = indicator_modal_seat;
@@ -37,7 +39,9 @@ fn render_openvpn_modal(ctx: IndicatorRenderContext) -> String {
             ..Default::default()
         },
     };
-    let nav_card = |label: &str, rows| Card {
+    let nav_card = |header: &str, label: &str, rows| Card {
+        header: Some(header.into()),
+        body_wrapper: true,
         body: CardBody::Markup(ManagedRows {
             label: label.into(),
             rows,
@@ -45,26 +49,24 @@ fn render_openvpn_modal(ctx: IndicatorRenderContext) -> String {
         }.render()),
         ..Default::default()
     };
-    let status_row = |label: &str, seats| UtilityRow {
+    let stat_tile = |label: &str, seats| StatTile {
         label: label.into(),
-        state: "Loading…".into(),
-        seats: UtilityRowSeats { state: seats, ..Default::default() },
+        reading: "Loading…".into(),
+        seats: StatTileSeats { reading: seats, ..Default::default() },
         ..Default::default()
     };
-    let status_card = |include_service: bool| {
-        let mut rows = vec![
-            status_row("VPN Status", vec![seat("data-modal-status", None), seat("data-route-read", Some("/api/status/vpn/pia"))]),
-            status_row("Transmission", vec![seat("data-modal-secondary-status", None)]),
+    let status_tiles = |include_service: bool| {
+        let mut tiles = vec![
+            stat_tile("VPN Status", vec![seat("data-modal-status", None), seat("data-route-read", Some("/api/status/vpn/pia"))]),
+            stat_tile("Transmission", vec![seat("data-modal-secondary-status", None)]),
         ];
         if include_service {
-            rows.push(status_row("Service", vec![seat("data-vpn-summary", Some("service"))]));
+            tiles.push(stat_tile("Service", vec![seat("data-vpn-summary", Some("service"))]));
         }
-        Card {
-            body: CardBody::Markup(UtilityRows {
-                label: "VPN & Transmission status".into(),
-                rows,
-            }.render()),
-            ..Default::default()
+        StatTiles {
+            label: "VPN & Transmission status".into(),
+            row: true,
+            tiles,
         }
     };
     let view = |title: &str, id, parent| DrillDownView {
@@ -76,66 +78,70 @@ fn render_openvpn_modal(ctx: IndicatorRenderContext) -> String {
         },
         ..Default::default()
     };
-    let login = |service, label: &str, submit| Form {
-        method_post: true,
-        seats: vec![
-            seat("data-vpn-login", Some(service)),
-            seat("data-vpn-submit-to", Some("/api/transmission/keys/replace")),
+    let secret_card = |service, label: &str, submit: &str| SecretTile {
+        label: format!("{label} Credentials"),
+        status: Some("Loading…".into()),
+        word: Some("Checking".into()),
+        fields: vec![
+            SecretTileField {
+                field: SettingField { name: "username".into(), ..Default::default() },
+                label: Some(format!("{label} Username")),
+                kind: SecretTileFieldKind::Text,
+                pattern: None,
+            },
+            SecretTileField {
+                field: SettingField { name: "password".into(), new_password: true, ..Default::default() },
+                label: Some(format!("{label} Password")),
+                kind: SecretTileFieldKind::Password,
+                pattern: None,
+            },
         ],
-        body: html! {
-            (Input {
-                label: Some(format!("{label} Username")), kind: Some("text".into()),
-                required: true, autocomplete: Some("username".into()),
-                seats: vec![seat("data-transmission-username", None)],
-                ..Default::default()
-            })
-            (Input {
-                label: Some(format!("{label} Password")), kind: Some("password".into()),
-                required: true, autocomplete: Some("new-password".into()),
-                seats: vec![seat("data-transmission-password", None)],
-                ..Default::default()
-            })
-            (Button { tone: Some(ButtonTone::Primary), ..Button::new(submit) })
+        action: Button { tone: Some(ButtonTone::Primary), ..Button::new(submit) },
+        form: SettingForm {
+            action: "/api/transmission/keys/replace".into(),
+            seats: vec![
+                seat("data-vpn-login", Some(service)),
+                seat("data-vpn-submit-to", Some("/api/transmission/keys/replace")),
+            ],
         },
-        ..Default::default()
-    };
-    let login_card = |service, label: &str, submit| Card {
-        header: Some(format!("{label} Credentials")),
-        body: CardBody::Markup(html! {
-            (line("Loading…", vec![seat("data-transmission-key-presence", Some(service))]))
-            (login(service, label, submit))
-        }),
+        seats: SecretTileSeats {
+            status: vec![seat("data-transmission-key-presence", Some(service))],
+            word: vec![seat("data-transmission-key-badge", Some(service))],
+            ..Default::default()
+        },
         ..Default::default()
     };
     let provider_settings = Form {
         method_post: true,
         seats: vec![seat("data-vpn-submit-to", Some("/api/v1/transmission/vpn/settings"))],
         body: html! {
-            (Select {
-                label: "VPN Provider".into(),
-                seats: vec![seat("data-vpn-provider", None)],
-                choices: vec![
-                    SelectOption { value: "pia".into(), label: "PIA".into(), selected: true, disabled: false },
-                    SelectOption { value: "".into(), label: "More providers coming soon".into(), selected: false, disabled: true },
-                ],
-                ..Default::default()
-            })
-            (Select {
-                label: "Protocol".into(), required: true, disabled: true,
-                seats: vec![seat("data-vpn-protocol", None)],
-                choices: vec![
-                    SelectOption { value: "openvpn".into(), label: "OpenVPN".into(), ..Default::default() },
-                    SelectOption { value: "wireguard".into(), label: "WireGuard".into(), ..Default::default() },
-                ],
-                ..Default::default()
-            })
-            (Button { tone: Some(ButtonTone::Primary), disabled: true, ..Button::new("Save") })
+            div class="ui-stacked-cards" {
+                (Select {
+                    label: "VPN Provider".into(),
+                    seats: vec![seat("data-vpn-provider", None)],
+                    choices: vec![
+                        SelectOption { value: "pia".into(), label: "PIA".into(), selected: true, disabled: false },
+                        SelectOption { value: "".into(), label: "More providers coming soon".into(), selected: false, disabled: true },
+                    ],
+                    ..Default::default()
+                })
+                (Select {
+                    label: "Protocol".into(), required: true, disabled: true,
+                    seats: vec![seat("data-vpn-protocol", None)],
+                    choices: vec![
+                        SelectOption { value: "openvpn".into(), label: "OpenVPN".into(), ..Default::default() },
+                        SelectOption { value: "wireguard".into(), label: "WireGuard".into(), ..Default::default() },
+                    ],
+                    ..Default::default()
+                })
+                div { (Button { tone: Some(ButtonTone::Primary), disabled: true, ..Button::new("Save") }) }
+            }
         },
         ..Default::default()
     };
     let overview = DrillDown {
         rows_label: "VPN & Transmission controls".into(),
-        overview: html! { (status_card(false)) },
+        overview: html! { div class="ui-stacked-cards" { (status_tiles(false)) } },
         seats: DrillDownSeats {
             root: vec![seat("data-modal-kind-body", Some("openvpn"))],
             overview: vec![seat("data-vpn-view", Some("overview"))],
@@ -148,22 +154,24 @@ fn render_openvpn_modal(ctx: IndicatorRenderContext) -> String {
     };
     let admin = DrillDown {
         overview: html! {
-            (status_card(true))
-            (ServiceActions {
-                rows: vec![
-                    vec![service_action("Start", "start"), service_action("Stop", "stop")],
-                    vec![service_action("Enable at boot", "enable"), service_action("Disable at boot", "disable")],
-                ],
-                ..Default::default()
-            })
-            (nav_card("Settings", vec![nav_row("Settings", "settings", "settings")]))
-            (feedback())
+            div class="ui-stacked-cards" {
+                (status_tiles(true))
+                (ServiceActions {
+                    rows: vec![
+                        vec![service_action("Start", "start"), service_action("Stop", "stop")],
+                        vec![service_action("Enable at boot", "enable"), service_action("Disable at boot", "disable")],
+                    ],
+                    ..Default::default()
+                })
+                (nav_card("Settings", "Settings", vec![nav_row("VPN Provider & Transmission", "settings", "settings")]))
+                (feedback())
+            }
         },
         views: vec![
             DrillDownView {
                 body: html! {
                     div class="ui-stacked-cards" {
-                        (nav_card("Settings", vec![
+                        (nav_card("Configuration", "Settings", vec![
                             nav_row("VPN Provider", "settings-provider", "provider"),
                             nav_row("Transmission", "settings-transmission", "transmission"),
                         ]))
@@ -176,10 +184,11 @@ fn render_openvpn_modal(ctx: IndicatorRenderContext) -> String {
                     div class="ui-stacked-cards" {
                         (Card {
                             header: Some("Provider & Protocol".into()),
+                            body_wrapper: true,
                             body: CardBody::Markup(provider_settings.render()),
                             ..Default::default()
                         })
-                        (login_card("pia", "PIA VPN", "Update PIA Key"))
+                        (secret_card("pia", "PIA VPN", "Update PIA Key"))
                     }
                     (feedback())
                 },
@@ -188,7 +197,7 @@ fn render_openvpn_modal(ctx: IndicatorRenderContext) -> String {
             DrillDownView {
                 body: html! {
                     div class="ui-stacked-cards" {
-                        (login_card("transmission", "Transmission", "Update Transmission"))
+                        (secret_card("transmission", "Transmission", "Update Transmission"))
                     }
                     (feedback())
                 },
