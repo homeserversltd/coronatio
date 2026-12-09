@@ -33,11 +33,11 @@ fn shell_document_3() -> &'static str {
       }
       const vpnModal = infoBody.querySelector('[data-modal-kind-body="openvpn"]');
       if (vpnModal && Boolean(vpnModal.querySelector('[data-vpn-open-view]')) !== headerState.isAdmin) {
+        if (!headerState.isAdmin) setVpnModalView(vpnModal);
         if (infoBackdrop.classList.contains('open')) {
           openInfoModal(infoTitle.textContent, 'openvpn');
           if (!headerState.isAdmin) infoBackdrop.querySelector('[data-info-modal-close]')?.focus();
         } else if (!headerState.isAdmin) {
-          clearTransmissionSecrets(vpnModal);
           resetInfoSave('');
           infoBody.innerHTML = modalTemplate('openvpn');
         }
@@ -237,16 +237,12 @@ fn shell_document_3() -> &'static str {
       if (!old) return;
       const save = old.cloneNode(false);
       save.removeAttribute('data-power-factor-save');
-      save.removeAttribute('data-transmission-vpn-settings-save');
       save.disabled = true;
       save.hidden = true;
       if (headerState.isAdmin && kind === 'power-meter') {
         save.setAttribute('data-power-factor-save', '');
         save.textContent = 'Save now / retry';
         save.hidden = false;
-      } else if (headerState.isAdmin && kind === 'openvpn') {
-        save.setAttribute('data-transmission-vpn-settings-save', '');
-        save.textContent = 'Save VPN settings';
       }
       old.replaceWith(save);
     }
@@ -256,10 +252,9 @@ fn shell_document_3() -> &'static str {
     let vpnModalViewRevision = 0;
     function setVpnModalView(modal, view = 'overview') {
       const sections = [...modal.querySelectorAll('[data-vpn-view]')];
-      const active = sections.find(section => section.dataset.vpnView === (headerState.isAdmin ? view : 'overview')) || sections[0];
+      const next = headerState.isAdmin && view === 'credentials' ? 'credentials' : 'overview';
+      const active = sections.find(section => section.dataset.vpnView === next) || sections[0];
       sections.forEach(section => { section.hidden = section !== active; });
-      const save = infoSaveFor(modal, '[data-transmission-vpn-settings-save]');
-      if (save) save.hidden = !headerState.isAdmin || active?.dataset.vpnView !== 'connection';
       vpnModalViewRevision += 1;
       clearTransmissionSecrets(modal);
       const output = modal.querySelector('[data-modal-output]');
@@ -279,9 +274,6 @@ fn shell_document_3() -> &'static str {
         expectedModal instanceof Element &&
         infoBody.querySelector('[data-modal-kind-body]') === expectedModal;
     }
-    function transmissionStatusText(value) {
-      return value === 'running' ? 'Running' : (value === 'stopped' ? 'Stopped' : 'Unavailable');
-    }
     function setVpnIndicatorState(data, stateOverride = null) {
       const button = document.querySelector('[data-indicator="openvpn"]');
       if (!button) return;
@@ -299,10 +291,18 @@ fn shell_document_3() -> &'static str {
     function hydrateTransmissionModal(data, modal = infoBody.querySelector('[data-modal-kind-body="openvpn"]')) {
       if (!modal) return;
       setVpnIndicatorState(data, data?.indicatorState);
-      const vpnNode = modal.querySelector('[data-modal-status]');
-      const transmissionNode = modal.querySelector('[data-modal-secondary-status]');
-      if (vpnNode) vpnNode.textContent = transmissionStatusText(data?.vpnStatus);
-      if (transmissionNode) transmissionNode.textContent = transmissionStatusText(data?.transmissionStatus);
+      for (const [selector, status] of [
+        ['[data-modal-status]', data?.vpnStatus],
+        ['[data-modal-secondary-status]', data?.transmissionStatus]
+      ]) {
+        const node = modal.querySelector(selector);
+        if (!node) continue;
+        const running = status === 'running';
+        node.textContent = running ? 'Running' : (status === 'stopped' ? 'Stopped' : 'Unavailable');
+        const row = node.closest('.status-item');
+        row?.classList.remove('loading', 'ok', 'error');
+        row?.classList.add(running ? 'ok' : 'error');
+      }
     }
     function setVpnSummary(modal, view, text) {
       const summary = modal.querySelector(`[data-vpn-summary="${view}"]`);
@@ -311,7 +311,7 @@ fn shell_document_3() -> &'static str {
     function renderTransmissionKeyPresence(modal, data) {
       const presence = data?.presence || {};
       const summary = [];
-      for (const [service, label, short] of [['pia', 'VPN key', 'VPN key'], ['transmission', 'Transmission RPC key', 'RPC key']]) {
+      for (const [service, label, short] of [['pia', 'PIA key', 'PIA key'], ['transmission', 'Transmission RPC key', 'RPC key']]) {
         const node = modal.querySelector(`[data-transmission-key-presence="${service}"]`);
         const value = presence[service];
         const state = value === true ? 'set' : (value === false ? 'missing' : 'unavailable');
@@ -322,14 +322,13 @@ fn shell_document_3() -> &'static str {
     }
     function renderTransmissionServiceStatus(modal, data) {
       const successful = (data?.ok === true || data?.success === true) && data?.success !== false && data?.ok !== false;
-      const active = successful && typeof data?.active === 'boolean' ? (data.active ? 'Active' : 'Inactive') : 'Unavailable';
-      const enabled = successful && typeof data?.enabled === 'boolean' ? data.enabled : null;
-      const activeNode = modal.querySelector('[data-transmission-service-active]');
-      const enabledNode = modal.querySelector('[data-transmission-service-enabled]');
-      if (activeNode) activeNode.textContent = active;
-      if (enabledNode) enabledNode.textContent = enabled === null ? 'Unavailable' : (enabled ? 'Yes' : 'No');
-      const boot = enabled === null ? 'Boot state unavailable' : (enabled ? 'Starts at boot' : 'Does not start at boot');
-      setVpnSummary(modal, 'service', active === 'Unavailable' && enabled === null ? active : `${active} · ${boot}`);
+      if (!successful || typeof data.active !== 'boolean' || typeof data.enabled !== 'boolean') {
+        setVpnSummary(modal, 'service', 'Unavailable');
+        return;
+      }
+      const active = data.active ? 'Active' : 'Inactive';
+      const boot = data.enabled ? 'Starts at boot' : 'Does not start at boot';
+      setVpnSummary(modal, 'service', `${active} · ${boot}`);
     }
     async function hydrateTransmissionAdminReads(generation, modal) {
       if (!headerState.isAdmin || !modal) return;
@@ -346,121 +345,6 @@ fn shell_document_3() -> &'static str {
         read('/api/transmission/keys', {}, renderTransmissionKeyPresence),
         read('/api/service/control', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ service: 'transmissionVPN', action: 'status' }) }, renderTransmissionServiceStatus)
       ]);
-    }
-    function transmissionVpnSettingsBlock(data) {
-      if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
-      const vpn = data.vpn;
-      if (vpn != null && (typeof vpn !== 'object' || Array.isArray(vpn))) return null;
-      return data;
-    }
-    function transmissionVpnSettingsSafeRefusalSignal(data) {
-      const candidate = readSignal(data, 'firstMissingSignal', 'first_missing_signal');
-      return candidate.length <= 160 && candidate.trim() === candidate &&
-        /^(?:caduceus-|transmission-|agathodaimon-)[A-Za-z0-9_.:-]+$/.test(candidate)
-        ? candidate
-        : '';
-    }
-    function transmissionVpnSettingsFormValues(settings) {
-      const vpn = settings?.vpn;
-      if (vpn != null && (typeof vpn !== 'object' || Array.isArray(vpn))) return null;
-      const protocol = vpn?.protocol == null || vpn.protocol === 'openvpn' ? 'openvpn' : (vpn.protocol === 'wireguard' ? 'wireguard' : null);
-      const dns = vpn?.dns == null || vpn.dns === '1.1.1.1' ? '1.1.1.1' : (vpn.dns === 'provider' ? 'provider' : null);
-      return protocol && dns ? { protocol, dns } : null;
-    }
-    function hydrateTransmissionVpnSettings(generation, modal) {
-      if (!headerState.isAdmin || !modal) return;
-      const statusNode = modal.querySelector('[data-transmission-vpn-settings-status]');
-      const save = infoSaveFor(modal, '[data-transmission-vpn-settings-save]');
-      const controls = [...modal.querySelectorAll('[data-transmission-vpn-control]')];
-      const protocol = modal.querySelector('[data-transmission-vpn-protocol]');
-      const dns = modal.querySelector('[data-transmission-vpn-dns]');
-      if (!statusNode || !save || controls.length !== 2 || !protocol || !dns) return;
-      const isCurrent = () => modalResponseIsCurrent(generation, modal, true);
-      let authoritative = false;
-      let saving = false;
-      const setLocked = locked => {
-        controls.forEach(control => { control.disabled = locked; });
-        save.disabled = locked || !authoritative || saving;
-      };
-      const setValues = values => {
-        protocol.value = values.protocol;
-        dns.value = values.dns;
-        const protocolLabel = values.protocol === 'wireguard' ? 'WireGuard' : 'OpenVPN';
-        const dnsLabel = values.dns === 'provider' ? 'Provider' : '1.1.1.1';
-        setVpnSummary(modal, 'connection', `${protocolLabel} · DNS ${dnsLabel}`);
-      };
-      const showUnavailable = () => {
-        statusNode.textContent = 'VPN settings unavailable.';
-        setVpnSummary(modal, 'connection', 'Unavailable');
-      };
-      setLocked(true);
-      statusNode.textContent = 'Loading VPN settings from Caduceus…';
-      save.addEventListener('click', async () => {
-        if (!isCurrent() || save.hidden || !authoritative || saving) return;
-        const nextSettings = {
-          vpn: {
-            protocol: protocol.value === 'wireguard' ? 'wireguard' : null,
-            dns: dns.value === 'provider' ? 'provider' : null
-          }
-        };
-        saving = true;
-        setLocked(true);
-        statusNode.textContent = 'Saving VPN settings…';
-        try {
-          const response = await fetch('/api/v1/transmission/vpn/settings', {
-            method: 'POST', headers: { 'Content-Type': 'application/json' }, cache: 'no-store',
-            body: JSON.stringify(nextSettings)
-          });
-          const receipt = await response.json().catch(() => null);
-          if (!isCurrent()) return;
-          const written = transmissionVpnSettingsBlock(receipt);
-          const writtenValues = written && transmissionVpnSettingsFormValues(written);
-          const reportedSignal = readSignal(receipt, 'firstMissingSignal', 'first_missing_signal');
-          const refusalSignal = transmissionVpnSettingsSafeRefusalSignal(receipt);
-          const refused = receipt?.ok === false || receipt?.converged === false || receipt?.refused === true ||
-            receipt?.accepted === false || receipt?.success === false || receipt?.failed === true ||
-            Boolean(reportedSignal) || Boolean(receipt?.failure) || Boolean(receipt?.refusal) || Boolean(receipt?.error);
-          const confirmed = response.ok && receipt?.ok === true && !refused && receipt?.appliesOnNextStart === true && Boolean(writtenValues);
-          if (!confirmed) {
-            statusNode.textContent = refusalSignal === 'caduceus-attendance-required'
-              ? 'Caduceus attendance is required. Enter Admin Mode and provide your PIN, then try again.'
-              : refusalSignal
-                ? `VPN settings save not confirmed: ${refusalSignal}.`
-                : 'VPN settings save not confirmed.';
-            return;
-          }
-          setValues(writtenValues);
-          statusNode.textContent = 'applies on next start';
-        } catch (_) {
-          if (isCurrent()) statusNode.textContent = 'VPN settings save not confirmed.';
-        } finally {
-          if (isCurrent()) {
-            saving = false;
-            setLocked(!authoritative);
-          }
-        }
-      });
-      void (async () => {
-        try {
-          const response = await fetch('/api/v1/transmission/vpn/settings', { cache: 'no-store' });
-          const data = await response.json().catch(() => null);
-          if (!isCurrent()) return;
-          const signal = readSignal(data, 'firstMissingSignal', 'first_missing_signal');
-          const currentTransmission = transmissionVpnSettingsBlock(data);
-          const values = currentTransmission && transmissionVpnSettingsFormValues(currentTransmission);
-          const readRefused = data?.ok !== true || data?.success === false || data?.accepted === false || data?.refused === true || Boolean(data?.refusal) || Boolean(data?.error);
-          if (!response.ok || readRefused || signal || !currentTransmission || !values) {
-            showUnavailable();
-            return;
-          }
-          setValues(values);
-          authoritative = true;
-          setLocked(false);
-          statusNode.textContent = 'VPN settings loaded from Caduceus.';
-        } catch (_) {
-          if (isCurrent()) showUnavailable();
-        }
-      })();
     }
     function readSignal(data, ...keys) {
       for (const key of keys) {
@@ -493,7 +377,6 @@ fn shell_document_3() -> &'static str {
         '/api/status/tailscale': 'tailscale-status-unavailable',
         '/api/status/tailscale/config': 'tailscale-config-unavailable',
         '/api/status/vpn/pia': 'vpn-status-unavailable',
-        '/api/status/vpn/transmission': 'transmission-status-unavailable',
         '/api/status/services': 'services-status-unavailable',
         '/api/status/power/usage': 'power-usage-unavailable'
       })[route] || 'status-read-unavailable';
@@ -514,8 +397,6 @@ fn shell_document_3() -> &'static str {
         return internetStatusModalText();
       }
       if (route === '/api/status/tailscale') return tailscaleStatusText(tailscaleStatusClass(data));
-      if (route === '/api/status/vpn/pia') return data?.vpnStatus ? String(data.vpnStatus).toUpperCase() : (signal || 'VPN status unavailable');
-      if (route === '/api/status/vpn/transmission') return data?.transmissionStatus ? String(data.transmissionStatus).toUpperCase() : (signal || 'Transmission status unavailable');
       if (route === '/api/status/services') return ok ? 'Services status: ' + String(data.status || 'unavailable') + missing : (signal || 'Services status unavailable');
       if (route.includes('power')) return typeof data?.current === 'number' && Number.isFinite(data.current) ? formatPowerWatts(data.current) + ' W' : (signal || 'Power readback unavailable');
       return ok ? 'Internet status: ' + String(data.status || 'unavailable') + missing : (signal || 'Internet status unavailable');
@@ -1205,7 +1086,7 @@ fn shell_document_3() -> &'static str {
           const servicesRoute = kind === 'services' && route === '/api/status/services';
           const tailscaleStatusRoute = kind === 'tailscale' && route === '/api/status/tailscale';
 
-          const transmissionRoute = kind === 'openvpn' && (route === '/api/status/vpn/pia' || route === '/api/status/vpn/transmission');
+          const transmissionRoute = kind === 'openvpn' && route === '/api/status/vpn/pia';
           const powerRoute = kind === 'power-meter' && route === '/api/status/power/usage';
           const failed = routeReadWasRefused(response, data);
           const readData = failed ? unavailableReadData(data, routeUnavailableSignal(route)) : data;
@@ -1239,7 +1120,7 @@ fn shell_document_3() -> &'static str {
           const fallback = 'Status unavailable: ' + route;
           const servicesRoute = kind === 'services' && route === '/api/status/services';
           const tailscaleStatusRoute = kind === 'tailscale' && route === '/api/status/tailscale';
-          const transmissionRoute = kind === 'openvpn' && (route === '/api/status/vpn/pia' || route === '/api/status/vpn/transmission');
+          const transmissionRoute = kind === 'openvpn' && route === '/api/status/vpn/pia';
           const powerRoute = kind === 'power-meter' && route === '/api/status/power/usage';
           if (tailscaleStatusRoute) hydrateTailscaleModal(unavailable);
           else if (kind === 'tailscale' && route === '/api/status/tailscale/config') node.textContent = 'Unavailable';
@@ -1468,10 +1349,7 @@ fn shell_document_3() -> &'static str {
       const transmissionModal = kind === 'openvpn' && infoBody.querySelector('[data-modal-kind-body="openvpn"]');
       if (transmissionModal) {
         setVpnModalView(transmissionModal);
-        if (headerState.isAdmin) {
-          void hydrateTransmissionAdminReads(infoModalGeneration, transmissionModal);
-          hydrateTransmissionVpnSettings(infoModalGeneration, transmissionModal);
-        }
+        if (headerState.isAdmin) void hydrateTransmissionAdminReads(infoModalGeneration, transmissionModal);
       }
       if (kind === 'power-meter') {
         const generation = infoModalGeneration;
