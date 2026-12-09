@@ -535,7 +535,11 @@ struct CartridgeMutationRequest {
 }
 
 #[derive(Debug, Deserialize)]
-struct XeniaTabRepoRequest { repo: String }
+struct XeniaTabRepoRequest {
+    repo: String,
+    #[serde(default)]
+    admin_only: Option<bool>,
+}
 
 #[derive(Debug, Deserialize)]
 struct XeniaTabRemoveRequest { id: String }
@@ -654,7 +658,11 @@ fn xenia_repo_mutation(headers: axum::http::HeaderMap, request: XeniaTabRepoRequ
        Ok(repo) => repo,
        Err((message, suggestion)) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"ok": false, "firstMissingSignal": "xenia-tab-repo-invalid", "message": message, "suggestion": suggestion}))).into_response(),
    };
-   let readback = forward_tab_mutation(route, serde_json::json!({"source": {"release_repo": repo, "ref": "main"}}), &attendance);
+   let mut body = serde_json::json!({"source": {"release_repo": repo, "ref": "main"}});
+   if let Some(admin_only) = request.admin_only {
+       body["admin_only"] = serde_json::json!(admin_only);
+   }
+   let readback = forward_tab_mutation(route, body, &attendance);
    if poke && readback.ok { pulse::poke(pulse::PokeTopic::TabsChanged); }
    if readback.status == 0 { return xenia_tab_refusal(readback); }
    xenia_tab_response(readback)

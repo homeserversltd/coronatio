@@ -640,6 +640,28 @@ fn add_tab_modal() -> String {
             }
         },
     };
+    let visibility = Card {
+        body_wrapper: true,
+        body: CardBody::Markup(html! {
+            div class="ui-inline-explain-head" {
+                span class="ui-inline-explain-head__title" { "Visibility for any tab you add" }
+                (xenia_kit::explain_dot!(
+                    "Only admins see it",
+                    "Admins are the people who have entered Admin Mode with the PIN.",
+                    Does,
+                    "Everyone else sees every tab that is not marked admin-only."
+                ))
+            }
+            (Switch {
+                label: "Only admins see it".into(),
+                description: Some("Turn on to keep any tab you add hidden unless someone is in Admin Mode.".into()),
+                name: Some("adminOnly".into()),
+                seats: seat("data-add-tab-admin-only"),
+                ..Switch::default()
+            })
+        }),
+        ..Card::default()
+    };
     let install = Card {
         header: Some("Install a repository".into()),
         body: CardBody::Markup(html! {
@@ -696,15 +718,6 @@ fn add_tab_modal() -> String {
                         ..Input::default()
                     }.render(), " id=\"tab-url\""))
                 }
-                div class="form-group add-tab-switch-row" {
-                    (Switch {
-                        label: "Only admins see it".into(),
-                        description: Some("Turn on to keep this tab hidden unless someone is in Admin Mode.".into()),
-                        name: Some("adminOnly".into()),
-                        ..Switch::default()
-                    })
-                    (xenia_kit::explain_dot!("Only admins see it", "Admins are the people who have entered Admin Mode with the PIN.", Does, "Everyone else sees every tab that is not marked admin-only."))
-                }
                 div class="add-tab-connect-actions" { (add) }
             }))
         }),
@@ -755,7 +768,10 @@ fn add_tab_modal() -> String {
             SubTab {
                 id: "add".into(),
                 label: "Add a tab".into(),
-                content: html! { div class="ui-stacked-cards" { (install) (connect) } },
+                content: html! {
+                    div class="ui-global-setting" { (visibility) }
+                    div class="ui-stacked-cards" { (install) (connect) }
+                },
                 ..SubTab::default()
             },
         ],

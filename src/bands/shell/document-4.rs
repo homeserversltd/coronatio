@@ -1182,7 +1182,7 @@ fn shell_document_4() -> &'static str {
       const rows = Array.isArray(payload?.refusals) ? payload.refusals : (Array.isArray(payload?.errors) ? payload.errors : (payload?.check || payload?.field || payload?.message ? [payload] : []));
       output.innerHTML = rows.length ? rows.map(row => `<div><span>${escapeHtml(row.message || fallback)}</span>${row.suggestion ? ` <span>${escapeHtml(row.suggestion)}</span>` : ''} <small>${escapeHtml([row.check, row.field].filter(Boolean).join(' · '))}</small></div>`).join('') : `<div>${escapeHtml(fallback)}</div>`;
     }
-    async function postMadeTab(path, repo) { const response = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ repo }) }); const payload = await response.json().catch(() => ({})); return { response, payload }; }
+    async function postMadeTab(path, repo, adminOnly) { const body = typeof adminOnly === 'boolean' ? { repo, admin_only: adminOnly } : { repo }; const response = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); const payload = await response.json().catch(() => ({})); return { response, payload }; }
     async function checkMadeTab(repo) {
       const result = await postMadeTab('/api/v1/xenia-tabs/validate', repo);
       if (!result.response.ok || result.payload.ok !== true || result.payload.verdict !== 'admissible') { showTabVerdict(result.payload, 'Could not check this tab.'); return false; }
@@ -1195,9 +1195,10 @@ fn shell_document_4() -> &'static str {
       const repo = form.elements.repo.value.trim();
       const button = event.submitter ?? [...form.elements].find(control => control.type === 'submit');
       if (!repo || !button || button.disabled) return;
+      const adminOnly = Boolean(document.querySelector('[data-add-tab-admin-only]')?.checked);
       button.disabled = true;
       try { if (!await checkMadeTab(repo)) return; if (form.elements.repo.value.trim() !== repo) { showTabVerdict({}, 'The repository changed. Check it again.'); return; }
-        const result = await postMadeTab('/api/v1/xenia-tabs/admit', repo); if (!result.response.ok || result.payload.ok !== true || result.payload.verdict !== 'admitted') { showTabVerdict(result.payload, 'Could not add tab.'); return; }
+        const result = await postMadeTab('/api/v1/xenia-tabs/admit', repo, adminOnly); if (!result.response.ok || result.payload.ok !== true || result.payload.verdict !== 'admitted') { showTabVerdict(result.payload, 'Could not add tab.'); return; }
         showCoronatioToast('Added. It appears once it answers.', 'success'); await loadCartridgeManagement(); await refreshCartridgeTabs();
       } catch (_) { showTabVerdict({}, 'Could not add tab.'); } finally { button.disabled = false; }
     }
@@ -1209,7 +1210,7 @@ fn shell_document_4() -> &'static str {
       const submit = event.submitter ?? [...form.elements].find(control => control.type === 'submit');
       if (!submit || submit.disabled) return;
       submit.disabled = true;
-      try { const response = await fetch('/api/v1/cartridges/admit', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, title, url, guest_class: 'iframe', admin_only: Boolean(form.elements.adminOnly.checked) }) }); const payload = await response.json().catch(() => ({})); if (!response.ok || payload.ok === false) throw new Error(payload.firstMissingSignal || 'Could not add tab'); form.reset(); closeAddTabModal(); showCoronatioToast(`Added ${title}`, 'success'); await refreshCartridgeTabs(); }
+      try { const response = await fetch('/api/v1/cartridges/admit', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, title, url, guest_class: 'iframe', admin_only: Boolean(document.querySelector('[data-add-tab-admin-only]')?.checked) }) }); const payload = await response.json().catch(() => ({})); if (!response.ok || payload.ok === false) throw new Error(payload.firstMissingSignal || 'Could not add tab'); form.reset(); closeAddTabModal(); showCoronatioToast(`Added ${title}`, 'success'); await refreshCartridgeTabs(); }
       catch (error) { showCoronatioToast(error.message || 'Could not add tab', 'error'); } finally { submit.disabled = false; } }
     async function removeCartridge(id, lane) { if (!id || !['web', 'made'].includes(lane)) return;
       try { const response = await fetch(lane === 'made' ? '/api/v1/xenia-tabs/remove' : '/api/v1/cartridges/remove', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id }) }); const payload = await response.json().catch(() => ({})); if (!response.ok || payload.ok === false) throw new Error(payload.firstMissingSignal || 'Could not remove tab'); showCoronatioToast(`Removed ${id}`, 'success'); await loadCartridgeManagement(); await refreshCartridgeTabs(); }
