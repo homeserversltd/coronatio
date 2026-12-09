@@ -620,7 +620,6 @@ Holding-pen drain: system/key/disk/admin-tablet selectors are owned here; sessio
 }
 
 [data-drive-modal] [data-drive-result],
-[data-drive-modal] [data-drive-test],
 [data-drive-modal] [data-drive-share],
 [data-drive-modal] [data-drive-receipt] {
   margin: 12px 0 0;
@@ -630,13 +629,6 @@ Holding-pen drain: system/key/disk/admin-tablet selectors are owned here; sessio
   background: var(--surface-soft);
   color: var(--text);
   overflow-wrap: anywhere;
-}
-
-[data-drive-modal] [data-drive-test] {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: end;
-  gap: 8px;
 }
 
 [data-drive-modal] [data-drive-share] p { margin: 0; }
@@ -661,7 +653,6 @@ Holding-pen drain: system/key/disk/admin-tablet selectors are owned here; sessio
 [data-drive-modal] [data-drive-options][hidden],
 [data-drive-modal] [data-drive-danger][hidden],
 [data-drive-modal] [data-drive-result]:empty,
-[data-drive-modal] [data-drive-test]:empty,
 [data-drive-modal] [data-drive-share]:empty,
 [data-drive-modal] [data-drive-receipt]:empty,
 [data-drive-modal] [data-drive-prefire]:empty {

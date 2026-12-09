@@ -245,7 +245,7 @@ fn assemble_admin_document_patch(privileged_panes: Vec<String>, role_templates: 
 
 fn drive_sheet_template() -> String {
     use maud::{html, Render};
-    use xenia_kit::{composite::{DetailFact, DetailGroup, DetailSheet, DetailSheetSeats, DetailStatus, MarkTone, StatusMark}, fragment::DataSeat};
+    use xenia_kit::{composite::{DetailFact, DetailGroup, DetailSheet, DetailSheetSeats, MarkTone, StatusMark}, fragment::DataSeat};
     let seat = |name| vec![DataSeat::new(name, None).expect("valid drive sheet seat")];
     let group = |label: &str, facts: &[(&str, &str)]| DetailGroup {
         label: label.into(), seats: vec![],
@@ -260,13 +260,13 @@ fn drive_sheet_template() -> String {
         reading: None, value: 0.0, max: 1.0, detail: None, usage: true,
         groups: vec![group("Drive", &[("Device", "device"), ("Partition", "partition"), ("Serial", "serial")]),
                      group("Storage", &[("Filesystem", "filesystem"), ("Encryption", "encryption"), ("Mounted at", "mount")])],
-        status: Some(DetailStatus { label: "Health".into(), mark: StatusMark::new(MarkTone::Idle, "Not tested yet"), action: None }),
+        status: None,
         actions: None,
         seats: DetailSheetSeats {
             name: seat("data-drive-sheet-name"), subtitle: seat("data-drive-sheet-subtitle"), role: seat("data-drive-sheet-role"),
             close: vec![DataSeat::new("data-manager-close", None).unwrap(), DataSeat::new("data-modal-dismiss", None).unwrap()],
             reading: seat("data-drive-sheet-reading"), meter: seat("data-drive-sheet-meter"), detail: seat("data-drive-sheet-detail"),
-            status_action: seat("data-drive-test-slot"), actions: seat("data-drive-options"), ..Default::default()
+            actions: seat("data-drive-options"), ..Default::default()
         },
     };
     html! { template data-drive-sheet { (sheet.render()) } }.into_string()

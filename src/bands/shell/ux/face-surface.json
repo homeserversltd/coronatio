@@ -382,7 +382,6 @@
       "storage/backup/pair/revoke",
       "storage/disk-census/read-the-filtered-block-device-census-of-this-body-with-its-space-usage",
       "storage/disk/partlabel/assign",
-      "storage/disk/test",
       "storage/drive/add",
       "storage/drive/remove",
       "storage/keyman-vault/add-a-new-key-to-a-named-target-of-vault-external-or-both-under-a-named-strategy",

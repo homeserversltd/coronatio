@@ -8,10 +8,6 @@ struct StorageDeviceRequest { device: String }
 
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-struct StorageDiskTestRequest { device: String, mode: String }
-
-#[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
 struct StorageRoleRequest { role: String }
 
 #[derive(serde::Deserialize)]
@@ -477,13 +473,6 @@ async fn storage_nas_import_run_route(headers: axum::http::HeaderMap, request: R
     let Ok(Json(request)) = request else { return storage_drive_refusal("drive-request-invalid"); };
     let Some(device) = normalized_storage_device(&request.device) else { return storage_drive_refusal("drive-device-name-invalid"); };
     storage_forward_staff_door(headers, "/api/v1/storage/nas-import/run", serde_json::json!({"device": device}), DRIVE_STAFF_UPSTREAM_TIMEOUT).await
-}
-
-async fn storage_disk_test_route(headers: axum::http::HeaderMap, request: Result<Json<StorageDiskTestRequest>, axum::extract::rejection::JsonRejection>) -> Response {
-    let Ok(Json(request)) = request else { return storage_drive_refusal("drive-request-invalid"); };
-    let Some(device) = normalized_storage_device(&request.device) else { return storage_drive_refusal("drive-device-name-invalid"); };
-    if !matches!(request.mode.as_str(), "quick" | "full") { return storage_drive_refusal("drive-mode-invalid"); }
-    storage_forward_staff_door(headers, "/api/v1/storage/disk/test", serde_json::json!({"device": device, "mode": request.mode}), DRIVE_STAFF_UPSTREAM_TIMEOUT).await
 }
 
 async fn storage_shares_converge_route(headers: axum::http::HeaderMap, request: Result<Json<StorageRebuildRequest>, axum::extract::rejection::JsonRejection>) -> Response {

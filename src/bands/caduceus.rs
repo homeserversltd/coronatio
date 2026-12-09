@@ -1178,7 +1178,6 @@ fn admin_service_status_target(toggle_id: &str) -> Option<&'static str> {
 
 fn admin_action_target(action_id: &str) -> Option<(&'static str, &'static str, &'static str, bool)> {
     match action_id {
-        "hard-drive-test" => Some(("Hard Drive Test", "POST", "/api/admin/hard-drive-test/start", true)),
         "update" => Some(("Update", "POST", "/api/v1/appliance/harmonia-update-engine/converge-this-appliance-to-the-latest-harmonia-sources-now", true)),
         "rotate-capability-key" => Some(("Rotate Capability Key", "POST", "/usr/local/sbin/caduceus-keyman-rotate-capability", true)),
         "restart" => Some(("Restart", "POST", "/api/v1/appliance/power/reboot", true)),
@@ -1602,8 +1601,7 @@ async fn admin_action_fragment_route(headers: axum::http::HeaderMap, Path(action
         readback
     } else if action_id == "update" {
         caduceus_mutation_readback(&headers, path)
-    } else if matches!(action_id.as_str(), "hard-drive-test" | "rotate-capability-key") {
-        // Legacy API aliases only. The Admin tab does not render either action ID.
+    } else if action_id == "rotate-capability-key" {
         admin_fragment_translation_debt(&headers, method, path)
     } else {
         admin_fragment_caduceus_request(&headers, method, path)

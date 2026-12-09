@@ -56,7 +56,7 @@ fn shell_document_4_tail() -> &'static str {
     // UX-MIGRATION-SLICE-09A: delegated so these bindings survive Caduceus HTMX card swaps.
     const adminActionButtonSelector = '[data-admin-action-id]:not([data-admin-action-id="view-logs"])';
     const adminActionLabels = Object.freeze({
-      'hard-drive-test': 'Hard Drive Test', update: 'Update', restart: 'Restart', shutdown: 'Shutdown',
+      update: 'Update', restart: 'Restart', shutdown: 'Shutdown',
     });
     function adminActionToast(action, success) {
       const label = adminActionLabels[action] || 'System action';
@@ -840,11 +840,11 @@ fn shell_document_4_tail() -> &'static str {
       return role === 'primary' ? 'Tap to set up as your NAS' : role === 'backup' ? 'Tap to set up as your backup' : '';
     }
     function driveOptionsFor(row, census, prefire = null) {
+      if (driveKeyProbes.get(driveProbeKey(row)) === 'duplicate') return [];
       const kind = driveKindOf(row);
       const mounted = diskRowMounted(row);
       const diskMounted = row?.diskMounted === true;
       const disk = diskIdentity(diskCensusDeviceName(row));
-      const siblingMounted = census.some(other => other !== row && diskIdentity(diskCensusDeviceName(other)) === disk && diskRowMounted(other));
       const mapper = row?.encryption?.mapper;
       const make = makeRoleFor(census);
       const eraseAllowed = prefire?.ok === true && prefire?.lockedIn === false && (make?.role === 'primary' || prefire?.fits === true)
@@ -852,28 +852,19 @@ fn shell_document_4_tail() -> &'static str {
         && !diskMetadataProtected(row) && !protectedDiskParents(census).has(disk) && diskNameCanNormalize(diskCensusDeviceName(row)) && make !== null;
       const eraseKey = eraseAllowed ? (prefire.blank ? make.key : 'flash-backup') : null;
       const options = [];
-      if (driveKeyProbes.get(driveProbeKey(row)) === 'duplicate') {
-        if (!mounted && !diskMounted && !siblingMounted) options.push('test');
-      } else if (kind === 'nas-foreign') {
+      if (kind === 'nas-foreign') {
         options.push('unlock-foreign');
-        if (!mounted && !diskMounted && !siblingMounted) options.push('test');
       } else if (kind === 'nas-primary' || kind === 'nas-backup') {
         const role = kind === 'nas-primary' ? 'primary' : 'backup';
         if (attachedAt(row, role)) return role === 'primary' ? ['restore-forge', 'eject-nas'] : ['eject-nas'];
         options.push('try-again');
-        if (!mounted && !diskMounted && !siblingMounted) options.push('test');
-      } else if (kind === 'blank') {
-        if (eraseKey) options.push(eraseKey);
-        if (!mounted && !diskMounted && !siblingMounted) options.push('test');
       } else if (kind === 'data') {
         options.push('open');
         if (primaryAttached(census) && !mounted) options.push('copy-nas');
         if (eraseKey) options.push(eraseKey);
-        if (!mounted && !diskMounted && !siblingMounted) options.push('test');
         if (mounted && typeof row?.mountpoint === 'string' && row.mountpoint.startsWith('/mnt/') && row.mountpoint !== '/mnt/nas' && row.mountpoint !== '/mnt/nas_backup') options.push('eject-drive');
-      } else {
-        if (!mounted && !diskMounted && !siblingMounted) options.push('test');
-        if (eraseKey) options.push(eraseKey);
+      } else if (eraseKey) {
+        options.push(eraseKey);
       }
       return options;
     }
@@ -1518,13 +1509,12 @@ fn shell_document_4_tail() -> &'static str {
         finally { pin.value = ''; driveRequestInFlight = false; }
       });
     }
-    async function driveSubmit(modal, key, name, row, mode) {
+    async function driveSubmit(modal, key, name, row) {
       if (driveRequestInFlight) { modal.querySelector('[data-drive-result]').textContent = 'Working…'; return; }
       const role = driveKindOf(row) === 'nas-primary' ? 'primary' : 'backup';
       const actions = {
         'open': ['/api/v1/storage/drive/add', { device: '/dev/' + name }],
         'copy-nas': ['/api/v1/storage/nas-import/run', { device: '/dev/' + name }],
-        'test': ['/api/v1/storage/disk/test', { device: '/dev/' + name, mode }],
         'eject-drive': ['/api/v1/storage/drive/remove', { device: '/dev/' + name }],
         'eject-nas': ['/api/v1/storage/nas/detach', { role }],
         'try-again': ['/api/v1/storage/nas/attach', { role }]
@@ -1587,7 +1577,7 @@ fn shell_document_4_tail() -> &'static str {
       Object.entries(facts).forEach(([key, value]) => { dialog.querySelector(`[data-drive-fact="${key}"]`).textContent = value; });
       modal.querySelector('[data-manager-close]').addEventListener('click', closeDriveModal);
       const options = modal.querySelector('[data-drive-options]');
-      for (const [tag, key] of [['div', 'driveTest'], ['p', 'driveResult'], ['div', 'driveShare'], ['div', 'driveReceipt']]) {
+      for (const [tag, key] of [['p', 'driveResult'], ['div', 'driveShare'], ['div', 'driveReceipt']]) {
         const node = document.createElement(tag); node.dataset[key] = '';
         if (key === 'driveResult') { node.setAttribute('role', 'status'); node.setAttribute('aria-live', 'polite'); }
         options.before(node);
@@ -1605,15 +1595,13 @@ fn shell_document_4_tail() -> &'static str {
       options.before(danger);
       const prefireNote = danger.querySelector('[data-drive-prefire]');
       const dangerOptions = danger.querySelector('[data-drive-danger-options]');
-      const testSlot = modal.querySelector('[data-drive-test-slot]');
-      const labels = { 'open': 'Open', 'copy-nas': 'Copy into NAS', 'test': 'Test', 'unlock-foreign': 'Unlock with the old password', 'restore-forge': 'Restore my Forgejo from this drive', 'eject-drive': 'Eject safely', 'eject-nas': 'Eject safely', 'try-again': 'Try again', 'make-nas': 'Make this my NAS', 'make-backup': 'Use as backup drive', 'flash-backup': 'Flash it' };
+      const labels = { 'open': 'Open', 'copy-nas': 'Copy into NAS', 'unlock-foreign': 'Unlock with the old password', 'restore-forge': 'Restore my Forgejo from this drive', 'eject-drive': 'Eject safely', 'eject-nas': 'Eject safely', 'try-again': 'Try again', 'make-nas': 'Make this my NAS', 'make-backup': 'Use as backup drive', 'flash-backup': 'Flash it' };
       const snapshot = owner.devices;
       const prefireRole = driveRoleHeld(snapshot, 'primary') ? 'backup' : 'primary';
       const current = () => modal.isConnected && adminDiskSnapshotCurrent(owner) && owner.dataReady && !owner.stale && owner.devices === snapshot;
       const renderOptions = prefire => {
         options.replaceChildren();
         dangerOptions.replaceChildren();
-        testSlot.replaceChildren();
         for (const key of driveOptionsFor(row, snapshot, prefire)) {
           const destructive = key === 'restore-forge' || key === 'flash-backup';
           const advanced = destructive || key === 'make-nas' || key === 'make-backup' || key === 'unlock-foreign';
@@ -1627,15 +1615,9 @@ fn shell_document_4_tail() -> &'static str {
             if (key === 'restore-forge') { openForgeRestore(owner, row); return; }
             if (!current()) return;
             if (key === 'make-nas' || key === 'make-backup' || key === 'flash-backup') { openNasSetupConfirmation(owner, name, key === 'make-nas' ? 'primary' : key === 'make-backup' ? 'backup' : prefireRole, key === 'flash-backup'); return; }
-            if (key === 'test') {
-              const target = modal.querySelector('[data-drive-test]');
-              target.innerHTML = '<label>Test type<select data-drive-test-mode><option value="quick">Quick</option><option value="full">Full</option></select></label><button type="button" class="ui-button ui-button--secondary ui-button--small" data-drive-test-start>Start test</button>';
-              target.querySelector('[data-drive-test-start]').addEventListener('click', () => driveSubmit(modal, key, name, row, target.querySelector('[data-drive-test-mode]').value));
-              return;
-            }
             driveSubmit(modal, key, name, row);
           });
-          const slot = key === 'test' ? testSlot : advanced ? dangerOptions : options;
+          const slot = advanced ? dangerOptions : options;
           slot.appendChild(button);
         }
         options.hidden = options.childElementCount === 0;

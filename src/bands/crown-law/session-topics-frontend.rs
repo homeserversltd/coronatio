@@ -79,15 +79,6 @@ fn admin_topic_contracts() -> Vec<TopicContract> {
             "admin-only system stats pulse",
         ),
         topic_contract(
-            "hard-drive-test.status",
-            "admin",
-            5,
-            true,
-            vec![],
-            "hard-drive-test state",
-            "test status changes",
-        ),
-        topic_contract(
             "sync.status",
             "admin",
             2,

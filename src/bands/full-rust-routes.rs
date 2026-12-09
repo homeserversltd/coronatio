@@ -15,7 +15,6 @@ fn full_rust_route_table() -> Router<AppState> {
         .route("/api/v1/storage/drive/add", post(storage_drive_add_route))
         .route("/api/v1/storage/drive/remove", post(storage_drive_remove_route))
         .route("/api/v1/storage/nas-import/run", post(storage_nas_import_run_route))
-        .route("/api/v1/storage/disk/test", post(storage_disk_test_route))
         .route("/api/v1/storage/shares/converge", post(storage_shares_converge_route))
         .route("/api/v1/storage/nas/attach", post(storage_nas_attach_route))
         .route("/api/v1/storage/nas/key/probe", post(storage_key_probe_route))
@@ -55,10 +54,6 @@ fn full_rust_route_table() -> Router<AppState> {
         .route("/api/admin/ssh/service/status", get(homeserver_rust_read_route))
         .route("/api/admin/samba/service/status", get(homeserver_rust_read_route))
         .route("/api/admin/samba/service", post(admin_class_generic_mutation_route))
-        .route("/api/admin/hard-drive-test/results", get(homeserver_rust_read_route))
-        .route("/api/admin/hard-drive-test/progress", get(homeserver_rust_read_route))
-        .route("/api/admin/hard-drive-test/start", post(admin_class_generic_mutation_route))
-        .route("/api/admin/hard-drive-test/devices", get(homeserver_rust_read_route))
 
         .route("/api/status/services", get(indicator_legacy_read_route))
         .route("/api/status", get(internet_status_route))
@@ -879,7 +874,6 @@ fn full_rust_route_inventory() -> &'static [(&'static str, &'static [&'static st
         ("/api/v1/storage/drive/add", &["post"]),
         ("/api/v1/storage/drive/remove", &["post"]),
         ("/api/v1/storage/nas-import/run", &["post"]),
-        ("/api/v1/storage/disk/test", &["post"]),
         ("/api/v1/storage/shares/converge", &["post"]),
         ("/api/v1/storage/nas/attach", &["post"]),
         ("/api/v1/storage/nas/key/probe", &["post"]),
@@ -920,10 +914,6 @@ fn full_rust_route_inventory() -> &'static [(&'static str, &'static [&'static st
         ("/api/admin/ssh/service/status", &["get"]),
         ("/api/admin/samba/service/status", &["get"]),
         ("/api/admin/samba/service", &["post"]),
-        ("/api/admin/hard-drive-test/results", &["get"]),
-        ("/api/admin/hard-drive-test/progress", &["get"]),
-        ("/api/admin/hard-drive-test/start", &["post"]),
-        ("/api/admin/hard-drive-test/devices", &["get"]),
         ("/api/status/services", &["get"]),
         ("/api/status", &["get"]),
         ("/api/uptime", &["get"]),
