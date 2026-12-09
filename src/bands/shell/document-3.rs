@@ -34,7 +34,7 @@ fn shell_document_3() -> &'static str {
       const vpnModal = infoBody.querySelector('[data-modal-kind-body="openvpn"]');
       if (vpnModal && Boolean(vpnModal.querySelector('[data-vpn-open-view]')) !== headerState.isAdmin) {
         if (!headerState.isAdmin) setVpnModalView(vpnModal);
-        if (infoBackdrop.classList.contains('open')) {
+        if (isInfoModalOpen()) {
           openInfoModal(infoTitle.textContent, 'openvpn');
           if (!headerState.isAdmin) infoBackdrop.querySelector('[data-info-modal-close]')?.focus();
         } else if (!headerState.isAdmin) {
@@ -67,10 +67,10 @@ fn shell_document_3() -> &'static str {
       applyAdminDomState();
       if (previousAdmin && !headerState.isAdmin) setInternetIndicatorState({ status: internetState.status });
       const currentIndicatorKind = infoBody.querySelector('[data-modal-kind-body]')?.dataset.modalKindBody;
-      if (previousAdmin !== headerState.isAdmin && infoBackdrop.classList.contains('open') && infoBody.querySelector('[data-indicator-fragment]')) {
+      if (previousAdmin !== headerState.isAdmin && isInfoModalOpen() && infoBody.querySelector('[data-indicator-fragment]')) {
         openInfoModal(infoTitle.textContent, currentIndicatorKind);
       }
-      if (previousAdmin !== headerState.isAdmin && infoBackdrop.classList.contains('open') && ['power-meter', 'tailscale', 'internet', 'services'].includes(currentIndicatorKind)) {
+      if (previousAdmin !== headerState.isAdmin && isInfoModalOpen() && ['power-meter', 'tailscale', 'internet', 'services'].includes(currentIndicatorKind)) {
         if (!headerState.isAdmin && currentIndicatorKind === 'power-meter') cancelPowerCalibrationEditing();
         openInfoModal(infoTitle.textContent, currentIndicatorKind);
       }
@@ -228,6 +228,9 @@ fn shell_document_3() -> &'static str {
       button.setAttribute('aria-label', 'Services Status ' + status);
     }
     let infoModalGeneration = 0;
+    function isInfoModalOpen() {
+      return infoBackdrop.open;
+    }
     function infoSaveFor(modal, selector) {
       if (!modal || infoBody.querySelector('[data-modal-kind-body]') !== modal) return null;
       return infoBackdrop.querySelector(selector);
@@ -270,7 +273,7 @@ fn shell_document_3() -> &'static str {
     function modalResponseIsCurrent(generation, expectedModal, expectedAdmin) {
       return generation === infoModalGeneration &&
         headerState.isAdmin === expectedAdmin &&
-        infoBackdrop.classList.contains('open') &&
+        isInfoModalOpen() &&
         expectedModal instanceof Element &&
         infoBody.querySelector('[data-modal-kind-body]') === expectedModal;
     }
@@ -451,7 +454,7 @@ fn shell_document_3() -> &'static str {
         powerState.calibrationFactor = factor;
       }
       hydratePowerIndicator();
-      if (infoBackdrop.classList.contains('open') && infoBody.querySelector('[data-modal-kind-body="power-meter"]')) renderPowerModal();
+      if (isInfoModalOpen() && infoBody.querySelector('[data-modal-kind-body="power-meter"]')) renderPowerModal();
     }
     function hydratePowerIndicator() {
       const button = document.querySelector('[data-indicator="power-meter"]');
@@ -804,7 +807,7 @@ fn shell_document_3() -> &'static str {
         if (isCurrent()) {
           syncPowerCalibrationControls(modal);
           syncPowerCalibrationMeta(modal);
-        } else if (headerState.isAdmin && infoBackdrop.classList.contains('open')) {
+        } else if (headerState.isAdmin && isInfoModalOpen()) {
           // A reopened power modal did not start a read during the reset.
           const reopened = infoBody.querySelector('[data-modal-kind-body="power-meter"]');
           if (reopened) {
@@ -1202,7 +1205,7 @@ fn shell_document_3() -> &'static str {
         const isCurrent = () => modalResponseIsCurrent(requestGeneration, requestModal, expectedAdmin);
         const requestAttendance = isSpeedTest ? coronatioAttendanceRuntime.currentAttendance : null;
         const speedTestPanelIsCurrent = () => expectedAdmin && headerState.isAdmin && requestAttendance &&
-          requestAttendance === coronatioAttendanceRuntime.currentAttendance && infoBackdrop.classList.contains('open') &&
+          requestAttendance === coronatioAttendanceRuntime.currentAttendance && isInfoModalOpen() &&
           Boolean(infoBody.querySelector('[data-modal-kind-body="internet"]'));
         if (isSpeedTest) {
           internetState.isSpeedTesting = true;
@@ -1297,7 +1300,7 @@ fn shell_document_3() -> &'static str {
           requestSecret = '';
           if (isSpeedTest) {
             internetState.isSpeedTesting = false;
-            const currentButton = infoBackdrop.classList.contains('open') && infoBody.querySelector('[data-modal-kind-body="internet"] [data-speed-test-button]');
+            const currentButton = isInfoModalOpen() && infoBody.querySelector('[data-modal-kind-body="internet"] [data-speed-test-button]');
             if (currentButton) {
               currentButton.textContent = 'Run Speed Test';
               currentButton.disabled = false;
@@ -1311,7 +1314,7 @@ fn shell_document_3() -> &'static str {
           }
           if (isTailscaleAction) {
             try {
-              if (headerState.isAdmin && infoBackdrop.classList.contains('open') && infoBody.querySelector('[data-modal-kind-body="tailscale"]')) {
+              if (headerState.isAdmin && isInfoModalOpen() && infoBody.querySelector('[data-modal-kind-body="tailscale"]')) {
                 await hydrateModalRouteReads('tailscale');
               }
             } finally {
@@ -1326,9 +1329,9 @@ fn shell_document_3() -> &'static str {
         (form || button).addEventListener(form ? 'submit' : 'click', event => runAction(event, button));
       });
     }
-    function openInfoModal(title, kind = 'status') {
+    function openInfoModal(title, kind = 'status', opener = document.activeElement) {
       const newVpnOpening = kind === 'openvpn' &&
-        !(infoBackdrop.classList.contains('open') && infoBody.querySelector('[data-modal-kind-body="openvpn"]'));
+        !(isInfoModalOpen() && infoBody.querySelector('[data-modal-kind-body="openvpn"]'));
       if (infoBody.querySelector('[data-modal-kind-body="power-meter"]')) cancelPowerCalibrationEditing();
       infoModalGeneration += 1;
       clearTransmissionSecrets();
@@ -1343,8 +1346,12 @@ fn shell_document_3() -> &'static str {
       infoBackdrop.toggleAttribute('data-modal-sticky', kind === 'openvpn' || kind === 'tailscale');
       if (window.htmx) window.htmx.process(infoBody);
       themeChoiceRow.hidden = kind !== 'theme';
-      infoBackdrop.classList.add('open');
-      infoBackdrop.setAttribute('aria-hidden', 'false');
+      if (!isInfoModalOpen()) {
+        // The browser restores the element focused before showModal().
+        if (opener instanceof HTMLElement) opener.focus();
+        infoBackdrop.showModal();
+        document.body.classList.add('crown-dialog-open');
+      }
       wireModalFetches();
       const look = newVpnOpening ? requestVpnLook() : null;
       const initialReads = hydrateModalRouteReads(kind);
@@ -1368,6 +1375,12 @@ fn shell_document_3() -> &'static str {
       }
     }
     function closeInfoModal() {
+      if (isInfoModalOpen()) infoBackdrop.close();
+    }
+    // Escape, cancel and backdrop policy belong to the shared Crown dismissal rule.
+    infoBackdrop.addEventListener('close', () => {
+      // A queued close event must not reset a dialog reopened in the meantime.
+      if (isInfoModalOpen()) return;
       infoBackdrop.removeAttribute('data-modal-sticky');
       if (infoBody.querySelector('[data-modal-kind-body="power-meter"]')) cancelPowerCalibrationEditing();
       infoModalGeneration += 1;
@@ -1377,12 +1390,11 @@ fn shell_document_3() -> &'static str {
       else if (tailscaleModal) setTailscaleModalView(tailscaleModal);
       else clearTransmissionSecrets();
       resetInfoSave('');
-      infoBackdrop.classList.remove('open');
-      infoBackdrop.setAttribute('aria-hidden', 'true');
-    }
+      if (!document.querySelector('dialog.crown-dialog:modal')) document.body.classList.remove('crown-dialog-open');
+    });
 
     infoBody.addEventListener('click', event => {
-      if (!headerState.isAdmin || !infoBackdrop.classList.contains('open') || !(event.target instanceof Element)) return;
+      if (!headerState.isAdmin || !isInfoModalOpen() || !(event.target instanceof Element)) return;
       const button = event.target.closest('[data-tailscale-open-view="settings"], [data-tailscale-back]');
       const modal = button?.closest('[data-modal-kind-body="tailscale"]');
       const from = button?.closest('[data-tailscale-view]');
@@ -1392,7 +1404,7 @@ fn shell_document_3() -> &'static str {
       modal.querySelector(back ? '[data-tailscale-open-view="settings"]' : '[data-tailscale-back]')?.focus();
     });
     infoBody.addEventListener('click', event => {
-      if (!headerState.isAdmin || !infoBackdrop.classList.contains('open') || !(event.target instanceof Element)) return;
+      if (!headerState.isAdmin || !isInfoModalOpen() || !(event.target instanceof Element)) return;
       const button = event.target.closest('[data-vpn-open-view], [data-vpn-back]');
       const modal = button?.closest('[data-modal-kind-body="openvpn"]');
       const from = button?.closest('[data-vpn-view]');
@@ -1404,13 +1416,13 @@ fn shell_document_3() -> &'static str {
         setVpnModalView(modal, button.dataset.vpnOpenView)?.querySelector('[data-vpn-back]')?.focus();
       }
     });
-    document.querySelector('[data-info-modal-close]')?.addEventListener('click', closeInfoModal);
-    document.querySelectorAll('[data-indicator]').forEach(button => button.addEventListener('click', () => openInfoModal(button.dataset.modalTitle, button.dataset.modalKind)));
+    infoBackdrop.querySelectorAll('[data-info-modal-close]').forEach(button => button.addEventListener('click', closeInfoModal));
+    document.querySelectorAll('[data-indicator]').forEach(button => button.addEventListener('click', () => openInfoModal(button.dataset.modalTitle, button.dataset.modalKind, button)));
     document.addEventListener('crown-theme-change', () => {
       renderThemeChoices();
       const currentThemeLine = infoBody.querySelector('.theme-modal p');
       if (currentThemeLine) currentThemeLine.textContent = `Current theme: ${window.CrownTheme?.current() || 'unavailable'}.`;
-      if (infoBackdrop.classList.contains('open') && infoBody.querySelector('[data-modal-kind-body="power-meter"]') && powerChartState.chart) renderPowerModal();
+      if (isInfoModalOpen() && infoBody.querySelector('[data-modal-kind-body="power-meter"]') && powerChartState.chart) renderPowerModal();
     });
     renderThemeChoices();
     adminButton?.addEventListener('click', async () => {
@@ -1646,17 +1658,17 @@ fn shell_document_3() -> &'static str {
       crownStore.set(topicId, data);
       if (window.htmx) window.htmx.trigger(document.body, topicId);
       if (topicId === 'vpn.status') {
-        if (infoBackdrop.classList.contains('open')) hydrateTransmissionModal(data);
+        if (isInfoModalOpen()) hydrateTransmissionModal(data);
         setVpnIndicatorState(data, snapshot ? envelope?.indicatorState : null);
       }
       if (topicId === 'internet.status') setInternetIndicatorState(data);
       if (topicId === 'tailscale.status') {
-        if (infoBackdrop.classList.contains('open') && infoBody.querySelector('[data-modal-kind-body="tailscale"]')) hydrateTailscaleModal(data);
+        if (isInfoModalOpen() && infoBody.querySelector('[data-modal-kind-body="tailscale"]')) hydrateTailscaleModal(data);
         else setTailscaleIndicatorState(data);
       }
       if (topicId === 'services.status') {
         setServicesIndicatorState(data);
-        if (infoBackdrop.classList.contains('open') && infoBody.querySelector('[data-modal-kind-body="services"]')) hydrateServicesModal(data);
+        if (isInfoModalOpen() && infoBody.querySelector('[data-modal-kind-body="services"]')) hydrateServicesModal(data);
       }
       if (topicId === 'power.status') {
         const powerData = snapshot ? data : unavailablePowerUsage(snapshotData, fallbackSignal, firstMissingSignal);

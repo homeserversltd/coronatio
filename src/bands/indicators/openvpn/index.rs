@@ -3,53 +3,102 @@ pub(crate) fn openvpn_manifest() -> IndicatorManifest {
 }
 
 fn render_openvpn_indicator(ctx: IndicatorRenderContext) -> String { let _ = ctx.session; r##"<button type="button" class="indicator loading openvpn-indicator" data-indicator="openvpn" data-modal-kind="openvpn" data-modal-title="VPN &amp; Transmission" aria-label="VPN &amp; Transmission" title="VPN &amp; Transmission"><svg class="indicator-icon" data-packed-icon="lock" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10V8a5 5 0 0 1 10 0v2h2v11H5V10h2zm2 0h6V8a3 3 0 0 0-6 0v2zm2 4v3h2v-3h-2z"/></svg></button>"##.to_string() }
+
 fn render_openvpn_modal(ctx: IndicatorRenderContext) -> String {
+    use maud::{html, Render};
+    use xenia_kit::composite::{DrillDown, DrillDownRow, DrillDownRowSeats, DrillDownSeats, DrillDownView, DrillDownViewSeats};
+    use xenia_kit::ux::{ButtonTone, Form, Input, Select, SelectOption};
+
     let _ = ctx.session;
-    r##"<div class="vpn-status-modal" data-modal-kind-body="openvpn">
-        <section data-vpn-view="overview" aria-label="Overview">
-          <div class="status-section">
-            <div class="service-statuses">
-              <div class="status-item loading"><span>VPN Status:</span> <span data-modal-status data-route-read="/api/status/vpn/pia">Loading…</span></div>
-              <div class="status-item loading"><span>Transmission Status:</span> <span data-modal-secondary-status>Loading…</span></div>
-            </div>
-          </div>
-          ${indicatorAdminSection(`
-            <div class="status-item"><span>Service:</span> <span data-vpn-summary="service">Loading…</span></div>
-            <label>VPN Provider<select class="ui-select" data-vpn-provider>
-              <option value="pia" selected>PIA (OpenVPN)</option>
-              <option value="" disabled>More providers coming soon</option>
-            </select></label>
-            <ul class="ui-setting-rows" aria-label="VPN &amp; Transmission controls">
-              <li class="ui-setting-rows__item">
-                <button type="button" class="ui-button ui-button--plain ui-button--full-width ui-setting-row ui-setting-row--inline" data-vpn-open-view="credentials">
-                  <span class="ui-setting-row__text"><span class="ui-setting-row__label">Credentials</span><br><span class="ui-setting-row__status" data-vpn-summary="credentials">Loading…</span></span>
-                  <span class="ui-button__icon" aria-hidden="true">›</span>
-                </button>
-              </li>
-            </ul>
-            <div class="button-row">
-              <button type="button" data-modal-fetch="/api/service/control" data-method="POST" data-service-action="start">Start</button>
-              <button type="button" data-modal-fetch="/api/service/control" data-method="POST" data-service-action="stop">Stop</button>
-              <button type="button" data-modal-fetch="/api/service/control" data-method="POST" data-service-action="enable">Enable at boot</button>
-              <button type="button" data-modal-fetch="/api/service/control" data-method="POST" data-service-action="disable">Disable at boot</button>
-            </div>`)}
-        </section>
-        ${headerState.isAdmin ? `
-        <section data-vpn-view="credentials" aria-labelledby="vpn-credentials-heading" hidden>
-          <div class="ui-detail-sheet__head">
-            <button type="button" class="ui-button ui-button--secondary ui-button--small" data-vpn-back>← Back</button>
-            <h3 class="ui-detail-sheet__name" id="vpn-credentials-heading">Credentials</h3>
-          </div>
-          <div data-transmission-key-presence="pia">PIA key: Loading…</div>
-          <div data-transmission-key-presence="transmission">Transmission RPC key: Loading…</div>
-          <form class="credential-group" data-vpn-login method="post">
-            <label>Username <input class="ui-input" data-transmission-username autocomplete="username"></label>
-            <label>Password <input class="ui-input" data-transmission-password type="password" autocomplete="new-password"></label>
-            <button type="submit" data-modal-fetch="/api/transmission/keys/replace" data-method="POST">Update PIA Key</button>
-          </form>
-          <button type="button" data-modal-fetch="/api/transmission/keys/rotate" data-method="POST">Rotate Transmission RPC Key</button>
-        </section>` : ''}
-        <pre class="readout action-output" data-modal-output hidden></pre>
-      </div>"##.to_string()
+    let service_action = |label, tone, action| {
+        indicator_modal_post(label, tone, false, &format!(r#"data-modal-fetch="/api/service/control" data-service-action="{action}""#))
+    };
+    let provider = indicator_modal_control(Select {
+        label: "VPN Provider".into(),
+        choices: vec![
+            SelectOption { value: "pia".into(), label: "PIA (OpenVPN)".into(), selected: true, disabled: false },
+            SelectOption { value: "".into(), label: "More providers coming soon".into(), selected: false, disabled: true },
+        ],
+        ..Select::default()
+    }.render(), "select", " data-vpn-provider");
+    let username = indicator_modal_control(Input {
+        label: Some("Username".into()),
+        kind: Some("text".into()),
+        ..Input::default()
+    }.render(), "input", r#" data-transmission-username autocomplete="username""#);
+    let password = indicator_modal_control(Input {
+        label: Some("Password".into()),
+        kind: Some("password".into()),
+        ..Input::default()
+    }.render(), "input", r#" data-transmission-password autocomplete="new-password""#);
+    let login = indicator_modal_control(Form {
+        method_post: true,
+        hx: Default::default(),
+        body: html! {
+            (username)
+            (password)
+            (indicator_modal_post("Update PIA Key", ButtonTone::Primary, true, r#"data-modal-fetch="/api/transmission/keys/replace""#))
+        },
+    }.render(), "form", r#" class="credential-group" data-vpn-login"#);
+    let status = html! {
+        div class="status-section" { div class="service-statuses" {
+            div class="status-item loading" {
+                span { "VPN Status:" } " " span data-modal-status data-route-read="/api/status/vpn/pia" { "Loading…" }
+            }
+            div class="status-item loading" {
+                span { "Transmission Status:" } " " span data-modal-secondary-status { "Loading…" }
+            }
+        } }
+    };
+    let overview = DrillDown {
+        rows_label: "VPN & Transmission controls".into(),
+        overview: status.clone(),
+        seats: DrillDownSeats { overview: vec![indicator_modal_seat("data-vpn-view", Some("overview"))], ..DrillDownSeats::default() },
+        ..DrillDown::default()
+    };
+    let guest = overview.render();
+    let admin = DrillDown {
+        overview: html! {
+            (status)
+            div class="status-item" { span { "Service:" } " " span data-vpn-summary="service" { "Loading…" } }
+            (provider)
+            div class="button-row" {
+                (service_action("Start", ButtonTone::Primary, "start"))
+                (service_action("Stop", ButtonTone::Secondary, "stop"))
+                (service_action("Enable at boot", ButtonTone::Primary, "enable"))
+                (service_action("Disable at boot", ButtonTone::Secondary, "disable"))
+            }
+        },
+        rows: vec![DrillDownRow {
+            label: "Credentials".into(),
+            summary: Some("Loading…".into()),
+            seats: DrillDownRowSeats {
+                button: vec![indicator_modal_seat("data-vpn-open-view", Some("credentials"))],
+                summary: vec![indicator_modal_seat("data-vpn-summary", Some("credentials"))],
+            },
+        }],
+        views: vec![DrillDownView {
+            title: "Credentials".into(),
+            title_id: Some("vpn-credentials-heading".into()),
+            back_label: "← Back".into(),
+            seats: DrillDownViewSeats {
+                section: vec![indicator_modal_seat("data-vpn-view", Some("credentials"))],
+                back: vec![indicator_modal_seat("data-vpn-back", None)],
+            },
+            body: html! {
+                div data-transmission-key-presence="pia" { "PIA key: Loading…" }
+                div data-transmission-key-presence="transmission" { "Transmission RPC key: Loading…" }
+                (login)
+                (indicator_modal_post("Rotate Transmission RPC Key", ButtonTone::Secondary, false, r#"data-modal-fetch="/api/transmission/keys/rotate""#))
+            },
+        }],
+        ..overview
+    }.render();
+    html! {
+        div class="vpn-status-modal" data-modal-kind-body="openvpn" {
+            (indicator_drilldown_by_role(guest, admin))
+            pre class="readout action-output" data-modal-output hidden {}
+        }
+    }.into_string()
 }
 fn openvpn_collector(session: Session) -> Result<serde_json::Value, String> { collect_indicator_topic("vpn.status", session) }

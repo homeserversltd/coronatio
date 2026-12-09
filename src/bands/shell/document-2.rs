@@ -35,14 +35,7 @@ fn shell_document_2() -> &'static str {
         <div class="modal-actions"><button type="button" class="secondary" data-pin-cancel data-modal-dismiss>Cancel</button><button type="button" data-pin-confirm-button>Confirm</button></div>
       </section>
     </div>
-    <div class="modal-backdrop" data-info-modal-backdrop aria-hidden="true">
-      <section class="modal" role="dialog" aria-modal="true" aria-labelledby="info-modal-title">
-        <h2 id="info-modal-title">Status</h2>
-        <div class="modal-body" data-info-modal-body></div>
-        <div class="theme-choice-row" data-theme-choice-row hidden data-theme-json-source="/api/themes"></div>
-        __INFO_ACTION_ROW__
-      </section>
-    </div>
+    __INFO_DIALOG__
     <nav class="tab-bar" aria-label="Coronatio primary tabs" role="tablist" data-admin-mode="false" data-hidden="false">__NAV__</nav>
     <section class="content" data-immortal-floor-shell data-startup-phase="Booting">
       <div class="immortal-floor-underlay" data-immortal-floor-layer="0" aria-hidden="true"></div>
@@ -420,9 +413,9 @@ fn shell_document_2() -> &'static str {
     const modalTitle = document.getElementById('pin-modal-title');
     const modalMessage = document.querySelector('[data-pin-modal-message]');
     const infoBackdrop = document.querySelector('[data-info-modal-backdrop]');
-    const infoTitle = document.getElementById('info-modal-title');
-    const infoBody = document.querySelector('[data-info-modal-body]');
-    const themeChoiceRow = document.querySelector('[data-theme-choice-row]');
+    const infoTitle = infoBackdrop.querySelector('[data-info-modal-title]');
+    const infoBody = infoBackdrop.querySelector('[data-info-modal-body]');
+    const themeChoiceRow = infoBackdrop.querySelector('[data-theme-choice-row]');
     const currentPinInput = document.querySelector('[data-pin-current]');
     const changeCurrentPinInput = document.querySelector('[data-pin-change-current]');
     const newPinInput = document.querySelector('[data-pin-new]');
@@ -440,7 +433,7 @@ fn shell_document_2() -> &'static str {
 "####;
     use maud::Render;
     use xenia_kit::fragment::DataSeat;
-    use xenia_kit::ux::{ActionRow, Button, ButtonTone, Size};
+    use xenia_kit::ux::{ActionRow, Button, ButtonTone, Dialog, DialogId, DialogSeats, DialogSize, Size};
     let row = |back_seat: &str, confirm_seat: &str, label: &str| {
         let back = Button { tone: Some(ButtonTone::Secondary), size: Some(Size::Medium), ..Button::dismiss("Cancel") };
         let confirm = Button { tone: Some(ButtonTone::Primary), size: Some(Size::Medium), button_type: true, ..Button::new(label) };
@@ -459,6 +452,23 @@ fn shell_document_2() -> &'static str {
     };
     let info_row = action_row("data-info-modal-close", "data-info-modal-save", "Save now / retry", true)
         .replace("data-info-modal-save", "data-info-modal-save hidden");
+    let info_seat = |name: &str| vec![DataSeat::new(name, None).expect("valid info dialog seat")];
+    let mut info_dialog = Dialog::new(
+        DialogId::new("info-modal-dialog").expect("valid info dialog id"),
+        "Status",
+        DialogSize::Medium,
+        maud::html! {
+            div id="info-modal-body" data-info-modal-body {}
+            div class="theme-choice-row" data-theme-choice-row hidden data-theme-json-source="/api/themes" {}
+        },
+    )
+    .with_seats(DialogSeats {
+        dialog: info_seat("data-info-modal-backdrop"),
+        title: info_seat("data-info-modal-title"),
+        close: info_seat("data-info-modal-close"),
+        ..DialogSeats::default()
+    });
+    info_dialog.actions = Some(maud::PreEscaped(info_row));
     let upload_history_row = {
         let back = Button { tone: Some(ButtonTone::Secondary), size: Some(Size::Medium), ..Button::dismiss("Close") };
         let confirm = Button { tone: Some(ButtonTone::Danger), size: Some(Size::Medium), button_type: true, disabled: true, ..Button::new("Clear History") };
@@ -468,7 +478,7 @@ fn shell_document_2() -> &'static str {
         row.render().into_string()
     };
     render_backups_explainers(&template
-        .replace("__INFO_ACTION_ROW__", &info_row)
+        .replace("__INFO_DIALOG__", &info_dialog.render().into_string())
         .replace("__UPLOAD_HISTORY_ACTION_ROW__", &upload_history_row)
         .replace("__BLACKLIST_ACTION_ROW__", &action_row("data-upload-modal-close", "data-upload-blacklist-submit", "Submit", false))
         .replace("__BACKUPS_PAIR_ASK_ROW__", &row("data-backups-close", "data-pair-ask-submit", "Ask"))
