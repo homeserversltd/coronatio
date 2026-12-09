@@ -262,6 +262,7 @@ fn drive_sheet_template() -> String {
                      group("Storage", &[("Filesystem", "filesystem"), ("Encryption", "encryption"), ("Mounted at", "mount")])],
         status: None,
         actions: None,
+        danger: None,
         seats: DetailSheetSeats {
             name: seat("data-drive-sheet-name"), subtitle: seat("data-drive-sheet-subtitle"), role: seat("data-drive-sheet-role"),
             close: vec![DataSeat::new("data-manager-close", None).unwrap(), DataSeat::new("data-modal-dismiss", None).unwrap()],
@@ -295,6 +296,7 @@ fn devices_pane() -> String {
         role: Some(StatusMark::new(MarkTone::Idle, "Not here")), close_label: Some("Close".into()),
         reading: None, value: 0.0, max: 1.0, detail: None, usage: false,
         groups: vec![DetailGroup { label: "Device".into(), seats: vec![], facts }, DetailGroup { label: "Manage".into(), seats: seat("data-device-manage"), facts: vec![] }], status: None, actions: None,
+        danger: None,
         seats: DetailSheetSeats { name: seat("data-device-sheet-name"), subtitle: seat("data-device-sheet-subtitle"),
             role: seat("data-device-sheet-role"), close: vec![DataSeat::new("data-devices-close", None).unwrap(), DataSeat::new("data-modal-dismiss", None).unwrap()], ..Default::default() },
     };
