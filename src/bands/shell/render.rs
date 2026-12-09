@@ -238,8 +238,7 @@ fn assemble_admin_document_patch(privileged_panes: Vec<String>, role_templates: 
     let dialogs = [
         drive_sheet_template(),
         hestia_certificate_dialog(),
-        update_modules_templates(),
-        update_history_templates(),
+        update_manager_dialog(),
     ]
     .concat();
     admin.insert_str(end - "</section>".len(), &dialogs);
@@ -484,15 +483,159 @@ fn drive_sheet_template() -> String {
     html! { template data-drive-sheet { (dialog.render()) } }.into_string()
 }
 
-fn update_modules_templates() -> String {
-    use maud::html;
+fn update_manager_dialog() -> String {
+    use maud::{html, Render};
     use xenia_kit::{
-        composite::{update_other_modules, UpdateModuleBubble, UpdateSafeBreaker},
+        composite::{SubTab, SubTabs},
         fragment::DataSeat,
         ux::{Dialog, DialogId, DialogSeats, DialogSize},
     };
 
-    let marker = |name| vec![DataSeat::new(name, None).expect("valid Update Manager seat")];
+    let tabs = SubTabs {
+        scope: "update-manager".into(),
+        label: "Update manager views".into(),
+        tabs: ["Overview", "Modules", "Schedule", "Interactables", "History", "Ledger"]
+            .into_iter()
+            .map(|name| SubTab {
+                id: name.into(),
+                label: name.into(),
+                content: html! { div data-update-content aria-live="polite" {} },
+                ..SubTab::default()
+            })
+            .collect(),
+        ..SubTabs::default()
+    };
+
+    Dialog::new(
+        DialogId::new("system-update-manager").expect("valid update dialog id"),
+        "System Update Manager",
+        DialogSize::Large,
+        html! {
+            (tabs)
+            (update_outcome_templates())
+            (update_manager_control_templates())
+            (update_modules_templates())
+            (update_history_templates())
+        },
+    )
+    .with_seats(DialogSeats {
+        dialog: vec![DataSeat::new("data-manager-modal", Some("updates".into())).expect("fixed seat")],
+        ..DialogSeats::default()
+    })
+    .render()
+    .into_string()
+}
+
+fn update_manager_seats(name: &str) -> Vec<xenia_kit::fragment::DataSeat> {
+    vec![xenia_kit::fragment::DataSeat::new(name, None).expect("valid Update Manager seat")]
+}
+
+fn update_manager_control_templates() -> maud::Markup {
+    use maud::html;
+    use xenia_kit::{
+        composite::{Switch, UpdateCard, UpdateCardSeats, UpdateCards},
+        fragment::DataSeat,
+        ux::{ActionRow, ActionRowSeats, Button, ButtonTone, Select, SelectOption, Size},
+    };
+
+    let small = |label, tone, disabled, loading| Button {
+        tone: Some(tone),
+        size: Some(Size::Small),
+        button_type: true,
+        disabled,
+        loading,
+        ..Button::new(label)
+    };
+    let seat = |name, value: &str| vec![DataSeat::new(name, Some(value.into())).expect("fixed seat")];
+    let pair = |back, confirm, hook, back_action, confirm_action| {
+        let mut row = ActionRow::new(back, confirm);
+        row.seats = ActionRowSeats {
+            back: seat(hook, back_action),
+            confirm: seat(hook, confirm_action),
+            ..ActionRowSeats::default()
+        };
+        row
+    };
+    let overview_actions = |busy| {
+        pair(
+            small("Check for updates", ButtonTone::Secondary, busy, false),
+            small("Update now", ButtonTone::Primary, busy, busy),
+            "data-update-action", "check", "now",
+        )
+    };
+    let ledger_filter = Select {
+        label: "Module".into(),
+        choices: vec![SelectOption { label: "All modules".into(), ..SelectOption::default() }],
+        seats: update_manager_seats("data-update-ledger-module"),
+        ..Select::default()
+    };
+    let ledger_pager = pair(
+        small("Previous", ButtonTone::Secondary, false, false),
+        small("Next", ButtonTone::Secondary, false, false),
+        "data-update-ledger-page", "previous", "next",
+    );
+    // The with-diff specimens supply the kit's context, addition, and removal line skins.
+    let card = |key, silenced, has_diff: bool| UpdateCard {
+        silenced,
+        diff: has_diff.then(|| "---\n+\n-".into()),
+        seats: UpdateCardSeats {
+            card: seat("data-update-card-specimen", key),
+            path: update_manager_seats("data-update-card-path"),
+            sentence: update_manager_seats("data-update-card-sentence"),
+            diff: update_manager_seats("data-update-card-diff"),
+            ..UpdateCardSeats::default()
+        },
+        ..UpdateCard::default()
+    };
+    let cards = UpdateCards {
+        label: "Interactables".into(),
+        cards: vec![
+            card("waiting-diff", false, true),
+            card("waiting-no-diff", false, false),
+            card("silenced-diff", true, true),
+            card("silenced-no-diff", true, false),
+        ],
+    };
+    html! {
+        template data-update-overview-template {
+            div {
+                div data-update-progress aria-live="polite" {}
+                p { strong data-update-headline {} }
+                div data-update-outcomes-host {}
+                div data-update-overview-actions {}
+            }
+        }
+        template data-update-progress-template {
+            div {
+                p { span data-update-progress-message {} " " span data-update-clock aria-live="off" {} }
+                p { "Keep this window open and leave the HomeServer powered on." }
+            }
+        }
+        template data-update-overview-actions-template="ready" { (overview_actions(false)) }
+        template data-update-overview-actions-template="busy" { (overview_actions(true)) }
+        @for disabled in [false, true] {
+            template data-update-schedule-template=(if disabled { "disabled" } else { "enabled" }) {
+                (Switch {
+                    label: "Automatic updates".into(), disabled,
+                    seats: update_manager_seats("data-update-schedule"),
+                    ..Switch::default()
+                })
+            }
+        }
+        template data-update-ledger-filter-template { (ledger_filter) }
+        template data-update-ledger-pager-template { div { p data-update-ledger-count {} (ledger_pager) } }
+        template data-update-cards-template { (cards) }
+    }
+}
+
+fn update_modules_templates() -> maud::Markup {
+    use maud::html;
+    use xenia_kit::{
+        composite::{update_other_modules, UpdateModuleBubble, UpdateSafeBreaker},
+        ux::{Dialog, DialogId, DialogSeats, DialogSize},
+    };
+
+    let marker = update_manager_seats;
     let breaker = UpdateSafeBreaker {
         breaker_seats: marker("data-update-safe-breaker"),
         info_seats: marker("data-update-mode-delta-open"),
@@ -530,23 +673,46 @@ fn update_modules_templates() -> String {
         template data-update-other-modules-template { (update_other_modules(&[])) }
         template data-update-mode-delta-dialog-template { (dialog) }
     }
-    .into_string()
 }
 
-fn update_history_templates() -> String {
-    use maud::html;
-    use xenia_kit::{
-        composite::{UpdateOutcomePill, UpdateOutcomeTone},
-        ux::{Button, ButtonTone, Size},
+fn update_history_templates() -> maud::Markup {
+    use maud::{html, Render};
+    use xenia_kit::composite::{
+        UpdateHistoryFailure, UpdateHistoryList, UpdateOutcomePill, UpdateOutcomeTone,
+        UpdateReceiptItem, UpdateReceiptItemSeats, UpdateRunItem, UpdateRunItemSeats,
     };
 
-    let copy = Button {
-        tone: Some(ButtonTone::Secondary),
-        size: Some(Size::Small),
-        button_type: true,
-        ..Button::new("Copy")
+    let marker = update_manager_seats;
+    let run = UpdateRunItem {
+        omit_status_pill: true,
+        seats: UpdateRunItemSeats {
+            badges: marker("data-update-history-badges"),
+            time: marker("data-update-history-time"),
+            meta: marker("data-update-history-meta"),
+            failures: marker("data-update-history-failures"),
+            ..UpdateRunItemSeats::default()
+        },
+        ..UpdateRunItem::default()
     };
-    // Keep the existing History and Ledger layouts without constructing kit classes in JS.
+    let receipt = UpdateReceiptItem {
+        omit_status_pill: true,
+        seats: UpdateReceiptItemSeats {
+            title: marker("data-update-history-title"),
+            time: marker("data-update-history-time"),
+            badges: marker("data-update-history-badges"),
+            change: marker("data-update-history-change"),
+            detail: marker("data-update-history-detail"),
+            actions: marker("data-update-history-actions"),
+            copy: marker("data-copy-failure"),
+            ..UpdateReceiptItemSeats::default()
+        },
+        ..UpdateReceiptItem::default()
+    };
+    let failure = UpdateHistoryFailure {
+        signal_seats: marker("data-update-history-signal"),
+        copy_seats: marker("data-copy-failure"),
+        ..UpdateHistoryFailure::default()
+    };
     html! {
         @for tone in [UpdateOutcomeTone::Ok, UpdateOutcomeTone::Failed, UpdateOutcomeTone::Unknown] {
             template data-update-history-pill-template=(tone.as_str()) {
@@ -554,40 +720,13 @@ fn update_history_templates() -> String {
             }
         }
         template data-update-run-list-template {
-            ol.ui-update-history__list {
-                li.ui-update-history__item {
-                    div.ui-update-history__head {
-                        div.ui-update-history__badges data-update-history-badges {}
-                        span class="ui-update-history__pill ui-update-history__time" data-update-history-time {}
-                    }
-                    p.ui-update-history__meta data-update-history-meta {}
-                    div.ui-update-history__failures data-update-history-failures {}
-                }
-            }
+            (UpdateHistoryList { ordered: true, items: vec![run.render()], ..UpdateHistoryList::default() })
         }
-        template data-update-history-failure-template {
-            div.ui-update-history__failure {
-                span.ui-update-history__signal data-update-history-signal {}
-                (copy)
-            }
-        }
+        template data-update-history-failure-template { (failure) }
         template data-update-receipt-list-template {
-            ul.ui-update-history__list {
-                li.ui-update-history__item {
-                    div.ui-update-history__head {
-                        strong.ui-update-history__title data-update-history-title {}
-                        span class="ui-update-history__pill ui-update-history__time" data-update-history-time {}
-                    }
-                    div.ui-update-history__badges data-update-history-badges {
-                        span.ui-update-history__pill data-update-history-change {}
-                    }
-                    p.ui-update-history__detail data-update-history-detail {}
-                    div.ui-update-history__actions data-update-history-actions { (copy) }
-                }
-            }
+            (UpdateHistoryList { items: vec![receipt.render()], ..UpdateHistoryList::default() })
         }
     }
-    .into_string()
 }
 
 fn devices_pane() -> String {
