@@ -360,11 +360,11 @@ fn shell_document_3() -> &'static str {
       }
       if (!successful || typeof data.active !== 'boolean' || typeof data.enabled !== 'boolean') {
         setVpnSummary(modal, 'service', 'Unavailable');
+        setVpnSummary(modal, 'service-boot', '');
         return;
       }
-      const active = data.active ? 'Active' : 'Inactive';
-      const boot = data.enabled ? 'Starts at boot' : 'Does not start at boot';
-      setVpnSummary(modal, 'service', `${active} · ${boot}`);
+      setVpnSummary(modal, 'service', data.active ? 'Active' : 'Inactive');
+      setVpnSummary(modal, 'service-boot', data.enabled ? 'Starts at boot' : 'Manual start');
     }
     function vpnProtocolLabel(value) {
       return value === 'openvpn' ? 'OpenVPN' : (value === 'wireguard' ? 'WireGuard' : '');

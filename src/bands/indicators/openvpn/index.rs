@@ -61,7 +61,17 @@ fn render_openvpn_modal(ctx: IndicatorRenderContext) -> String {
             stat_tile("Transmission", vec![seat("data-modal-secondary-status", None)]),
         ];
         if include_service {
-            tiles.push(stat_tile("Service", vec![seat("data-vpn-summary", Some("service"))]));
+            tiles.push(StatTile {
+                label: "Service".into(),
+                reading: "Loading…".into(),
+                detail: Some(String::new()),
+                seats: StatTileSeats {
+                    reading: vec![seat("data-vpn-summary", Some("service"))],
+                    detail: vec![seat("data-vpn-summary", Some("service-boot"))],
+                    ..Default::default()
+                },
+                ..Default::default()
+            });
         }
         StatTiles {
             label: "VPN & Transmission status".into(),
