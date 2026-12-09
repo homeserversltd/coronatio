@@ -313,16 +313,32 @@ fn shell_document_3() -> &'static str {
       for (const [service, label] of [['pia', 'PIA'], ['transmission', 'Transmission']]) {
         const value = presence[service];
         const state = value === true ? 'Key set' : (value === false ? 'Not set' : 'Unavailable');
-        for (const seat of ['data-transmission-key-presence', 'data-transmission-key-presence-detail']) {
-          const node = modal.querySelector(`[${seat}="${service}"]`);
-          if (node) node.textContent = state;
-        }
+        const node = modal.querySelector(`[data-transmission-key-presence="${service}"]`);
+        if (node) node.textContent = state;
         summary.push(`${label}: ${state.toLowerCase()}`);
       }
       setVpnSummary(modal, 'credentials', summary.join(' · '));
     }
+    const transmissionServiceStates = new WeakMap();
+    let transmissionServiceReadRevision = 0;
+    function applyTransmissionServiceButtons(modal, state) {
+      for (const [action, reached] of [
+        ['start', state?.active === true], ['stop', state?.active === false],
+        ['enable', state?.enabled === true], ['disable', state?.enabled === false]
+      ]) {
+        const button = modal.querySelector(`[data-service-action="${action}"]`);
+        if (button) button.disabled = reached || button.classList.contains('pending-operation');
+      }
+    }
     function renderTransmissionServiceStatus(modal, data) {
       const successful = (data?.ok === true || data?.success === true) && data?.success !== false && data?.ok !== false;
+      if (successful) {
+        const state = transmissionServiceStates.get(modal) || {};
+        if (typeof data.active === 'boolean') state.active = data.active;
+        if (typeof data.enabled === 'boolean') state.enabled = data.enabled;
+        transmissionServiceStates.set(modal, state);
+        applyTransmissionServiceButtons(modal, state);
+      }
       if (!successful || typeof data.active !== 'boolean' || typeof data.enabled !== 'boolean') {
         setVpnSummary(modal, 'service', 'Service: Unavailable');
         return;
@@ -351,6 +367,11 @@ fn shell_document_3() -> &'static str {
     async function hydrateTransmissionAdminReads(generation, modal, includeSettings = true) {
       if (!headerState.isAdmin || !modal) return;
       const isCurrent = () => modalResponseIsCurrent(generation, modal, true);
+      const serviceReadRevision = ++transmissionServiceReadRevision;
+      const renderCurrentServiceStatus = (modal, data) => {
+        // A pre-action status read must not overwrite the action's newer state.
+        if (serviceReadRevision === transmissionServiceReadRevision) renderTransmissionServiceStatus(modal, data);
+      };
       const read = async (route, options, render) => {
         let data = null;
         try {
@@ -362,7 +383,7 @@ fn shell_document_3() -> &'static str {
       };
       const reads = [
         read('/api/transmission/keys', {}, renderTransmissionKeyPresence),
-        read('/api/service/control', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ service: 'transmissionVPN', action: 'status' }) }, renderTransmissionServiceStatus)
+        read('/api/service/control', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ service: 'transmissionVPN', action: 'status' }) }, renderCurrentServiceStatus)
       ];
       if (includeSettings) reads.push(read('/api/v1/transmission/vpn/settings', {}, renderTransmissionVpnSettings));
       await Promise.all(reads);
@@ -1101,7 +1122,7 @@ fn shell_document_3() -> &'static str {
         const service = button.dataset.transmissionService || form?.dataset.vpnLogin;
         const username = form?.querySelector('[data-transmission-username]')?.value || '';
         const password = form?.querySelector('[data-transmission-password]')?.value || '';
-        if (form) clearTransmissionSecrets(form);
+        clearTransmissionSecrets();
         return JSON.stringify({ service, username, password });
       }
       if (button.hasAttribute('data-vpn-settings-save')) {
@@ -1392,7 +1413,11 @@ fn shell_document_3() -> &'static str {
             button.textContent = originalLabel;
             button.classList.remove('pending-operation');
             if (protocol) protocol.disabled = false;
-            if (!isTailscaleAction) button.disabled = isVpnSettingsSave && !vpnProtocolLabel(protocol?.value);
+            if (isTransmissionServiceAction) {
+              applyTransmissionServiceButtons(requestModal, transmissionServiceStates.get(requestModal));
+            } else if (!isTailscaleAction) {
+              button.disabled = isVpnSettingsSave && !vpnProtocolLabel(protocol?.value);
+            }
           }
           if (isTailscaleAction) {
             try {

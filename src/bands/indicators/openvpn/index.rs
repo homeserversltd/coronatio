@@ -9,7 +9,7 @@ fn render_openvpn_modal(ctx: IndicatorRenderContext) -> String {
     use xenia_kit::composite::{DrillDown, DrillDownRow, DrillDownRowSeats, DrillDownSeats, DrillDownView, DrillDownViewSeats};
     use xenia_kit::layout::{ServiceAction, ServiceActions};
     use xenia_kit::review::{ResultLine, ResultLineSeats};
-    use xenia_kit::ux::{Button, ButtonTone, Form, Input, Select, SelectOption};
+    use xenia_kit::ux::{Button, ButtonTone, Card, CardBody, Form, Input, Select, SelectOption};
 
     let _ = ctx.session;
     let seat = indicator_modal_seat;
@@ -19,12 +19,12 @@ fn render_openvpn_modal(ctx: IndicatorRenderContext) -> String {
         ..Default::default()
     };
     let feedback = || line("", vec![seat("data-modal-output", None)]);
-    let row = |label: &str, view, summary_seat, summary_value| DrillDownRow {
+    let row = |label: &str, view, summary| DrillDownRow {
         label: label.into(),
         summary: Some("Loading…".into()),
         seats: DrillDownRowSeats {
             button: vec![seat("data-vpn-open-view", Some(view))],
-            summary: vec![seat(summary_seat, Some(summary_value))],
+            summary: vec![seat("data-vpn-summary", Some(summary))],
         },
     };
     let view = |title: &str, id, parent| DrillDownView {
@@ -36,7 +36,7 @@ fn render_openvpn_modal(ctx: IndicatorRenderContext) -> String {
         },
         ..Default::default()
     };
-    let login = |service, label, submit| Form {
+    let login = |service, label: &str, submit| Form {
         method_post: true,
         seats: vec![
             seat("data-vpn-login", Some(service)),
@@ -59,10 +59,13 @@ fn render_openvpn_modal(ctx: IndicatorRenderContext) -> String {
         },
         ..Default::default()
     };
-    let login_body = |service, label, submit| html! {
-        (line("Loading…", vec![seat("data-transmission-key-presence-detail", Some(service))]))
-        (login(service, label, submit))
-        (feedback())
+    let login_card = |service, label: &str, submit| Card {
+        header: Some(label.into()),
+        body: CardBody::Markup(html! {
+            (line("Loading…", vec![seat("data-transmission-key-presence", Some(service))]))
+            (login(service, label, submit))
+        }),
+        ..Default::default()
     };
     let provider_settings = Form {
         method_post: true,
@@ -120,31 +123,23 @@ fn render_openvpn_modal(ctx: IndicatorRenderContext) -> String {
             })
             (feedback())
         },
-        rows: vec![
-            row("Credentials", "credentials", "data-vpn-summary", "credentials"),
-            row("Settings", "settings", "data-vpn-summary", "settings"),
-        ],
+        rows: vec![row("Settings", "settings", "settings")],
         views: vec![
             DrillDownView {
-                rows_label: "Credentials".into(),
-                rows: vec![
-                    row("PIA VPN Login", "credentials-pia", "data-transmission-key-presence", "pia"),
-                    row("Transmission Login", "credentials-transmission", "data-transmission-key-presence", "transmission"),
-                ],
-                ..view("Credentials", "credentials", "overview")
-            },
-            DrillDownView {
-                body: login_body("pia", "PIA", "Update PIA Key"),
-                ..view("PIA VPN Login", "credentials-pia", "credentials")
-            },
-            DrillDownView {
-                body: login_body("transmission", "Transmission", "Update Transmission"),
-                ..view("Transmission Login", "credentials-transmission", "credentials")
-            },
-            DrillDownView {
                 rows_label: "Settings".into(),
-                rows: vec![row("VPN Provider", "settings-provider", "data-vpn-summary", "provider")],
+                rows: vec![
+                    row("Credentials", "settings-credentials", "credentials"),
+                    row("VPN Provider", "settings-provider", "provider"),
+                ],
                 ..view("Settings", "settings", "overview")
+            },
+            DrillDownView {
+                body: html! {
+                    (login_card("pia", "PIA VPN", "Update PIA Key"))
+                    (login_card("transmission", "Transmission", "Update Transmission"))
+                    (feedback())
+                },
+                ..view("Credentials", "settings-credentials", "settings")
             },
             DrillDownView {
                 body: html! { (provider_settings) (feedback()) },
