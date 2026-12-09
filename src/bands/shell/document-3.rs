@@ -293,14 +293,13 @@ fn shell_document_3() -> &'static str {
     function hydrateTransmissionModal(data, modal = infoBody.querySelector('[data-modal-kind-body="openvpn"]')) {
       if (!modal) return;
       setVpnIndicatorState(data, data?.indicatorState);
-      for (const [selector, label, status] of [
-        ['[data-modal-status]', 'VPN Status', data?.vpnStatus],
-        ['[data-modal-secondary-status]', 'Transmission Status', data?.transmissionStatus]
+      for (const [selector, status] of [
+        ['[data-modal-status]', data?.vpnStatus],
+        ['[data-modal-secondary-status]', data?.transmissionStatus]
       ]) {
         const node = modal.querySelector(selector);
         if (!node) continue;
-        const state = status === 'running' ? 'Running' : (status === 'stopped' ? 'Stopped' : 'Unavailable');
-        node.textContent = `${label}: ${state}`;
+        node.textContent = status === 'running' ? 'Running' : (status === 'stopped' ? 'Stopped' : 'Unavailable');
       }
     }
     function setVpnSummary(modal, view, text) {
@@ -340,12 +339,12 @@ fn shell_document_3() -> &'static str {
         applyTransmissionServiceButtons(modal, state);
       }
       if (!successful || typeof data.active !== 'boolean' || typeof data.enabled !== 'boolean') {
-        setVpnSummary(modal, 'service', 'Service: Unavailable');
+        setVpnSummary(modal, 'service', 'Unavailable');
         return;
       }
       const active = data.active ? 'Active' : 'Inactive';
       const boot = data.enabled ? 'Starts at boot' : 'Does not start at boot';
-      setVpnSummary(modal, 'service', `Service: ${active} · ${boot}`);
+      setVpnSummary(modal, 'service', `${active} · ${boot}`);
     }
     function vpnProtocolLabel(value) {
       return value === 'openvpn' ? 'OpenVPN' : (value === 'wireguard' ? 'WireGuard' : '');

@@ -6,10 +6,13 @@ fn render_openvpn_indicator(ctx: IndicatorRenderContext) -> String { let _ = ctx
 
 fn render_openvpn_modal(ctx: IndicatorRenderContext) -> String {
     use maud::{html, Render};
-    use xenia_kit::composite::{DrillDown, DrillDownRow, DrillDownRowSeats, DrillDownSeats, DrillDownView, DrillDownViewSeats};
+    use xenia_kit::composite::{
+        DrillDown, DrillDownSeats, DrillDownView, DrillDownViewSeats,
+        ManagedRow, ManagedRowSeats, ManagedRows, UtilityRow, UtilityRowSeats, UtilityRows,
+    };
     use xenia_kit::layout::{ServiceAction, ServiceActions};
     use xenia_kit::review::{ResultLine, ResultLineSeats};
-    use xenia_kit::ux::{Button, ButtonTone, Card, CardBody, Form, Input, Select, SelectOption};
+    use xenia_kit::ux::{Button, ButtonTone, Card, CardBody, Form, Input, Select, SelectOption, Size};
 
     let _ = ctx.session;
     let seat = indicator_modal_seat;
@@ -19,13 +22,50 @@ fn render_openvpn_modal(ctx: IndicatorRenderContext) -> String {
         ..Default::default()
     };
     let feedback = || line("", vec![seat("data-modal-output", None)]);
-    let row = |label: &str, view, summary| DrillDownRow {
-        label: label.into(),
-        summary: Some("Loading…".into()),
-        seats: DrillDownRowSeats {
-            button: vec![seat("data-vpn-open-view", Some(view))],
-            summary: vec![seat("data-vpn-summary", Some(summary))],
+    let nav_row = |label: &str, view, summary| ManagedRow {
+        name: label.into(),
+        source: Some("Loading…".into()),
+        action: Button {
+            tone: Some(ButtonTone::Secondary),
+            size: Some(Size::Small),
+            button_type: true,
+            ..Button::new("Open ›")
         },
+        seats: ManagedRowSeats {
+            source: vec![seat("data-vpn-summary", Some(summary))],
+            action: vec![seat("data-vpn-open-view", Some(view))],
+            ..Default::default()
+        },
+    };
+    let nav_card = |label: &str, rows| Card {
+        body: CardBody::Markup(ManagedRows {
+            label: label.into(),
+            rows,
+            ..Default::default()
+        }.render()),
+        ..Default::default()
+    };
+    let status_row = |label: &str, seats| UtilityRow {
+        label: label.into(),
+        state: "Loading…".into(),
+        seats: UtilityRowSeats { state: seats, ..Default::default() },
+        ..Default::default()
+    };
+    let status_card = |include_service: bool| {
+        let mut rows = vec![
+            status_row("VPN Status", vec![seat("data-modal-status", None), seat("data-route-read", Some("/api/status/vpn/pia"))]),
+            status_row("Transmission", vec![seat("data-modal-secondary-status", None)]),
+        ];
+        if include_service {
+            rows.push(status_row("Service", vec![seat("data-vpn-summary", Some("service"))]));
+        }
+        Card {
+            body: CardBody::Markup(UtilityRows {
+                label: "VPN & Transmission status".into(),
+                rows,
+            }.render()),
+            ..Default::default()
+        }
     };
     let view = |title: &str, id, parent| DrillDownView {
         title: title.into(),
@@ -93,13 +133,9 @@ fn render_openvpn_modal(ctx: IndicatorRenderContext) -> String {
         },
         ..Default::default()
     };
-    let status = html! {
-        (line("VPN Status: Loading…", vec![seat("data-modal-status", None), seat("data-route-read", Some("/api/status/vpn/pia"))]))
-        (line("Transmission Status: Loading…", vec![seat("data-modal-secondary-status", None)]))
-    };
     let overview = DrillDown {
         rows_label: "VPN & Transmission controls".into(),
-        overview: status.clone(),
+        overview: html! { (status_card(false)) },
         seats: DrillDownSeats {
             root: vec![seat("data-modal-kind-body", Some("openvpn"))],
             overview: vec![seat("data-vpn-view", Some("overview"))],
@@ -112,8 +148,7 @@ fn render_openvpn_modal(ctx: IndicatorRenderContext) -> String {
     };
     let admin = DrillDown {
         overview: html! {
-            (status)
-            (line("Service: Loading…", vec![seat("data-vpn-summary", Some("service"))]))
+            (status_card(true))
             (ServiceActions {
                 rows: vec![
                     vec![service_action("Start", "start"), service_action("Stop", "stop")],
@@ -121,16 +156,17 @@ fn render_openvpn_modal(ctx: IndicatorRenderContext) -> String {
                 ],
                 ..Default::default()
             })
+            (nav_card("Settings", vec![nav_row("Settings", "settings", "settings")]))
             (feedback())
         },
-        rows: vec![row("Settings", "settings", "settings")],
         views: vec![
             DrillDownView {
-                rows_label: "Settings".into(),
-                rows: vec![
-                    row("Credentials", "settings-credentials", "credentials"),
-                    row("VPN Provider", "settings-provider", "provider"),
-                ],
+                body: html! {
+                    (nav_card("Settings", vec![
+                        nav_row("Credentials", "settings-credentials", "credentials"),
+                        nav_row("VPN Provider", "settings-provider", "provider"),
+                    ]))
+                },
                 ..view("Settings", "settings", "overview")
             },
             DrillDownView {
