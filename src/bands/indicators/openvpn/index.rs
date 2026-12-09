@@ -100,7 +100,7 @@ fn render_openvpn_modal(ctx: IndicatorRenderContext) -> String {
         ..Default::default()
     };
     let login_card = |service, label: &str, submit| Card {
-        header: Some(label.into()),
+        header: Some(format!("{label} Credentials")),
         body: CardBody::Markup(html! {
             (line("Loading…", vec![seat("data-transmission-key-presence", Some(service))]))
             (login(service, label, submit))
@@ -162,24 +162,37 @@ fn render_openvpn_modal(ctx: IndicatorRenderContext) -> String {
         views: vec![
             DrillDownView {
                 body: html! {
-                    (nav_card("Settings", vec![
-                        nav_row("Credentials", "settings-credentials", "credentials"),
-                        nav_row("VPN Provider", "settings-provider", "provider"),
-                    ]))
+                    div class="ui-stacked-cards" {
+                        (nav_card("Settings", vec![
+                            nav_row("VPN Provider", "settings-provider", "provider"),
+                            nav_row("Transmission", "settings-transmission", "transmission"),
+                        ]))
+                    }
                 },
                 ..view("Settings", "settings", "overview")
             },
             DrillDownView {
                 body: html! {
-                    (login_card("pia", "PIA VPN", "Update PIA Key"))
-                    (login_card("transmission", "Transmission", "Update Transmission"))
+                    div class="ui-stacked-cards" {
+                        (Card {
+                            header: Some("Provider & Protocol".into()),
+                            body: CardBody::Markup(provider_settings.render()),
+                            ..Default::default()
+                        })
+                        (login_card("pia", "PIA VPN", "Update PIA Key"))
+                    }
                     (feedback())
                 },
-                ..view("Credentials", "settings-credentials", "settings")
+                ..view("VPN Provider", "settings-provider", "settings")
             },
             DrillDownView {
-                body: html! { (provider_settings) (feedback()) },
-                ..view("VPN Provider", "settings-provider", "settings")
+                body: html! {
+                    div class="ui-stacked-cards" {
+                        (login_card("transmission", "Transmission", "Update Transmission"))
+                    }
+                    (feedback())
+                },
+                ..view("Transmission", "settings-transmission", "settings")
             },
         ],
         ..overview

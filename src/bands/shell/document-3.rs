@@ -306,17 +306,31 @@ fn shell_document_3() -> &'static str {
       const summary = modal.querySelector(`[data-vpn-summary="${view}"]`);
       if (summary) summary.textContent = text;
     }
+    function updateVpnProviderSummary(modal) {
+      const protocol = modal.dataset.vpnProtocolSummary || '';
+      const piaKey = modal.dataset.vpnPiaKeySummary || '';
+      const parts = [protocol, piaKey].filter(Boolean);
+      if (parts.length) setVpnSummary(modal, 'provider', parts.join(' · '));
+    }
     function renderTransmissionKeyPresence(modal, data) {
       const presence = data?.presence || {};
-      const summary = [];
-      for (const [service, label] of [['pia', 'PIA'], ['transmission', 'Transmission']]) {
+      for (const service of ['pia', 'transmission']) {
         const value = presence[service];
-        const state = value === true ? 'Key set' : (value === false ? 'Not set' : 'Unavailable');
+        const shortState = value === true ? 'Key set' : (value === false ? 'Not set' : 'Unavailable');
+        const notice = value === true
+          ? 'Already configured — entering new credentials will overwrite the existing key.'
+          : (value === false
+            ? 'Not configured yet — enter credentials to set up.'
+            : 'Key status unavailable.');
         const node = modal.querySelector(`[data-transmission-key-presence="${service}"]`);
-        if (node) node.textContent = state;
-        summary.push(`${label}: ${state.toLowerCase()}`);
+        if (node) node.textContent = notice;
+        if (service === 'pia') {
+          modal.dataset.vpnPiaKeySummary = shortState;
+        } else {
+          setVpnSummary(modal, 'transmission', shortState);
+        }
       }
-      setVpnSummary(modal, 'credentials', summary.join(' · '));
+      updateVpnProviderSummary(modal);
     }
     const transmissionServiceStates = new WeakMap();
     let transmissionServiceReadRevision = 0;
@@ -360,8 +374,9 @@ fn shell_document_3() -> &'static str {
       const save = modal.querySelector('[data-vpn-settings-save]');
       if (save) save.disabled = !label;
       const summary = label ? `PIA · ${label}` : 'Protocol unavailable';
+      modal.dataset.vpnProtocolSummary = summary;
       setVpnSummary(modal, 'settings', summary);
-      setVpnSummary(modal, 'provider', summary);
+      updateVpnProviderSummary(modal);
     }
     async function hydrateTransmissionAdminReads(generation, modal, includeSettings = true) {
       if (!headerState.isAdmin || !modal) return;
