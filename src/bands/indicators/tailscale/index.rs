@@ -141,6 +141,7 @@ fn render_tailscale_modal(ctx: IndicatorRenderContext) -> String {
                     a href="#" target="_blank" rel="noopener noreferrer" data-tailscale-action-login-url {}
                 }
             },
+            ..DrillDownView::default()
         }],
         ..overview
     }.render();

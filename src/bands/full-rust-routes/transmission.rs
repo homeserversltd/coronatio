@@ -155,11 +155,7 @@ async fn transmission_keys_route() -> Response {
 }
 
 fn transmission_keys_read_response(readback: CaduceusHttpReadback) -> Response {
-    let presence = readback.body.get("presence")
-        .or_else(|| readback.body.get("keys"))
-        .unwrap_or(&readback.body);
-    let pia = transmission_key_present(presence.get("pia"));
-    let transmission = transmission_key_present(presence.get("transmission"));
+    let (pia, transmission) = transmission_keys_presence(&readback.body);
     let complete = pia.is_some() && transmission.is_some();
     let ok = readback.ok && complete;
     let signal = if ok {
@@ -185,6 +181,11 @@ fn transmission_keys_read_response(readback: CaduceusHttpReadback) -> Response {
             "firstMissingSignal": signal
         })),
     ).into_response()
+}
+
+fn transmission_keys_presence(body: &serde_json::Value) -> (Option<bool>, Option<bool>) {
+    let presence = body.get("presence").or_else(|| body.get("keys")).unwrap_or(body);
+    (transmission_key_present(presence.get("pia")), transmission_key_present(presence.get("transmission")))
 }
 
 fn transmission_key_present(value: Option<&serde_json::Value>) -> Option<bool> {
@@ -217,14 +218,14 @@ async fn transmission_keys_replace_route(headers: axum::http::HeaderMap, body: B
     let service = payload.get("service").and_then(serde_json::Value::as_str);
     let username = payload.get("username").and_then(serde_json::Value::as_str);
     let password = payload.get("password").and_then(serde_json::Value::as_str);
-    let (Some("pia"), Some(username), Some(password)) = (service, username, password) else {
+    let (Some(service @ ("pia" | "transmission")), Some(username), Some(password)) = (service, username, password) else {
         return transmission_keys_invalid_request_response();
     };
     if username.is_empty() || password.is_empty() {
         return transmission_keys_invalid_request_response();
     }
 
-    let downstream = serde_json::json!({"service":"pia","username":username,"password":password});
+    let downstream = serde_json::json!({"service":service,"username":username,"password":password});
     let readback = tokio::task::spawn_blocking(move || {
         caduceus_actuate_json_with_timeout(
             &mutation_authority(),

@@ -1020,6 +1020,13 @@ struct AdminUserKeyDelete {
     name: String,
 }
 
+#[derive(Deserialize)]
+struct AdminServiceCredentials {
+    service: String,
+    username: String,
+    password: String,
+}
+
 fn valid_user_key_name(name: &str) -> bool {
     (1..=64).contains(&name.len()) && name.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
 }
@@ -1069,9 +1076,25 @@ async fn admin_user_keys_delete_route(
     refresh_admin_user_keys(attendance, action).await
 }
 
+async fn admin_user_keys_service_route(
+    axum::Extension(attendance): axum::Extension<MutationAttendance>,
+    form: Result<Form<AdminServiceCredentials>, axum::extract::rejection::FormRejection>,
+) -> Response {
+    let action = match form {
+        Ok(Form(credentials)) if matches!(credentials.service.as_str(), "pia" | "transmission")
+            && !credentials.username.is_empty() && !credentials.password.is_empty() =>
+        {
+            Ok(Some(AdminUserKeysAction::Service(credentials)))
+        }
+        _ => Err("Enter a username and password for PIA VPN or Transmission."),
+    };
+    refresh_admin_user_keys(attendance, action).await
+}
+
 enum AdminUserKeysAction {
     Put { name: String, about: Option<String>, value: String },
     Delete { name: String },
+    Service(AdminServiceCredentials),
 }
 
 impl AdminUserKeysAction {
@@ -1087,6 +1110,12 @@ impl AdminUserKeysAction {
                 admin_user_keys_call(attendance, KEYMAN_USER_KEYS_DELETE, serde_json::json!({"name": name}), 62),
                 "Key deleted.", "The vault did not confirm the deletion.",
             ),
+            Self::Service(AdminServiceCredentials { service, username, password }) => {
+                let success = if service == "pia" { "PIA VPN credentials updated." } else { "Transmission credentials updated." };
+                let payload = serde_json::json!({"service": service, "username": username, "password": password});
+                (admin_user_keys_call(attendance, TRANSMISSION_KEYS_REPLACE_TARGET, payload, 180),
+                    success, "The service credential update could not be confirmed.")
+            }
         };
         if readback.ok && (200..300).contains(&readback.status) && readback.body.get("ok").and_then(|ok| ok.as_bool()) == Some(true) {
             success
@@ -1110,8 +1139,14 @@ async fn refresh_admin_user_keys(
         let entries = (readback.ok && (200..300).contains(&readback.status))
             .then(|| readback.body.get("entries").and_then(serde_json::Value::as_array))
             .flatten();
-        render_admin_user_keys(entries.map(Vec::as_slice), status)
-    }).await.unwrap_or_else(|_| render_admin_user_keys(None, None));
+        let service_keys = caduceus_http("POST", TRANSMISSION_KEYS_READ_TARGET);
+        let presence = if service_keys.ok && (200..300).contains(&service_keys.status) {
+            transmission_keys_presence(&service_keys.body)
+        } else {
+            (None, None)
+        };
+        render_admin_user_keys(entries.map(Vec::as_slice), presence, status)
+    }).await.unwrap_or_else(|_| render_admin_user_keys(None, (None, None), Some("Keys could not be refreshed.")));
     admin_html_fragment_response(StatusCode::OK, markup)
 }
 
@@ -1128,8 +1163,50 @@ fn render_admin_user_key_form(key: Option<(&str, &str)>) -> String {
 </form>"##)
 }
 
-fn render_admin_user_keys(entries: Option<&[serde_json::Value]>, status: Option<&'static str>) -> String {
-    let mut body = format!(r#"<section class="crown-dialog__body" aria-label="User-managed keys"><p data-admin-user-keys-status role="status">{}</p>"#, status.unwrap_or_default());
+fn render_admin_service_credentials(presence: (Option<bool>, Option<bool>)) -> maud::Markup {
+    use maud::html;
+    use xenia_kit::fragment::DataSeat;
+    use xenia_kit::ux::{Button, ButtonTone, Form, Hx, Input, Swap};
+
+    html! {
+        section aria-label="Service credentials" {
+            h3 { "Service credentials" }
+            @for (service, label, submit, present) in [
+                ("pia", "PIA VPN", "Update PIA Key", presence.0),
+                ("transmission", "Transmission", "Update Transmission", presence.1),
+            ] {
+                h4 { (label) }
+                p { (match present { Some(true) => "Key set", Some(false) => "Not set", None => "Unavailable" }) }
+                (Form {
+                    method_post: true,
+                    hx: Hx {
+                        post: Some(ADMIN_USER_KEYS_SERVICE.into()),
+                        target: Some("#admin-user-keys-slot".into()),
+                        swap: Some(Swap::InnerHtml),
+                        ..Default::default()
+                    },
+                    seats: vec![DataSeat::new("data-admin-service-credentials", Some(service.into())).expect("static form seat")],
+                    body: html! {
+                        (Input { kind: Some("hidden".into()), name: Some("service".into()), value: Some(service.into()), ..Default::default() })
+                        (Input {
+                            label: Some("Username".into()), kind: Some("text".into()), name: Some("username".into()),
+                            required: true, autocomplete: Some("username".into()), ..Default::default()
+                        })
+                        (Input {
+                            label: Some("Password".into()), kind: Some("password".into()), name: Some("password".into()),
+                            required: true, autocomplete: Some("new-password".into()), ..Default::default()
+                        })
+                        (Button { tone: Some(ButtonTone::Primary), ..Button::new(submit) })
+                    },
+                })
+            }
+        }
+    }
+}
+
+fn render_admin_user_keys(entries: Option<&[serde_json::Value]>, presence: (Option<bool>, Option<bool>), status: Option<&'static str>) -> String {
+    let mut body = format!(r#"<p data-admin-user-keys-status role="status">{}</p>{}<section class="crown-dialog__body" aria-label="User-managed keys">"#,
+        status.unwrap_or_default(), render_admin_service_credentials(presence).into_string());
     if let Some(entries) = entries {
         let mut items = String::new();
         for entry in entries {

@@ -62,6 +62,7 @@ async fn crown_apple_touch_icon_route() -> impl IntoResponse {
 
 const ADMIN_USER_KEYS_PUT: &str = "/admit/admin/user-keys/put";
 const ADMIN_USER_KEYS_DELETE: &str = "/admit/admin/user-keys/delete";
+const ADMIN_USER_KEYS_SERVICE: &str = "/admit/admin/user-keys/service";
 const UPDATE_MANAGER_LEDGER: &str = "/api/caduceus/update/ledger";
 
 fn admin_user_keys_routes() -> Router<AppState> {
@@ -69,6 +70,7 @@ fn admin_user_keys_routes() -> Router<AppState> {
         .route("/admit/admin/user-keys", get(admin_user_keys_fragment_route))
         .route(ADMIN_USER_KEYS_PUT, post(admin_user_keys_put_route))
         .route(ADMIN_USER_KEYS_DELETE, post(admin_user_keys_delete_route))
+        .route(ADMIN_USER_KEYS_SERVICE, post(admin_user_keys_service_route))
         .route_layer(axum::extract::DefaultBodyLimit::max(8 * 1024))
         .route_layer(axum::middleware::from_fn(face_stage_route_gate))
         .route_layer(axum::middleware::from_fn(admin_user_keys_attendance_gate))

@@ -1801,17 +1801,19 @@ fn shell_document_4() -> &'static str {
     window.closeCrownDialog = closeCrownDialog;
 
     const adminUserKeysPath = '/admit/admin/user-keys';
+    const adminServiceCredentialsPath = `${adminUserKeysPath}/service`;
     const adminUserKeysSlotId = 'admin-user-keys-slot';
     const adminUserKeysRequests = new WeakMap();
     const isAdminUserKeysPath = path => path === adminUserKeysPath
-      || path === `${adminUserKeysPath}/put` || path === `${adminUserKeysPath}/delete`;
+      || path === `${adminUserKeysPath}/put` || path === `${adminUserKeysPath}/delete`
+      || path === adminServiceCredentialsPath;
 
     function clearAdminUserKeysDialog(dialog) {
       const slot = dialog.querySelector(`#${adminUserKeysSlotId}`);
       if (!slot) return;
       const request = adminUserKeysRequests.get(slot);
       adminUserKeysRequests.delete(slot);
-      slot.querySelectorAll('input[type="password"]').forEach(input => { input.value = ''; });
+      slot.querySelectorAll('input[type="password"], [data-admin-service-credentials] input[name="username"]').forEach(input => { input.value = ''; });
       slot.replaceChildren();
       slot.removeAttribute('aria-busy');
       request?.abort();
@@ -1851,7 +1853,8 @@ fn shell_document_4() -> &'static str {
       const write = requestConfig?.verb === 'post' && source?.getAttribute('hx-post') === path
         && dialog?.matches(':modal') && slot?.contains(source)
         && ((path === `${adminUserKeysPath}/put` && source.matches('form[data-admin-user-key-put]'))
-          || (path === `${adminUserKeysPath}/delete` && source.matches('button[data-admin-user-key-delete]')));
+          || (path === `${adminUserKeysPath}/delete` && source.matches('button[data-admin-user-key-delete]'))
+          || (path === adminServiceCredentialsPath && source.matches('form[data-admin-service-credentials]')));
       if (!xhr || !slot || target !== slot || pathInfo?.finalRequestPath !== path
           || !headerState.isAdmin || !coronatioAttendanceRuntime.currentAttendance
           || !(read || write) || source.getAttribute('hx-swap') !== 'innerHTML'
@@ -1864,15 +1867,15 @@ fn shell_document_4() -> &'static str {
       }
       if (read) showAdminUserKeysNotice(slot, 'Loading your keys…');
       else {
-        const password = source.querySelector('input[type="password"]');
-        // HTMX has collected the form parameters; keep the value out of the DOM.
-        if (password) password.value = '';
+        // HTMX has collected the form parameters; keep the credentials out of the DOM.
+        source.querySelectorAll('input[type="password"], [data-admin-service-credentials] input[name="username"]').forEach(input => { input.value = ''; });
         const status = slot.querySelector('[data-admin-user-keys-status]');
-        if (status) status.textContent = 'Updating your keys…';
+        if (status) status.textContent = path === adminServiceCredentialsPath ? 'Updating service credentials…' : 'Updating your keys…';
       }
       adminUserKeysRequests.set(slot, xhr);
       slot.setAttribute('aria-busy', 'true');
-      xhr.timeout = 120000;
+      // Service replacement may wait for a native restart and the presence reread.
+      xhr.timeout = path === adminServiceCredentialsPath ? 240000 : 120000;
       xhr.addEventListener('loadend', () => {
         if (adminUserKeysRequests.get(slot) !== xhr) return;
         adminUserKeysRequests.delete(slot);
