@@ -1844,6 +1844,7 @@ fn shell_document_4() -> &'static str {
     }); let uxModalDemoOpener = null;
     const crownDialogOpeners = new WeakMap();
     const guestCrownDialogs = new WeakSet();
+    let closingAllCoronatioModals = false;
     function openCrownDialog(dialog, opener = document.activeElement) {
       if (!(dialog instanceof HTMLDialogElement) || dialog.open) return;
       crownDialogOpeners.set(dialog, opener);
@@ -1857,7 +1858,7 @@ fn shell_document_4() -> &'static str {
       guestCrownDialogs.delete(dialog);
       if (!document.querySelector('dialog.crown-dialog:modal')) document.body.classList.remove('crown-dialog-open');
       const opener = crownDialogOpeners.get(dialog); crownDialogOpeners.delete(dialog);
-      if (restoreFocus && opener instanceof HTMLElement && opener.isConnected) opener.focus();
+      if (restoreFocus && !closingAllCoronatioModals && opener instanceof HTMLElement && opener.isConnected) opener.focus();
     }
     window.openCrownDialog = openCrownDialog;
     window.closeCrownDialog = closeCrownDialog;
@@ -1974,27 +1975,34 @@ fn shell_document_4() -> &'static str {
       modal?.querySelector('[data-modal-dismiss]')?.click();
     }
     function closeAllCoronatioModals() {
-      for (const dialog of document.querySelectorAll('dialog[open]')) {
-        if (dialog.matches('.crown-dialog')) closeCrownDialog(dialog, { restoreFocus: false });
-        else {
-          dismissCoronatioModal(dialog);
-          if (dialog.open) dialog.close();
+      if (closingAllCoronatioModals) return;
+      // Dismiss controls also run their ordinary, focus-restoring close handlers.
+      closingAllCoronatioModals = true;
+      try {
+        for (const dialog of document.querySelectorAll('dialog[open]')) {
+          if (dialog.matches('.crown-dialog')) closeCrownDialog(dialog, { restoreFocus: false });
+          else {
+            dismissCoronatioModal(dialog);
+            if (dialog.open) dialog.close();
+          }
         }
-      }
-      if (!document.querySelector('dialog.crown-dialog:modal')) document.body.classList.remove('crown-dialog-open');
+        if (!document.querySelector('dialog.crown-dialog:modal')) document.body.classList.remove('crown-dialog-open');
 
-      const isOpenOverlay = overlay => overlay.classList.contains('open') ||
-        (!overlay.hidden && overlay.getAttribute('aria-hidden') !== 'true' && overlay.getClientRects().length > 0);
-      for (const overlay of document.querySelectorAll(modalFamily)) {
-        if (!isOpenOverlay(overlay)) continue;
-        dismissCoronatioModal(overlay);
-        if (isOpenOverlay(overlay)) {
-          overlay.classList.remove('open');
-          overlay.hidden = true;
-          overlay.setAttribute('aria-hidden', 'true');
+        const isOpenOverlay = overlay => overlay.classList.contains('open') ||
+          (!overlay.hidden && overlay.getAttribute('aria-hidden') !== 'true' && overlay.getClientRects().length > 0);
+        for (const overlay of document.querySelectorAll(modalFamily)) {
+          if (!isOpenOverlay(overlay)) continue;
+          dismissCoronatioModal(overlay);
+          if (isOpenOverlay(overlay)) {
+            overlay.classList.remove('open');
+            overlay.hidden = true;
+            overlay.setAttribute('aria-hidden', 'true');
+          }
         }
+      } finally {
+        modalPointerPress = null;
+        closingAllCoronatioModals = false;
       }
-      modalPointerPress = null;
     }
     function modalBackdropHit(event, modal) {
       if (event.target !== modal) return false;
@@ -2055,7 +2063,7 @@ fn shell_document_4() -> &'static str {
       backdrop.setAttribute('aria-hidden', 'true');
       document.body.classList.remove('modal-open');
       const opener = uxModalDemoOpener; uxModalDemoOpener = null;
-      if (opener instanceof HTMLElement && document.contains(opener)) opener.focus();
+      if (!closingAllCoronatioModals && opener instanceof HTMLElement && document.contains(opener)) opener.focus();
     }
 "####
 }
