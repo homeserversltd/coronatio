@@ -171,7 +171,7 @@ fn shell_document_2() -> &'static str {
       <form class="portal-form" data-portal-add-form novalidate>
         <div class="form-group"><label for="portal-name">Name__PORTAL_NAME_DOT__</label><input id="portal-name" name="name" type="text" placeholder="Jellyfin"><span class="error-text" data-portal-error-for="name" hidden></span></div>
         <div class="form-group"><label for="portal-description">Description__PORTAL_DESCRIPTION_DOT__</label><input id="portal-description" name="description" type="text" placeholder="Family movies and shows"><span class="error-text" data-portal-error-for="description" hidden></span></div>
-        <div class="form-group"><label for="portal-local-url">Address on your home network__PORTAL_ADDRESS_DOT__</label><input id="portal-local-url" name="localURL" type="url" placeholder="https://jellyfin.home.arpa"><span class="error-text" data-portal-error-for="localURL" hidden></span></div>
+        <div class="form-group"><label for="portal-local-url">Address__PORTAL_ADDRESS_DOT__</label><input id="portal-local-url" name="localURL" type="url" placeholder="https://jellyfin.home.arpa"><span class="error-text" data-portal-error-for="localURL" hidden></span></div>
         <div class="form-group"><div class="portal-kind-row"><label>Kind</label><span data-portal-kind-dot>__PORTAL_KIND_DOT__</span></div>__PORTAL_KIND_CHOICE__</div>
         __PORTAL_MORE_OPTIONS__
         <p class="error-text" data-portal-add-error role="alert" hidden></p>

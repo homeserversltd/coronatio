@@ -582,7 +582,7 @@ fn build_crown_shell_source(session: Session) -> String {
         .replace("__DEVICES_PANE__", &devices_pane())
         .replace("__PORTAL_NAME_DOT__", &maud::Render::render(&xenia_kit::explain_dot!("Name", "The name on the tile.", Limit, "Two portals can't share a name.")).0)
         .replace("__PORTAL_DESCRIPTION_DOT__", &maud::Render::render(&xenia_kit::explain_dot!("Description", "One short line under the name.", Does, "It tells everyone in the house what the tile is for.")).0)
-        .replace("__PORTAL_ADDRESS_DOT__", &maud::Render::render(&xenia_kit::explain_dot!("Address on your home network", "Where the tile takes you at home, like https://jellyfin.home.arpa.", Limit, "It has to start with http:// or https://.")).0)
+        .replace("__PORTAL_ADDRESS_DOT__", &maud::Render::render(&xenia_kit::explain_dot!("Address", "Where the tile takes you, on your home network or anywhere on the web, like https://jellyfin.home.arpa.", Limit, "It has to start with http:// or https://.")).0)
         .replace("__PORTAL_KIND_DOT__", &portal_kind_dot(None, false))
         .replace("__PORTAL_KIND_CHOICE__", &portal_kind_choice())
         .replace("__PORTAL_MORE_OPTIONS__", &portal_more_options())
