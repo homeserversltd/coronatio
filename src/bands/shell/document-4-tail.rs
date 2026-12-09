@@ -393,10 +393,26 @@ fn shell_document_4_tail() -> &'static str {
     document.body.addEventListener('click', event => { const certificate = event.target.closest('[data-hestia-certificate-open]'); if (certificate) { event.preventDefault(); openHestiaCertificateModal(); } });
     // Key Management is carried by the attended Crown-to-Caduceus membrane.
     function managerModal(kind, title, body, confirmLabel = 'Continue') {
+      // These legacy confirmations must take the top layer's place until dismissed.
+      const drive = ['nas-foreign-unlock', 'nas-forge-restore'].includes(kind)
+        ? document.querySelector('dialog[data-drive-modal]:modal') : null;
+      const driveOwner = drive ? adminDiskSnapshotOwner : null;
+      const driveRows = driveOwner?.devices;
+      const returnTo = drive?.contains(document.activeElement) ? document.activeElement : null;
+      if (drive) closeDriveModal(drive);
       const backdrop = document.createElement('div'); backdrop.className = 'modal-backdrop manager-modal-backdrop'; backdrop.dataset.managerModal = kind;
       backdrop.toggleAttribute('data-modal-sticky', ['create-key', 'update-key', 'admin-password', 'nas-foreign-unlock', 'nas-forge-restore', 'nas-setup-pin'].includes(kind));
       backdrop.innerHTML = `<section class="modal modal-window manager-modal" role="dialog" aria-modal="true" aria-labelledby="manager-modal-title"><button type="button" class="modal-close" data-manager-close data-modal-dismiss aria-label="Close modal">×</button><h2 id="manager-modal-title">${title}</h2><div class="modal-body">${body}</div><p class="manager-route-state" data-manager-route-state aria-live="polite"></p><div class="modal-actions"><button type="button" class="ui-button ui-button--secondary ui-button--small" data-manager-close data-modal-dismiss>Cancel</button><button type="button" class="ui-button ui-button--primary ui-button--small" data-manager-confirm disabled>${confirmLabel}</button></div></section>`;
-      const close = () => backdrop.remove(); backdrop.addEventListener('click', event => { if (event.target.closest('[data-manager-close]')) close(); }); document.body.appendChild(backdrop);
+      const close = () => {
+        backdrop.remove();
+        if (!drive || !adminDiskSnapshotCurrent(driveOwner) || !driveOwner.dataReady || driveOwner.stale || driveOwner.devices !== driveRows
+            || document.querySelector('dialog.crown-dialog:modal')) return;
+        document.body.appendChild(drive);
+        drive.showModal();
+        document.body.classList.add('crown-dialog-open');
+        returnTo?.focus();
+      };
+      backdrop.addEventListener('click', event => { if (event.target.closest('[data-manager-close]')) close(); }); document.body.appendChild(backdrop);
       return backdrop;
     }
     const keymanTargets = {
@@ -1334,8 +1350,11 @@ fn shell_document_4_tail() -> &'static str {
       input.focus();
     }
     let driveRequestInFlight = false;
-    function closeDriveModal() {
-      document.querySelector('[data-drive-modal]')?.remove();
+    function closeDriveModal(modal = document.querySelector('[data-drive-modal]')) {
+      if (!modal) return;
+      if (modal instanceof HTMLDialogElement && modal.open) modal.close();
+      modal.remove();
+      if (!document.querySelector('dialog.crown-dialog:modal')) document.body.classList.remove('crown-dialog-open');
     }
     function driveReceiptLine(status, body) {
       try {
@@ -1544,57 +1563,52 @@ fn shell_document_4_tail() -> &'static str {
       const row = owner?.devices?.find(item => diskCensusDeviceName(item) === name);
       if (!row) return;
       closeDriveModal();
-      const modal = document.createElement('div');
-      modal.className = 'modal-backdrop manager-modal-backdrop';
-      modal.dataset.driveModal = ''; modal.dataset.driveDevice = name;
       const template = document.querySelector('[data-pane-panel="admin"] template[data-drive-sheet]');
-      if (!template) return;
-      const dialog = document.createElement('section');
-      dialog.className = 'modal modal-window manager-modal' + (window.matchMedia('(max-width: 768px)').matches ? ' fullscreen' : '');
-      dialog.setAttribute('role', 'dialog'); dialog.setAttribute('aria-modal', 'true'); dialog.setAttribute('aria-labelledby', 'drive-modal-title');
-      dialog.appendChild(template.content.cloneNode(true));
-      modal.appendChild(dialog);
-      dialog.querySelector('[data-drive-sheet-name]').textContent = row.label || name;
-      dialog.querySelector('[data-drive-sheet-subtitle]').textContent = [row.model, driveConnectionWord(row), driveSizeText(row)].filter(part => typeof part === 'string' && part && part !== '—').join(' · ');
+      const modal = template?.content.cloneNode(true).querySelector('dialog[data-drive-modal]');
+      if (!(modal instanceof HTMLDialogElement)) return;
+      const opener = owner.host?.querySelector(`[data-drive-card][data-drive-device="${CSS.escape(name)}"]`);
+      const dismiss = () => {
+        closeDriveModal(modal);
+        // Reopening after a legacy confirmation resets the browser's native return-focus target.
+        if (opener?.isConnected && opener.getClientRects().length && !document.querySelector('dialog.crown-dialog:modal')) opener.focus();
+      };
+      modal.dataset.driveDevice = name;
+      modal.querySelector('[data-drive-dialog-title]').textContent = row.label || name;
+      const sheetName = modal.querySelector('[data-drive-sheet-name]');
+      sheetName.textContent = row.label || name;
+      sheetName.hidden = true; // Keep the sheet seat without showing the heading twice.
+      modal.querySelector('[data-drive-sheet-subtitle]').textContent = [row.model, driveConnectionWord(row), driveSizeText(row)].filter(part => typeof part === 'string' && part && part !== '—').join(' · ');
       const kind = driveKindOf(row);
       const isAttachedNas = (kind === 'nas-primary' && attachedAt(row, 'primary')) || (kind === 'nas-backup' && attachedAt(row, 'backup'));
-      const role = dialog.querySelector('[data-drive-sheet-role]');
+      const role = modal.querySelector('[data-drive-sheet-role]');
       role.dataset.tone = isAttachedNas ? 'good' : 'idle';
       role.querySelector('.ui-status-mark__word').textContent = { 'nas-primary': 'Your NAS', 'nas-backup': 'Your backup', 'nas-foreign': 'From another HomeServer', data: 'Data drive', blank: 'Blank drive', 'locked-foreign': 'Locked drive' }[kind];
       const space = row.space;
-      const meter = dialog.querySelector('[data-drive-sheet-meter]');
+      const meter = modal.querySelector('[data-drive-sheet-meter]');
       if (Number.isFinite(space?.sizeBytes) && space.sizeBytes > 0 && Number.isFinite(space.availableBytes)) {
         const reading = diskSpaceDisplayValue(space);
-        dialog.querySelector('[data-drive-sheet-reading]').textContent = reading;
+        modal.querySelector('[data-drive-sheet-reading]').textContent = reading;
         meter.setAttribute('aria-label', reading); meter.max = space.sizeBytes; meter.value = space.sizeBytes - space.availableBytes;
-        dialog.querySelector('[data-drive-sheet-detail]').textContent = `${Math.round(100 * (space.sizeBytes - space.availableBytes) / space.sizeBytes)}% used`;
+        modal.querySelector('[data-drive-sheet-detail]').textContent = `${Math.round(100 * (space.sizeBytes - space.availableBytes) / space.sizeBytes)}% used`;
       } else {
         meter.closest('.ui-detail-sheet__usage').hidden = true;
       }
       const facts = { device: name, partition: diskDisplayValue(row.partition), serial: diskDisplayValue(row.serial),
         filesystem: typeof row.foreign === 'string' && row.foreign ? `${row.foreign} (will be erased)` : diskDisplayValue(row.fstype),
         encryption: diskDisplayValue(row.encryption?.state), mount: diskDisplayValue(row.mountpoint) };
-      Object.entries(facts).forEach(([key, value]) => { dialog.querySelector(`[data-drive-fact="${key}"]`).textContent = value; });
-      modal.querySelector('[data-manager-close]').addEventListener('click', closeDriveModal);
+      Object.entries(facts).forEach(([key, value]) => { modal.querySelector(`[data-drive-fact="${key}"]`).textContent = value; });
+      modal.querySelector('[data-manager-close]').addEventListener('click', dismiss);
       const options = modal.querySelector('[data-drive-options]');
+      const danger = modal.querySelector('[data-drive-danger]');
+      const prefireNote = modal.querySelector('[data-drive-prefire]');
+      const dangerOptions = modal.querySelector('[data-drive-danger-options]');
       for (const [tag, key] of [['p', 'driveResult'], ['div', 'driveShare'], ['div', 'driveReceipt']]) {
         const node = document.createElement(tag); node.dataset[key] = '';
         if (key === 'driveResult') { node.setAttribute('role', 'status'); node.setAttribute('aria-live', 'polite'); }
-        options.before(node);
+        danger.before(node);
       }
-      const danger = document.createElement('details');
-      danger.className = 'ui-detail-sheet__danger';
-      danger.setAttribute('data-drive-danger', '');
-      danger.innerHTML = `<summary>Advanced &amp; destructive tools</summary>
-        <div class="ui-detail-sheet__danger-body">
-          <p class="ui-detail-sheet__danger-note" data-drive-prefire></p>
-          <div class="ui-detail-sheet__danger-actions" data-drive-danger-options></div>
-        </div>`;
       options.hidden = true;
       danger.hidden = true;
-      options.before(danger);
-      const prefireNote = danger.querySelector('[data-drive-prefire]');
-      const dangerOptions = danger.querySelector('[data-drive-danger-options]');
       const labels = { 'open': 'Open', 'copy-nas': 'Copy into NAS', 'unlock-foreign': 'Unlock with the old password', 'restore-forge': 'Restore my Forgejo from this drive', 'eject-drive': 'Eject safely', 'eject-nas': 'Eject safely', 'try-again': 'Try again', 'make-nas': 'Make this my NAS', 'make-backup': 'Use as backup drive', 'flash-backup': 'Flash it' };
       const snapshot = owner.devices;
       const prefireRole = driveRoleHeld(snapshot, 'primary') ? 'backup' : 'primary';
@@ -1623,7 +1637,10 @@ fn shell_document_4_tail() -> &'static str {
         options.hidden = options.childElementCount === 0;
         danger.hidden = dangerOptions.childElementCount === 0 && !prefireNote.textContent.trim();
       };
+      modal.addEventListener('close', () => { if (modal.isConnected && !modal.open) dismiss(); });
       document.body.appendChild(modal);
+      modal.showModal();
+      document.body.classList.add('crown-dialog-open');
       if (!current()) return;
       if (!isAttachedNas) prefireNote.textContent = 'Checking drive…';
       renderOptions(null);

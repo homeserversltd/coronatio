@@ -127,19 +127,7 @@ fn shell_document_2() -> &'static str {
             <section class="backup-place" data-backup-place="room"><div class="backup-place-label"><strong>In another room</strong>__BACKUPS_PAIR_EXPLAIN__</div><div class="backup-place-body"><button type="button" class="ui-button ui-button--secondary ui-button--small" data-pair-open-picker>Add a drive in another room</button><div data-backups-pair-waiting></div><div class="backup-drives" data-backups-paired-boxes></div><div data-backups-room-empty hidden>__BACKUPS_ROOM_EMPTY__</div></div></section>
             <section class="backup-place" data-backup-place="away"><div class="backup-place-label"><strong>Away from home</strong>__BACKUPS_AWAY_EXPLAIN__</div><div class="backup-place-body"><button type="button" class="ui-button ui-button--secondary ui-button--small" data-backups-open="add">+ Add off-site copy</button><div data-backups-buckets></div></div></section>
           </div><p data-backups-result role="status"></p>
-          <div class="backup-overlay" data-backups-modal="pair-ask" data-modal-sticky hidden><section class="backup-dialog" role="dialog" aria-modal="true" aria-label="Add a drive in another room">
-            <div data-pair-picker-step>
-              <p>A second copy on a drive in another room helps keep your files if one room is lost. Plug a drive into the other device, then choose it below.</p>
-              <button type="button" class="ui-button ui-button--secondary ui-button--small" data-pair-refresh-picker>Refresh</button>
-              <div data-pair-candidates aria-live="polite">Checking for other devices…</div>
-            </div>
-            <div data-pair-pin-step hidden>
-              <p data-pair-ask-drive></p>
-              <label><span data-pair-ask-label></span> <input type="password" autocomplete="off" data-pair-ask-pin></label>
-              <button type="button" class="ui-button ui-button--secondary ui-button--small" data-pair-ask-back>Back</button>
-            </div>
-            __BACKUPS_PAIR_ASK_ROW__
-          </section></div>
+          __BACKUPS_PAIR_ASK_DIALOG__
           <div class="backup-overlay" data-backups-modal="pair-remove" hidden><section class="backup-dialog" role="dialog" aria-modal="true" aria-label="Remove backup box"><p data-pair-remove-question></p>__BACKUPS_PAIR_REMOVE_ROW__</section></div>
           <div class="backup-overlay" data-backups-modal="add" data-modal-sticky hidden><section class="backup-dialog" role="dialog" aria-modal="true" aria-label="Add off-site copy"><h2>Backblaze B2 — Recommended</h2><p>Encrypted cloud storage for a copy away from home.</p><a href="https://www.backblaze.com/sign-up/cloud-storage" target="_blank" rel="noopener noreferrer">Create a Backblaze account</a><label>Bucket <input data-add-bucket></label><label>Key ID <input data-add-key autocomplete="off"></label><label>Application key <input data-add-secret type="password" autocomplete="new-password"></label><div class="backup-muted">S3-compatible storage — coming later</div><div class="backup-muted">A server you run (SFTP) — coming later</div><p>HomeServer is not affiliated with Backblaze. Backblaze and B2 are trademarks of Backblaze, Inc.</p>__BACKUPS_ADD_ROW__</section></div>
           <div class="backup-overlay" data-backups-modal="skip" hidden><section class="backup-dialog" role="dialog" aria-modal="true" aria-label="Skip repositories in this off-site copy"><h2>Skip repositories in this off-site copy</h2><p>Everything on your Git server is included. Name anything you don't need off-site, like copies of other people's projects that you can download again.</p><div class="backup-note"><strong>What to type</strong><p>Copy the name from the repository's web address on your Git server:</p><code>git.home.arpa/owner/repository</code><p>owner = skips every repository of that person or organization<br>owner/repository = skips just that one repository</p><p>Letters, numbers, - _ and . only. Capitals don't matter.</p></div><label>Add a name <input data-skip-input></label><button type="button" class="ui-button ui-button--secondary ui-button--small" data-skip-add>Add</button><div data-skip-chips></div><p>Each name is checked against this box's own Git server when you add it. Nothing is listed or kept.</p><p class="backup-note">Skipped repositories are not uploaded. Your Git server's own records of them stay in the copy, so after a restore they come back empty and you can download them again.</p>__BACKUPS_SKIP_ROW__</section></div>
@@ -433,7 +421,7 @@ fn shell_document_2() -> &'static str {
 "####;
     use maud::Render;
     use xenia_kit::fragment::DataSeat;
-    use xenia_kit::ux::{ActionRow, Button, ButtonTone, Dialog, DialogId, DialogSeats, DialogSize, Size};
+    use xenia_kit::ux::{ActionRow, Button, ButtonTone, Dialog, DialogId, DialogSeats, DialogSize, Input, Size};
     let row = |back_seat: &str, confirm_seat: &str, label: &str| {
         let back = Button { tone: Some(ButtonTone::Secondary), size: Some(Size::Medium), ..Button::dismiss("Cancel") };
         let confirm = Button { tone: Some(ButtonTone::Primary), size: Some(Size::Medium), button_type: true, ..Button::new(label) };
@@ -469,6 +457,45 @@ fn shell_document_2() -> &'static str {
         ..DialogSeats::default()
     });
     info_dialog.actions = Some(maud::PreEscaped(info_row));
+    // The pinned Button and Input builders do not expose caller attributes.
+    let pair_button = |label: &str, hook: &str| {
+        let button = Button {
+            tone: Some(ButtonTone::Secondary), size: Some(Size::Small), button_type: true,
+            ..Button::new(label)
+        };
+        maud::PreEscaped(button.render().into_string().replacen("<button ", &format!("<button {hook} "), 1))
+    };
+    let pair_pin = Input { kind: Some("password".into()), ..Input::default() };
+    let pair_pin = maud::PreEscaped(pair_pin.render().into_string().replacen(
+        "<input ", r#"<input autocomplete="off" data-pair-ask-pin "#, 1,
+    ));
+    let mut pair_ask_dialog = Dialog::new(
+        DialogId::new("backups-pair-ask-dialog").expect("valid pairing dialog id"),
+        "Add a drive in another room",
+        DialogSize::Medium,
+        maud::html! {
+            div data-pair-picker-step {
+                p { "A second copy on a drive in another room helps keep your files if one room is lost. Plug a drive into the other device, then choose it below." }
+                (pair_button("Refresh", "data-pair-refresh-picker"))
+                div data-pair-candidates aria-live="polite" { "Checking for other devices…" }
+            }
+            div data-pair-pin-step hidden {
+                p data-pair-ask-drive {}
+                label { span data-pair-ask-label {} " " (pair_pin) }
+                (pair_button("Back", "data-pair-ask-back"))
+            }
+            p data-backup-local-result role="status" {}
+        },
+    )
+    .with_seats(DialogSeats {
+        dialog: vec![
+            DataSeat::new("data-backups-modal", Some("pair-ask".into())).expect("valid backup seat"),
+            DataSeat::new("data-modal-sticky", None).expect("valid sticky seat"),
+        ],
+        close: vec![DataSeat::new("data-backups-close", None).expect("valid close seat")],
+        ..DialogSeats::default()
+    });
+    pair_ask_dialog.actions = Some(maud::PreEscaped(row("data-backups-close", "data-pair-ask-submit", "Ask")));
     let upload_history_row = {
         let back = Button { tone: Some(ButtonTone::Secondary), size: Some(Size::Medium), ..Button::dismiss("Close") };
         let confirm = Button { tone: Some(ButtonTone::Danger), size: Some(Size::Medium), button_type: true, disabled: true, ..Button::new("Clear History") };
@@ -481,7 +508,7 @@ fn shell_document_2() -> &'static str {
         .replace("__INFO_DIALOG__", &info_dialog.render().into_string())
         .replace("__UPLOAD_HISTORY_ACTION_ROW__", &upload_history_row)
         .replace("__BLACKLIST_ACTION_ROW__", &action_row("data-upload-modal-close", "data-upload-blacklist-submit", "Submit", false))
-        .replace("__BACKUPS_PAIR_ASK_ROW__", &row("data-backups-close", "data-pair-ask-submit", "Ask"))
+        .replace("__BACKUPS_PAIR_ASK_DIALOG__", &pair_ask_dialog.render().into_string())
         .replace("__BACKUPS_PAIR_REMOVE_ROW__", &row("data-backups-close", "data-pair-remove-submit", "Remove"))
         .replace("__BACKUPS_ADD_ROW__", &row("data-backups-close", "data-add-submit", "Add"))
         .replace("__BACKUPS_SKIP_ROW__", &row("data-backups-close", "data-skip-save", "Save"))

@@ -245,7 +245,11 @@ fn assemble_admin_document_patch(privileged_panes: Vec<String>, role_templates: 
 
 fn drive_sheet_template() -> String {
     use maud::{html, Render};
-    use xenia_kit::{composite::{DetailFact, DetailGroup, DetailSheet, DetailSheetSeats, MarkTone, StatusMark}, fragment::DataSeat};
+    use xenia_kit::{
+        composite::{DetailDanger, DetailDangerSeats, DetailFact, DetailGroup, DetailSheet, DetailSheetSeats, MarkTone, StatusMark},
+        fragment::DataSeat,
+        ux::{Dialog, DialogId, DialogSeats, DialogSize},
+    };
     let seat = |name| vec![DataSeat::new(name, None).expect("valid drive sheet seat")];
     let group = |label: &str, facts: &[(&str, &str)]| DetailGroup {
         label: label.into(), seats: vec![],
@@ -256,21 +260,41 @@ fn drive_sheet_template() -> String {
     };
     let sheet = DetailSheet {
         glyph: Some("▣".into()), name: String::new(), name_id: Some("drive-modal-title".into()), subtitle: None,
-        role: Some(StatusMark::new(MarkTone::Idle, "Drive")), close_label: Some("Close".into()),
+        role: Some(StatusMark::new(MarkTone::Idle, "Drive")), close_label: None,
         reading: None, value: 0.0, max: 1.0, detail: None, usage: true,
         groups: vec![group("Drive", &[("Device", "device"), ("Partition", "partition"), ("Serial", "serial")]),
                      group("Storage", &[("Filesystem", "filesystem"), ("Encryption", "encryption"), ("Mounted at", "mount")])],
         status: None,
         actions: None,
-        danger: None,
+        danger: Some(DetailDanger {
+            summary: "Advanced & destructive tools".into(),
+            note: None,
+            actions: None,
+            seats: DetailDangerSeats {
+                details: seat("data-drive-danger"),
+                note: seat("data-drive-prefire"),
+                actions: seat("data-drive-danger-options"),
+            },
+        }),
         seats: DetailSheetSeats {
             name: seat("data-drive-sheet-name"), subtitle: seat("data-drive-sheet-subtitle"), role: seat("data-drive-sheet-role"),
-            close: vec![DataSeat::new("data-manager-close", None).unwrap(), DataSeat::new("data-modal-dismiss", None).unwrap()],
             reading: seat("data-drive-sheet-reading"), meter: seat("data-drive-sheet-meter"), detail: seat("data-drive-sheet-detail"),
             actions: seat("data-drive-options"), ..Default::default()
         },
     };
-    html! { template data-drive-sheet { (sheet.render()) } }.into_string()
+    let dialog = Dialog::new(
+        DialogId::new("drive-details-dialog").expect("valid drive dialog id"),
+        "Drive details",
+        DialogSize::Medium,
+        sheet.render(),
+    )
+    .with_seats(DialogSeats {
+        dialog: seat("data-drive-modal"),
+        title: seat("data-drive-dialog-title"),
+        close: seat("data-manager-close"), // Dialog already emits data-modal-dismiss.
+        ..DialogSeats::default()
+    });
+    html! { template data-drive-sheet { (dialog.render()) } }.into_string()
 }
 
 fn devices_pane() -> String {

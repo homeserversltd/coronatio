@@ -625,13 +625,40 @@ fn shell_backblaze_client() -> &'static str {
       };
       return known[signal] || signal;
     }
+    function onPairAskClose(event) {
+      const modal = event.currentTarget;
+      if (!modal.open && state.activeModal === 'pair-ask' && el('[data-backups-modal="pair-ask"]') === modal) {
+        closeModal('pair-ask');
+      }
+    }
+    function hideBackupModal(modal) {
+      if (modal instanceof HTMLDialogElement) {
+        if (modal.open) modal.close();
+        if (!document.querySelector('dialog.crown-dialog:modal')) document.body.classList.remove('crown-dialog-open');
+      } else if (modal) modal.hidden = true;
+    }
+    function clearPairAsk(binding) {
+      pairScan?.abort();
+      const pin = el('[data-pair-ask-pin]', binding);
+      if (pin) pin.value = '';
+      modalResult('pair-ask', '', binding);
+      state.boxCandidates = [];
+      state.selectedPair = null;
+    }
     function openModal(name, trigger = null, binding = state.binding) {
       if (!current(binding)) return;
       if (name === 'add' && !canRewriteConfig(binding)) return;
       state.returnFocus = trigger instanceof HTMLElement ? trigger : document.activeElement;
       const modal = root(binding)?.querySelector(`[data-backups-modal="${CSS.escape(name)}"]`);
       if (!modal) return;
-      modal.hidden = false;
+      if (modal instanceof HTMLDialogElement) {
+        modal.removeAttribute('hidden');
+        if (name === 'pair-ask') modal.addEventListener('close', onPairAskClose);
+        if (!modal.open) {
+          modal.showModal();
+          document.body.classList.add('crown-dialog-open');
+        }
+      } else modal.hidden = false;
       state.activeModal = name;
       if (name === 'add') resetAddModal('add', null, binding);
       if (name === 'skip') void openSkipModal(trigger?.dataset.bucket || trigger?.dataset.openSkip, binding);
@@ -651,21 +678,25 @@ fn shell_backblaze_client() -> &'static str {
         return;
       }
       const focus = modal.querySelector(name === 'pair-ask' ? '[data-backups-close]' : 'input:not([type="checkbox"]):not([disabled]), select:not([disabled]), button:not([disabled])');
-      window.setTimeout(() => { if (current(binding) && !modal.hidden) focus?.focus(); }, 0);
+      window.setTimeout(() => {
+        if (current(binding) && (modal instanceof HTMLDialogElement ? modal.open : !modal.hidden)) focus?.focus();
+      }, 0);
     }
     function closeModal(name, binding = state.binding) {
+      if (name === 'pair-ask' && state.activeModal !== name) return;
       const modal = root(binding)?.querySelector(`[data-backups-modal="${CSS.escape(name)}"]`);
-      if (modal) modal.hidden = true;
+      hideBackupModal(modal);
       if (name === 'confirm') {
         const ledger = root(binding)?.querySelector('[data-backups-modal="ledger"]');
         state.activeModal = ledger && !ledger.hidden ? 'ledger' : null;
         return;
       }
-      if (name === 'pair-remove' || name === 'pair-ask') {
+      if (name === 'pair-ask') clearPairAsk(binding);
+      if (name === 'pair-remove') {
         modal?.querySelectorAll('input[type="password"]').forEach(input => { input.value = ''; });
         modalResult(name, '', binding); state.selectedPair = null;
       }
-      if (name === 'pair-ask') { pairScan?.abort(); state.boxCandidates = []; }
+
       if (name === 'add') {
         scrubAddModal(binding); state.addMode = 'add'; state.editBucket = null;
       }
@@ -731,6 +762,8 @@ fn shell_backblaze_client() -> &'static str {
       state.summaryRows = []; state.summaryReady = false; state.ledgerRows = []; state.ledgerNext = null; state.ledgerLoading = false; state.ledgerFilter = 'all'; state.ledgerError = '';
       state.readErrors = {}; state.scheduleBaseline = null; state.menuBucket = null; state.snapshots = []; state.activeModal = null; state.returnFocus = null; state.addMode = 'add'; state.editBucket = null;
       scrubAddModal({ root: pane }); scrubSkipModal({ root: pane }); scrubFolderModal({ root: pane });
+      clearPairAsk({ root: pane });
+      if (pane instanceof Element) pane.querySelectorAll('[data-backups-modal]').forEach(hideBackupModal);
       if (!(pane instanceof Element) || !pane.isConnected) return;
       pane.querySelectorAll('[data-backups-drives], [data-backups-paired-boxes], [data-backups-buckets], [data-ledger-rows], [data-folder-list], [data-skip-chips], [data-snapshots-result]').forEach(node => node.replaceChildren());
       pane.querySelectorAll('[data-backups-happened], [data-backups-next], [data-backups-result], [data-folder-selected], [data-folder-path]').forEach(node => { node.textContent = ''; });
@@ -740,7 +773,7 @@ fn shell_backblaze_client() -> &'static str {
       pane.querySelectorAll('[data-backups-modal] [data-schedule-time]').forEach(node => { node.value = '02:00'; });
       pane.querySelectorAll('[data-backups-modal] [data-schedule-day]').forEach(node => { node.value = 'Mon'; });
       pane.querySelectorAll('[data-backups-modal] [data-schedule-on]').forEach(node => { node.checked = false; });
-      pane.querySelectorAll('[data-backups-modal]').forEach(node => { node.hidden = true; });
+
       pane.querySelectorAll('[data-backups-open], [data-backups-sync], [data-settings-toggle], [data-bucket-action], [data-open-skip], [data-open-folders], [data-git-toggle], [data-folder-up], [data-folder-save], [data-skip-add], [data-skip-save], [data-ledger-more], [data-snapshots-ask], [data-snapshots-yes]').forEach(node => { if ('disabled' in node) node.disabled = true; });
     }
     function retireBackblaze(binding, privilegedLoss = false) {
@@ -754,9 +787,12 @@ fn shell_backblaze_client() -> &'static str {
       state.statusStale = true;
       state.drivesReady = false;
       state.summaryReady = false;
+      if (state.activeModal === 'pair-ask') {
+        clearPairAsk(binding); state.activeModal = null; state.returnFocus = null;
+      }
       if (binding.root instanceof Element) {
         binding.root.querySelectorAll('[data-add-secret], [data-add-key]').forEach(input => { input.value = ''; });
-        binding.root.querySelectorAll('[data-backups-modal]').forEach(modal => { modal.hidden = true; });
+        binding.root.querySelectorAll('[data-backups-modal]').forEach(hideBackupModal);
       }
     }
     function adoptBackblazeBinding() {
@@ -1257,6 +1293,7 @@ fn shell_backblaze_client() -> &'static str {
       modalResult('pair-ask', '', binding);
       el('[data-pair-picker-step]', binding).hidden = false;
       el('[data-pair-pin-step]', binding).hidden = true;
+      el('[data-pair-ask-submit]', binding).hidden = true;
     }
     function openPairPicker(button, binding) {
       if (!current(binding) || !roleAuthorized() || state.pairActing) return;
@@ -1348,6 +1385,7 @@ fn shell_backblaze_client() -> &'static str {
       setText('[data-pair-ask-drive]', `${name} · ${box.model} · ${box.size}`, binding);
       el('[data-pair-picker-step]', binding).hidden = true;
       el('[data-pair-pin-step]', binding).hidden = false;
+      el('[data-pair-ask-submit]', binding).hidden = false;
       setText('[data-pair-ask-label]', `Type ${name}'s PIN`, binding);
       setText('[data-pair-ask-submit]', `Ask ${name}`, binding);
       el('[data-pair-ask-pin]', binding)?.focus();
