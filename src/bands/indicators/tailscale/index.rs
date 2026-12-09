@@ -8,8 +8,7 @@ fn indicator_modal_seat(name: &str, value: Option<&str>) -> xenia_kit::fragment:
     xenia_kit::fragment::DataSeat::new(name, value.map(str::to_owned)).expect("valid indicator modal seat")
 }
 
-// This kit pin does not expose delegated seats on these individual controls.
-// Attach only static caller-owned attributes to the builder's rendered tag.
+// Attach static caller-owned attributes not exposed by the builder.
 fn indicator_modal_control(mut markup: maud::Markup, tag: &str, attrs: &str) -> maud::Markup {
     let start = markup.0.find(&format!("<{tag} ")).expect("kit rendered the named control");
     markup.0.insert_str(start + tag.len() + 1, attrs);
@@ -51,21 +50,23 @@ fn render_tailscale_modal(ctx: IndicatorRenderContext) -> String {
         tone: Some(ButtonTone::Secondary), size: Some(Size::Small), button_type: true, ..Button::new("Copy URL")
     }.render(), "button", r#" data-copy-login-url title="Copy URL to clipboard" hidden"#);
     let auth_key = indicator_modal_control(Input {
-        label: Some("Auth Key".into()),
         kind: Some("password".into()),
-        placeholder: Some("Enter your Tailscale auth key".into()),
+        placeholder: Some("Enter your tskey-auth-... or tskey-client-... key".into()),
+        autocomplete: Some("new-password".into()),
+        seats: vec![indicator_modal_seat("data-authkey-input", None)],
         ..Input::default()
-    }.render(), "input", r#" id="tailscale-authkey" data-authkey-input autocomplete="new-password""#);
-    let update_tailnet_dot = xenia_kit::explain_dot!(
-        "Update Tailnet",
-        "Reads this server's tailnet name from Tailscale and updates DNS entries and TLS certificates to match.",
-        Does,
-        "Restarts the website and Tailscale service."
-    );
+    }.render(), "input", r#" id="tailscale-authkey" aria-label="Tailscale auth key""#);
+    let tailnet_input = indicator_modal_control(Input {
+        kind: Some("text".into()),
+        placeholder: Some("Enter Tailnet name".into()),
+        autocomplete: Some("off".into()),
+        seats: vec![indicator_modal_seat("data-tailscale-tailnet-input", None)],
+        ..Input::default()
+    }.render(), "input", r#" id="tailscale-tailnet-input" aria-label="Tailnet name""#);
     let status = html! {
         div class="status-section" {
             p class="status-text loading" data-modal-status data-route-read="/api/status/tailscale" {
-                span data-spinner { "⟳" } " LOADING..."
+                "LOADING..."
             }
         }
     };
@@ -79,72 +80,89 @@ fn render_tailscale_modal(ctx: IndicatorRenderContext) -> String {
     let admin = DrillDown {
         overview: html! {
             (status)
-            div class="current-tailnet" {
-                span class="label" { "Current Tailnet:" }
-                span class="value" data-tailscale-tailnet data-route-read="/api/status/tailscale/config" { "Loading..." }
+            div class="controls-section" data-tailscale-logged-in-controls hidden {
+                div class="connection-buttons" {
+                    (action("Connect", ButtonTone::Primary, "connect", "Connecting..."))
+                    (action("Disconnect", ButtonTone::Secondary, "disconnect", "Disconnecting..."))
+                }
+                div class="service-controls" {
+                    (action("Enable Service", ButtonTone::Primary, "enable", "Enabling..."))
+                    (action("Disable Service", ButtonTone::Secondary, "disable", "Disabling..."))
+                }
+            }
+            div class="login-required-section" data-tailscale-login-section hidden {
+                div class="login-message" {
+                    strong { "Authentication Required" }
+                    p { "Tailscale service is running but needs authentication. Click the link below to complete login:" }
+                }
+                div class="login-url-container" {
+                    a target="_blank" rel="noopener noreferrer" class="login-url-link" data-tailscale-login-url {}
+                    (copy_url)
+                }
+                div class="login-instructions" {
+                    p { strong { "Instructions:" } }
+                    ol {
+                        li { "Click the authentication link above (opens in new tab)" }
+                        li { "Sign in to your Tailscale account" }
+                        li { "Authorize this device" }
+                        li { "Return here - the status should update automatically" }
+                    }
+                }
+            }
+            div class="authkey-section" data-tailscale-authkey-section hidden {
+                div class="authkey-alternative" {
+                    p class="alternative-text" {
+                        strong { "Alternative:" } " If the login link isn't working, you can use an auth key instead."
+                    }
+                }
+                div class="authkey-form" {
+                    (auth_key)
+                    (action("Authenticate", ButtonTone::Primary, "authkey", "Authenticating..."))
+                }
+                div class="authkey-help" {
+                    p { "Get your auth key from the Tailscale admin console under Settings → Keys." }
+                }
             }
         },
         rows: vec![DrillDownRow {
-            label: "Settings".into(),
-            seats: DrillDownRowSeats { button: vec![indicator_modal_seat("data-tailscale-open-view", Some("settings"))], ..DrillDownRowSeats::default() },
+            label: "Change Tailnet Name".into(),
+            seats: DrillDownRowSeats { button: vec![indicator_modal_seat("data-tailscale-open-view", Some("tailnet"))], ..DrillDownRowSeats::default() },
             ..DrillDownRow::default()
         }],
         views: vec![DrillDownView {
-            title: "Settings".into(),
-            title_id: Some("tailscale-settings-heading".into()),
+            title: "Change Tailnet Name".into(),
+            title_id: Some("tailscale-tailnet-heading".into()),
             back_label: "← Back".into(),
             seats: DrillDownViewSeats {
-                section: vec![indicator_modal_seat("data-tailscale-view", Some("settings"))],
+                section: vec![indicator_modal_seat("data-tailscale-view", Some("tailnet"))],
                 back: vec![indicator_modal_seat("data-tailscale-back", None)],
             },
             body: html! {
-                div class="controls-section" {
-                    div class="connection-buttons" {
-                        (action("Connect", ButtonTone::Primary, "connect", "Connecting..."))
-                        (action("Disconnect", ButtonTone::Secondary, "disconnect", "Disconnecting..."))
-                    }
-                    div class="service-controls" {
-                        (action("Enable Service", ButtonTone::Primary, "enable", "Enabling..."))
-                        (action("Disable Service", ButtonTone::Secondary, "disable", "Disabling..."))
-                    }
+                div class="current-tailnet" {
+                    span class="label" { "Current Tailnet:" } " "
+                    span class="value" data-tailscale-tailnet data-route-read="/api/status/tailscale/config" { "Loading..." }
                 }
-                div class="config-form" { div class="button-row" {
+                div class="config-form" {
+                    (tailnet_input)
                     (action("Update Tailnet", ButtonTone::Primary, "update-tailnet", "Updating..."))
-                    (update_tailnet_dot)
-                } }
-                div class="login-required-section" data-tailscale-login-section hidden {
-                    div class="login-message" {
-                        strong { "Authentication Required" }
-                        p { "Tailscale service needs authentication. Complete login using the link below:" }
+                    div class="tooltip-text" {
+                        "Unique name used for DNS entries and TLS certificates. You can find this name on the DNS page of your tailscale dashboard. This change will reboot the website and tailscale service. Please wait and refresh the page after submitting changes."
+                        "\n\n"
+                        "Note: HOMESERVER will automatically regenerate the HTTPS self-signed certificate to reference your new tailnet. If you previously installed the certificate on any device, open the site in a private/incognito window and re-download the certificate before returning to normal browsing. Until the new certificate is installed, browsers may report a certificate name mismatch for both local and remote access."
                     }
-                    div class="login-url-container" {
-                        a href="#" target="_blank" rel="noopener noreferrer" class="login-url-link" data-tailscale-login-url hidden {}
-                        span data-tailscale-login-unavailable hidden { "Login link unavailable." }
-                        (copy_url)
-                    }
-                    div class="login-instructions" {
-                        p { strong { "Instructions:" } }
-                        ol {
-                            li { "Open the authentication link above" }
-                            li { "Sign in to your Tailscale account" }
-                            li { "Authorize this device" }
-                            li { "Return here - the status should update automatically" }
-                        }
-                    }
-                }
-                div class="authkey-section" data-tailscale-authkey-section hidden { div class="authkey-form" {
-                    (auth_key)
-                    (action("Authenticate", ButtonTone::Primary, "authkey", "Authenticating..."))
-                } }
-                p class="tailscale-action-feedback" data-tailscale-feedback role="status" hidden {}
-                div class="tailscale-action-login" data-tailscale-action-login-section hidden {
-                    a href="#" target="_blank" rel="noopener noreferrer" data-tailscale-action-login-url {}
                 }
             },
             ..DrillDownView::default()
         }],
         ..overview
     }.render();
+    let admin = html! {
+        (admin)
+        p class="tailscale-action-feedback" data-tailscale-feedback role="status" hidden {}
+        div class="tailscale-action-login" data-tailscale-action-login-section hidden {
+            a target="_blank" rel="noopener noreferrer" data-tailscale-action-login-url {}
+        }
+    };
     html! {
         div class="tailscale-status-modal" data-modal-kind-body="tailscale" data-flask-react-quarry="TailscaleIndicator" {
             (indicator_drilldown_by_role(guest, admin))

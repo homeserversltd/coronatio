@@ -409,10 +409,6 @@ fn shell_document_3() -> &'static str {
       const ok = data && (data.ok === true || data.success === true);
       const signal = readSignal(data, 'firstMissingSignal', 'first_missing_signal');
       const missing = signal ? ' · ' + signal : '';
-      if (route === '/api/status/tailscale/config') {
-        if (!headerState.isAdmin || !ok) return 'Unavailable';
-        return typeof data.tailnet === 'string' && data.tailnet.trim() ? data.tailnet : 'Not configured';
-      }
       if (route === '/api/status') {
         setInternetIndicatorState(data);
         return internetStatusModalText();
@@ -887,6 +883,12 @@ fn shell_document_3() -> &'static str {
     }
     let tailscaleActionBusy = false;
     const tailscaleDisabledByState = new WeakMap();
+    function showTailscaleManagement(modal, visible) {
+      const controls = modal.querySelector('[data-tailscale-logged-in-controls]');
+      const rows = modal.querySelector('[data-tailscale-open-view="tailnet"]')?.closest('.ui-setting-rows');
+      if (controls) controls.hidden = !visible;
+      if (rows) rows.hidden = !visible;
+    }
     function setTailscaleModalView(modal, view = 'overview') {
       const active = headerState.isAdmin ? view : 'overview';
       modal.querySelectorAll('[data-tailscale-view]').forEach(section => {
@@ -894,10 +896,13 @@ fn shell_document_3() -> &'static str {
       });
       if (active === 'overview') {
         clearTransmissionSecrets(modal);
-        setTailscaleActionLogin(modal, null);
-        const feedback = modal.querySelector('[data-tailscale-feedback]');
-        if (feedback) { feedback.textContent = ''; feedback.hidden = true; }
+        const input = modal.querySelector('[data-tailscale-tailnet-input]');
+        if (input) {
+          delete input.dataset.userDirty;
+          input.value = input.dataset.currentTailnet || '';
+        }
       }
+      updateTailscaleActionButtons(modal);
     }
     function tailscaleStatusClass(data) {
       const status = data?.status;
@@ -909,9 +914,42 @@ fn shell_document_3() -> &'static str {
     function updateTailscaleActionButtons(modal) {
       if (!modal) return;
       const disabledByState = tailscaleDisabledByState.get(modal);
+      const input = modal.querySelector('[data-tailscale-tailnet-input]');
+      const tailnetName = input?.value.trim();
+      const keyPresent = Boolean(modal.querySelector('[data-authkey-input]')?.value.trim());
       modal.querySelectorAll('button[data-tailscale-action]').forEach(button => {
-        button.disabled = !headerState.isAdmin || tailscaleActionBusy || disabledByState?.[button.dataset.tailscaleAction] === true;
+        const action = button.dataset.tailscaleAction;
+        const missingInput = action === 'authkey' ? !keyPresent : action === 'update-tailnet' &&
+          (!tailnetName || tailnetName === input?.dataset.currentTailnet);
+        button.disabled = !headerState.isAdmin || tailscaleActionBusy || missingInput || disabledByState?.[action] === true;
       });
+    }
+    function hydrateTailscaleTailnet(modal, name, unavailable = false) {
+      const value = modal.querySelector('[data-tailscale-tailnet]');
+      const input = modal.querySelector('[data-tailscale-tailnet-input]');
+      if (!value || !input || (unavailable && input.dataset.currentTailnet)) return;
+      const current = typeof name === 'string' ? name.trim() : '';
+      input.dataset.currentTailnet = current;
+      value.textContent = current || (unavailable ? 'Unavailable' : 'Not configured');
+      if (input.dataset.userDirty !== 'true') input.value = current;
+      else if (input.value === current) delete input.dataset.userDirty;
+      updateTailscaleActionButtons(modal);
+    }
+    function wireTailscaleInputs(modal) {
+      for (const [selector, action] of [['[data-tailscale-tailnet-input]', 'update-tailnet'], ['[data-authkey-input]', 'authkey']]) {
+        const input = modal.querySelector(selector);
+        const submit = modal.querySelector(`[data-tailscale-action="${action}"]`);
+        if (!input || !submit) continue;
+        input.addEventListener('input', () => {
+          if (action === 'update-tailnet') input.dataset.userDirty = 'true';
+          updateTailscaleActionButtons(modal);
+        });
+        input.addEventListener('keydown', event => {
+          if (event.key !== 'Enter' || event.isComposing) return;
+          event.preventDefault();
+          submit.click();
+        });
+      }
     }
     function setTailscaleIndicatorState(data) {
       const button = document.querySelector('[data-indicator="tailscale"]');
@@ -941,11 +979,18 @@ fn shell_document_3() -> &'static str {
       const statusNode = modal?.querySelector('[data-modal-status]');
       if (!modal || !statusNode) return;
       const status = tailscaleStatusClass(data);
+      const loginLink = modal.querySelector('[data-tailscale-login-url]');
+      // A guest-shaped pulse omits loginUrl; only a read that carries it can replace it.
+      const loginUrl = data?.loginUrl === undefined ? loginLink?.getAttribute('href') : data.loginUrl;
+      const login = headerState.isAdmin && status !== 'connected' && status !== 'loading' ? safeHttpUrl(loginUrl) : null;
+      const needsLogin = headerState.isAdmin && (status === 'needs-login' || Boolean(login));
       statusNode.className = 'status-text ' + status;
-      const ip = headerState.isAdmin && status === 'connected' && typeof data?.ip === 'string' && data.ip ? ` (${data.ip})` : '';
-      statusNode.textContent = tailscaleStatusText(status) + ip;
+      statusNode.textContent = tailscaleStatusText(status);
       const tailnet = modal.querySelector('[data-tailscale-tailnet]');
       if (tailnet) {
+        if (headerState.isAdmin && (typeof data?.tailnet === 'string' || data?.tailnet === null)) {
+          hydrateTailscaleTailnet(modal, data.tailnet);
+        }
         if (headerState.isAdmin && data?.isEnabled === true) {
           tailnet.style.color = 'var(--status-up, var(--success))';
           tailnet.dataset.serviceEnabled = 'enabled';
@@ -963,28 +1008,22 @@ fn shell_document_3() -> &'static str {
         enable: data?.isEnabled === true,
         disable: data?.isEnabled === false
       });
-      updateTailscaleActionButtons(modal);
+      showTailscaleManagement(modal, headerState.isAdmin && !needsLogin);
       const authkeySection = modal.querySelector('[data-tailscale-authkey-section]');
       if (authkeySection) {
-        authkeySection.hidden = !(headerState.isAdmin && status !== 'connected' && status !== 'loading');
+        authkeySection.hidden = !needsLogin;
         if (authkeySection.hidden) clearTransmissionSecrets(authkeySection);
       }
-      if (status === 'connected') setTailscaleActionLogin(modal, null);
+      if (!headerState.isAdmin || status === 'connected' || login) setTailscaleActionLogin(modal, null);
       const loginSection = modal.querySelector('[data-tailscale-login-section]');
-      const loginLink = modal.querySelector('[data-tailscale-login-url]');
       const copyButton = modal.querySelector('[data-copy-login-url]');
-      const loginUnavailable = modal.querySelector('[data-tailscale-login-unavailable]');
-      const needsLogin = headerState.isAdmin && status === 'needs-login';
-      const login = needsLogin ? safeHttpUrl(data?.loginUrl) : null;
-      if (loginSection) loginSection.hidden = !needsLogin;
+      if (loginSection) loginSection.hidden = !login;
       if (loginLink) {
-        loginLink.hidden = !login;
         loginLink.textContent = login || '';
         if (login) loginLink.href = login;
         else loginLink.removeAttribute('href');
       }
       if (copyButton) copyButton.hidden = !login;
-      if (loginUnavailable) loginUnavailable.hidden = Boolean(login) || !needsLogin;
       if (copyButton && copyButton.dataset.copyBound !== 'true') {
         copyButton.dataset.copyBound = 'true';
         copyButton.addEventListener('click', () => {
@@ -992,6 +1031,11 @@ fn shell_document_3() -> &'static str {
           if (headerState.isAdmin && !copyButton.hidden && href) void navigator.clipboard?.writeText(href);
         });
       }
+      if (needsLogin && modal.querySelector('[data-tailscale-view="tailnet"]:not([hidden])')) {
+        setTailscaleModalView(modal, 'overview');
+        infoBackdrop.querySelector('[data-info-modal-close]')?.focus();
+      }
+      updateTailscaleActionButtons(modal);
     }
     function hydrateServicesModal(data) {
       const signal = readSignal(data, 'firstMissingSignal');
@@ -1040,7 +1084,11 @@ fn shell_document_3() -> &'static str {
     }
     function modalRequestBody(button) {
       const route = button.dataset.modalFetch || '';
-      if (route.endsWith('/update-tailnet')) return JSON.stringify({});
+      if (route.endsWith('/update-tailnet')) {
+        const input = infoBody.querySelector('[data-tailscale-tailnet-input]');
+        const tailnetName = (input?.value || '').trim();
+        return JSON.stringify(tailnetName ? { tailnetName } : {});
+      }
       if (route.endsWith('/authkey')) {
         const input = infoBody.querySelector('[data-authkey-input]');
         const key = input?.value || '';
@@ -1110,6 +1158,7 @@ fn shell_document_3() -> &'static str {
           if (!modalResponseIsCurrent(generation, expectedModal, expectedAdmin) || !infoBody.contains(node)) return;
           const servicesRoute = kind === 'services' && route === '/api/status/services';
           const tailscaleStatusRoute = kind === 'tailscale' && route === '/api/status/tailscale';
+          const tailscaleConfigRoute = kind === 'tailscale' && route === '/api/status/tailscale/config';
 
           const transmissionRoute = kind === 'openvpn' && route === '/api/status/vpn/pia';
           const powerRoute = kind === 'power-meter' && route === '/api/status/power/usage';
@@ -1117,6 +1166,7 @@ fn shell_document_3() -> &'static str {
           const readData = failed ? unavailableReadData(data, routeUnavailableSignal(route)) : data;
           const powerData = failed ? unavailablePowerUsage(data, routeUnavailableSignal(route)) : data;
           if (tailscaleStatusRoute) hydrateTailscaleModal(readData);
+          else if (tailscaleConfigRoute) hydrateTailscaleTailnet(expectedModal, readData?.tailnet, failed);
           else if (servicesRoute) hydrateServicesModal(readData);
           else if (transmissionRoute) hydrateTransmissionModal(readData, expectedModal);
           if (powerRoute) {
@@ -1131,7 +1181,7 @@ fn shell_document_3() -> &'static str {
           else if (node.classList.contains('power-value')) {
             const statusNode = node.querySelector('[data-modal-status]');
             if (statusNode) statusNode.textContent = failed ? powerData.firstMissingSignal : label.replace('Power readback: ', '').replace('Power readback unavailable', 'unavailable');
-          } else if (!transmissionRoute && !tailscaleStatusRoute) node.textContent = label;
+          } else if (!transmissionRoute && !tailscaleStatusRoute && !tailscaleConfigRoute) node.textContent = label;
           if (route === '/api/status') {
             node.classList.remove('loading', 'connected', 'disconnected', 'error', 'unavailable');
             node.classList.add(internetState.status || 'loading');
@@ -1148,7 +1198,7 @@ fn shell_document_3() -> &'static str {
           const transmissionRoute = kind === 'openvpn' && route === '/api/status/vpn/pia';
           const powerRoute = kind === 'power-meter' && route === '/api/status/power/usage';
           if (tailscaleStatusRoute) hydrateTailscaleModal(unavailable);
-          else if (kind === 'tailscale' && route === '/api/status/tailscale/config') node.textContent = 'Unavailable';
+          else if (kind === 'tailscale' && route === '/api/status/tailscale/config') hydrateTailscaleTailnet(expectedModal, null, true);
           else if (servicesRoute) hydrateServicesModal(unavailable);
           else if (transmissionRoute) hydrateTransmissionModal(unavailable, expectedModal);
           else if (node.matches('ul')) node.innerHTML = `<li>${fallback}</li>`;
@@ -1301,7 +1351,6 @@ fn shell_document_3() -> &'static str {
             const safeReceipt = redactTailscaleAuthkeyReceipt(parsed, requestSecret);
             const signal = readSignal(safeReceipt, 'firstMissingSignal', 'first_missing_signal', 'error', 'refusal').trim();
             const safeSignal = /^[A-Za-z0-9._:-]{1,160}$/.test(signal) ? signal : 'tailscale-action-refused';
-            // Back clears the action output without interrupting the request or its readback.
             if (feedback && !feedback.hidden) {
               const showLogin = success && action === 'connect' && setTailscaleActionLogin(requestModal, safeReceipt?.loginUrl, requestSecret);
               const completed = {
@@ -1390,8 +1439,9 @@ fn shell_document_3() -> &'static str {
       infoBody.innerHTML = modalTemplate(kind);
       const tailscaleModal = kind === 'tailscale' && infoBody.querySelector('[data-modal-kind-body="tailscale"]');
       if (tailscaleModal) {
+        showTailscaleManagement(tailscaleModal, false);
         setTailscaleModalView(tailscaleModal);
-        updateTailscaleActionButtons(tailscaleModal);
+        wireTailscaleInputs(tailscaleModal);
       }
       infoBackdrop.toggleAttribute('data-modal-sticky', kind === 'openvpn' || kind === 'tailscale');
       if (window.htmx) window.htmx.process(infoBody);
@@ -1445,13 +1495,12 @@ fn shell_document_3() -> &'static str {
 
     infoBody.addEventListener('click', event => {
       if (!headerState.isAdmin || !isInfoModalOpen() || !(event.target instanceof Element)) return;
-      const button = event.target.closest('[data-tailscale-open-view="settings"], [data-tailscale-back]');
+      const button = event.target.closest('[data-tailscale-open-view="tailnet"], [data-tailscale-back]');
       const modal = button?.closest('[data-modal-kind-body="tailscale"]');
-      const from = button?.closest('[data-tailscale-view]');
-      if (!modal || !from || from.hidden) return;
+      if (!modal || button.closest('[hidden]')) return;
       const back = button.hasAttribute('data-tailscale-back');
-      setTailscaleModalView(modal, back ? 'overview' : 'settings');
-      modal.querySelector(back ? '[data-tailscale-open-view="settings"]' : '[data-tailscale-back]')?.focus();
+      setTailscaleModalView(modal, back ? 'overview' : 'tailnet');
+      modal.querySelector(back ? '[data-tailscale-open-view="tailnet"]' : '[data-tailscale-back]')?.focus();
     });
     infoBody.addEventListener('click', event => {
       if (!headerState.isAdmin || !isInfoModalOpen() || !(event.target instanceof Element)) return;
