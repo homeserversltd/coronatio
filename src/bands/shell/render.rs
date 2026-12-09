@@ -573,6 +573,210 @@ fn render_backups_explainers(document: &str) -> String {
         .replace("__BACKUPS_ROOM_EMPTY__", &maud::Render::render(&xenia_kit::explain_empty!("No drive in another room yet.", "Press Add a drive in another room to put a copy there.")).0)
 }
 
+fn add_tab_modal() -> String {
+    use maud::{html, Markup, Render};
+    use xenia_kit::{
+        composite::{
+            CollapsibleBubble, EmptyState, ManagedRow, ManagedRowSeats, ManagedRows, SubTab,
+            SubTabs, Switch,
+        },
+        fragment::DataSeat,
+        ux::{
+            ActionRow, ActionRowSeats, Button, ButtonTone, Card, CardBody, Dialog, DialogId,
+            DialogSeats, DialogSize, Form, Input, Size,
+        },
+    };
+    let seat = |name| vec![DataSeat::new(name, None).expect("valid add-tab seat")];
+    // Add only static caller attributes not exposed by this kit revision.
+    let with_attrs = |mut control: Markup, attrs: &'static str| {
+        let end = control.0.find('>').expect("kit control start tag");
+        let end = if control.0[..end].ends_with('/') { end - 1 } else { end };
+        control.0.insert_str(end, attrs);
+        control
+    };
+    let form = |name, body| {
+        with_attrs(
+            Form { body, seats: seat(name), ..Form::default() }.render(),
+            " class=\"portal-form\"",
+        )
+    };
+    let add = Button { tone: Some(ButtonTone::Primary), ..Button::new("Add") };
+    let actions = ActionRow {
+        seats: ActionRowSeats { back: seat("data-tab-check"), ..Default::default() },
+        ..ActionRow::new(
+            Button { tone: Some(ButtonTone::Secondary), button_type: true, ..Button::new("Check") },
+            add.clone(),
+        )
+    };
+    let assistant = CollapsibleBubble {
+        title: "Need to build one?".into(),
+        line: "Ask your assistant".into(),
+        open: false,
+        seats: seat("data-add-tab-assistant"),
+        body: html! {
+            div class="portal-form" {
+                div class="form-group add-tab-assistant-field" {
+                    label for="tab-request" {
+                        "Request for your assistant"
+                        (xenia_kit::explain_dot!("Request for your assistant", "Give your assistant these words.", Does, "It makes the tab and tells you when it is ready."))
+                    }
+                    (with_attrs(Input {
+                        kind: Some("text".into()),
+                        readonly: true,
+                        value: Some("Make me a HomeServer tab that shows ________. Follow the HomeServer guide \"Your own tab\" and tell me when its first Release is ready.".into()),
+                        seats: seat("data-tab-request"),
+                        ..Input::default()
+                    }.render(), " id=\"tab-request\""))
+                    div class="add-tab-copy-row" {
+                        (with_attrs(Button {
+                            tone: Some(ButtonTone::Secondary),
+                            size: Some(Size::Small),
+                            button_type: true,
+                            ..Button::new("Copy")
+                        }.render(), " data-tab-copy"))
+                        span data-tab-guide {}
+                    }
+                }
+            }
+        },
+    };
+    let install = Card {
+        header: Some("Install a repository".into()),
+        body: CardBody::Markup(html! {
+            p { "Install a tab from a repository onto your HomeServer. Your HomeServer keeps it up to date." }
+            (form("data-made-tab-form", html! {
+                div class="form-group" {
+                    label for="tab-repo" {
+                        "Repository address"
+                        (xenia_kit::explain_dot!("Repository address", "The web address of the tab's repository on your HomeServer.", Does, "Your assistant shows it to you when it makes the tab."))
+                    }
+                    (with_attrs(Input {
+                        name: Some("repo".into()),
+                        kind: Some("text".into()),
+                        required: true,
+                        placeholder: Some("https://git.home.arpa/you/cartridge-weather".into()),
+                        ..Input::default()
+                    }.render(), " id=\"tab-repo\""))
+                }
+                div data-tab-refusals aria-live="polite" {}
+                (actions)
+            }))
+            (assistant)
+        }),
+        ..Card::default()
+    };
+    let connect = Card {
+        header: Some("Connect something already running".into()),
+        body: CardBody::Markup(html! {
+            p { "Show a web page or service that is already running somewhere on your network, like Jellyfin. The page still lives where it runs." }
+            (form("data-cartridge-add-form", html! {
+                div class="form-group" {
+                    label for="tab-title" {
+                        "Name"
+                        (xenia_kit::explain_dot!("Name", "What the tab is called in the tab bar.", Limit, "It can be up to 80 characters."))
+                    }
+                    (with_attrs(Input {
+                        name: Some("title".into()),
+                        kind: Some("text".into()),
+                        required: true,
+                        placeholder: Some("Media Server".into()),
+                        ..Input::default()
+                    }.render(), " id=\"tab-title\" maxlength=\"80\""))
+                }
+                div class="form-group" {
+                    label for="tab-url" {
+                        "Address"
+                        (xenia_kit::explain_dot!("Address", "The full web address you open it with, like http://home.arpa:8096/web/.", Limit, "It has to start with http:// or https://, and include the port if it has one."))
+                    }
+                    (with_attrs(Input {
+                        name: Some("url".into()),
+                        kind: Some("url".into()),
+                        required: true,
+                        placeholder: Some("http://home.arpa:8096/web/".into()),
+                        ..Input::default()
+                    }.render(), " id=\"tab-url\""))
+                }
+                div class="form-group add-tab-switch-row" {
+                    (Switch {
+                        label: "Only admins see it".into(),
+                        description: Some("Turn on to keep this tab hidden unless someone is in Admin Mode.".into()),
+                        name: Some("adminOnly".into()),
+                        ..Switch::default()
+                    })
+                    (xenia_kit::explain_dot!("Only admins see it", "Admins are the people who have entered Admin Mode with the PIN.", Does, "Everyone else sees every tab that is not marked admin-only."))
+                }
+                div class="add-tab-connect-actions" { (add) }
+            }))
+        }),
+        ..Card::default()
+    };
+    let tabs = SubTabs {
+        scope: "add-tab".into(),
+        label: "Additional tabs".into(),
+        depth: 1,
+        selected: Some("list".into()),
+        tabs: vec![
+            SubTab {
+                id: "list".into(),
+                label: "Additional tabs".into(),
+                content: html! {
+                    h3 class="add-tab-overview__title" { "Additional tabs on this HomeServer" }
+                    p class="add-tab-overview__desc" { "Tabs you have installed from a repository or connected from a service already running on your network." }
+                    (ManagedRows {
+                        label: "Loaded tabs".into(),
+                        rows: vec![],
+                        seats: seat("data-cartridge-management-list"),
+                    })
+                    p data-tab-list-status role="status" aria-live="polite" hidden {}
+                    template data-add-tab-row-template {
+                        (ManagedRow {
+                            name: String::new(),
+                            source: None,
+                            action: Button {
+                                tone: Some(ButtonTone::Secondary),
+                                size: Some(Size::Small),
+                                button_type: true,
+                                ..Button::new("Remove")
+                            },
+                            seats: ManagedRowSeats {
+                                row: seat("data-add-tab-row"),
+                                name: seat("data-add-tab-row-name"),
+                                source: seat("data-add-tab-row-source"),
+                                action: seat("data-cartridge-remove"),
+                            },
+                        })
+                    }
+                    template data-add-tab-empty-template {
+                        li { (EmptyState { title: "No additional tabs yet.".into(), ..EmptyState::default() }) }
+                    }
+                },
+                ..SubTab::default()
+            },
+            SubTab {
+                id: "add".into(),
+                label: "Add a tab".into(),
+                content: html! { div class="ui-stacked-cards" { (install) (connect) } },
+                ..SubTab::default()
+            },
+        ],
+        ..SubTabs::default()
+    };
+    Dialog {
+        close_label: "Close Additional tabs dialog".into(),
+        seats: DialogSeats {
+            dialog: seat("data-add-tab-modal"),
+            close: seat("data-add-tab-modal-close"),
+            ..DialogSeats::default()
+        },
+        ..Dialog::new(
+            DialogId::new("add-tab-modal").expect("static add-tab dialog id"),
+            "Additional tabs",
+            DialogSize::Medium,
+            tabs.render(),
+        )
+    }.render().into_string()
+}
+
 fn build_crown_shell_source(session: Session) -> String {
     let nav = render_plan_tabbar(session);
     let shell = [
@@ -612,11 +816,7 @@ fn build_crown_shell_source(session: Session) -> String {
         .replace("__PORTAL_KIND_DOT__", &portal_kind_dot(None, false))
         .replace("__PORTAL_KIND_CHOICE__", &portal_kind_choice())
         .replace("__PORTAL_MORE_OPTIONS__", &portal_more_options())
-        .replace("__TAB_REQUEST_DOT__", &maud::Render::render(&xenia_kit::explain_dot!("Request for your assistant", "Give your assistant these words.", Does, "It makes the tab and tells you when it is ready.")).0)
-        .replace("__TAB_REPO_DOT__", &maud::Render::render(&xenia_kit::explain_dot!("Repository address", "The web address of the tab's repository on your HomeServer.", Does, "Your assistant shows it to you when it makes the tab.")).0)
-        .replace("__TAB_NAME_DOT__", &maud::Render::render(&xenia_kit::explain_dot!("Name", "What the tab is called in the tab bar.", Limit, "It can be up to 80 characters.")).0)
-        .replace("__TAB_ADDRESS_DOT__", &maud::Render::render(&xenia_kit::explain_dot!("Address", "The full web address you open it with, like http://home.arpa:8096/web/.", Limit, "It has to start with http:// or https://, and include the port if it has one.")).0)
-        .replace("__TAB_ADMIN_DOT__", &maud::Render::render(&xenia_kit::explain_dot!("Only admins see it", "Admins are the people who have entered Admin Mode with the PIN.", Does, "Everyone else sees every tab that is not marked admin-only.")).0)
+        .replace("__ADD_TAB_MODAL__", &add_tab_modal())
         .replace("__CARTRIDGE_PANES__", &render_cartridge_pane_hosts())
 }
 

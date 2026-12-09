@@ -1135,24 +1135,47 @@ fn shell_document_4() -> &'static str {
       }
       return Array.isArray(body) ? body : (body.cartridges || body.rows || []);
     }
+    const addTabDialogSelector = 'dialog.crown-dialog[data-add-tab-modal]';
+    const addTabListRequests = new WeakMap();
     async function loadCartridgeManagement() {
-      const list = document.querySelector('[data-cartridge-management-list]'), status = document.querySelector('[data-tab-list-status]'); if (!list || !status) return;
+      const modal = document.querySelector(addTabDialogSelector);
+      if (!modal?.open) return;
+      const list = modal.querySelector('[data-cartridge-management-list]');
+      const status = modal.querySelector('[data-tab-list-status]');
+      const rowTemplate = modal.querySelector('[data-add-tab-row-template]');
+      const emptyTemplate = modal.querySelector('[data-add-tab-empty-template]');
+      const request = {};
+      addTabListRequests.set(modal, request);
       const read = async path => { const response = await fetch(path, { cache: 'no-store' }); if (!response.ok) throw new Error('unavailable'); return response.json(); };
-      const path = '/api/v1/cartridges';
-      const [legacy, made] = await Promise.allSettled([read(path), read('/api/v1/xenia-tabs')]);
+      const [legacy, made] = await Promise.allSettled([read('/api/v1/cartridges'), read('/api/v1/xenia-tabs')]);
+      if (!modal.open || addTabListRequests.get(modal) !== request) return;
+
+      const webRows = legacy.status === 'fulfilled' ? cartridgeRows(legacy.value, '/api/v1/appliance/guest-cartridge-registry/list-all-guest-cartridges-from-the-registry-file') : null;
+      const madeRows = made.status === 'fulfilled' ? made.value?.tabs : null;
+      const failures = [];
       const rows = [];
-      if (legacy.status === 'fulfilled') cartridgeRows(legacy.value, '/api/v1/appliance/guest-cartridge-registry/list-all-guest-cartridges-from-the-registry-file').forEach(row => rows.push({ id: row.id, name: row.title || row.id, lane: 'web', source: 'web page' }));
-      if (made.status === 'fulfilled' && Array.isArray(made.value.tabs)) made.value.tabs.forEach(row => rows.push({ id: row.id, name: row.displayName || row.id, lane: 'made', source: 'made for you' }));
-      list.innerHTML = rows.length ? rows.map(row => `<li data-tab-lane="${row.lane}"><span>${escapeHtml(row.name)}</span> <small>${row.source}</small><button type="button" class="secondary" data-cartridge-remove="${escapeHtml(row.id)}">Remove</button></li>`).join('') : (legacy.status === 'fulfilled' && made.status === 'fulfilled' ? '<li class="ui-empty-state">No tabs added yet.</li>' : '');
-      const failures = []; if (legacy.status === 'rejected') failures.push('Web page tabs could not be read.'); if (made.status === 'rejected' || (made.status === 'fulfilled' && !Array.isArray(made.value.tabs))) failures.push('Made-for-you tabs could not be read.');
-      status.textContent = failures.join(' '); status.hidden = !failures.length;
+      if (Array.isArray(webRows)) webRows.forEach(row => rows.push({ id: row.id, name: row.title || row.id, lane: 'web', source: 'Running service' }));
+      else failures.push('Running service tabs could not be read.');
+      if (Array.isArray(madeRows)) madeRows.forEach(row => rows.push({ id: row.id, name: row.displayName || row.id, lane: 'made', source: 'Installed repo' }));
+      else failures.push('Installed repo tabs could not be read.');
+
+      const content = document.createDocumentFragment();
+      for (const row of rows) {
+        const clone = rowTemplate.content.cloneNode(true);
+        clone.querySelector('[data-add-tab-row]').dataset.tabLane = row.lane;
+        clone.querySelector('[data-add-tab-row-name]').textContent = row.name;
+        clone.querySelector('[data-add-tab-row-source]').textContent = row.source;
+        const remove = clone.querySelector('[data-cartridge-remove]');
+        remove.dataset.cartridgeRemove = row.id;
+        remove.setAttribute('aria-label', `Remove ${row.name}`);
+        content.append(clone);
+      }
+      if (!rows.length && !failures.length) content.append(emptyTemplate.content.cloneNode(true));
+      list.replaceChildren(content);
+      status.textContent = failures.join(' ');
+      status.hidden = !failures.length;
     }
     async function refreshCartridgeTabs() { const active = currentActiveTabId(); const selected = await refreshTabBar(active); if (selected) showPane(selected); }
-    function selectAddTabRoad(road) {
-      const modal = document.querySelector('[data-add-tab-modal]'); if (!modal) return;
-      modal.querySelectorAll('[data-add-tab-road]').forEach(button => { const selected = button.dataset.addTabRoad === road; button.classList.toggle('ui-tab--active', selected); button.classList.toggle('active', selected); button.setAttribute('aria-selected', String(selected)); });
-      modal.querySelectorAll('[data-add-tab-body]').forEach(body => { body.hidden = body.dataset.addTabBody !== road; });
-    }
     async function copyTabRequest() { const input = document.querySelector('[data-tab-request]'); if (!input) return; try { if (!navigator.clipboard?.writeText) throw new Error('clipboard unavailable'); await navigator.clipboard.writeText(input.value); showCoronatioToast('Copied', 'success'); } catch (_) { input.focus(); input.select(); } }
     function showTabVerdict(payload, fallback) {
       const output = document.querySelector('[data-tab-refusals]'); if (!output) return;
@@ -1167,25 +1190,65 @@ fn shell_document_4() -> &'static str {
     }
     async function checkMadeTabForm() { const form = document.querySelector('[data-made-tab-form]'); if (!form || !form.reportValidity()) return; const button = form.querySelector('[data-tab-check]'); button.disabled = true; try { await checkMadeTab(form.elements.repo.value.trim()); } catch (_) { showTabVerdict({}, 'Could not check this tab.'); } finally { button.disabled = false; } }
     async function submitMadeTabForm(event) {
-      event.preventDefault(); const form = event.currentTarget, repo = form.elements.repo.value.trim(), button = form.querySelector('[type="submit"]'); if (!repo || button.disabled) return; button.disabled = true;
+      event.preventDefault();
+      const form = event.currentTarget;
+      const repo = form.elements.repo.value.trim();
+      const button = event.submitter ?? [...form.elements].find(control => control.type === 'submit');
+      if (!repo || !button || button.disabled) return;
+      button.disabled = true;
       try { if (!await checkMadeTab(repo)) return; if (form.elements.repo.value.trim() !== repo) { showTabVerdict({}, 'The repository changed. Check it again.'); return; }
         const result = await postMadeTab('/api/v1/xenia-tabs/admit', repo); if (!result.response.ok || result.payload.ok !== true || result.payload.verdict !== 'admitted') { showTabVerdict(result.payload, 'Could not add tab.'); return; }
         showCoronatioToast('Added. It appears once it answers.', 'success'); await loadCartridgeManagement(); await refreshCartridgeTabs();
       } catch (_) { showTabVerdict({}, 'Could not add tab.'); } finally { button.disabled = false; }
     }
-    async function submitCartridgeForm(event) { event.preventDefault(); const form = event.currentTarget; const title = form.elements.title.value.trim(), url = form.elements.url.value.trim(), id = cartridgeIdFromTitle(title); if (!id || !url) { showCoronatioToast('Title and URL are required', 'error'); return; } const submit = form.querySelector('[type="submit"]'); if (submit) submit.disabled = true;
+    async function submitCartridgeForm(event) {
+      event.preventDefault();
+      const form = event.currentTarget;
+      const title = form.elements.title.value.trim(), url = form.elements.url.value.trim(), id = cartridgeIdFromTitle(title);
+      if (!id || !url) { showCoronatioToast('Title and URL are required', 'error'); return; }
+      const submit = event.submitter ?? [...form.elements].find(control => control.type === 'submit');
+      if (!submit || submit.disabled) return;
+      submit.disabled = true;
       try { const response = await fetch('/api/v1/cartridges/admit', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, title, url, guest_class: 'iframe', admin_only: Boolean(form.elements.adminOnly.checked) }) }); const payload = await response.json().catch(() => ({})); if (!response.ok || payload.ok === false) throw new Error(payload.firstMissingSignal || 'Could not add tab'); form.reset(); closeAddTabModal(); showCoronatioToast(`Added ${title}`, 'success'); await refreshCartridgeTabs(); }
-      catch (error) { showCoronatioToast(error.message || 'Could not add tab', 'error'); } finally { if (submit) submit.disabled = false; } }
+      catch (error) { showCoronatioToast(error.message || 'Could not add tab', 'error'); } finally { submit.disabled = false; } }
     async function removeCartridge(id, lane) { if (!id || !['web', 'made'].includes(lane)) return;
       try { const response = await fetch(lane === 'made' ? '/api/v1/xenia-tabs/remove' : '/api/v1/cartridges/remove', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id }) }); const payload = await response.json().catch(() => ({})); if (!response.ok || payload.ok === false) throw new Error(payload.firstMissingSignal || 'Could not remove tab'); showCoronatioToast(`Removed ${id}`, 'success'); await loadCartridgeManagement(); await refreshCartridgeTabs(); }
       catch (error) { showCoronatioToast(error.message || 'Could not remove tab', 'error'); } }
-    function openAddTabModal() { const modal = document.querySelector('[data-add-tab-modal]'); if (!modal) return; modal.hidden = false; modal.setAttribute('aria-hidden', 'false'); selectAddTabRoad('make'); void loadCartridgeManagement(); requestAnimationFrame(() => modal.querySelector('[data-add-tab-road="make"]')?.focus());
+    function openAddTabModal(opener) {
+      const modal = document.querySelector(addTabDialogSelector);
+      if (!headerState.isAdmin || !modal || modal.open) return;
+      openCrownDialog(modal, opener);
+      const listTab = modal.querySelector('[data-tab-id="list"]');
+      switchScopedTabs(listTab);
+      const assistant = modal.querySelector('[data-add-tab-assistant]');
+      if (assistant) assistant.open = false;
+      void loadCartridgeManagement();
+
       const slot = modal.querySelector('[data-tab-guide]');
-      if (slot) { slot.innerHTML = ''; const opening = {}; slot.tabGuideOpening = opening;
-        fetch('/api/explain/your-own-tab-link', { cache: 'no-store' }).then(response => { if (!response.ok) throw new Error('unavailable'); return response.text(); }).then(markup => { if (!modal.hidden && slot.tabGuideOpening === opening && markup) slot.innerHTML = markup; }).catch(() => {});
+      if (slot) {
+        slot.replaceChildren();
+        const opening = {};
+        slot.tabGuideOpening = opening;
+        fetch('/api/explain/your-own-tab-link', { cache: 'no-store' }).then(response => {
+          if (!response.ok) throw new Error('unavailable');
+          return response.text();
+        }).then(markup => {
+          if (modal.open && slot.tabGuideOpening === opening && markup) slot.innerHTML = markup;
+        }).catch(() => {});
       }
+      listTab?.focus();
     }
-    function closeAddTabModal() { const modal = document.querySelector('[data-add-tab-modal]'); if (!modal) return; modal.hidden = true; modal.setAttribute('aria-hidden', 'true'); const slot = modal.querySelector('[data-tab-guide]'); if (slot) { slot.tabGuideOpening = null; slot.innerHTML = ''; } }
+    function closeAddTabModal(modal = document.querySelector(addTabDialogSelector)) {
+      if (!modal) return;
+      closeCrownDialog(modal);
+      addTabListRequests.delete(modal);
+      modal.querySelector('[data-cartridge-management-list]')?.replaceChildren();
+      const status = modal.querySelector('[data-tab-list-status]');
+      if (status) { status.replaceChildren(); status.hidden = true; }
+      const slot = modal.querySelector('[data-tab-guide]');
+      if (slot) { slot.tabGuideOpening = null; slot.replaceChildren(); }
+    }
+    window.addEventListener('coronatio:privileged-state-retired', () => closeAddTabModal());
     function portalServiceFailureMessage(result, fallback = 'Service action failed') {
       const signal = result?.firstMissingSignal || result?.first_missing_signal;
       const expiredAttendanceSignals = new Set(['caduceus-attendance-refused', 'caduceus-attendance-pin-refused', 'exousia-pin-required', 'exousia-pin-wrong', 'caduceus-attendance-not-current', 'caduceus-attendance-invalid', 'caduceus-attendance-required', 'caduceus-stale-incarnation', 'caduceus-attendance-stale-incarnation']);
@@ -1720,16 +1783,15 @@ fn shell_document_4() -> &'static str {
       const statEye = event.target.closest('[data-stat-visibility-toggle]');
       if (statEye) { event.preventDefault(); event.stopPropagation(); toggleElementVisibility('stats', statEye.dataset.statVisibilityToggle, statEye.dataset.visible !== 'true'); return; }
       const addTab = event.target.closest('[data-add-tab-button]');
-      if (addTab) { openAddTabModal(); return; }
-      const road = event.target.closest('[data-add-tab-road]'); if (road) { selectAddTabRoad(road.dataset.addTabRoad); return; }
+      if (addTab) { openAddTabModal(addTab); return; }
       const tabCopy = event.target.closest('[data-tab-copy]'); if (tabCopy) { void copyTabRequest(); return; }
       const tabCheck = event.target.closest('[data-tab-check]'); if (tabCheck) { void checkMadeTabForm(); return; }
       const removeCartridgeButton = event.target.closest('[data-cartridge-remove]');
       if (removeCartridgeButton) { removeCartridge(removeCartridgeButton.dataset.cartridgeRemove, removeCartridgeButton.closest('[data-tab-lane]')?.dataset.tabLane); return; }
       const addPortal = event.target.closest('[data-add-portal-open]');
       if (addPortal) { openPortalModal('[data-add-portal-modal]'); return; }
-      const addTabModalClose = event.target.closest('[data-add-tab-modal-close]');
-      if (addTabModalClose) { closeAddTabModal(); return; }
+      const addTabModal = dismiss?.closest(addTabDialogSelector);
+      if (addTabModal) { closeAddTabModal(addTabModal); return; }
 
       const portalModalClose = event.target.closest('[data-portal-modal-close]');
       if (portalModalClose) { closePortalModals(); return; }
@@ -1820,9 +1882,9 @@ fn shell_document_4() -> &'static str {
     }
     document.addEventListener('close', event => {
       const dialog = event.target;
-      if (dialog instanceof HTMLDialogElement && dialog.id === 'admin-user-keys' && !dialog.open) {
-        clearAdminUserKeysDialog(dialog);
-      }
+      if (!(dialog instanceof HTMLDialogElement) || dialog.open) return;
+      if (dialog.id === 'admin-user-keys') clearAdminUserKeysDialog(dialog);
+      if (dialog.matches(addTabDialogSelector)) closeAddTabModal(dialog);
     }, true);
     function closeAdminUserKeysIn(root) {
       const dialog = root?.querySelector('dialog#admin-user-keys');

@@ -1,31 +1,45 @@
-[data-add-tab-modal] .modal-close {
-  top: calc(var(--modal-padding) + 4px);
-  right: calc(var(--modal-padding) + 5px);
-  width: 32px;
-  height: 32px;
-  box-sizing: border-box;
+[data-add-tab-modal] .add-tab-overview__title {
+  margin: 1rem 0 .35rem;
+  font-size: 1.5rem;
+  font-weight: 700;
+}
+
+[data-add-tab-modal] .add-tab-overview__desc {
+  margin: 0 0 .75rem;
+}
+
+[data-add-tab-modal] .portal-form {
+  padding: 0;
+}
+
+[data-add-tab-modal] .add-tab-switch-row {
   display: flex;
   align-items: center;
-  justify-content: center;
-  margin: 0;
-  padding: 0;
-  border: 1px solid var(--secondary);
-  border-radius: 6px;
-  background: var(--background);
-  color: var(--text);
-  opacity: 1;
+  gap: .5rem;
 }
 
-[data-add-tab-modal] .modal-close:hover {
-  background: var(--secondary);
-  color: var(--background);
+[data-add-tab-modal] .add-tab-switch-row > label {
+  flex: 1;
+  min-width: 0;
 }
 
-[data-add-tab-modal] .modal-close:focus-visible {
-  outline: 2px solid var(--secondary);
-  outline-offset: 2px;
+[data-add-tab-modal] .add-tab-connect-actions {
+  display: flex;
+  justify-content: flex-end;
 }
 
-[data-add-tab-modal] .ui-tab-group.ui-tab-group {
-  padding-inline-end: 44px;
+[data-add-tab-modal] [data-add-tab-assistant] {
+  margin-top: 1rem;
+}
+
+[data-add-tab-modal] .add-tab-assistant-field {
+  margin-bottom: 0;
+}
+
+[data-add-tab-modal] .add-tab-copy-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem;
+  margin-top: .5rem;
 }

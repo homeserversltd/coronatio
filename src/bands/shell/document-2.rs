@@ -165,39 +165,7 @@ fn shell_document_2() -> &'static str {
       <div class="service-status-modal"><button type="button" data-portal-modal-close data-modal-dismiss hidden></button><pre class="service-status-content" data-service-status-content></pre><button type="button" class="ui-button ui-button--primary ui-button--small" data-service-status-copy>Copy to Clipboard</button></div>
     </div>
   </div>
-  <div class="modal-overlay" data-add-tab-modal aria-hidden="true" hidden>
-    <section class="modal" role="dialog" aria-modal="true" aria-label="Add a tab">
-      <button type="button" class="modal-close" data-add-tab-modal-close data-modal-dismiss aria-label="Close Add tab modal">×</button>
-      <div class="modal-content">
-        <div class="ui-tab-group" role="tablist" aria-label="Ways to add a tab">
-          <button type="button" class="ui-tab ui-tab--active active" id="add-tab-make" role="tab" aria-selected="true" aria-controls="add-tab-make-panel" data-add-tab-road="make"><span class="ui-tab__content"><span class="ui-tab__label">Make one</span></span></button>
-          <button type="button" class="ui-tab" id="add-tab-show" role="tab" aria-selected="false" aria-controls="add-tab-show-panel" data-add-tab-road="show"><span class="ui-tab__content"><span class="ui-tab__label">Show something running</span></span></button>
-        </div>
-        <div id="add-tab-make-panel" role="tabpanel" aria-labelledby="add-tab-make" data-add-tab-body="make">
-          <p>Your assistant can make a tab for you. Tell it what you want to see, and it builds the tab in your HomeServer's look. Every time it changes the tab, your HomeServer rebuilds it and keeps it up to date.</p>
-          <form class="portal-form" data-made-tab-form>
-            <div class="form-group"><label for="tab-request">Request for your assistant__TAB_REQUEST_DOT__</label><input id="tab-request" data-tab-request type="text" readonly value="Make me a HomeServer tab that shows ________. Follow the HomeServer guide &quot;Your own tab&quot; and tell me when its first Release is ready."><button type="button" class="ui-button ui-button--secondary ui-button--small" data-tab-copy>Copy</button> <span data-tab-guide></span></div>
-            <p>Already built one? Paste its address here.</p>
-            <div class="form-group"><label for="tab-repo">Repository address__TAB_REPO_DOT__</label><input id="tab-repo" name="repo" type="text" required placeholder="https://git.home.arpa/you/cartridge-weather"></div>
-            <div data-tab-refusals aria-live="polite"></div>
-            <div class="modal-actions"><button type="button" class="ui-button ui-button--secondary" data-tab-check>Check</button><button type="submit" class="ui-button ui-button--primary">Add tab</button></div>
-          </form>
-          <p class="help-text">Page already running somewhere? Use "Show something running".</p>
-        </div>
-        <div id="add-tab-show-panel" role="tabpanel" aria-labelledby="add-tab-show" data-add-tab-body="show" hidden>
-          <p>Already running something with its own web page, like Jellyfin? Give it a name and its address and it shows up as a tab. The page still lives where it runs.</p>
-          <form class="portal-form" data-cartridge-add-form>
-            <div class="form-group"><label for="tab-title">Name__TAB_NAME_DOT__</label><input id="tab-title" name="title" type="text" required maxlength="80" placeholder="Media Server"></div>
-            <div class="form-group"><label for="tab-url">Address__TAB_ADDRESS_DOT__</label><input id="tab-url" name="url" type="url" required placeholder="http://home.arpa:8096/web/"></div>
-            <div class="form-group"><label class="ui-switch"><span class="ui-switch__text"><span class="ui-switch__label">Only admins see it__TAB_ADMIN_DOT__</span><span class="ui-switch__description">Turn on to keep this tab hidden unless someone is in Admin Mode.</span></span><span class="ui-switch__control"><input class="ui-switch__input" name="adminOnly" type="checkbox" role="switch"><span class="ui-switch__track"></span></span></label></div>
-            <div class="modal-actions"><button type="submit" class="ui-button ui-button--primary">Add tab</button></div>
-          </form>
-          <p class="help-text">Want a tab built for you instead? Use "Make one".</p>
-        </div>
-        <section aria-label="Loaded tabs"><ul data-cartridge-management-list aria-label="Loaded tabs"></ul><p data-tab-list-status role="status" aria-live="polite" hidden></p></section>
-      </div>
-    </section>
-  </div>
+  __ADD_TAB_MODAL__
   <div class="toast-container coronatio-toast-stack" data-coronatio-toast-stack aria-live="polite" aria-atomic="false"></div>
   <script>
     var coronatioAttendanceRuntimeKey = Symbol.for('coronatio.attendance.runtime.v1');
