@@ -1850,14 +1850,14 @@ fn shell_document_4() -> &'static str {
       dialog.showModal();
       document.body.classList.add('crown-dialog-open');
     }
-    function closeCrownDialog(dialog) {
+    function closeCrownDialog(dialog, { restoreFocus = true } = {}) {
       if (!(dialog instanceof HTMLDialogElement)) return;
       if (dialog.id === 'admin-user-keys') clearAdminUserKeysDialog(dialog);
       if (dialog.open) dialog.close();
       guestCrownDialogs.delete(dialog);
       if (!document.querySelector('dialog.crown-dialog:modal')) document.body.classList.remove('crown-dialog-open');
       const opener = crownDialogOpeners.get(dialog); crownDialogOpeners.delete(dialog);
-      if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
+      if (restoreFocus && opener instanceof HTMLElement && opener.isConnected) opener.focus();
     }
     window.openCrownDialog = openCrownDialog;
     window.closeCrownDialog = closeCrownDialog;
@@ -1972,6 +1972,29 @@ fn shell_document_4() -> &'static str {
     }
     function dismissCoronatioModal(modal) {
       modal?.querySelector('[data-modal-dismiss]')?.click();
+    }
+    function closeAllCoronatioModals() {
+      for (const dialog of document.querySelectorAll('dialog[open]')) {
+        if (dialog.matches('.crown-dialog')) closeCrownDialog(dialog, { restoreFocus: false });
+        else {
+          dismissCoronatioModal(dialog);
+          if (dialog.open) dialog.close();
+        }
+      }
+      if (!document.querySelector('dialog.crown-dialog:modal')) document.body.classList.remove('crown-dialog-open');
+
+      const isOpenOverlay = overlay => overlay.classList.contains('open') ||
+        (!overlay.hidden && overlay.getAttribute('aria-hidden') !== 'true' && overlay.getClientRects().length > 0);
+      for (const overlay of document.querySelectorAll(modalFamily)) {
+        if (!isOpenOverlay(overlay)) continue;
+        dismissCoronatioModal(overlay);
+        if (isOpenOverlay(overlay)) {
+          overlay.classList.remove('open');
+          overlay.hidden = true;
+          overlay.setAttribute('aria-hidden', 'true');
+        }
+      }
+      modalPointerPress = null;
     }
     function modalBackdropHit(event, modal) {
       if (event.target !== modal) return false;

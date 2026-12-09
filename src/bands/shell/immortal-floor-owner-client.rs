@@ -18,6 +18,7 @@ fn shell_immortal_floor_owner_client() -> &'static str {
         if (!immortalFloorStates.includes(next)) throw new Error('Invalid Immortal Floor state: ' + next);
         const wasBareFloor = state === 'BareFloor';
         state = next;
+        if (next === 'BareFloor') closeAllCoronatioModals();
         if (next !== 'Seated') retireAdminDiskSnapshot();
         document.documentElement.dataset.immortalFloorState = next;
         const activePanes = next === 'GuestRevolution' ? panes.filter(pane => pane.classList.contains('active')) : [];

@@ -1604,6 +1604,7 @@ fn shell_document_3() -> &'static str {
         if (coronatioAttendanceRuntime.currentAttendance) await fetch('/api/v1/attendance/invalidate', { method: 'POST', cache: 'no-store' });
       } catch (_) { /* Browser projection still becomes guest when invalidation is unavailable. */ }
       coronatioAttendanceRuntime.currentAttendance = null;
+      closeAllCoronatioModals();
       removeAdminDocumentPatch();
       if (headerState.isAdmin) { headerState.isAdmin = false; applyAdminDomState(); }
       [pulseStream, coreStream].forEach(stream => { try { stream?.close(); } catch (_) {} });
