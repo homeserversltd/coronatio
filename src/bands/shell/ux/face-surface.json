@@ -305,6 +305,8 @@
       "network/dns",
       "network/dns/read",
       "network/house-ca/read-the-house-ca-trust-bundle-for-one-platform-by-its-platform",
+      "network/house-ca/rotate-the-house-ca-root-key-and-certificate",
+      "network/house-ca/status-the-house-ca-root-and-leaf-certificates-and-their-validity",
       "network/identity/claim",
       "network/identity/device/list",
       "network/kea-dhcp/add-one-reservation-by-its-mac-with-its-ip-and-hostname",

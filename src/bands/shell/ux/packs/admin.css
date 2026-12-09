@@ -274,7 +274,8 @@ Holding-pen drain: system/key/disk/admin-tablet selectors are owned here; sessio
     min-width: 100%; /* Full width on mobile */
   }
 } 
-.system-controls-btn.ui-button {
+.system-controls-btn.ui-button,
+.system-controls [data-hestia-certificate-open] {
   min-width: 180px;
   width: 180px;
 }
@@ -784,50 +785,33 @@ Holding-pen drain: system/key/disk/admin-tablet selectors are owned here; sessio
 }
 .update-mode-delta-card h3 { margin: 0 0 var(--theme-spacing-xs); }
 
-/* Hestia public household trust download, composed in the original admin modal grammar. */
-.hestia-certificate-modal {
-  width: min(100%, 46rem);
-}
-
-.hestia-certificate-modal h2 {
-  margin-bottom: 0.75rem;
-}
-
-.hestia-certificate-modal .modal-body {
-  color: var(--text);
-}
-
-.hestia-certificate-promise {
+/* Hestia content inside the kit-owned dialog and drill-down. */
+.crown-dialog .hestia-certificate-intro { margin: 0; padding-inline-start: 1.4rem; }
+.crown-dialog .hestia-certificate-intro li + li { margin-top: var(--theme-spacing-xs); }
+.crown-dialog [data-hestia-status],
+.crown-dialog .hestia-renew-warning {
+  margin-block: 1rem;
   padding: 0.8rem;
-  border-left: 4px solid var(--success);
-  border-radius: 4px;
-  background: color-mix(in srgb, var(--success) 10%, var(--background));
+  border: 1px solid var(--border);
+  border-radius: var(--theme-radius-md, 0.5rem);
+  background: var(--surface-soft, var(--background));
 }
-
-.hestia-certificate-modal label {
-  font-weight: 700;
+.crown-dialog [data-hestia-status] h3 { margin: 0 0 0.5rem; }
+.crown-dialog [data-hestia-status] :is(dl, p) { margin: 0; }
+.crown-dialog [data-hestia-status] dt { font-weight: 700; }
+.crown-dialog [data-hestia-status] dd { margin: 0 0 0.5rem; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.crown-dialog [data-hestia-status] dd:last-child { margin-bottom: 0; }
+.crown-dialog .hestia-certificate-controls { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-block: 0.75rem 1rem; }
+.crown-dialog [data-hestia-certificate-download] { text-decoration: none; }
+.crown-dialog .hestia-certificate-guide details + details { margin-top: var(--theme-spacing-xs); }
+.crown-dialog .hestia-renew-warning {
+  border-color: var(--error);
+  border-inline-start-width: 4px;
+  background: color-mix(in srgb, var(--error) 12%, var(--background));
 }
-
-.hestia-certificate-modal select {
-  width: 100%;
-}
-
-.hestia-certificate-modal ol {
-  display: grid;
-  gap: 0.55rem;
-  margin: 0;
-  padding-left: 1.4rem;
-}
-
-.hestia-browser-note {
-  margin: 0;
-  color: var(--text-secondary);
-  font-size: 0.9rem;
-}
-
-.hestia-certificate-modal [data-hestia-certificate-download] {
-  text-decoration: none;
-}
+.crown-dialog .hestia-renew-warning strong { color: var(--error); }
+/* Confirmation uses the ActionRow's Cancel instead of a second back control. */
+.crown-dialog [data-hestia-view-back] { display: none; }
 
 /* Provenance: OG KeyManager.css/DiskManager.css; token fold --primary,--border,--text,--warning => Crown theme aliases. */
 

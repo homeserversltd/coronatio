@@ -1,5 +1,7 @@
 const HESTIA_BUNDLE_HEADER_LIMIT: usize = 32 * 1024;
 const HESTIA_BUNDLE_BODY_LIMIT: usize = 1024 * 1024;
+const HESTIA_STATUS_PATH: &str = "/api/v1/network/house-ca/status-the-house-ca-root-and-leaf-certificates-and-their-validity";
+const HESTIA_ROTATE_PATH: &str = "/api/v1/network/house-ca/rotate-the-house-ca-root-key-and-certificate";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum HestiaPlatform {
@@ -17,7 +19,8 @@ impl HestiaPlatform {
             "android" => Some(Self::Android),
             "chromeos" => Some(Self::ChromeOs),
             "linux" => Some(Self::Linux),
-            "macos" => Some(Self::MacOs),
+            // iOS uses the same public PEM certificate as macOS.
+            "macos" | "ios" => Some(Self::MacOs),
             _ => None,
         }
     }
@@ -246,5 +249,70 @@ async fn hestia_bundle_download_route(Query(query): Query<HestiaBundleQuery>) ->
         "content-disposition",
         HeaderValue::from_str(&disposition).expect("platform filename is a valid header"),
     );
+    response.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     response
+}
+
+// Only public certificate metadata crosses into the browser. The day counts
+// and nearest leaf facts are optional on older staff builds.
+#[derive(Default, Deserialize, Serialize)]
+struct HestiaCertificateStatus {
+    ok: bool,
+    root_present: bool,
+    ca_fingerprint: Option<String>,
+    ca_not_after: Option<String>,
+    ca_days_remaining: Option<i64>,
+    nearest_leaf_identity: Option<String>,
+    nearest_leaf_not_after: Option<String>,
+    nearest_leaf_days_remaining: Option<i64>,
+}
+
+async fn hestia_certificate_status_route() -> impl IntoResponse {
+    let readback = load_trace::spawn_blocking_with_trace(|| {
+        caduceus_http_json("POST", HESTIA_STATUS_PATH, serde_json::json!({}), None)
+    }).await;
+    let (status, body) = match readback {
+        Ok(readback) if readback.ok => {
+            match serde_json::from_value::<HestiaCertificateStatus>(readback.body) {
+                Ok(body) if body.ok => (StatusCode::OK, body),
+                _ => (StatusCode::BAD_GATEWAY, HestiaCertificateStatus::default()),
+            }
+        }
+        _ => (StatusCode::SERVICE_UNAVAILABLE, HestiaCertificateStatus::default()),
+    };
+    (status, [(header::CACHE_CONTROL, "no-store")], Json(body))
+}
+
+async fn hestia_refresh_root_route(headers: axum::http::HeaderMap) -> impl IntoResponse {
+    let readback = load_trace::spawn_blocking_with_trace(move || {
+        caduceus_actuate_json(
+            &mutation_authority(),
+            &headers,
+            HESTIA_ROTATE_PATH,
+            serde_json::json!({"i-understand-clients-reinstall": true}),
+        )
+    }).await.unwrap_or_else(|_| mutation_task_failure_readback(HESTIA_ROTATE_PATH));
+
+    let reply_ok = readback.body.get("ok").and_then(serde_json::Value::as_bool);
+    if readback.ok {
+        return if reply_ok == Some(true) {
+            (StatusCode::OK, Json(readback.body))
+        } else {
+            (StatusCode::BAD_GATEWAY, Json(serde_json::json!({
+                "ok": false, "firstMissingSignal": "caduceus-response-invalid",
+            })))
+        };
+    }
+    let signal = readback.first_missing_signal.as_str();
+    let status = match (readback.status, signal) {
+        (401, _) | (_, "caduceus-attendance-document-required") => StatusCode::UNAUTHORIZED,
+        (403, _) => StatusCode::FORBIDDEN,
+        _ => mutation_response_status(&readback),
+    };
+    let body = if reply_ok == Some(false) {
+        readback.body
+    } else {
+        serde_json::json!({"ok": false, "firstMissingSignal": signal})
+    };
+    (status, Json(body))
 }

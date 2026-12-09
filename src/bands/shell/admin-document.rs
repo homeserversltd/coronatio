@@ -12,7 +12,7 @@ fn shell_admin_document_patch() -> &'static str {
                 <button type="button" class="ui-button ui-button--danger ui-button--medium system-controls-btn" data-admin-action-id="shutdown" hx-post="/admit/admin/action/shutdown" hx-target="[data-admin-action-result]" hx-swap="innerHTML" hx-disabled-elt="this" hx-confirm="Shut down the HomeServer now? It, and the network it runs, will stay off until someone turns it on again."><span class="admin-action-icon">⏻</span><span>Shutdown</span></button>
                 <button type="button" class="ui-button ui-button--primary ui-button--medium system-controls-btn" data-admin-only="true" data-crown-dialog-open="admin-restart" aria-haspopup="dialog" aria-controls="admin-restart"><span class="admin-action-icon">↻</span><span>Restart Website</span></button>
                 <button type="button" class="ui-button ui-button--secondary ui-button--medium system-controls-btn" data-admin-action-id="view-logs" data-admin-only="true" data-crown-dialog-open="admin-appliance-logs" aria-haspopup="dialog" aria-controls="admin-appliance-logs" hx-get="/admit/admin/action/view-logs" hx-trigger="click queue:none" hx-target="#admin-log-slot" hx-swap="innerHTML"><span class="admin-action-icon">▤</span><span>View Logs</span></button>
-                <button type="button" class="ui-button ui-button--primary ui-button--medium system-controls-btn" data-hestia-certificate-open><span class="admin-action-icon">◆</span><span>Install Certificate</span></button>
+                __HESTIA_CERTIFICATE_OPENER__
               </div>
               <div class="system-service-controls" data-admin-service-controls>
                 <div class="ssh-controls">

@@ -7,6 +7,7 @@ fn shell_document_4_tail() -> &'static str {
     }
     function startCoronatioToastTimer(toast, duration) {
       window.clearTimeout(Number(toast.dataset.toastTimer || 0));
+      if (toast.hasAttribute('data-toast-persistent')) return;
       toast.dataset.toastRemaining = String(duration);
       toast.dataset.toastStartedAt = String(Date.now());
       toast.dataset.toastTimer = String(window.setTimeout(() => dismissCoronatioToast(toast), duration));
@@ -19,6 +20,7 @@ fn shell_document_4_tail() -> &'static str {
       const allowed = ['info', 'success', 'warning', 'error'];
       const resolvedVariant = allowed.includes(variant) ? variant : 'info';
       const duration = Number.isInteger(timeout) && timeout >= 1 && timeout <= 2147483647 ? timeout : 3000;
+      const persistent = timeout === null;
       const rawMessage = String(message);
       const existing = [...stack.querySelectorAll('[data-coronatio-toast]')].find(toast =>
         !toast.classList.contains('toast-exit') && toast.dataset.toastMessage === rawMessage && toast.dataset.toastVariant === resolvedVariant);
@@ -33,6 +35,7 @@ fn shell_document_4_tail() -> &'static str {
           text.prepend(extension);
         }
         extension.textContent = `(×${count}) `;
+        if (persistent) existing.dataset.toastPersistent = '';
         if (existing.matches(':hover')) {
           window.clearTimeout(Number(existing.dataset.toastTimer || 0));
           delete existing.dataset.toastTimer;
@@ -48,6 +51,7 @@ fn shell_document_4_tail() -> &'static str {
       toast.dataset.coronatioToast = '';
       toast.dataset.toastMessage = rawMessage;
       toast.dataset.toastVariant = resolvedVariant;
+      if (persistent) toast.dataset.toastPersistent = '';
       toast.setAttribute('role', 'alert');
       const icon = document.createElement('span'); icon.className = 'toast-icon'; icon.setAttribute('aria-hidden', 'true'); icon.textContent = icons[resolvedVariant];
       const text = document.createElement('span'); text.className = 'toast-message'; text.textContent = rawMessage;
@@ -362,35 +366,140 @@ fn shell_document_4_tail() -> &'static str {
         apply();
       });
     }
-    const hestiaPlatformDetails = Object.freeze({
-      windows: { label: 'Windows', filename: 'homeserver-house-ca-windows.cer', steps: ['Open the downloaded certificate and choose Install Certificate.', 'Install for the Local Machine, then place it in Trusted Root Certification Authorities.', 'Restart open browsers after the import.'] },
-      android: { label: 'Android', filename: 'homeserver-house-ca-android.crt', steps: ['Open Settings, then Security or Encryption & credentials.', 'Choose Install a certificate, then CA certificate, and select the downloaded file.', 'Android may display a network-monitoring warning for any user-installed CA.'] },
-      chromeos: { label: 'ChromeOS', filename: 'homeserver-house-ca-chromeos.crt', steps: ['Open chrome://settings/certificates and select Authorities.', 'Choose Import, select the downloaded file, and allow it to identify websites.', 'Restart open browser windows after the import.'] },
-      linux: { label: 'Linux', filename: 'homeserver-house-ca-linux.crt', steps: ['Copy the file to /usr/local/share/ca-certificates/.', 'Run sudo update-ca-certificates, then restart open browsers.', 'Firefox can use its own store: Settings → Privacy & Security → Certificates → View Certificates → Authorities → Import. Chromium normally uses the system store.'] },
-      macos: { label: 'macOS', filename: 'homeserver-house-ca-macos.crt', steps: ['Open Keychain Access and import the file into the System keychain.', 'Open the certificate, expand Trust, and choose Always Trust.', 'Approve the system prompt, close the certificate, and restart open browsers.'] }
-    });
+    const hestiaDialogSelector = 'dialog#hestia-certificate-dialog';
+    const hestiaStatusReads = new WeakMap();
+    let hestiaRenewing = false;
     function detectHestiaPlatform() {
       const value = `${navigator.userAgentData?.platform || ''} ${navigator.platform || ''} ${navigator.userAgent || ''}`.toLowerCase();
+      if (/iphone|ipad|ipod|\bios\b/.test(value) || (value.includes('mac') && navigator.maxTouchPoints > 1)) return 'ios';
       if (value.includes('android')) return 'android';
-      if (value.includes('cros')) return 'chromeos';
-      if (value.includes('win')) return 'windows';
+      if (/cros|chrome ?os/.test(value)) return 'chromeos';
+      if (/windows|win32|win64/.test(value)) return 'windows';
       if (value.includes('mac')) return 'macos';
       return 'linux';
     }
-    function openHestiaCertificateModal() {
-      const backdrop = document.createElement('div');
-      backdrop.className = 'modal-backdrop manager-modal-backdrop hestia-certificate-backdrop';
-      backdrop.dataset.hestiaCertificateModal = '';
-      const options = Object.entries(hestiaPlatformDetails).map(([value, detail]) => `<option value="${value}">${detail.label}</option>`).join('');
-      backdrop.innerHTML = `<section class="modal modal-window manager-modal hestia-certificate-modal" role="dialog" aria-modal="true" aria-labelledby="hestia-certificate-title"><button type="button" class="modal-close" data-hestia-certificate-close data-modal-dismiss aria-label="Close certificate window">×</button><h2 id="hestia-certificate-title">Install Household Certificate</h2><div class="modal-body"><p class="hestia-certificate-promise"><strong>Install once for this household root ring.</strong> Future service certificates beneath it need no new bundle.</p><label for="hestia-certificate-platform">This device</label><select id="hestia-certificate-platform" class="ui-input ui-input--medium" data-hestia-certificate-platform>${options}</select><ol data-hestia-certificate-steps></ol><p class="hestia-browser-note">The file contains public trust material only. Firefox may use its own certificate store; Chromium usually follows the operating system store.</p></div><div class="modal-actions"><button type="button" class="ui-button ui-button--secondary ui-button--small" data-hestia-certificate-close data-modal-dismiss>Cancel</button><a class="ui-button ui-button--primary ui-button--small" data-hestia-certificate-download>Download Certificate</a></div></section>`;
-      const select = backdrop.querySelector('[data-hestia-certificate-platform]');
-      const download = backdrop.querySelector('[data-hestia-certificate-download]');
-      const steps = backdrop.querySelector('[data-hestia-certificate-steps]');
-      const render = () => { const platform = hestiaPlatformDetails[select.value] ? select.value : 'linux'; const detail = hestiaPlatformDetails[platform]; steps.innerHTML = detail.steps.map(step => `<li>${step}</li>`).join(''); download.href = `/api/admin/download-root-crt?platform=${encodeURIComponent(platform)}`; download.download = detail.filename; };
-      select.value = detectHestiaPlatform(); select.addEventListener('change', render); render();
-      const close = () => backdrop.remove(); backdrop.addEventListener('click', event => { if (event.target.closest('[data-hestia-certificate-close]')) close(); }); document.body.appendChild(backdrop); download.focus();
+    function updateHestiaDownload(dialog, platform) {
+      const download = dialog.querySelector('[data-hestia-certificate-download]');
+      const bundle = platform === 'ios' ? 'macos' : platform;
+      download.href = `/api/admin/download-root-crt?platform=${encodeURIComponent(platform)}`;
+      download.download = `homeserver-house-ca-${bundle}.${bundle === 'windows' ? 'cer' : 'crt'}`;
     }
-    document.body.addEventListener('click', event => { const certificate = event.target.closest('[data-hestia-certificate-open]'); if (certificate) { event.preventDefault(); openHestiaCertificateModal(); } });
+    function hestiaExpiry(days, date, identity) {
+      if (days < 0) return ['Expired', identity, date].filter(Boolean).join(' · ');
+      const remaining = Number.isInteger(days) ? `${days} ${days === 1 ? 'day' : 'days'} left` : '';
+      return [remaining, identity, date && `expires ${date}`].filter(Boolean).join(' · ') || 'Expiry not reported.';
+    }
+    async function loadHestiaStatus(dialog) {
+      hestiaStatusReads.get(dialog)?.abort();
+      const request = new AbortController();
+      hestiaStatusReads.set(dialog, request);
+      const current = () => dialog.isConnected && dialog.open && !request.signal.aborted;
+      const note = dialog.querySelector('[data-hestia-status-note]');
+      const facts = dialog.querySelector('[data-hestia-status-facts]');
+      note.textContent = 'Loading certificate status…';
+      note.hidden = false;
+      facts.hidden = true;
+      try {
+        const response = await fetch('/api/admin/cert/status', { cache: 'no-store', redirect: 'error', signal: request.signal });
+        const status = await response.json();
+        if (!response.ok || status?.ok !== true) throw new Error('Certificate status unavailable');
+        if (!current()) return;
+        dialog.querySelector('[data-hestia-root-expiry]').textContent = status.root_present
+          ? hestiaExpiry(status.ca_days_remaining, status.ca_not_after)
+          : 'No household root certificate reported.';
+        dialog.querySelector('[data-hestia-leaf-expiry]').textContent = status.nearest_leaf_identity
+          || status.nearest_leaf_not_after || Number.isInteger(status.nearest_leaf_days_remaining)
+          ? hestiaExpiry(status.nearest_leaf_days_remaining, status.nearest_leaf_not_after, status.nearest_leaf_identity)
+          : 'No service certificate reported.';
+        note.hidden = true;
+        facts.hidden = false;
+      } catch (_) {
+        if (current()) note.textContent = 'Certificate status is unavailable. Close and reopen to try again.';
+      } finally {
+        if (hestiaStatusReads.get(dialog) === request) hestiaStatusReads.delete(dialog);
+      }
+    }
+    function showHestiaView(dialog, name) {
+      dialog.querySelectorAll('[data-hestia-view]').forEach(view => { view.hidden = view.dataset.hestiaView !== name; });
+      dialog.querySelector('.crown-dialog__body').scrollTop = 0;
+      dialog.querySelector('[data-hestia-renew-note]').textContent = '';
+    }
+    async function renewHestiaCertificate(dialog, button) {
+      if (hestiaRenewing || button.disabled || !headerState.isAdmin || !coronatioAttendanceRuntime.currentAttendance) return;
+      hestiaRenewing = true;
+      const note = dialog.querySelector('[data-hestia-renew-note]');
+      const controls = dialog.querySelectorAll('button:not(:disabled)');
+      const label = button.textContent;
+      controls.forEach(control => { control.disabled = true; });
+      button.textContent = 'Renewing…';
+      note.textContent = '';
+      const unconfirmed = 'Certificate renewal was requested, but its result could not be confirmed.';
+      let message;
+      try {
+        // The document's fetch decorator supplies its current attendance. Do
+        // not poll or retry this mutation after the TLS session is lost.
+        const response = await fetch('/api/admin/refresh-root-crt', { method: 'POST', cache: 'no-store', redirect: 'error', keepalive: true });
+        if (response.status === 401 || response.status === 403) {
+          note.textContent = 'Renewal was refused. Reopen Admin Mode before trying again.';
+          return;
+        }
+        const result = await response.json();
+        const signal = result?.firstMissingSignal || result?.first_missing_signal;
+        if (response.ok && result?.ok === true) {
+          message = 'Certificate renewal initiated.';
+        } else if (result?.changed === true || ['caduceus-read-timeout', 'caduceus-read-failed', 'caduceus-empty-response', 'caduceus-response-invalid', 'agathodaimon-house-ca-timeout'].includes(signal)) {
+          message = unconfirmed;
+        } else {
+          note.textContent = 'Certificate renewal could not be started.';
+          return;
+        }
+      } catch (_) {
+        message = unconfirmed;
+      } finally {
+        controls.forEach(control => { control.disabled = false; });
+        button.textContent = label;
+        hestiaRenewing = false;
+        if (!message && dialog.open) button.focus();
+      }
+      showCoronatioToast(`${message} Open a private or incognito window at https://home.arpa, download and install the new certificate, then close and reopen your browser. Repeat on every device that trusted the old root.`, 'warning', null);
+      closeCrownDialog(dialog);
+    }
+    document.body.addEventListener('click', event => {
+      const source = event.target instanceof Element ? event.target : null;
+      const opener = source?.closest('[data-hestia-certificate-open]');
+      if (opener) {
+        // The Crown's delegated opener has already called showModal().
+        const dialog = opener.closest('[data-pane-panel="admin"]')?.querySelector(`${hestiaDialogSelector}:modal`);
+        if (!dialog) return;
+        showHestiaView(dialog, 'main');
+        const select = dialog.querySelector('[data-hestia-certificate-platform]');
+        select.value = detectHestiaPlatform();
+        updateHestiaDownload(dialog, select.value);
+        select.focus();
+        void loadHestiaStatus(dialog);
+        return;
+      }
+      const dialog = source?.closest(`${hestiaDialogSelector}:modal`);
+      if (!dialog || hestiaRenewing) return;
+      if (source.closest('[data-hestia-renew-open]')) {
+        showHestiaView(dialog, 'confirm');
+        dialog.querySelector('[data-hestia-renew-cancel]').focus();
+      } else if (source.closest('[data-hestia-renew-cancel]')) {
+        showHestiaView(dialog, 'main');
+        dialog.querySelector('[data-hestia-renew-open]').focus();
+      } else {
+        const confirm = source.closest('[data-hestia-view="confirm"]:not([hidden]) [data-hestia-renew-confirm]');
+        if (confirm) void renewHestiaCertificate(dialog, confirm);
+      }
+    });
+    document.body.addEventListener('change', event => {
+      const picker = event.target.closest?.('[data-hestia-certificate-platform]');
+      const dialog = picker?.closest(`${hestiaDialogSelector}:modal`);
+      if (dialog) updateHestiaDownload(dialog, picker.value);
+    });
+    document.addEventListener('close', event => {
+      if (event.target.matches?.(hestiaDialogSelector) && !event.target.open) hestiaStatusReads.get(event.target)?.abort();
+    }, true);
     // Key Management is carried by the attended Crown-to-Caduceus membrane.
     function managerModal(kind, title, body, confirmLabel = 'Continue') {
       // These legacy confirmations must take the top layer's place until dismissed.
