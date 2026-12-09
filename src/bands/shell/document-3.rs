@@ -1191,6 +1191,9 @@ fn shell_document_3() -> &'static str {
         const isSpeedTest = button.hasAttribute('data-speed-test-button');
         if (isSpeedTest && internetState.isSpeedTesting) return;
         const isTransmissionKeysMutation = route === '/api/transmission/keys/replace' || route === '/api/transmission/keys/rotate';
+        const isTransmissionServiceAction = route === '/api/service/control' && Boolean(vpnView);
+        const isVpnAction = isTransmissionKeysMutation || isTransmissionServiceAction;
+        const vpnUnconfirmedMessage = isTransmissionKeysMutation ? 'Key operation not confirmed.' : 'Service action not confirmed.';
         let requestSecret = '';
         const requestGeneration = infoModalGeneration;
         const requestModal = infoBody.querySelector('[data-modal-kind-body]');
@@ -1218,7 +1221,9 @@ fn shell_document_3() -> &'static str {
             feedback.textContent = button.dataset.operationLabel || 'Working…';
           }
         }
-        showOutput(isTransmissionKeysMutation ? 'Submitting key operation…' : ('Loading ' + route + '…'));
+        showOutput(isVpnAction
+          ? (isTransmissionKeysMutation ? 'Submitting key operation…' : 'Submitting service action…')
+          : ('Loading ' + route + '…'));
         let requestBody;
         try {
           if (route.endsWith('/authkey')) requestSecret = infoBody.querySelector('[data-authkey-input]')?.value || '';
@@ -1242,15 +1247,17 @@ fn shell_document_3() -> &'static str {
             openInfoModal('Internet Status', 'internet');
             return;
           }
-          if (isTransmissionKeysMutation) {
-            const signal = typeof parsed?.firstMissingSignal === 'string' && /^[A-Za-z0-9._:-]{1,160}$/.test(parsed.firstMissingSignal) ? parsed.firstMissingSignal : 'transmission-keys-refused';
-            const success = response.ok && (parsed?.ok === true || parsed?.accepted === true);
-            showOutput(success ? 'Key operation accepted.' : signal);
-            if (success && expectedAdmin) void hydrateTransmissionAdminReads(requestGeneration, requestModal);
-          } else if (route === '/api/service/control' && parsed && isCurrent()) {
-            if (requestModal?.dataset.modalKindBody === 'openvpn') renderTransmissionServiceStatus(requestModal, parsed);
-            showOutput(parsed?.firstMissingSignal && parsed.firstMissingSignal !== 'none' ? String(parsed.firstMissingSignal) : (response.ok ? 'Service action completed.' : 'Service action refused.'));
-            if (expectedAdmin && button.dataset.serviceAction !== 'status') void hydrateTransmissionAdminReads(requestGeneration, requestModal);
+          if (isVpnAction) {
+            const success = !routeReadWasRefused(response, parsed) && parsed.accepted !== false &&
+              !readSignal(parsed, 'firstMissingSignal', 'first_missing_signal') &&
+              (parsed.ok === true || (isTransmissionKeysMutation ? parsed.accepted === true : parsed.success === true));
+            if (isTransmissionServiceAction) renderTransmissionServiceStatus(requestModal, success ? parsed : null);
+            showOutput(success
+              ? (isTransmissionKeysMutation ? 'Key operation accepted.' : 'Service action completed.')
+              : vpnUnconfirmedMessage);
+            if (expectedAdmin && (isTransmissionServiceAction ? button.dataset.serviceAction !== 'status' : success)) {
+              void hydrateTransmissionAdminReads(requestGeneration, requestModal);
+            }
           } else if (isTailscaleAction) {
             const refusalSignal = readSignal(parsed, 'firstMissingSignal', 'first_missing_signal');
             const explicitSuccess = parsed?.ok === true || parsed?.accepted === true || parsed?.success === true;
@@ -1284,7 +1291,7 @@ fn shell_document_3() -> &'static str {
             return;
           }
           if (feedback && !feedback.hidden) feedback.textContent = 'Refused: tailscale-request-failed';
-          showOutput(isTransmissionKeysMutation ? 'transmission-keys-request-failed' : ('fetch failed: ' + (error?.message || 'request-failed')));
+          showOutput(isVpnAction ? vpnUnconfirmedMessage : ('fetch failed: ' + (error?.message || 'request-failed')));
         } finally {
           requestBody = undefined;
           requestSecret = '';
