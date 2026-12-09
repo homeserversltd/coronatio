@@ -284,9 +284,9 @@ fn shell_document_3() -> &'static str {
       button.classList.remove('loading', 'ok', 'warn', 'error');
       button.classList.add(state === 'unavailable' ? 'error' : state);
       button.dataset.indicatorState = state;
-      const signal = readSignal(data, 'firstMissingSignal');
-      button.title = state === 'unavailable' ? `VPN & Transmission status unavailable${signal ? ': ' + signal : ''}` : `VPN & Transmission ${state}`;
-      button.setAttribute('aria-label', state === 'unavailable' ? 'VPN & Transmission status unavailable' : `VPN & Transmission ${state}`);
+      const label = state === 'unavailable' ? 'VPN & Transmission status unavailable' : `VPN & Transmission ${state}`;
+      button.title = label;
+      button.setAttribute('aria-label', label);
     }
     function hydrateTransmissionModal(data, modal = infoBody.querySelector('[data-modal-kind-body="openvpn"]')) {
       if (!modal) return;
