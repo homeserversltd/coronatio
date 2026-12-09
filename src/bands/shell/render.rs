@@ -42,7 +42,7 @@ const SHELL_UX_INDEX_JSON: &str = include_str!("ux/index.json");
 const SHELL_UX_README: &str = include_str!("ux/README.md");
 #[allow(dead_code)]
 const SHELL_UX_CHILDREN: &[&str] = &[
-    "shell/base-and-chrome.css", "shell/explain.css", "library/_badge.css", "library/_breadcrumbs.css", "library/_button.css", "library/_calendar.css", "library/_card.css", "library/_checkbox.css", "library/_choice.css", "library/_segmented.css", "library/_collapsible.css", "library/_editable-field.css", "library/_empty-state.css", "library/_exhibit.css", "library/_file-input.css", "library/_health-board.css", "library/_ip-calendar.css", "library/_icon-button.css", "library/_input.css", "library/_loading-spinner.css", "library/_modal.css", "library/_folder-picker.css", "library/_nested-button.css", "library/_plus-button.css", "library/_progress-bar.css", "library/_row-info-tile.css", "library/_secret-tile.css", "library/_select.css", "library/_setting-row.css", "library/_skeleton.css", "library/_slot.css", "library/_slider.css", "library/_stat-tile.css", "library/_status-tile.css", "library/_device-tile.css", "library/_utility-rows.css", "library/_sub-tabs.css", "library/_switch.css", "library/_table.css", "library/_tabs.css", "library/_text-box.css", "library/_time-picker.css", "library/_toast.css", "library/_toggle.css", "library/_update-card.css", "library/_update-history.css", "library/_usage-bar.css", "library/_detail-sheet.css", "library/_notification-tile.css", "library/_visibility-toggle.css", "packs/upload.css", "packs/stats.css", "packs/portals.css", "packs/test-services.css", "packs/test-animations.css", "packs/test-config.css", "packs/admin.css", "packs/dhcp.css", "packs/unbound.css", "packs/backblaze.css", "packs/headless.css", "packs/add-tab.css", "shell/document-2-css.css",
+    "shell/base-and-chrome.css", "shell/explain.css", "library/_badge.css", "library/_breadcrumbs.css", "library/_button.css", "library/_calendar.css", "library/_card.css", "library/_checkbox.css", "library/_choice.css", "library/_segmented.css", "library/_collapsible.css", "library/_editable-field.css", "library/_empty-state.css", "library/_exhibit.css", "library/_file-input.css", "library/_health-board.css", "library/_ip-calendar.css", "library/_icon-button.css", "library/_input.css", "library/_loading-spinner.css", "library/_modal.css", "library/_folder-picker.css", "library/_nested-button.css", "library/_plus-button.css", "library/_progress-bar.css", "library/_row-info-tile.css", "library/_secret-tile.css", "library/_select.css", "library/_setting-row.css", "library/_skeleton.css", "library/_slot.css", "library/_slider.css", "library/_stat-tile.css", "library/_status-tile.css", "library/_device-tile.css", "library/_utility-rows.css", "library/_sub-tabs.css", "library/_switch.css", "library/_table.css", "library/_tabs.css", "library/_text-box.css", "library/_time-picker.css", "library/_toast.css", "library/_toggle.css", "library/_update-card.css", "library/_update-history.css", "library/_update-modules.css", "library/_usage-bar.css", "library/_detail-sheet.css", "library/_notification-tile.css", "library/_visibility-toggle.css", "packs/upload.css", "packs/stats.css", "packs/portals.css", "packs/test-services.css", "packs/test-animations.css", "packs/test-config.css", "packs/admin.css", "packs/dhcp.css", "packs/unbound.css", "packs/backblaze.css", "packs/headless.css", "packs/add-tab.css", "shell/document-2-css.css",
 ];
 // Resolve each named kit sheet at compile time as well as at runtime: a missing
 // shared path must fail the build rather than the first page request.
@@ -119,6 +119,7 @@ static SHELL_UX_CONTENTS: std::sync::LazyLock<Vec<&'static str>> = std::sync::La
     shared_sheet!("library/_toggle.css"),
     shared_sheet!("library/_update-card.css"),
     shared_sheet!("library/_update-history.css"),
+    shared_sheet!("library/_update-modules.css"),
     shared_sheet!("library/_usage-bar.css"),
     shared_sheet!("library/_detail-sheet.css"),
     shared_sheet!("library/_notification-tile.css"),
@@ -234,7 +235,13 @@ fn assemble_admin_document_patch(privileged_panes: Vec<String>, role_templates: 
     let mut admin = shell_admin_document_patch().replace("__HESTIA_CERTIFICATE_OPENER__", &hestia_certificate_opener());
     let _ = mark_patch_owned_pane(&mut admin, "admin");
     let (_, end, _) = pane_fragment_range(&admin, "admin").expect("admin pane exists");
-    let dialogs = [drive_sheet_template(), hestia_certificate_dialog()].concat();
+    let dialogs = [
+        drive_sheet_template(),
+        hestia_certificate_dialog(),
+        update_modules_templates(),
+        update_history_templates(),
+    ]
+    .concat();
     admin.insert_str(end - "</section>".len(), &dialogs);
     format!(
         "<div data-admin-document-patch=\"true\"></div>{}{}",
@@ -475,6 +482,112 @@ fn drive_sheet_template() -> String {
         ..DialogSeats::default()
     });
     html! { template data-drive-sheet { (dialog.render()) } }.into_string()
+}
+
+fn update_modules_templates() -> String {
+    use maud::html;
+    use xenia_kit::{
+        composite::{update_other_modules, UpdateModuleBubble, UpdateSafeBreaker},
+        fragment::DataSeat,
+        ux::{Dialog, DialogId, DialogSeats, DialogSize},
+    };
+
+    let marker = |name| vec![DataSeat::new(name, None).expect("valid Update Manager seat")];
+    let breaker = UpdateSafeBreaker {
+        breaker_seats: marker("data-update-safe-breaker"),
+        info_seats: marker("data-update-mode-delta-open"),
+        ..UpdateSafeBreaker::default()
+    };
+    let bubble = UpdateModuleBubble {
+        summary: Some(String::new()),
+        input_seats: marker("data-update-module"),
+        ..UpdateModuleBubble::default()
+    };
+    let dialog = Dialog::new(
+        DialogId::new("update-mode-delta-dialog").expect("valid update mode dialog id"),
+        "Safe mode and Developer mode",
+        DialogSize::Small,
+        html! {
+            div.update-mode-delta-grid {
+                section.update-mode-delta-card {
+                    h3 { "Safe mode" }
+                    p { "Core system follows the signed Fire Seal. Failed updates roll back automatically. External packages wait 7 days after release." }
+                }
+                section.update-mode-delta-card {
+                    h3 { "Developer mode" }
+                    p { "Modules take their newest release right away. No automatic rollback on a failed step. External packages update immediately." }
+                }
+            }
+        },
+    )
+    .with_seats(DialogSeats {
+        dialog: marker("data-update-mode-delta-dialog"),
+        ..DialogSeats::default()
+    });
+    html! {
+        template data-update-safe-breaker-template { (breaker) }
+        template data-update-module-bubble-template { (bubble) }
+        template data-update-other-modules-template { (update_other_modules(&[])) }
+        template data-update-mode-delta-dialog-template { (dialog) }
+    }
+    .into_string()
+}
+
+fn update_history_templates() -> String {
+    use maud::html;
+    use xenia_kit::{
+        composite::{UpdateOutcomePill, UpdateOutcomeTone},
+        ux::{Button, ButtonTone, Size},
+    };
+
+    let copy = Button {
+        tone: Some(ButtonTone::Secondary),
+        size: Some(Size::Small),
+        button_type: true,
+        ..Button::new("Copy")
+    };
+    // Keep the existing History and Ledger layouts without constructing kit classes in JS.
+    html! {
+        @for tone in [UpdateOutcomeTone::Ok, UpdateOutcomeTone::Failed, UpdateOutcomeTone::Unknown] {
+            template data-update-history-pill-template=(tone.as_str()) {
+                (UpdateOutcomePill { tone, ..UpdateOutcomePill::default() })
+            }
+        }
+        template data-update-run-list-template {
+            ol.ui-update-history__list {
+                li.ui-update-history__item {
+                    div.ui-update-history__head {
+                        div.ui-update-history__badges data-update-history-badges {}
+                        span class="ui-update-history__pill ui-update-history__time" data-update-history-time {}
+                    }
+                    p.ui-update-history__meta data-update-history-meta {}
+                    div.ui-update-history__failures data-update-history-failures {}
+                }
+            }
+        }
+        template data-update-history-failure-template {
+            div.ui-update-history__failure {
+                span.ui-update-history__signal data-update-history-signal {}
+                (copy)
+            }
+        }
+        template data-update-receipt-list-template {
+            ul.ui-update-history__list {
+                li.ui-update-history__item {
+                    div.ui-update-history__head {
+                        strong.ui-update-history__title data-update-history-title {}
+                        span class="ui-update-history__pill ui-update-history__time" data-update-history-time {}
+                    }
+                    div.ui-update-history__badges data-update-history-badges {
+                        span.ui-update-history__pill data-update-history-change {}
+                    }
+                    p.ui-update-history__detail data-update-history-detail {}
+                    div.ui-update-history__actions data-update-history-actions { (copy) }
+                }
+            }
+        }
+    }
+    .into_string()
 }
 
 fn devices_pane() -> String {
