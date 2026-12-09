@@ -25,6 +25,8 @@ fn shell_document_3() -> &'static str {
         el.setAttribute('aria-hidden', String(!headerState.isAdmin));
       });
       if (!headerState.isAdmin) {
+        const tailscaleModal = infoBody.querySelector('[data-modal-kind-body="tailscale"]');
+        if (tailscaleModal) setTailscaleModalView(tailscaleModal);
         const status = document.querySelector('[data-indicator="tailscale"]')?.dataset.tailscaleStatus || 'loading';
         hydrateTailscaleModal({ status });
         document.querySelectorAll('[data-upload-history-backdrop], [data-upload-blacklist-backdrop]').forEach(closeUploadModal);
@@ -983,6 +985,18 @@ fn shell_document_3() -> &'static str {
     }
     let tailscaleActionBusy = false;
     const tailscaleDisabledByState = new WeakMap();
+    function setTailscaleModalView(modal, view = 'overview') {
+      const active = headerState.isAdmin ? view : 'overview';
+      modal.querySelectorAll('[data-tailscale-view]').forEach(section => {
+        section.hidden = section.dataset.tailscaleView !== active;
+      });
+      if (active === 'overview') {
+        clearTransmissionSecrets(modal);
+        setTailscaleActionLogin(modal, null);
+        const feedback = modal.querySelector('[data-tailscale-feedback]');
+        if (feedback) { feedback.textContent = ''; feedback.hidden = true; }
+      }
+    }
     function tailscaleStatusClass(data) {
       const status = data?.status;
       return ['loading', 'connected', 'disconnected', 'needs-login'].includes(status) ? status : 'unavailable';
@@ -1026,8 +1040,21 @@ fn shell_document_3() -> &'static str {
       if (!modal || !statusNode) return;
       const status = tailscaleStatusClass(data);
       statusNode.className = 'status-text ' + status;
-      const ip = headerState.isAdmin && typeof data?.ip === 'string' && data.ip ? ` (${data.ip})` : '';
+      const ip = headerState.isAdmin && status === 'connected' && typeof data?.ip === 'string' && data.ip ? ` (${data.ip})` : '';
       statusNode.textContent = tailscaleStatusText(status) + ip;
+      const tailnet = modal.querySelector('[data-tailscale-tailnet]');
+      if (tailnet) {
+        if (headerState.isAdmin && data?.isEnabled === true) {
+          tailnet.style.color = 'var(--status-up, var(--success))';
+          tailnet.dataset.serviceEnabled = 'enabled';
+        } else if (headerState.isAdmin && data?.isEnabled === false) {
+          tailnet.style.color = 'var(--status-down, var(--error))';
+          tailnet.dataset.serviceEnabled = 'disabled';
+        } else {
+          tailnet.style.removeProperty('color');
+          delete tailnet.dataset.serviceEnabled;
+        }
+      }
       if (headerState.isAdmin) tailscaleDisabledByState.set(modal, {
         connect: status === 'connected',
         disconnect: status === 'disconnected',
@@ -1035,6 +1062,12 @@ fn shell_document_3() -> &'static str {
         disable: data?.isEnabled === false
       });
       updateTailscaleActionButtons(modal);
+      const authkeySection = modal.querySelector('[data-tailscale-authkey-section]');
+      if (authkeySection) {
+        authkeySection.hidden = !(headerState.isAdmin && status !== 'connected' && status !== 'loading');
+        if (authkeySection.hidden) clearTransmissionSecrets(authkeySection);
+      }
+      if (status === 'connected') setTailscaleActionLogin(modal, null);
       const loginSection = modal.querySelector('[data-tailscale-login-section]');
       const loginLink = modal.querySelector('[data-tailscale-login-url]');
       const copyButton = modal.querySelector('[data-copy-login-url]');
@@ -1272,7 +1305,7 @@ fn shell_document_3() -> &'static str {
         };
         const requiresAdmin = isTailscaleAction || Boolean(button.closest('[data-admin-only]')) || route.startsWith('/api/transmission/keys') || route === '/api/service/control';
         if (!headerState.isAdmin && requiresAdmin) { showOutput('Enter Admin Mode'); return; }
-        if (isTailscaleAction && (tailscaleActionBusy || button.disabled)) return;
+        if (isTailscaleAction && (tailscaleActionBusy || button.closest('[hidden]'))) return;
         const originalLabel = button.textContent;
         const isSpeedTest = button.hasAttribute('data-speed-test-button');
         if (isSpeedTest && internetState.isSpeedTesting) return;
@@ -1345,16 +1378,19 @@ fn shell_document_3() -> &'static str {
             const safeReceipt = redactTailscaleAuthkeyReceipt(parsed, requestSecret);
             const signal = readSignal(safeReceipt, 'firstMissingSignal', 'first_missing_signal', 'error', 'refusal').trim();
             const safeSignal = /^[A-Za-z0-9._:-]{1,160}$/.test(signal) ? signal : 'tailscale-action-refused';
-            const showLogin = success && action === 'connect' && setTailscaleActionLogin(requestModal, safeReceipt?.loginUrl, requestSecret);
-            const completed = {
-              connect: showLogin ? 'Sign in to finish connecting.' : 'Connected.',
-              disconnect: 'Disconnected.',
-              enable: 'Service enabled.',
-              disable: 'Service disabled.',
-              'update-tailnet': 'Tailnet updated.',
-              authkey: 'Authenticated.'
-            }[action];
-            if (feedback) feedback.textContent = success ? (completed || 'Action completed.') : `Refused: ${safeSignal}`;
+            // Back clears the action output without interrupting the request or its readback.
+            if (feedback && !feedback.hidden) {
+              const showLogin = success && action === 'connect' && setTailscaleActionLogin(requestModal, safeReceipt?.loginUrl, requestSecret);
+              const completed = {
+                connect: showLogin ? 'Sign in to finish connecting.' : 'Connected.',
+                disconnect: 'Disconnected.',
+                enable: 'Service enabled.',
+                disable: 'Service disabled.',
+                'update-tailnet': 'Tailnet updated.',
+                authkey: 'Authenticated.'
+              }[action];
+              feedback.textContent = success ? (completed || 'Action completed.') : `Refused: ${safeSignal}`;
+            }
           } else if (output) {
             showOutput(parsed ? JSON.stringify(parsed, null, 2) : text);
           }
@@ -1366,7 +1402,7 @@ fn shell_document_3() -> &'static str {
             openInfoModal('Internet Status', 'internet');
             return;
           }
-          if (feedback) feedback.textContent = 'Refused: tailscale-request-failed';
+          if (feedback && !feedback.hidden) feedback.textContent = 'Refused: tailscale-request-failed';
           showOutput(isTransmissionKeysMutation ? 'transmission-keys-request-failed' : ('fetch failed: ' + (error?.message || 'request-failed')));
         } finally {
           requestBody = undefined;
@@ -1411,7 +1447,11 @@ fn shell_document_3() -> &'static str {
       infoTitle.textContent = title;
       resetInfoSave(kind);
       infoBody.innerHTML = modalTemplate(kind);
-      if (kind === 'tailscale') updateTailscaleActionButtons(infoBody.querySelector('[data-modal-kind-body="tailscale"]'));
+      const tailscaleModal = kind === 'tailscale' && infoBody.querySelector('[data-modal-kind-body="tailscale"]');
+      if (tailscaleModal) {
+        setTailscaleModalView(tailscaleModal);
+        updateTailscaleActionButtons(tailscaleModal);
+      }
       infoBackdrop.toggleAttribute('data-modal-sticky', kind === 'openvpn' || kind === 'tailscale');
       if (window.htmx) window.htmx.process(infoBody);
       themeChoiceRow.hidden = kind !== 'theme';
@@ -1447,13 +1487,25 @@ fn shell_document_3() -> &'static str {
       if (infoBody.querySelector('[data-modal-kind-body="power-meter"]')) cancelPowerCalibrationEditing();
       infoModalGeneration += 1;
       const vpnModal = infoBody.querySelector('[data-modal-kind-body="openvpn"]');
+      const tailscaleModal = infoBody.querySelector('[data-modal-kind-body="tailscale"]');
       if (vpnModal) setVpnModalView(vpnModal);
+      else if (tailscaleModal) setTailscaleModalView(tailscaleModal);
       else clearTransmissionSecrets();
       resetInfoSave('');
       infoBackdrop.classList.remove('open');
       infoBackdrop.setAttribute('aria-hidden', 'true');
     }
 
+    infoBody.addEventListener('click', event => {
+      if (!headerState.isAdmin || !infoBackdrop.classList.contains('open') || !(event.target instanceof Element)) return;
+      const button = event.target.closest('[data-tailscale-open-view="settings"], [data-tailscale-back]');
+      const modal = button?.closest('[data-modal-kind-body="tailscale"]');
+      const from = button?.closest('[data-tailscale-view]');
+      if (!modal || !from || from.hidden) return;
+      const back = button.hasAttribute('data-tailscale-back');
+      setTailscaleModalView(modal, back ? 'overview' : 'settings');
+      modal.querySelector(back ? '[data-tailscale-open-view="settings"]' : '[data-tailscale-back]')?.focus();
+    });
     infoBody.addEventListener('click', event => {
       if (!headerState.isAdmin || !infoBackdrop.classList.contains('open') || !(event.target instanceof Element)) return;
       const button = event.target.closest('[data-vpn-open-view], [data-vpn-back]');
