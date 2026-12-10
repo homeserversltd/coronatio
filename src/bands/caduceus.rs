@@ -1150,17 +1150,47 @@ async fn refresh_admin_user_keys(
     admin_html_fragment_response(StatusCode::OK, markup)
 }
 
-fn render_admin_user_key_form(key: Option<(&str, &str)>) -> String {
-    let (name_field, note, caption) = match key {
-        Some((name, about)) => (format!(r#"<input type="hidden" name="name" value="{name}">"#), about, "Replace"),
-        None => (r#"<label class="form-group">Key name <input class="ui-input" name="name" required maxlength="64" pattern="[A-Za-z0-9_]{1,64}"></label>"#.to_owned(), "", "Add"),
+fn render_admin_user_key_form(key: Option<(&str, &str)>) -> maud::Markup {
+    use maud::html;
+    use xenia_kit::ux::{Button, ButtonTone, Input};
+
+    let (note, caption) = match key {
+        Some((_, about)) => (about, "Replace"),
+        None => ("", "Add"),
     };
-    format!(r##"<form method="post" action="{ADMIN_USER_KEYS_PUT}" hx-post="{ADMIN_USER_KEYS_PUT}" hx-target="#admin-user-keys-slot" hx-swap="innerHTML" data-admin-user-key-put>
-  {name_field}
-  <label class="form-group">About (optional, not secret) <input class="ui-input" name="about" maxlength="200" value="{note}"></label>
-  <label class="form-group">Key value <input class="ui-input" name="value" type="password" autocomplete="new-password" required></label>
-  <button type="submit" class="ui-button ui-button--primary">{caption}</button>
-</form>"##)
+    html! {
+        form method="post" action=(ADMIN_USER_KEYS_PUT) hx-post=(ADMIN_USER_KEYS_PUT)
+            hx-target="#admin-user-keys-slot" hx-swap="innerHTML" data-admin-user-key-put {
+            @if let Some((name, _)) = key {
+                input type="hidden" name="name" value=(name);
+            } @else {
+                (Input {
+                    label: Some("Key name".into()),
+                    name: Some("name".into()),
+                    required: true,
+                    maxlength: Some(64),
+                    pattern: Some("[A-Za-z0-9_]{1,64}".into()),
+                    ..Input::default()
+                })
+            }
+            (Input {
+                label: Some("About (optional, not secret)".into()),
+                name: Some("about".into()),
+                value: Some(note.into()),
+                maxlength: Some(200),
+                ..Input::default()
+            })
+            (Input {
+                label: Some("Key value".into()),
+                name: Some("value".into()),
+                kind: Some("password".into()),
+                autocomplete: Some("new-password".into()),
+                required: true,
+                ..Input::default()
+            })
+            (Button { tone: Some(ButtonTone::Primary), button_type: false, ..Button::new(caption) })
+        }
+    }
 }
 
 fn render_admin_service_credentials(presence: (Option<bool>, Option<bool>)) -> maud::Markup {
@@ -1206,6 +1236,10 @@ fn render_admin_service_credentials(presence: (Option<bool>, Option<bool>)) -> m
 }
 
 fn render_admin_user_keys(entries: Option<&[serde_json::Value]>, presence: (Option<bool>, Option<bool>), status: Option<&'static str>) -> String {
+    use maud::html;
+    use xenia_kit::fragment::DataSeat;
+    use xenia_kit::ux::{Button, ButtonTone, Hx, Swap};
+
     let mut body = format!(r#"<p data-admin-user-keys-status role="status">{}</p>{}<section aria-label="User-managed keys">"#,
         status.unwrap_or_default(), render_admin_service_credentials(presence).into_string());
     if let Some(entries) = entries {
@@ -1217,16 +1251,35 @@ fn render_admin_user_keys(entries: Option<&[serde_json::Value]>, presence: (Opti
                 continue;
             }
             let Some(name) = entry.get("name").and_then(|name| name.as_str()).filter(|name| valid_user_key_name(name)) else { continue; };
-            let name = html_escape(name);
-            let about = html_escape(entry.get("about").and_then(|about| about.as_str()).unwrap_or_default());
-            let replace_form = render_admin_user_key_form(Some((&name, &about)));
-            items.push_str(&format!(r##"<li><h3>{name}</h3><p>{about}</p>
-  <details><summary>Replace {name}</summary>{replace_form}</details>
-  <form method="post" action="{ADMIN_USER_KEYS_DELETE}">
-    <input type="hidden" name="name" value="{name}">
-    <button type="button" class="ui-button ui-button--danger" aria-label="Delete key {name}" hx-post="{ADMIN_USER_KEYS_DELETE}" hx-target="#admin-user-keys-slot" hx-swap="innerHTML" hx-confirm="Delete the key {name}?" data-admin-user-key-delete>Delete</button>
-  </form>
-</li>"##));
+            let about = entry.get("about").and_then(|about| about.as_str()).unwrap_or_default();
+            let item = html! {
+                li {
+                    h3 { (name) }
+                    p { (about) }
+                    details {
+                        summary { "Replace " (name) }
+                        (render_admin_user_key_form(Some((name, about))))
+                    }
+                    form method="post" action=(ADMIN_USER_KEYS_DELETE) {
+                        input type="hidden" name="name" value=(name);
+                        (Button {
+                            tone: Some(ButtonTone::Danger),
+                            button_type: true,
+                            aria_label: Some(format!("Delete key {name}")),
+                            hx: Hx {
+                                post: Some(ADMIN_USER_KEYS_DELETE.into()),
+                                target: Some("#admin-user-keys-slot".into()),
+                                swap: Some(Swap::InnerHtml),
+                                confirm: Some(format!("Delete the key {name}?")),
+                                ..Hx::default()
+                            },
+                            seats: vec![DataSeat::new("data-admin-user-key-delete", None).expect("static delete button seat")],
+                            ..Button::new("Delete")
+                        })
+                    }
+                }
+            };
+            items.push_str(&item.into_string());
         }
         if items.is_empty() {
             body.push_str(r#"<p>No user-managed keys yet. Add keys for your own scripts and read them locally with <code>cli.py keyman secret get &lt;name&gt; --raw</code>.</p>"#);
@@ -1234,7 +1287,7 @@ fn render_admin_user_keys(entries: Option<&[serde_json::Value]>, presence: (Opti
             body.push_str(&format!("<ul>{items}</ul>"));
         }
         body.push_str("<h3>Add a key</h3><p>If the name already exists, this replaces the key.</p>");
-        body.push_str(&render_admin_user_key_form(None));
+        body.push_str(&render_admin_user_key_form(None).into_string());
     } else {
         body.push_str("<p>Your keys could not be listed. Close and reopen this window to try again.</p>");
     }
@@ -1282,13 +1335,15 @@ fn admin_log_pagination(uri: &Uri) -> (usize, usize) {
 }
 
 fn admin_logs_page_fragment(readback: &CaduceusHttpReadback, level: Option<u64>, offset: usize, limit: usize) -> String {
+    use maud::Render;
+    use xenia_kit::fragment::DataSeat;
+    use xenia_kit::ux::{Button, ButtonTone, Hx, Swap};
+
     let rows = readback.body.get("rows").and_then(serde_json::Value::as_array);
     let total = readback.body.get("total_lines").and_then(serde_json::Value::as_u64).unwrap_or(0) as usize;
     let returned = rows.map_or(0, Vec::len);
     let previous = offset.saturating_sub(limit);
     let next = offset.saturating_add(returned);
-    let previous_disabled = if offset == 0 { " disabled" } else { "" };
-    let next_disabled = if returned == 0 || next >= total { " disabled" } else { "" };
     let recording = level.map_or_else(String::new, |level| format!(" · recording level {level} of 5"));
     let page = if let Some(rows) = rows.filter(|rows| readback.ok && rows.iter().all(serde_json::Value::is_object)) {
         let content = if rows.is_empty() {
@@ -1337,6 +1392,42 @@ fn admin_logs_page_fragment(readback: &CaduceusHttpReadback, level: Option<u64>,
             html_escape(&readback.first_missing_signal),
         )
     };
+    let pager = |caption: &str, direction: &str, page_offset, disabled| {
+        Button {
+            tone: Some(ButtonTone::Secondary),
+            button_type: true,
+            disabled,
+            hx: Hx {
+                get: Some(format!("/admit/admin/action/view-logs?offset={page_offset}&limit={limit}")),
+                target: Some("#admin-log-slot".into()),
+                swap: Some(Swap::InnerHtml),
+                ..Hx::default()
+            },
+            seats: vec![DataSeat::new("data-admin-log-pager", Some(direction.into())).expect("static log pager seat")],
+            ..Button::new(caption)
+        }
+        .render()
+        .into_string()
+    };
+    let previous_button = pager("Previous", "previous", previous, offset == 0);
+    let next_button = pager("Next", "next", next, returned == 0 || next >= total);
+    let clear_button = Button {
+        tone: Some(ButtonTone::Danger),
+        button_type: true,
+        hx: Hx {
+            post: Some("/admit/admin/action/view-logs-clear".into()),
+            target: Some("#admin-log-slot".into()),
+            swap: Some(Swap::InnerHtml),
+            disabled_elt: Some("this".into()),
+            trigger: Some("click queue:none".into()),
+            confirm: Some("Clear the entire appliance log? All log entries will be permanently deleted and cannot be recovered.".into()),
+            ..Hx::default()
+        },
+        seats: vec![DataSeat::new("data-admin-log-clear", None).expect("static log clear seat")],
+        ..Button::new("Clear")
+    }
+    .render()
+    .into_string();
     format!(
         r##"<section data-dialog-form-fields data-admin-log-page tabindex="0" aria-label="Log entries">
   {page}
@@ -1344,9 +1435,9 @@ fn admin_logs_page_fragment(readback: &CaduceusHttpReadback, level: Option<u64>,
 <div>
 <div data-admin-log-clear-status role="status"></div>
 <div class="crown-dialog__actions">
-  <button type="button" class="ui-button ui-button--secondary" data-admin-log-pager="previous" hx-get="/admit/admin/action/view-logs?offset={previous}&amp;limit={limit}" hx-target="#admin-log-slot" hx-swap="innerHTML"{previous_disabled}>Previous</button>
-  <button type="button" class="ui-button ui-button--secondary" data-admin-log-pager="next" hx-get="/admit/admin/action/view-logs?offset={next}&amp;limit={limit}" hx-target="#admin-log-slot" hx-swap="innerHTML"{next_disabled}>Next</button>
-  <button type="button" class="ui-button ui-button--danger" data-admin-log-clear hx-post="/admit/admin/action/view-logs-clear" hx-target="#admin-log-slot" hx-swap="innerHTML" hx-disabled-elt="this" hx-trigger="click queue:none" hx-confirm="Clear the entire appliance log? All log entries will be permanently deleted and cannot be recovered.">Clear</button>
+  {previous_button}
+  {next_button}
+  {clear_button}
 </div>
 </div>"##,
     )
@@ -1435,14 +1526,34 @@ fn admin_control_failure_signal(readback: &CaduceusHttpReadback, fallback: &str)
 }
 
 fn admin_restart_row(row: &serde_json::Value) -> Option<String> {
-    let name = html_escape(row.get("name")?.as_str()?);
-    let label = html_escape(row.get("label")?.as_str()?);
-    let kind = row.get("kind")?.as_str()?;
-    let website = if kind == "face" { " <small>(this website)</small>" } else { "" };
-    let kind = html_escape(kind);
-    Some(format!(
-        r#"<li class="admin-restart-row"><div><strong data-admin-restart-label>{label}</strong>{website}<div data-admin-restart-status role="status"></div></div><button type="button" class="ui-button ui-button--secondary ui-button--small" data-admin-restart-name="{name}" data-admin-restart-kind="{kind}" aria-label="Restart {label}">Restart</button></li>"#,
-    ))
+    use maud::html;
+    use xenia_kit::fragment::DataSeat;
+    use xenia_kit::ux::{Button, ButtonTone, Size};
+
+    let raw_name = row.get("name")?.as_str()?;
+    let raw_label = row.get("label")?.as_str()?;
+    let raw_kind = row.get("kind")?.as_str()?;
+    let markup = html! {
+        li class="admin-restart-row" {
+            div {
+                strong data-admin-restart-label { (raw_label) }
+                @if raw_kind == "face" { " " small { "(this website)" } }
+                div data-admin-restart-status role="status" {}
+            }
+            (Button {
+                tone: Some(ButtonTone::Secondary),
+                size: Some(Size::Small),
+                button_type: true,
+                aria_label: Some(format!("Restart {raw_label}")),
+                seats: vec![
+                    DataSeat::new("data-admin-restart-name", Some(raw_name.into())).expect("static restart name seat"),
+                    DataSeat::new("data-admin-restart-kind", Some(raw_kind.into())).expect("static restart kind seat"),
+                ],
+                ..Button::new("Restart")
+            })
+        }
+    };
+    Some(markup.into_string())
 }
 
 async fn admin_restart_list_fragment_route(headers: axum::http::HeaderMap) -> Response {
