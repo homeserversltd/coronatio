@@ -510,7 +510,6 @@ fn shell_document_4_tail() -> &'static str {
       const returnTo = drive?.contains(document.activeElement) ? document.activeElement : null;
       if (drive) closeDriveModal(drive);
       const backdrop = document.createElement('div'); backdrop.className = 'modal-backdrop manager-modal-backdrop'; backdrop.dataset.managerModal = kind;
-      backdrop.toggleAttribute('data-modal-sticky', ['create-key', 'update-key', 'admin-password', 'nas-foreign-unlock', 'nas-forge-restore', 'nas-setup-pin'].includes(kind));
       backdrop.innerHTML = `<section class="modal modal-window manager-modal" role="dialog" aria-modal="true" aria-labelledby="manager-modal-title"><button type="button" class="modal-close" data-manager-close data-modal-dismiss aria-label="Close modal">×</button><h2 id="manager-modal-title">${title}</h2><div class="modal-body">${body}</div><p class="manager-route-state" data-manager-route-state aria-live="polite"></p><div class="modal-actions"><button type="button" class="ui-button ui-button--secondary ui-button--small" data-manager-close data-modal-dismiss>Cancel</button><button type="button" class="ui-button ui-button--primary ui-button--small" data-manager-confirm disabled>${confirmLabel}</button></div></section>`;
       const close = () => {
         backdrop.remove();
@@ -1795,6 +1794,7 @@ fn shell_document_4_tail() -> &'static str {
 __CHOICE_CLIENT__
 __FOLDER_PICKER_CLIENT__
 __TABLE_SORT_CLIENT__
+__MODAL_DISMISS_CLIENT__
     __DHCP_CLIENT__
     __UNBOUND_CLIENT__
     __DEVICES_CLIENT__

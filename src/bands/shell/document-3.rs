@@ -1501,7 +1501,6 @@ fn shell_document_3() -> &'static str {
         setTailscaleModalView(tailscaleModal);
         wireTailscaleInputs(tailscaleModal);
       }
-      infoBackdrop.toggleAttribute('data-modal-sticky', kind === 'openvpn' || kind === 'tailscale');
       if (window.htmx) window.htmx.process(infoBody);
       themeChoiceRow.hidden = kind !== 'theme';
       if (!isInfoModalOpen()) {
@@ -1539,7 +1538,6 @@ fn shell_document_3() -> &'static str {
     infoBackdrop.addEventListener('close', () => {
       // A queued close event must not reset a dialog reopened in the meantime.
       if (isInfoModalOpen()) return;
-      infoBackdrop.removeAttribute('data-modal-sticky');
       if (infoBody.querySelector('[data-modal-kind-body="power-meter"]')) cancelPowerCalibrationEditing();
       infoModalGeneration += 1;
       const vpnModal = infoBody.querySelector('[data-modal-kind-body="openvpn"]');

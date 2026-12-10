@@ -173,6 +173,7 @@ fn crown_chrome_js() -> String {
         .replace("__CHOICE_CLIENT__", xenia_kit::style::CHOICE_SCRIPT)
         .replace("__FOLDER_PICKER_CLIENT__", xenia_kit::style::FOLDER_PICKER_SCRIPT)
         .replace("__TABLE_SORT_CLIENT__", xenia_kit::style::TABLE_SORT_SCRIPT)
+        .replace("__MODAL_DISMISS_CLIENT__", xenia_kit::style::MODAL_DISMISS_SCRIPT)
     .replace("__DHCP_CLIENT__", shell_dhcp_client())
     .replace("__UNBOUND_CLIENT__", shell_unbound_client())
     .replace(
@@ -1251,6 +1252,7 @@ fn build_crown_shell_source(session: Session) -> String {
         .replace("__CHOICE_CLIENT__", xenia_kit::style::CHOICE_SCRIPT)
         .replace("__FOLDER_PICKER_CLIENT__", xenia_kit::style::FOLDER_PICKER_SCRIPT)
         .replace("__TABLE_SORT_CLIENT__", xenia_kit::style::TABLE_SORT_SCRIPT)
+        .replace("__MODAL_DISMISS_CLIENT__", xenia_kit::style::MODAL_DISMISS_SCRIPT)
         .replace("__DHCP_CLIENT__", shell_dhcp_client())
         .replace("__UNBOUND_CLIENT__", shell_unbound_client())
         .replace(

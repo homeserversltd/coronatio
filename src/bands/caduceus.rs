@@ -1198,6 +1198,7 @@ fn render_admin_service_credentials(presence: (Option<bool>, Option<bool>)) -> m
                         })
                         (Button { tone: Some(ButtonTone::Primary), ..Button::new(submit) })
                     },
+                    ..Form::default()
                 })
             }
         }

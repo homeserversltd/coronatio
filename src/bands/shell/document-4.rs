@@ -2020,7 +2020,7 @@ fn shell_document_4() -> &'static str {
     document.addEventListener('pointerup', event => {
       const press = modalPointerPress; modalPointerPress = null;
       const modal = openCoronatioModal();
-      if (press && event.isPrimary && event.button === 0 && press.pointerId === event.pointerId && press.modal === modal && modalBackdropHit(event, modal) && !modal.hasAttribute('data-modal-sticky')) dismissCoronatioModal(modal);
+      if (press && event.isPrimary && event.button === 0 && press.pointerId === event.pointerId && press.modal === modal && modalBackdropHit(event, modal) && !window.CrownModalDismiss?.hasTypedText(modal)) dismissCoronatioModal(modal);
     }, true);
     document.addEventListener('keydown', event => {
       const modal = openCoronatioModal();

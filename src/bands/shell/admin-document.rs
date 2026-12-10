@@ -64,7 +64,7 @@ fn shell_admin_document_patch() -> &'static str {
           <!-- Keep one swap target without wrapping the scrolling body and pinned actions in a layout box. -->
           <div id="admin-log-slot" style="display: contents"></div>
         </dialog>
-        <dialog class="crown-dialog" id="admin-user-keys" data-size="large" aria-labelledby="admin-user-keys-title" data-modal-sticky>
+        <dialog class="crown-dialog" id="admin-user-keys" data-size="large" aria-labelledby="admin-user-keys-title">
           <button type="button" class="crown-dialog__close" data-modal-dismiss aria-label="Close">×</button>
           <h2 class="crown-dialog__title" id="admin-user-keys-title">Your Keys</h2>
           <div id="admin-user-keys-slot" style="display: contents"></div>
