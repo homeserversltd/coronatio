@@ -926,8 +926,10 @@ fn shell_document_3() -> &'static str {
     const tailscaleDisabledByState = new WeakMap();
     function showTailscaleManagement(modal, visible) {
       const controls = modal.querySelector('[data-tailscale-logged-in-controls]');
+      const card = modal.querySelector('[data-tailscale-tailnet-card]');
       const rows = modal.querySelector('[data-tailscale-open-view="tailnet"]')?.closest('.ui-setting-rows');
       if (controls) controls.hidden = !visible;
+      if (card) card.hidden = !visible;
       if (rows) rows.hidden = !visible;
     }
     function setTailscaleModalView(modal, view = 'overview') {
@@ -970,8 +972,11 @@ fn shell_document_3() -> &'static str {
       const input = modal.querySelector('[data-tailscale-tailnet-input]');
       if (!value || !input || (unavailable && input.dataset.currentTailnet)) return;
       const current = typeof name === 'string' ? name.trim() : '';
+      const display = current || (unavailable ? 'Unavailable' : 'Not configured');
       input.dataset.currentTailnet = current;
-      value.textContent = current || (unavailable ? 'Unavailable' : 'Not configured');
+      value.textContent = display;
+      const summary = modal.querySelector('[data-tailscale-tailnet-summary]');
+      if (summary) summary.textContent = display;
       if (input.dataset.userDirty !== 'true') input.value = current;
       else if (input.value === current) delete input.dataset.userDirty;
       updateTailscaleActionButtons(modal);
@@ -1025,8 +1030,16 @@ fn shell_document_3() -> &'static str {
       const loginUrl = data?.loginUrl === undefined ? loginLink?.getAttribute('href') : data.loginUrl;
       const login = headerState.isAdmin && status !== 'connected' && status !== 'loading' ? safeHttpUrl(loginUrl) : null;
       const needsLogin = headerState.isAdmin && (status === 'needs-login' || Boolean(login));
-      statusNode.className = 'status-text ' + status;
+      statusNode.classList.remove('loading', 'connected', 'disconnected', 'needs-login', 'unavailable');
+      statusNode.classList.add(status);
+      statusNode.dataset.tailscaleStatus = status;
       statusNode.textContent = tailscaleStatusText(status);
+      const serviceNode = modal.querySelector('[data-tailscale-service-state]');
+      if (serviceNode) {
+        serviceNode.textContent = data?.isEnabled === true
+          ? 'Starts at boot'
+          : (data?.isEnabled === false ? 'Manual start' : 'Unavailable');
+      }
       const tailnet = modal.querySelector('[data-tailscale-tailnet]');
       if (tailnet) {
         if (headerState.isAdmin && (typeof data?.tailnet === 'string' || data?.tailnet === null)) {
