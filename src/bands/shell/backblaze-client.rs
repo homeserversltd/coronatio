@@ -20,6 +20,7 @@ fn shell_backblaze_client() -> &'static str {
       summaryRows: [],
       summaryReady: false,
       ledgerPending: false,
+      ledgerOpening: 0,
       mainGeneration: 0,
       ledgerRows: [],
       ledgerNext: null,
@@ -38,7 +39,6 @@ fn shell_backblaze_client() -> &'static str {
       scheduleBaseline: null,
       snapshots: [],
       activeModal: null,
-      returnFocus: null,
       addMode: 'add',
       editBucket: null,
       menuBucket: null,
@@ -53,6 +53,7 @@ fn shell_backblaze_client() -> &'static str {
     const roleAuthorized = () => Boolean(headerState?.isAdmin && coronatioAttendanceRuntime?.currentAttendance);
     const root = (binding = state.binding) => binding?.root instanceof Element ? binding.root : null;
     const el = (selector, binding = state.binding) => root(binding)?.querySelector(selector) || null;
+    const backupModal = (name, binding = state.binding) => el(`dialog[data-backups-modal="${CSS.escape(name)}"]`, binding);
     const current = (binding = state.binding) => Boolean(binding && state.binding === binding && admitted() && scaffoldRegistry.current(binding));
     const canUse = (binding = state.binding) => current(binding) && state.statusReady && !state.statusStale && isRecord(state.data);
     const buckets = () => Array.isArray(state.data?.buckets) ? state.data.buckets : [];
@@ -150,10 +151,11 @@ fn shell_backblaze_client() -> &'static str {
       setText('[data-backups-result]', message, binding);
     }
     function modalResult(name, message, binding = state.binding) {
-      const modal = root(binding)?.querySelector(`[data-backups-modal="${CSS.escape(name)}"]`);
-      if (!modal) return;
-      let note = modal.querySelector('[data-backup-local-result]');
-      if (!note) { note = document.createElement('p'); note.dataset.backupLocalResult = ''; note.setAttribute('role', 'status'); modal.querySelector('.backup-dialog')?.append(note); }
+      const body = backupModal(name, binding)?.querySelector('.crown-dialog__body');
+      if (!body) return;
+      let note = body.querySelector('[data-backup-local-result]');
+      if (!note && !message) return;
+      if (!note) { note = document.createElement('p'); note.dataset.backupLocalResult = ''; note.setAttribute('role', 'status'); body.append(note); }
       note.textContent = message || '';
     }
     function actionController(binding = state.binding) {
@@ -530,9 +532,9 @@ fn shell_backblaze_client() -> &'static str {
       }).join('');
     }
     async function loadLedgerPage(reset = false, binding = state.binding) {
-      if (!current(binding)) return false;
-      const modal = root(binding)?.querySelector('[data-backups-modal="ledger"]');
-      if (!modal || modal.hidden) return false;
+      const modal = backupModal('ledger', binding), opening = state.ledgerOpening;
+      const stillOpen = () => current(binding) && modal?.open && state.ledgerOpening === opening;
+      if (!stillOpen()) return false;
       const before = reset ? null : state.ledgerNext;
       if (!reset && before == null) return false;
       state.ledgerLoading = true;
@@ -541,7 +543,7 @@ fn shell_backblaze_client() -> &'static str {
       const button = el('[data-ledger-more]', binding); if (button) button.disabled = true;
       return scaffoldRegistry.run(binding, 'backblaze-ledger-page', async context => {
         const body = await readJson(context, '/api/backups/ledger', { ...(before == null ? {} : { before }), limit: 50 });
-        if (!context.current() || !current(binding) || modal.hidden) return false;
+        if (!context.current() || !stillOpen()) return false;
         try {
           const page = normalizeLedgerResponse(body);
           state.ledgerRows = reset ? page : [...state.ledgerRows, ...page];
@@ -550,16 +552,18 @@ fn shell_backblaze_client() -> &'static str {
         } catch (error) { state.ledgerError = error.message || 'Ledger could not be read.'; }
         state.ledgerLoading = false;
         renderLedgerRows(binding);
-        const more = el('[data-ledger-more]', binding); if (more) { more.hidden = state.ledgerNext == null; more.disabled = false; }
+        const pager = el('[data-ledger-more-wrap]', binding);
+        if (pager) pager.hidden = state.ledgerNext == null;
         return true;
       }, { slots: [], timeoutMs: 10000, slowMs: 1200, retry: false, onFailure: ({ reason }) => {
-        if (!current(binding) || modal.hidden) return;
+        if (!stillOpen()) return;
         state.ledgerError = reason || 'Ledger could not be read.';
         state.ledgerLoading = false;
         renderLedgerRows(binding);
       } }).finally(() => {
+        if (!stillOpen()) return;
         state.ledgerLoading = false;
-        const more = el('[data-ledger-more]', binding); if (more) more.disabled = false;
+        if (button) button.disabled = false;
       });
     }
     function ledgerKind(row) {
@@ -625,17 +629,10 @@ fn shell_backblaze_client() -> &'static str {
       };
       return known[signal] || signal;
     }
-    function onPairAskClose(event) {
-      const modal = event.currentTarget;
-      if (!modal.open && state.activeModal === 'pair-ask' && el('[data-backups-modal="pair-ask"]') === modal) {
-        closeModal('pair-ask');
-      }
-    }
-    function hideBackupModal(modal) {
-      if (modal instanceof HTMLDialogElement) {
-        if (modal.open) modal.close();
-        if (!document.querySelector('dialog.crown-dialog:modal')) document.body.classList.remove('crown-dialog-open');
-      } else if (modal) modal.hidden = true;
+    function closeBackupDialogs(binding) {
+      root(binding)?.querySelectorAll('dialog[data-backups-modal][open]').forEach(modal => {
+        closeModal(modal.dataset.backupsModal, binding, { restoreFocus: false });
+      });
     }
     function clearPairAsk(binding) {
       pairScan?.abort();
@@ -646,49 +643,40 @@ fn shell_backblaze_client() -> &'static str {
       state.selectedPair = null;
     }
     function openModal(name, trigger = null, binding = state.binding) {
-      if (!current(binding)) return;
+      if (!current(binding) || !roleAuthorized()) return;
       if (name === 'add' && !canRewriteConfig(binding)) return;
-      state.returnFocus = trigger instanceof HTMLElement ? trigger : document.activeElement;
-      const modal = root(binding)?.querySelector(`[data-backups-modal="${CSS.escape(name)}"]`);
-      if (!modal) return;
-      if (modal instanceof HTMLDialogElement) {
-        modal.removeAttribute('hidden');
-        if (name === 'pair-ask') modal.addEventListener('close', onPairAskClose);
-        if (!modal.open) {
-          modal.showModal();
-          document.body.classList.add('crown-dialog-open');
-        }
-      } else modal.hidden = false;
+      const modal = backupModal(name, binding);
+      if (!modal || modal.open || (name === 'confirm' && !backupModal('ledger', binding)?.open)) return;
+      const opener = trigger instanceof HTMLElement ? trigger : document.activeElement;
+      openOwnedCrownDialog(modal, options => closeModal(name, binding, options), opener);
       state.activeModal = name;
       if (name === 'add') resetAddModal('add', null, binding);
       if (name === 'skip') void openSkipModal(trigger?.dataset.bucket || trigger?.dataset.openSkip, binding);
       if (name === 'folders') void openFolderModal(trigger?.dataset.bucket || trigger?.dataset.openFolders, binding);
       if (name === 'schedule') void openScheduleModal(binding);
       if (name === 'ledger') {
+        state.ledgerOpening++;
         state.ledgerRows = []; state.ledgerNext = null; state.ledgerFilter = 'all'; state.ledgerError = ''; state.ledgerLoading = false; state.snapshots = [];
         el('[data-snapshots-result]', binding)?.replaceChildren();
         const filter = el('[data-ledger-filter]', binding); if (filter) filter.value = 'all';
-        const more = el('[data-ledger-more]', binding); if (more) more.hidden = true;
+        const pager = el('[data-ledger-more-wrap]', binding); if (pager) pager.hidden = true;
         renderLedgerRows(binding); renderSnapshotPicker(binding); void loadLedgerPage(true, binding);
       }
-      if (name === 'confirm') {
-        const yes = modal.querySelector('[data-snapshots-yes]');
-        if (yes) yes.disabled = false;
-        window.setTimeout(() => { if (current(binding) && !modal.hidden) yes?.focus(); }, 0);
-        return;
-      }
-      const focus = modal.querySelector(name === 'pair-ask' ? '[data-backups-close]' : 'input:not([type="checkbox"]):not([disabled]), select:not([disabled]), button:not([disabled])');
+      const yes = name === 'confirm' ? modal.querySelector('[data-snapshots-yes]') : null;
+      if (yes) yes.disabled = false;
       window.setTimeout(() => {
-        if (current(binding) && (modal instanceof HTMLDialogElement ? modal.open : !modal.hidden)) focus?.focus();
+        if (!current(binding) || !modal.open || state.activeModal !== name) return;
+        const fields = name === 'pair-ask' ? [] : modal.querySelectorAll('.crown-dialog__body :is(input:not([type="checkbox"]), select, button):not([disabled])');
+        (yes || [...fields].find(field => field.getClientRects().length))?.focus();
       }, 0);
     }
-    function closeModal(name, binding = state.binding) {
-      if (name === 'pair-ask' && state.activeModal !== name) return;
-      const modal = root(binding)?.querySelector(`[data-backups-modal="${CSS.escape(name)}"]`);
-      hideBackupModal(modal);
+    function closeModal(name, binding = state.binding, { restoreFocus = true } = {}) {
+      const modal = backupModal(name, binding);
+      if (!modal?.open) return;
+      if (name === 'ledger') closeModal('confirm', binding, { restoreFocus: false });
       if (name === 'confirm') {
-        const ledger = root(binding)?.querySelector('[data-backups-modal="ledger"]');
-        state.activeModal = ledger && !ledger.hidden ? 'ledger' : null;
+        state.activeModal = backupModal('ledger', binding)?.open ? 'ledger' : null;
+        closeCrownDialog(modal, { restoreFocus });
         return;
       }
       if (name === 'pair-ask') clearPairAsk(binding);
@@ -703,21 +691,21 @@ fn shell_backblaze_client() -> &'static str {
       if (name === 'skip') scrubSkipModal(binding);
       if (name === 'folders') scrubFolderModal(binding);
       if (name === 'ledger') {
-        state.ledgerRows = []; state.ledgerNext = null; state.ledgerError = ''; state.snapshots = [];
+        state.ledgerRows = []; state.ledgerNext = null; state.ledgerError = ''; state.ledgerLoading = false; state.snapshots = [];
         el('[data-snapshots-result]', binding)?.replaceChildren();
+        modalResult(name, '', binding);
       }
-      state.activeModal = null;
-      if (state.returnFocus instanceof HTMLElement && state.returnFocus.isConnected) state.returnFocus.focus();
-      state.returnFocus = null;
+      if (state.activeModal === name) state.activeModal = null;
+      closeCrownDialog(modal, { restoreFocus });
     }
     function resetAddModal(mode, bucketName, binding = state.binding) {
-      const modal = root(binding)?.querySelector('[data-backups-modal="add"]'); if (!modal) return;
+      const modal = backupModal('add', binding); if (!modal) return;
       state.addMode = mode; state.editBucket = bucketName;
-      const title = modal.querySelector('h2'), description = modal.querySelector('h2 + p'), link = modal.querySelector('a'), submit = modal.querySelector('[data-add-submit]');
+      const title = modal.querySelector('.crown-dialog__title'), description = modal.querySelector('[data-add-description]'), link = modal.querySelector('a'), submit = modal.querySelector('[data-add-submit]');
       if (submit) submit.disabled = false;
       const bucketLabel = modal.querySelector('[data-add-bucket]')?.closest('label');
       const extras = modal.querySelectorAll('.backup-muted');
-      const disclaimer = [...modal.querySelectorAll('p')].find(node => node.textContent.includes('HomeServer is not affiliated with Backblaze.'));
+      const disclaimer = modal.querySelector('[data-add-disclaimer]');
       if (mode === 'add') {
         if (title) title.textContent = 'Backblaze B2 — Recommended';
         if (description) description.textContent = 'Encrypted cloud storage for a copy away from home.';
@@ -756,14 +744,14 @@ fn shell_backblaze_client() -> &'static str {
       state.folderBucket = null; state.folderPath = '/mnt/nas'; state.folderNames = []; state.folderDraft = new Set(); state.folderBaseline = []; state.folderTruncated = false;
     }
     function scrubProtectedState(pane) {
+      closeBackupDialogs({ root: pane });
       if (state.drivesRefreshTimer !== null) clearTimeout(state.drivesRefreshTimer); state.drivesRefreshTimer = null; state.drivesStale = false;
       state.mainGeneration++; state.mainOutstanding = 0; state.statusPending = false; state.drivesPending = false; state.ledgerPending = false;
       state.data = null; state.statusReady = false; state.statusStale = true; state.drives = []; state.drivesReady = false; state.pairsReady = false;
       state.summaryRows = []; state.summaryReady = false; state.ledgerRows = []; state.ledgerNext = null; state.ledgerLoading = false; state.ledgerFilter = 'all'; state.ledgerError = '';
-      state.readErrors = {}; state.scheduleBaseline = null; state.menuBucket = null; state.snapshots = []; state.activeModal = null; state.returnFocus = null; state.addMode = 'add'; state.editBucket = null;
+      state.readErrors = {}; state.scheduleBaseline = null; state.menuBucket = null; state.snapshots = []; state.activeModal = null; state.addMode = 'add'; state.editBucket = null;
       scrubAddModal({ root: pane }); scrubSkipModal({ root: pane }); scrubFolderModal({ root: pane });
       clearPairAsk({ root: pane });
-      if (pane instanceof Element) pane.querySelectorAll('[data-backups-modal]').forEach(hideBackupModal);
       if (!(pane instanceof Element) || !pane.isConnected) return;
       pane.querySelectorAll('[data-backups-drives], [data-backups-paired-boxes], [data-backups-buckets], [data-ledger-rows], [data-folder-list], [data-skip-chips], [data-snapshots-result]').forEach(node => node.replaceChildren());
       pane.querySelectorAll('[data-backups-happened], [data-backups-next], [data-backups-result], [data-folder-selected], [data-folder-path]').forEach(node => { node.textContent = ''; });
@@ -772,7 +760,7 @@ fn shell_backblaze_client() -> &'static str {
       pane.querySelectorAll('[data-backups-modal] [data-schedule-frequency]').forEach(node => { node.value = 'daily'; });
       pane.querySelectorAll('[data-backups-modal] [data-schedule-time]').forEach(node => { node.value = '02:00'; });
       pane.querySelectorAll('[data-backups-modal] [data-schedule-day]').forEach(node => { node.value = 'Mon'; });
-      pane.querySelectorAll('[data-backups-modal] [data-schedule-on]').forEach(node => { node.checked = false; });
+      pane.querySelectorAll('[data-backups-modal] [data-schedule-on] input').forEach(node => { node.checked = false; });
 
       pane.querySelectorAll('[data-backups-open], [data-backups-sync], [data-settings-toggle], [data-bucket-action], [data-open-skip], [data-open-folders], [data-git-toggle], [data-folder-up], [data-folder-save], [data-skip-add], [data-skip-save], [data-ledger-more], [data-snapshots-ask], [data-snapshots-yes]').forEach(node => { if ('disabled' in node) node.disabled = true; });
     }
@@ -787,12 +775,9 @@ fn shell_backblaze_client() -> &'static str {
       state.statusStale = true;
       state.drivesReady = false;
       state.summaryReady = false;
-      if (state.activeModal === 'pair-ask') {
-        clearPairAsk(binding); state.activeModal = null; state.returnFocus = null;
-      }
+      closeBackupDialogs(binding);
       if (binding.root instanceof Element) {
         binding.root.querySelectorAll('[data-add-secret], [data-add-key]').forEach(input => { input.value = ''; });
-        binding.root.querySelectorAll('[data-backups-modal]').forEach(hideBackupModal);
       }
     }
     function adoptBackblazeBinding() {
@@ -820,7 +805,6 @@ fn shell_backblaze_client() -> &'static str {
       actions.forEach(controller => controller.abort()); actions.clear();
       if (binding) { scaffoldRegistry.retire(binding, 'Backups pane reset'); state.binding = null; }
       scrubProtectedState(pane);
-      state.activeModal = null; state.returnFocus = null;
     });
     async function hydrateBackblaze() {
       const binding = adoptBackblazeBinding();
@@ -841,13 +825,22 @@ fn shell_backblaze_client() -> &'static str {
       return `${parent.replace(/\/$/, '')}/${name}`;
     }
     function renderFolderList(binding = state.binding) {
-      const host = el('[data-folder-list]', binding); if (!host) return;
+      const host = el('[data-folder-list]', binding), template = el('[data-folder-row-template]', binding);
+      if (!host || !template) return;
       const paths = state.folderNames.map(name => safeFolderChild(state.folderPath, name)).filter(Boolean);
       if (!paths.length) { host.innerHTML = '<p class="backup-empty">No folders here.</p>'; return; }
-      host.innerHTML = paths.map(path => {
+      host.replaceChildren(...paths.map(path => {
         const name = path.slice(path.lastIndexOf('/') + 1);
-        return `<div class="backup-folder-row ui-setting-row ui-setting-row--ruled ui-setting-row--inline"><label><input type="checkbox" data-folder-select="${esc(path)}" ${state.folderDraft.has(path) ? 'checked' : ''}><span>${esc(name)}</span></label><button type="button" class="ui-button ui-button--secondary ui-button--small" data-folder-enter="${esc(path)}" aria-label="Pick inside ${esc(name)}">Pick inside</button></div>`;
-      }).join('');
+        const row = template.content.firstElementChild.cloneNode(true);
+        const checkbox = row.querySelector('input[type="checkbox"]');
+        checkbox.dataset.folderSelect = path;
+        checkbox.checked = state.folderDraft.has(path);
+        row.querySelector('label').append(name);
+        const enter = row.querySelector('[data-folder-enter]');
+        enter.dataset.folderEnter = path;
+        enter.setAttribute('aria-label', `Pick inside ${name}`);
+        return row;
+      }));
     }
     function updateFolderSummary(binding = state.binding) {
       setText('[data-folder-selected]', `Selected: ${state.folderDraft.size} folders`, binding);
@@ -898,15 +891,25 @@ fn shell_backblaze_client() -> &'static str {
       return isRecord(result) && typeof result.matches === 'boolean' ? result.matches : null;
     }
     function renderSkipChips(binding = state.binding) {
-      const host = el('[data-skip-chips]', binding); if (!host) return;
+      const host = el('[data-skip-chips]', binding), template = el('[data-skip-chip-template]', binding);
+      if (!host || !template) return;
       if (!state.skipDraft.length) { host.innerHTML = '<p class="backup-empty">No names to skip.</p>'; return; }
-      host.innerHTML = state.skipDraft.map((name, index) => {
+      host.replaceChildren(...state.skipDraft.map((name, index) => {
         const match = state.skipChecks.get(name);
         const kind = match === true ? 'matches' : match === false ? 'misses' : match === null ? 'unavailable' : 'checking';
         const mark = match === true ? '✓' : match === false ? '!' : match === null ? '?' : '…';
-        const note = match === false ? `<small>${esc(name)} matches nothing on your Git server. Check the spelling.</small>` : match === null ? '<small>Name check unavailable.</small>' : '';
-        return `<div class="backup-skip-chip backup-skip-chip--${kind}"><span aria-hidden="true">${mark}</span><strong>${esc(name)}</strong><button type="button" class="ui-button ui-button--secondary ui-button--small" data-skip-remove="${index}" aria-label="Remove ${esc(name)}">Remove</button>${note}</div>`;
-      }).join('');
+        const chip = template.content.firstElementChild.cloneNode(true);
+        chip.classList.add(`backup-skip-chip--${kind}`);
+        chip.querySelector('span').textContent = mark;
+        chip.querySelector('strong').textContent = name;
+        const remove = chip.querySelector('[data-skip-remove]');
+        remove.dataset.skipRemove = String(index);
+        remove.setAttribute('aria-label', `Remove ${name}`);
+        const note = chip.querySelector('small');
+        note.textContent = match === false ? `${name} matches nothing on your Git server. Check the spelling.` : match === null ? 'Name check unavailable.' : '';
+        note.hidden = !note.textContent;
+        return chip;
+      }));
     }
     async function openSkipModal(bucketName, binding = state.binding) {
       const bucket = bucketFor(bucketName), manager = bucket?.managers?.forgejo;
@@ -977,7 +980,7 @@ fn shell_backblaze_client() -> &'static str {
       const base = scheduleBaseFromData();
       const paused = el('[data-schedule-paused]', binding);
       if (paused) paused.hidden = !base.paused;
-      const on = el('[data-schedule-on]', binding);
+      const on = el('[data-schedule-on] input', binding);
       const frequency = el('[data-schedule-frequency]', binding);
       const time = el('[data-schedule-time]', binding);
       const day = el('[data-schedule-day]', binding);
@@ -1016,7 +1019,9 @@ fn shell_backblaze_client() -> &'static str {
       host.innerHTML = `<ul class="backup-snapshot-list">${rows.map(row => `<li class="ui-setting-row ui-setting-row--ruled ui-setting-row--inline"><strong>Stored copy</strong><span>${esc(formatDate(row.time, 'Date unavailable'))}</span><span>${esc(row.status || 'Available')}</span></li>`).join('')}</ul>`;
     }
     async function listSnapshotsAfterYes(binding = state.binding) {
-      if (!current(binding) || state.activeModal !== 'confirm') return;
+      const ledger = backupModal('ledger', binding), opening = state.ledgerOpening;
+      const stillOpen = () => current(binding) && ledger?.open && state.ledgerOpening === opening;
+      if (!stillOpen() || state.activeModal !== 'confirm' || !backupModal('confirm', binding)?.open) return;
       const bucket = el('[data-snapshot-bucket]', binding)?.value;
       if (!bucket || !bucketFor(bucket)) { modalResult('ledger', 'Choose an off-site copy first.', binding); return; }
       closeModal('confirm', binding);
@@ -1025,12 +1030,12 @@ fn shell_backblaze_client() -> &'static str {
       const controller = actionController(binding);
       try {
         const body = await getJson(`/api/backblaze/snapshots?bucket=${encodeURIComponent(bucket)}`, { signal: controller.signal }, binding);
-        if (!current(binding) || state.activeModal !== 'ledger') return;
+        if (!stillOpen()) return;
         if (body?.ok !== true || !Array.isArray(body.snapshots)) throw new Error(body?.reason || 'Stored copies could not be listed');
         state.snapshots = body.snapshots.filter(isRecord).map(row => ({ time: row.time, status: row.status }));
         renderSnapshotRows(state.snapshots, binding);
-      } catch (_) { if (current(binding)) { if (result) result.textContent = 'Stored copies could not be listed.'; } }
-      finally { actions.delete(controller); if (current(binding) && ask) ask.disabled = false; }
+      } catch (_) { if (stillOpen() && result) result.textContent = 'Stored copies could not be listed.'; }
+      finally { actions.delete(controller); if (stillOpen() && ask) ask.disabled = false; }
     }
     async function ensureFreshConfig(bucket, binding, signal = null) {
       const body = await getJson('/api/backblaze/status', { signal }, binding);
@@ -1136,7 +1141,7 @@ fn shell_backblaze_client() -> &'static str {
       if (frequency !== 'manual' && !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time)) { modalResult('schedule', 'Choose a valid time.', binding); return; }
       const weekday = el('[data-schedule-day]', binding)?.value || 'Mon';
       const nas = jobs().find(job => job.schedule_id === 'nas-sync' || job.kind === 'nas');
-      const on = el('[data-schedule-on]', binding)?.checked === true;
+      const on = el('[data-schedule-on] input', binding)?.checked === true;
       const save = root(binding)?.querySelector('[data-backups-modal="schedule"] [data-schedule-save]'); if (save) save.disabled = true;
       const controller = actionController(binding);
       try {
@@ -1165,7 +1170,7 @@ fn shell_backblaze_client() -> &'static str {
       finally {
         actions.delete(controller);
         if (save && current(binding)) {
-          const values = { frequency: el('[data-schedule-frequency]', binding)?.value || '', time: el('[data-schedule-time]', binding)?.value || '', weekday: el('[data-schedule-day]', binding)?.value || '', on: el('[data-schedule-on]', binding)?.checked === true };
+          const values = { frequency: el('[data-schedule-frequency]', binding)?.value || '', time: el('[data-schedule-time]', binding)?.value || '', weekday: el('[data-schedule-day]', binding)?.value || '', on: el('[data-schedule-on] input', binding)?.checked === true };
           save.disabled = !canUse(binding) || !state.scheduleBaseline || !values.frequency || stable(values) === stable(state.scheduleOpened);
         }
       }
@@ -1508,7 +1513,7 @@ fn shell_backblaze_client() -> &'static str {
       }
       if (target.matches('[data-ledger-filter]')) { state.ledgerFilter = target.value; renderLedgerRows(binding); return; }
       if (target.matches('[data-snapshot-bucket]')) { const result = el('[data-snapshots-result]', binding); if (result) result.replaceChildren(); return; }
-      if (target.matches('[data-schedule-frequency]') || target.matches('[data-schedule-time]') || target.matches('[data-schedule-day]') || target.matches('[data-schedule-on]')) {
+      if (target.matches('[data-schedule-frequency]') || target.matches('[data-schedule-time]') || target.matches('[data-schedule-day]') || target.matches('[data-schedule-on] input')) {
         renderScheduleForm(binding, false); return;
       }
     });

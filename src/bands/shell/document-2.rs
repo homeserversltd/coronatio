@@ -116,14 +116,7 @@ fn shell_document_2() -> &'static str {
             <section class="backup-place" data-backup-place="room"><div class="backup-place-label"><strong>In another room</strong>__BACKUPS_PAIR_EXPLAIN__</div><div class="backup-place-body"><button type="button" class="ui-button ui-button--secondary ui-button--small" data-pair-open-picker>Add a drive in another room</button><div data-backups-pair-waiting></div><div class="backup-drives" data-backups-paired-boxes></div><div data-backups-room-empty hidden>__BACKUPS_ROOM_EMPTY__</div></div></section>
             <section class="backup-place" data-backup-place="away"><div class="backup-place-label"><strong>Away from home</strong>__BACKUPS_AWAY_EXPLAIN__</div><div class="backup-place-body"><button type="button" class="ui-button ui-button--secondary ui-button--small" data-backups-open="add">+ Add off-site copy</button><div data-backups-buckets></div></div></section>
           </div><p data-backups-result role="status"></p>
-          __BACKUPS_PAIR_ASK_DIALOG__
-          <div class="backup-overlay" data-backups-modal="pair-remove" hidden><section class="backup-dialog" role="dialog" aria-modal="true" aria-label="Remove backup box"><p data-pair-remove-question></p>__BACKUPS_PAIR_REMOVE_ROW__</section></div>
-          <div class="backup-overlay" data-backups-modal="add" hidden><section class="backup-dialog" role="dialog" aria-modal="true" aria-label="Add off-site copy"><h2>Backblaze B2 — Recommended</h2><p>Encrypted cloud storage for a copy away from home.</p><a href="https://www.backblaze.com/sign-up/cloud-storage" target="_blank" rel="noopener noreferrer">Create a Backblaze account</a><label>Bucket <input data-add-bucket></label><label>Key ID <input data-add-key autocomplete="off"></label><label>Application key <input data-add-secret type="password" autocomplete="new-password"></label><div class="backup-muted">S3-compatible storage — coming later</div><div class="backup-muted">A server you run (SFTP) — coming later</div><p>HomeServer is not affiliated with Backblaze. Backblaze and B2 are trademarks of Backblaze, Inc.</p>__BACKUPS_ADD_ROW__</section></div>
-          <div class="backup-overlay" data-backups-modal="skip" hidden><section class="backup-dialog" role="dialog" aria-modal="true" aria-label="Skip repositories in this off-site copy"><h2>Skip repositories in this off-site copy</h2><p>Everything on your Git server is included. Name anything you don't need off-site, like copies of other people's projects that you can download again.</p><div class="backup-note"><strong>What to type</strong><p>Copy the name from the repository's web address on your Git server:</p><code>git.home.arpa/owner/repository</code><p>owner = skips every repository of that person or organization<br>owner/repository = skips just that one repository</p><p>Letters, numbers, - _ and . only. Capitals don't matter.</p></div><label>Add a name <input data-skip-input></label><button type="button" class="ui-button ui-button--secondary ui-button--small" data-skip-add>Add</button><div data-skip-chips></div><p>Each name is checked against this box's own Git server when you add it. Nothing is listed or kept.</p><p class="backup-note">Skipped repositories are not uploaded. Your Git server's own records of them stay in the copy, so after a restore they come back empty and you can download them again.</p>__BACKUPS_SKIP_ROW__</section></div>
-          <div class="backup-overlay" data-backups-modal="folders" hidden><section class="backup-dialog" role="dialog" aria-modal="true" aria-label="Folders in this off-site copy"><h2>Folders in this off-site copy</h2><p>Your whole drive is already mirrored at home. Off-site is for what you could not stand to lose if the house is lost: pick those folders here. This list is read live from your main drive each time you open it.</p><p>Main drive <span data-folder-path>/mnt/nas</span></p><button type="button" class="ui-button ui-button--secondary ui-button--small" data-folder-up>Back</button><div data-folder-list></div><p data-folder-selected>Selected: 0 folders</p><p class="backup-note">The first upload sends all of it; after that only what changed goes up each time backups run. Your provider bills you for what is stored.</p>__BACKUPS_FOLDERS_ROW__</section></div>
-          <div class="backup-overlay" data-backups-modal="schedule" hidden><section class="backup-dialog" role="dialog" aria-modal="true" aria-label="When backups run"><h2>When backups run</h2><p>One schedule for everything, run in order, one at a time.</p><div class="backup-note" data-schedule-paused hidden>Backups are paused after a drive swap — The copy direction may have changed. Check your drives, then turn them back on. <label>On <input type="checkbox" data-schedule-on></label></div><label>How often <select data-schedule-frequency><option value="">Choose…</option><option value="daily">Every day</option><option value="weekly">Once a week</option><option value="manual">Only when I press Sync</option></select></label><label>Time <input type="time" value="02:00" data-schedule-time></label><label data-schedule-day-wrap>Day <select data-schedule-day><option value="Mon">Monday</option><option value="Tue">Tuesday</option><option value="Wed">Wednesday</option><option value="Thu">Thursday</option><option value="Fri">Friday</option><option value="Sat">Saturday</option><option value="Sun">Sunday</option></select></label><div data-schedule-order></div><p class="backup-note">If the box is off at that time, or loses power during a backup, it catches up once when it is back.</p>__BACKUPS_SCHEDULE_ROW__</section></div>
-          <div class="backup-overlay" data-backups-modal="ledger" hidden><section class="backup-dialog backup-dialog-wide" role="dialog" aria-modal="true" aria-label="Everything your backups have done"><h2>Everything your backups have done</h2><p>Newest first. Kept on this box; reading it costs nothing.</p><label>Filter <select data-ledger-filter><option value="all">All</option><option value="drives">Backup drives</option><option value="offsite">Off-site</option><option value="problems">Problems only</option></select></label><div class="backup-table-wrap ui-table ui-table--ruled ui-table--stack-grid"><table><thead><tr><th>When</th><th>What</th><th>Result</th><th>Took</th></tr></thead><tbody data-ledger-rows></tbody></table></div><button type="button" class="ui-button ui-button--secondary ui-button--small" data-ledger-more hidden>Show older</button><div class="backup-note"><strong>Listing anything from Backblaze can cost you money</strong><p>Every list is a request to Backblaze, and Backblaze bills for requests on your account. This box never lists on its own. It asks only when you press the button below and confirm. Everything else on this page is read from this box and costs nothing.</p><label>Off-site copy <select data-snapshot-bucket></select></label><p>The list shows every copy kept in this bucket, to restore from.</p><button type="button" class="ui-button ui-button--secondary ui-button--small" data-snapshots-ask>List stored copies…</button><div data-snapshots-result></div></div><button type="button" class="ui-button ui-button--secondary ui-button--medium" data-backups-close data-modal-dismiss>Close</button></section></div>
-          <div class="backup-overlay" data-backups-modal="confirm" hidden><section class="backup-dialog" role="dialog" aria-modal="true" aria-label="Confirm Backblaze listing"><p>This asks Backblaze and may cost you money. List stored copies now?</p>__BACKUPS_CONFIRM_ROW__</section></div>
+          __BACKUPS_DIALOGS__
         </article>
       </section>
       <section class="pane" id="pane-linker" data-pane-panel="linker" data-view-panel="linker" data-admin-only-pane="true" role="tabpanel" aria-label="Linker" data-admin-only="true" data-admin-viewport="linker">
@@ -360,15 +353,7 @@ fn shell_document_2() -> &'static str {
 "####;
     use maud::Render;
     use xenia_kit::fragment::DataSeat;
-    use xenia_kit::ux::{ActionRow, Button, ButtonTone, Dialog, DialogId, DialogSeats, DialogSize, Input, Size};
-    let row = |back_seat: &str, confirm_seat: &str, label: &str| {
-        let back = Button { tone: Some(ButtonTone::Secondary), size: Some(Size::Medium), ..Button::dismiss("Cancel") };
-        let confirm = Button { tone: Some(ButtonTone::Primary), size: Some(Size::Medium), button_type: true, ..Button::new(label) };
-        let mut row = ActionRow::new(back, confirm);
-        row.seats.back.push(DataSeat::new(back_seat, None).expect("valid backup seat"));
-        row.seats.confirm.push(DataSeat::new(confirm_seat, None).expect("valid backup seat"));
-        row.render().into_string()
-    };
+    use xenia_kit::ux::{ActionRow, Button, ButtonTone, Dialog, DialogId, DialogSeats, DialogSize, Size};
     let action_row = |back_seat: &str, confirm_seat: &str, label: &str, disabled: bool| {
         let back = Button { tone: Some(ButtonTone::Secondary), size: Some(Size::Medium), ..Button::dismiss("Close") };
         let confirm = Button { tone: Some(ButtonTone::Primary), size: Some(Size::Medium), button_type: true, disabled, ..Button::new(label) };
@@ -396,44 +381,6 @@ fn shell_document_2() -> &'static str {
         ..DialogSeats::default()
     });
     info_dialog.actions = Some(maud::PreEscaped(info_row));
-    // The pinned Button and Input builders do not expose caller attributes.
-    let pair_button = |label: &str, hook: &str| {
-        let button = Button {
-            tone: Some(ButtonTone::Secondary), size: Some(Size::Small), button_type: true,
-            ..Button::new(label)
-        };
-        maud::PreEscaped(button.render().into_string().replacen("<button ", &format!("<button {hook} "), 1))
-    };
-    let pair_pin = Input { kind: Some("password".into()), ..Input::default() };
-    let pair_pin = maud::PreEscaped(pair_pin.render().into_string().replacen(
-        "<input ", r#"<input autocomplete="off" data-pair-ask-pin "#, 1,
-    ));
-    let mut pair_ask_dialog = Dialog::new(
-        DialogId::new("backups-pair-ask-dialog").expect("valid pairing dialog id"),
-        "Add a drive in another room",
-        DialogSize::Medium,
-        maud::html! {
-            div data-pair-picker-step {
-                p { "A second copy on a drive in another room helps keep your files if one room is lost. Plug a drive into the other device, then choose it below." }
-                (pair_button("Refresh", "data-pair-refresh-picker"))
-                div data-pair-candidates aria-live="polite" { "Checking for other devices…" }
-            }
-            div data-pair-pin-step hidden {
-                p data-pair-ask-drive {}
-                label { span data-pair-ask-label {} " " (pair_pin) }
-                (pair_button("Back", "data-pair-ask-back"))
-            }
-            p data-backup-local-result role="status" {}
-        },
-    )
-    .with_seats(DialogSeats {
-        dialog: vec![
-            DataSeat::new("data-backups-modal", Some("pair-ask".into())).expect("valid backup seat"),
-        ],
-        close: vec![DataSeat::new("data-backups-close", None).expect("valid close seat")],
-        ..DialogSeats::default()
-    });
-    pair_ask_dialog.actions = Some(maud::PreEscaped(row("data-backups-close", "data-pair-ask-submit", "Ask")));
     render_backups_explainers(&template
         .replace("__ADMIN_PIN_DIALOG__", &render_admin_pin_dialog())
         .replace("__INFO_DIALOG__", &info_dialog.render().into_string())
@@ -442,14 +389,182 @@ fn shell_document_2() -> &'static str {
         .replace("__UPLOAD_PIN_DIALOG__", &render_upload_pin_dialog())
         .replace("__ADD_PORTAL_DIALOG__", &render_add_portal_dialog())
         .replace("__PORTAL_SERVICE_STATUS_DIALOG__", &render_portal_service_status_dialog())
-        .replace("__BACKUPS_PAIR_ASK_DIALOG__", &pair_ask_dialog.render().into_string())
-        .replace("__BACKUPS_PAIR_REMOVE_ROW__", &row("data-backups-close", "data-pair-remove-submit", "Remove"))
-        .replace("__BACKUPS_ADD_ROW__", &row("data-backups-close", "data-add-submit", "Add"))
-        .replace("__BACKUPS_SKIP_ROW__", &row("data-backups-close", "data-skip-save", "Save"))
-        .replace("__BACKUPS_FOLDERS_ROW__", &row("data-backups-close", "data-folder-save", "Save"))
-        .replace("__BACKUPS_SCHEDULE_ROW__", &row("data-backups-close", "data-schedule-save", "Save"))
-        .replace("__BACKUPS_CONFIRM_ROW__", &row("data-snapshots-cancel", "data-snapshots-yes", "Yes, ask Backblaze")))
+        .replace("__BACKUPS_DIALOGS__", &render_backups_dialogs()))
     }).as_str()
+}
+
+fn render_backups_dialogs() -> String {
+    use maud::{html, Render};
+    use xenia_kit::fragment::DataSeat;
+    use xenia_kit::ux::{ActionRow, Button, ButtonTone, Checkbox, Dialog, DialogId, DialogSeats, DialogSize, Input, Select, SelectOption, Size};
+
+    let dialog = |name: &str, title: &str, size, body| {
+        Dialog::new(
+            DialogId::new(format!("backups-{name}-dialog")).expect("valid backup dialog id"),
+            title,
+            size,
+            body,
+        )
+        .with_seats(DialogSeats {
+            dialog: vec![DataSeat::new("data-backups-modal", Some(name.into())).expect("valid backup seat")],
+            close: shell_dialog_seats(&["data-backups-close"]),
+            ..DialogSeats::default()
+        })
+    };
+    let dismiss = |label: &str, seat: &str| Button {
+        tone: Some(ButtonTone::Secondary),
+        size: Some(Size::Medium),
+        seats: shell_dialog_seats(&[seat]),
+        ..Button::dismiss(label)
+    };
+    let actions = |cancel_seat: &str, submit_seat: &str, label: &str| {
+        ActionRow::new(dismiss("Cancel", cancel_seat), Button {
+            tone: Some(ButtonTone::Primary),
+            size: Some(Size::Medium),
+            button_type: true,
+            seats: shell_dialog_seats(&[submit_seat]),
+            ..Button::new(label)
+        })
+    };
+    let button = |label: &str, seat: &str| Button {
+        tone: Some(ButtonTone::Secondary),
+        size: Some(Size::Small),
+        button_type: true,
+        seats: shell_dialog_seats(&[seat]),
+        ..Button::new(label)
+    };
+    let input = |label: &str, seat: &str| Input {
+        label: Some(label.into()),
+        seats: shell_dialog_seats(&[seat]),
+        ..Input::default()
+    };
+    let select = |label: &str, seat: &str, choices: &[(&str, &str)]| Select {
+        label: label.into(),
+        choices: choices.iter().map(|&(value, label)| SelectOption {
+            value: value.into(), label: label.into(), ..SelectOption::default()
+        }).collect(),
+        seats: shell_dialog_seats(&[seat]),
+        ..Select::default()
+    };
+
+    let pair_ask = dialog("pair-ask", "Add a drive in another room", DialogSize::Medium, html! {
+        div data-pair-picker-step {
+            p { "A second copy on a drive in another room helps keep your files if one room is lost. Plug a drive into the other device, then choose it below." }
+            (button("Refresh", "data-pair-refresh-picker"))
+            div data-pair-candidates aria-live="polite" { "Checking for other devices…" }
+        }
+        div data-pair-pin-step hidden {
+            p data-pair-ask-drive {}
+            label {
+                span data-pair-ask-label {} " "
+                (Input {
+                    kind: Some("password".into()), autocomplete: Some("off".into()),
+                    seats: shell_dialog_seats(&["data-pair-ask-pin"]), ..Input::default()
+                })
+            }
+            (button("Back", "data-pair-ask-back"))
+        }
+        p data-backup-local-result role="status" {}
+    }).with_action_row(actions("data-backups-close", "data-pair-ask-submit", "Ask"));
+    let pair_remove = dialog("pair-remove", "Remove backup box", DialogSize::Small, html! {
+        p data-pair-remove-question {}
+    }).with_action_row(actions("data-backups-close", "data-pair-remove-submit", "Remove"));
+    let add = dialog("add", "Backblaze B2 — Recommended", DialogSize::Medium, html! {
+        p data-add-description { "Encrypted cloud storage for a copy away from home." }
+        a href="https://www.backblaze.com/sign-up/cloud-storage" target="_blank" rel="noopener noreferrer" { "Create a Backblaze account" }
+        (input("Bucket", "data-add-bucket"))
+        (Input { autocomplete: Some("off".into()), ..input("Key ID", "data-add-key") })
+        (Input {
+            kind: Some("password".into()), autocomplete: Some("new-password".into()),
+            ..input("Application key", "data-add-secret")
+        })
+        div class="backup-muted" { "S3-compatible storage — coming later" }
+        div class="backup-muted" { "A server you run (SFTP) — coming later" }
+        p data-add-disclaimer { "HomeServer is not affiliated with Backblaze. Backblaze and B2 are trademarks of Backblaze, Inc." }
+    }).with_action_row(actions("data-backups-close", "data-add-submit", "Add"));
+    let skip = dialog("skip", "Skip repositories in this off-site copy", DialogSize::Medium, html! {
+        p { "Everything on your Git server is included. Name anything you don't need off-site, like copies of other people's projects that you can download again." }
+        div class="backup-note" {
+            strong { "What to type" }
+            p { "Copy the name from the repository's web address on your Git server:" }
+            code { "git.home.arpa/owner/repository" }
+            p { "owner = skips every repository of that person or organization" br; "owner/repository = skips just that one repository" }
+            p { "Letters, numbers, - _ and . only. Capitals don't matter." }
+        }
+        (input("Add a name", "data-skip-input"))
+        (button("Add", "data-skip-add"))
+        div data-skip-chips {}
+        template data-skip-chip-template {
+            div class="backup-skip-chip" {
+                span aria-hidden="true" {}
+                strong {}
+                (button("Remove", "data-skip-remove"))
+                small hidden {}
+            }
+        }
+        p { "Each name is checked against this box's own Git server when you add it. Nothing is listed or kept." }
+        p class="backup-note" { "Skipped repositories are not uploaded. Your Git server's own records of them stay in the copy, so after a restore they come back empty and you can download them again." }
+    }).with_action_row(actions("data-backups-close", "data-skip-save", "Save"));
+    let folders = dialog("folders", "Folders in this off-site copy", DialogSize::Medium, html! {
+        p { "Your whole drive is already mirrored at home. Off-site is for what you could not stand to lose if the house is lost: pick those folders here. This list is read live from your main drive each time you open it." }
+        p { "Main drive " span data-folder-path { "/mnt/nas" } }
+        (button("Back", "data-folder-up"))
+        div data-folder-list {}
+        template data-folder-row-template {
+            div class="backup-folder-row ui-setting-row ui-setting-row--ruled ui-setting-row--inline" {
+                (Checkbox::default())
+                (button("Pick inside", "data-folder-enter"))
+            }
+        }
+        p data-folder-selected { "Selected: 0 folders" }
+        p class="backup-note" { "The first upload sends all of it; after that only what changed goes up each time backups run. Your provider bills you for what is stored." }
+    }).with_action_row(actions("data-backups-close", "data-folder-save", "Save"));
+    let schedule = dialog("schedule", "When backups run", DialogSize::Medium, html! {
+        p { "One schedule for everything, run in order, one at a time." }
+        div class="backup-note" data-schedule-paused hidden {
+            "Backups are paused after a drive swap — The copy direction may have changed. Check your drives, then turn them back on. "
+            (Checkbox { label: "On".into(), seats: shell_dialog_seats(&["data-schedule-on"]), ..Checkbox::default() })
+        }
+        (select("How often", "data-schedule-frequency", &[
+            ("", "Choose…"), ("daily", "Every day"), ("weekly", "Once a week"), ("manual", "Only when I press Sync"),
+        ]))
+        (Input { kind: Some("time".into()), value: Some("02:00".into()), ..input("Time", "data-schedule-time") })
+        div data-schedule-day-wrap {
+            (select("Day", "data-schedule-day", &[
+                ("Mon", "Monday"), ("Tue", "Tuesday"), ("Wed", "Wednesday"), ("Thu", "Thursday"),
+                ("Fri", "Friday"), ("Sat", "Saturday"), ("Sun", "Sunday"),
+            ]))
+        }
+        div data-schedule-order {}
+        p class="backup-note" { "If the box is off at that time, or loses power during a backup, it catches up once when it is back." }
+    }).with_action_row(actions("data-backups-close", "data-schedule-save", "Save"));
+    let mut ledger = dialog("ledger", "Everything your backups have done", DialogSize::Large, html! {
+        p { "Newest first. Kept on this box; reading it costs nothing." }
+        (select("Filter", "data-ledger-filter", &[
+            ("all", "All"), ("drives", "Backup drives"), ("offsite", "Off-site"), ("problems", "Problems only"),
+        ]))
+        div class="backup-table-wrap ui-table ui-table--ruled ui-table--stack-grid" {
+            table {
+                thead { tr { th { "When" } th { "What" } th { "Result" } th { "Took" } } }
+                tbody data-ledger-rows {}
+            }
+        }
+        div data-ledger-more-wrap hidden { (button("Show older", "data-ledger-more")) }
+        div class="backup-note" {
+            strong { "Listing anything from Backblaze can cost you money" }
+            p { "Every list is a request to Backblaze, and Backblaze bills for requests on your account. This box never lists on its own. It asks only when you press the button below and confirm. Everything else on this page is read from this box and costs nothing." }
+            (select("Off-site copy", "data-snapshot-bucket", &[]))
+            p { "The list shows every copy kept in this bucket, to restore from." }
+            (button("List stored copies…", "data-snapshots-ask"))
+            div data-snapshots-result {}
+        }
+    });
+    ledger.actions = Some(dismiss("Close", "data-backups-close").render());
+    let confirm = dialog("confirm", "Confirm Backblaze listing", DialogSize::Small, html! {
+        p { "This asks Backblaze and may cost you money. List stored copies now?" }
+    }).with_action_row(actions("data-snapshots-cancel", "data-snapshots-yes", "Yes, ask Backblaze"));
+
+    html! { (pair_ask) (pair_remove) (add) (skip) (folders) (schedule) (ledger) (confirm) }.into_string()
 }
 
 fn shell_dialog_seats(names: &[&str]) -> Vec<xenia_kit::fragment::DataSeat> {
