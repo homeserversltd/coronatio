@@ -541,6 +541,7 @@ fn shell_backblaze_client() -> &'static str {
       state.ledgerError = '';
       renderLedgerRows(binding);
       const button = el('[data-ledger-more]', binding); if (button) button.disabled = true;
+      // A fresh opening must not join a pending read from the closed ledger.
       return scaffoldRegistry.run(binding, 'backblaze-ledger-page', async context => {
         const body = await readJson(context, '/api/backups/ledger', { ...(before == null ? {} : { before }), limit: 50 });
         if (!context.current() || !stillOpen()) return false;
@@ -555,7 +556,7 @@ fn shell_backblaze_client() -> &'static str {
         const pager = el('[data-ledger-more-wrap]', binding);
         if (pager) pager.hidden = state.ledgerNext == null;
         return true;
-      }, { slots: [], timeoutMs: 10000, slowMs: 1200, retry: false, onFailure: ({ reason }) => {
+      }, { slots: [], timeoutMs: 10000, slowMs: 1200, retry: false, supersede: reset, onFailure: ({ reason }) => {
         if (!stillOpen()) return;
         state.ledgerError = reason || 'Ledger could not be read.';
         state.ledgerLoading = false;
