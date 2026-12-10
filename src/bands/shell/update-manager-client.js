@@ -240,6 +240,7 @@
         const otherGrid = other.lastElementChild;
         for (const module of list(modules, 'modules')) {
           if (typeof module?.id !== 'string' || !module.id) continue;
+          const isCore = CORE_SYZYGY_MODULES.has(module.id) || safeSet.has(module.id);
           const bubble = bubbleTemplate.cloneNode(true);
           const title = module.title || module.id.replace(/[-_]+/g, ' ');
           bubble.querySelector(':scope > h4').textContent = title;
@@ -249,9 +250,10 @@
           else detail.remove();
           const enabled = bubble.querySelector('[data-update-module]');
           enabled.dataset.updateModule = module.id;
-          paintSwitch(enabled, module.enabled === true, typeof module.enabled !== 'boolean');
-          enabled.setAttribute('aria-label', `Enabled: ${title}`);
-          const grid = CORE_SYZYGY_MODULES.has(module.id) || safeSet.has(module.id) ? coreGrid : otherGrid;
+          const safeLocked = safeOn && isCore && module.enabled === true;
+          paintSwitch(enabled, module.enabled === true, typeof module.enabled !== 'boolean' || safeLocked);
+          enabled.setAttribute('aria-label', safeLocked ? `Enabled: ${title} (locked by Safe mode)` : `Enabled: ${title}`);
+          const grid = isCore ? coreGrid : otherGrid;
           grid.append(bubble);
         }
         const hasCore = coreGrid.childElementCount > 0;
@@ -570,7 +572,7 @@
           paintSwitch(input, input.checked, true);
           await post('update/service/toggle', {state}, `Automatic updates turned ${state}.`);
           await render();
-        } else if (view === 'Modules' && input.matches('[data-update-module]')) {
+        } else if (view === 'Modules' && input.matches('[data-update-module]') && !input.disabled) {
           const enabled = input.checked;
           paintSwitch(input, enabled, true);
           await post('update/modules/' + encodeURIComponent(input.dataset.updateModule), {enabled}, 'Module updated.');
