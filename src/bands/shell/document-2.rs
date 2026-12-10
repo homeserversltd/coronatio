@@ -48,20 +48,7 @@ fn shell_document_2() -> &'static str {
         </div>
       </div>
     </header>
-    <div class="modal-backdrop" data-pin-modal-backdrop aria-hidden="true">
-      <section class="modal" role="dialog" aria-modal="true" aria-labelledby="pin-modal-title">
-        <h2 id="pin-modal-title">Enter Admin Mode</h2>
-        <form class="pin-modal" data-pin-modal-form>
-          <input type="text" autocomplete="username" value="admin" readonly style="display:none" aria-hidden="true">
-          <input data-pin-current type="password" placeholder="Enter PIN" autocomplete="current-password">
-          <input data-pin-change-current type="password" placeholder="Current PIN" autocomplete="current-password" hidden>
-          <input data-pin-new type="password" placeholder="New PIN" autocomplete="new-password" hidden>
-          <input data-pin-confirm type="password" placeholder="Confirm new PIN" autocomplete="new-password" hidden>
-        </form>
-        <div class="toast-slot" data-pin-modal-message></div>
-        <div class="modal-actions"><button type="button" class="secondary" data-pin-cancel data-modal-dismiss>Cancel</button><button type="button" data-pin-confirm-button>Confirm</button></div>
-      </section>
-    </div>
+    __ADMIN_PIN_DIALOG__
     __INFO_DIALOG__
     <nav class="tab-bar" aria-label="Coronatio primary tabs" role="tablist" data-admin-mode="false" data-hidden="false">__NAV__</nav>
     <section class="content" data-immortal-floor-shell data-startup-phase="Booting">
@@ -115,29 +102,9 @@ fn shell_document_2() -> &'static str {
               <button type="button" class="ui-button ui-button--primary ui-button--medium" data-upload-submit disabled>Upload Selected Files</button>
             </div>
           </div>
-          <dialog class="crown-dialog" data-size="large" data-upload-history-backdrop data-upload-history-modal aria-labelledby="upload-history-title">
-            <button type="button" class="crown-dialog__close" data-upload-modal-close data-modal-dismiss aria-label="Close">×</button>
-            <h2 class="crown-dialog__title" id="upload-history-title">Upload History</h2>
-            <div class="crown-dialog__body" tabindex="0" aria-label="Upload history entries">
-              <div data-upload-history-empty hidden><div class="uploadHistoryModal empty"><div class="upload-history-empty-message">No upload history available</div></div></div>
-              <div data-upload-history-list hidden></div>
-            </div>
-            <div class="crown-dialog__actions">__UPLOAD_HISTORY_ACTION_ROW__</div>
-          </dialog>
-          <div class="modal-overlay" data-upload-blacklist-backdrop data-upload-blacklist-modal aria-hidden="true" hidden>
-            <section class="modal" role="dialog" aria-modal="true" aria-labelledby="upload-blacklist-title">
-              <button type="button" class="modal-close" data-upload-modal-close data-modal-dismiss aria-label="Close modal">×</button><h2 class="modal-title" id="upload-blacklist-title">Manage Blacklist</h2>
-              <div class="modal-content"><div class="blacklist-manager"><div class="blacklist-entries" data-upload-blacklist-entries></div><div class="blacklist-controls"><form class="add-entry" data-upload-blacklist-form><input type="text" class="entry-input" placeholder="Enter path to blacklist" data-upload-blacklist-input><button type="button" class="ui-button ui-button--secondary ui-button--small" data-upload-blacklist-add>New</button></form></div></div></div>
-              __BLACKLIST_ACTION_ROW__
-            </section>
-          </div>
-          <div class="modal-overlay" data-upload-pin-backdrop data-upload-pin-modal aria-hidden="true" hidden>
-            <section class="modal" role="dialog" aria-modal="true" aria-labelledby="upload-pin-title">
-              <button type="button" class="modal-close" data-upload-pin-cancel data-modal-dismiss aria-label="Close modal">×</button><h2 class="modal-title" id="upload-pin-title">Admin PIN Required</h2>
-              <div class="modal-content"><form class="pin-modal-form" data-upload-pin-form><p>Please enter the admin PIN to proceed with the upload.</p><input type="text" name="username" autocomplete="username" style="position:absolute;left:-9999px;opacity:0" tabindex="-1" aria-hidden="true"><input type="password" placeholder="Admin PIN" aria-label="Admin PIN" class="pin-input" autocomplete="new-password" data-upload-pin-input><p data-upload-pin-message role="alert" aria-live="polite"></p></form></div>
-              <div class="modal-buttons"><button type="button" class="secondary" data-upload-pin-cancel data-modal-dismiss>Cancel</button><button type="button" data-upload-pin-confirm>Confirm</button></div>
-            </section>
-          </div>
+          __UPLOAD_HISTORY_DIALOG__
+          __UPLOAD_BLACKLIST_DIALOG__
+          __UPLOAD_PIN_DIALOG__
           <pre class="readout admin-quarry-note" id="upload-readout" data-upload-receipt-readout>Upload Caduceus receipts are diagnostic evidence, not the visible progress UI.</pre>
         </div>
       </section>
@@ -167,26 +134,8 @@ fn shell_document_2() -> &'static str {
       </div>
     </section>
   </main>
-  <!-- Body-level overlays preserve fixed viewport anchoring outside the transformed Immortal Floor. -->
-  <div class="portal-modal-overlay" data-add-portal-modal hidden>
-    <div class="portal-modal-content"><div class="add-portal-modal">
-      <div class="modal-header"><h2>Add Portal</h2><button type="button" class="close-button" data-portal-modal-close data-modal-dismiss aria-label="Close modal"><i class="fas fa-times"></i></button></div>
-      <form class="portal-form" data-portal-add-form novalidate>
-        <div class="form-group"><label for="portal-name">Name__PORTAL_NAME_DOT__</label><input id="portal-name" name="name" type="text" placeholder="Jellyfin"><span class="error-text" data-portal-error-for="name" hidden></span></div>
-        <div class="form-group"><label for="portal-description">Description__PORTAL_DESCRIPTION_DOT__</label><input id="portal-description" name="description" type="text" placeholder="Family movies and shows"><span class="error-text" data-portal-error-for="description" hidden></span></div>
-        <div class="form-group"><label for="portal-local-url">Address__PORTAL_ADDRESS_DOT__</label><input id="portal-local-url" name="localURL" type="url" placeholder="https://jellyfin.home.arpa"><span class="error-text" data-portal-error-for="localURL" hidden></span></div>
-        <div class="form-group"><div class="portal-kind-row"><label>Kind</label><span data-portal-kind-dot>__PORTAL_KIND_DOT__</span></div>__PORTAL_KIND_CHOICE__</div>
-        __PORTAL_MORE_OPTIONS__
-        <p class="error-text" data-portal-add-error role="alert" hidden></p>
-        <div class="form-actions"><button type="button" class="cancel-button" data-portal-modal-close data-modal-dismiss>Cancel</button><button type="submit" class="submit-button">Add Portal</button></div>
-      </form>
-    </div></div>
-  </div>
-  <div class="portal-modal-overlay" data-service-status-modal hidden>
-    <div class="portal-modal-content">
-      <div class="service-status-modal"><button type="button" data-portal-modal-close data-modal-dismiss hidden></button><pre class="service-status-content" data-service-status-content></pre><button type="button" class="ui-button ui-button--primary ui-button--small" data-service-status-copy>Copy to Clipboard</button></div>
-    </div>
-  </div>
+  __ADD_PORTAL_DIALOG__
+  __PORTAL_SERVICE_STATUS_DIALOG__
   __ADD_TAB_MODAL__
   <div class="toast-container coronatio-toast-stack" data-coronatio-toast-stack aria-live="polite" aria-atomic="false"></div>
   <script>
@@ -485,18 +434,14 @@ fn shell_document_2() -> &'static str {
         ..DialogSeats::default()
     });
     pair_ask_dialog.actions = Some(maud::PreEscaped(row("data-backups-close", "data-pair-ask-submit", "Ask")));
-    let upload_history_row = {
-        let back = Button { tone: Some(ButtonTone::Secondary), size: Some(Size::Medium), ..Button::dismiss("Close") };
-        let confirm = Button { tone: Some(ButtonTone::Danger), size: Some(Size::Medium), button_type: true, disabled: true, ..Button::new("Clear History") };
-        let mut row = ActionRow::new(back, confirm);
-        row.seats.back.push(DataSeat::new("data-upload-modal-close", None).expect("valid close seat"));
-        row.seats.confirm.push(DataSeat::new("data-upload-clear-history", None).expect("valid action seat"));
-        row.render().into_string()
-    };
     render_backups_explainers(&template
+        .replace("__ADMIN_PIN_DIALOG__", &render_admin_pin_dialog())
         .replace("__INFO_DIALOG__", &info_dialog.render().into_string())
-        .replace("__UPLOAD_HISTORY_ACTION_ROW__", &upload_history_row)
-        .replace("__BLACKLIST_ACTION_ROW__", &action_row("data-upload-modal-close", "data-upload-blacklist-submit", "Submit", false))
+        .replace("__UPLOAD_HISTORY_DIALOG__", &render_upload_history_dialog())
+        .replace("__UPLOAD_BLACKLIST_DIALOG__", &render_upload_blacklist_dialog())
+        .replace("__UPLOAD_PIN_DIALOG__", &render_upload_pin_dialog())
+        .replace("__ADD_PORTAL_DIALOG__", &render_add_portal_dialog())
+        .replace("__PORTAL_SERVICE_STATUS_DIALOG__", &render_portal_service_status_dialog())
         .replace("__BACKUPS_PAIR_ASK_DIALOG__", &pair_ask_dialog.render().into_string())
         .replace("__BACKUPS_PAIR_REMOVE_ROW__", &row("data-backups-close", "data-pair-remove-submit", "Remove"))
         .replace("__BACKUPS_ADD_ROW__", &row("data-backups-close", "data-add-submit", "Add"))
@@ -505,4 +450,189 @@ fn shell_document_2() -> &'static str {
         .replace("__BACKUPS_SCHEDULE_ROW__", &row("data-backups-close", "data-schedule-save", "Save"))
         .replace("__BACKUPS_CONFIRM_ROW__", &row("data-snapshots-cancel", "data-snapshots-yes", "Yes, ask Backblaze")))
     }).as_str()
+}
+
+fn shell_dialog_seats(names: &[&str]) -> Vec<xenia_kit::fragment::DataSeat> {
+    names.iter().map(|name| xenia_kit::fragment::DataSeat::new(*name, None).expect("valid shell dialog seat")).collect()
+}
+
+fn render_shell_dialog(
+    id: &str, title: &str, size: xenia_kit::ux::DialogSize, body: maud::Markup,
+    host_seats: &[&str], close_seat: &str, close_label: &str, action: xenia_kit::ux::Button,
+) -> String {
+    use maud::Render;
+    use xenia_kit::ux::{ActionRow, Button, ButtonTone, Dialog, DialogId, DialogSeats, Size};
+    let back = Button {
+        tone: Some(ButtonTone::Secondary), size: Some(Size::Medium), seats: shell_dialog_seats(&[close_seat]),
+        ..Button::dismiss(close_label)
+    };
+    Dialog::new(DialogId::new(id).expect("valid shell dialog id"), title, size, body)
+        .with_seats(DialogSeats {
+            dialog: shell_dialog_seats(host_seats),
+            close: shell_dialog_seats(&[close_seat]),
+            ..DialogSeats::default()
+        })
+        .with_action_row(ActionRow::new(back, action))
+        .render().into_string()
+}
+
+fn shell_dialog_pin(seat: &str, label: &str, autocomplete: &str) -> xenia_kit::ux::Input {
+    xenia_kit::ux::Input {
+        kind: Some("password".into()), placeholder: Some(label.into()), aria_label: Some(label.into()),
+        autocomplete: Some(autocomplete.into()), seats: shell_dialog_seats(&[seat]),
+        ..Default::default()
+    }
+}
+
+fn render_admin_pin_dialog() -> String {
+    use maud::{html, Render};
+    use xenia_kit::ux::{Button, DialogSize, Form, Input, Size};
+    let username = Input {
+        kind: Some("text".into()), autocomplete: Some("username".into()),
+        value: Some("admin".into()), readonly: true, ..Input::default()
+    };
+    let fields = Form {
+        seats: shell_dialog_seats(&["data-pin-modal-form"]),
+        body: html! {
+            div data-dialog-form-fields {
+                div hidden { (username) }
+                (shell_dialog_pin("data-pin-current", "Enter PIN", "current-password"))
+                (shell_dialog_pin("data-pin-change-current", "Current PIN", "current-password"))
+                (shell_dialog_pin("data-pin-new", "New PIN", "new-password"))
+                (shell_dialog_pin("data-pin-confirm", "Confirm new PIN", "new-password"))
+                div class="toast-slot" data-pin-modal-message role="status" {}
+            }
+        },
+        ..Form::default()
+    };
+    render_shell_dialog("pin-modal", "Enter Admin Mode", DialogSize::Small, fields.render(),
+        &["data-pin-modal-backdrop"], "data-pin-cancel", "Cancel",
+        Button { button_type: true, size: Some(Size::Medium), seats: shell_dialog_seats(&["data-pin-confirm-button"]), ..Button::new("Confirm") })
+}
+
+fn render_upload_history_dialog() -> String {
+    use maud::html;
+    use xenia_kit::ux::{Button, ButtonTone, DialogSize, Size};
+    let body = html! {
+        div tabindex="0" aria-label="Upload history entries" {
+            div data-upload-history-empty hidden {
+                div class="uploadHistoryModal empty" { div class="upload-history-empty-message" { "No upload history available" } }
+            }
+            div data-upload-history-list hidden {}
+        }
+    };
+    render_shell_dialog("upload-history", "Upload History", DialogSize::Large, body,
+        &["data-upload-history-backdrop", "data-upload-history-modal"], "data-upload-modal-close", "Close",
+        Button { button_type: true, tone: Some(ButtonTone::Danger), size: Some(Size::Medium), disabled: true,
+            seats: shell_dialog_seats(&["data-upload-clear-history"]), ..Button::new("Clear History") })
+}
+
+fn render_upload_blacklist_dialog() -> String {
+    use maud::html;
+    use xenia_kit::ux::{Button, ButtonTone, DialogSize, Form, Icon, IconButton, Input, Shape, Size};
+    let append = Form {
+        seats: shell_dialog_seats(&["data-upload-blacklist-form"]),
+        body: html! {
+            div class="add-entry" {
+                (Input {
+                    kind: Some("text".into()), placeholder: Some("Enter path to blacklist".into()),
+                    aria_label: Some("Path to blacklist".into()), seats: shell_dialog_seats(&["data-upload-blacklist-input"]),
+                    ..Input::default()
+                })
+                (Button {
+                    button_type: true, tone: Some(ButtonTone::Secondary), size: Some(Size::Small),
+                    seats: shell_dialog_seats(&["data-upload-blacklist-add"]), ..Button::new("New")
+                })
+            }
+        },
+        ..Form::default()
+    };
+    let body = html! {
+        div class="blacklist-manager" {
+            div class="blacklist-entries" data-upload-blacklist-entries {}
+            template data-upload-blacklist-entry-template {
+                div class="blacklist-entry" data-blacklist-entry {
+                    span class="entry-path" {}
+                    (IconButton {
+                        icon: Icon::Text("×".into()), label: "Remove entry".into(), size: Size::Small,
+                        shape: Shape::Circle, ghost: true, danger: true, disabled: false,
+                        hx: Default::default(), seats: shell_dialog_seats(&["data-blacklist-remove"]),
+                    })
+                }
+            }
+            template data-upload-blacklist-empty-template { p class="blacklist-empty" data-blacklist-empty { "No blocked paths." } }
+            div class="blacklist-controls" { (append) }
+        }
+    };
+    render_shell_dialog("upload-blacklist", "Manage Blacklist", DialogSize::Medium, body,
+        &["data-upload-blacklist-backdrop", "data-upload-blacklist-modal"], "data-upload-modal-close", "Close",
+        Button { button_type: true, size: Some(Size::Medium), seats: shell_dialog_seats(&["data-upload-blacklist-submit"]), ..Button::new("Submit") })
+}
+
+fn render_upload_pin_dialog() -> String {
+    use maud::{html, Render};
+    use xenia_kit::ux::{Button, DialogSize, Form, Input, Size};
+    let fields = Form {
+        seats: shell_dialog_seats(&["data-upload-pin-form"]),
+        body: html! {
+            div data-dialog-form-fields {
+                p { "Please enter the admin PIN to proceed with the upload." }
+                div hidden { (Input { kind: Some("text".into()), name: Some("username".into()), autocomplete: Some("username".into()), ..Input::default() }) }
+                (shell_dialog_pin("data-upload-pin-input", "Admin PIN", "new-password"))
+                p data-upload-pin-message role="alert" aria-live="polite" {}
+            }
+        },
+        ..Form::default()
+    };
+    render_shell_dialog("upload-pin", "Admin PIN Required", DialogSize::Small, fields.render(),
+        &["data-upload-pin-backdrop", "data-upload-pin-modal"], "data-upload-pin-cancel", "Cancel",
+        Button { button_type: true, size: Some(Size::Medium), seats: shell_dialog_seats(&["data-upload-pin-confirm"]), ..Button::new("Confirm") })
+}
+
+fn render_add_portal_dialog() -> String {
+    use maud::html;
+    use xenia_kit::ux::{Button, DialogSize, Form, Input, Size};
+    let form_id = "coronatio-add-portal-form";
+    let field = |id: &str, name: &str, label: &str, dot: &str, kind: &str, placeholder: &str| {
+        let error_id = format!("{id}-error");
+        html! {
+            div class="form-group" {
+                label for=(id) { (label) (dot) }
+                (Input { id: Some(id.into()), name: Some(name.into()), kind: Some(kind.into()),
+                    placeholder: Some(placeholder.into()), aria_describedby: Some(error_id.clone()),
+                    ..Input::default() })
+                span id=(error_id) class="error-text" data-portal-error-for=(name) hidden {}
+            }
+        }
+    };
+    // The kit form supplies the id used by the footer submitter. The delegated seat is in its fields.
+    let body = Form::render_dialog(form_id, html! {
+        div class="portal-form" data-dialog-form-fields data-portal-add-form {
+            (field("portal-name", "name", "Name", "__PORTAL_NAME_DOT__", "text", "Jellyfin"))
+            (field("portal-description", "description", "Description", "__PORTAL_DESCRIPTION_DOT__", "text", "Family movies and shows"))
+            (field("portal-local-url", "localURL", "Address", "__PORTAL_ADDRESS_DOT__", "url", "https://jellyfin.home.arpa"))
+            div class="form-group" {
+                div class="portal-kind-row" { label { "Kind" } span data-portal-kind-dot { "__PORTAL_KIND_DOT__" } }
+                "__PORTAL_KIND_CHOICE__"
+            }
+            "__PORTAL_MORE_OPTIONS__"
+            p class="error-text" data-portal-add-error role="alert" hidden {}
+        }
+    });
+    render_shell_dialog("add-portal", "Add Portal", DialogSize::Medium, body,
+        &["data-add-portal-modal"], "data-portal-modal-close", "Cancel",
+        Button { form: Some(form_id.into()), size: Some(Size::Medium), ..Button::new("Add Portal") })
+}
+
+fn render_portal_service_status_dialog() -> String {
+    use maud::Render;
+    use xenia_kit::ux::{Button, DialogSize, Size, TextBox, TextBoxKind};
+    let report = TextBox {
+        kind: TextBoxKind::Code, title: None, content: String::new(), empty: false,
+        copy_label: None, refresh_label: None, delegated: true, hx: Default::default(),
+        seats: shell_dialog_seats(&["data-service-status-content"]),
+    };
+    render_shell_dialog("portal-service-status", "Service Status", DialogSize::Large, report.render(),
+        &["data-service-status-modal"], "data-portal-modal-close", "Close",
+        Button { button_type: true, size: Some(Size::Medium), seats: shell_dialog_seats(&["data-service-status-copy"]), ..Button::new("Copy to Clipboard") })
 }

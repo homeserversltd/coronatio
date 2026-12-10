@@ -158,7 +158,8 @@ fn shell_document_3() -> &'static str {
       // A document is always born GUEST. No cookie, refresh, or prior document may restore attendance.
       setAdminMode(false, { boot: true });
     }
-    function openPinModal(mode) {
+    function openPinModal(mode, opener = document.activeElement) {
+      if (!(modalBackdrop instanceof HTMLDialogElement) || modalBackdrop.open) return;
       modalMode = mode;
       modalTitle.textContent = mode === 'change' ? 'Change Admin PIN' : 'Enter Admin Mode';
       currentPinInput.hidden = mode === 'change';
@@ -167,13 +168,13 @@ fn shell_document_3() -> &'static str {
       confirmPinInput.hidden = mode !== 'change';
       modalMessage.textContent = '';
       [currentPinInput, changeCurrentPinInput, newPinInput, confirmPinInput].forEach(input => { input.value = ''; });
-      modalBackdrop.classList.add('open');
-      modalBackdrop.setAttribute('aria-hidden', 'false');
+      openOwnedCrownDialog(modalBackdrop, closePinModal, opener);
       (mode === 'change' ? changeCurrentPinInput : currentPinInput).focus();
     }
-    function closePinModal() { [currentPinInput, changeCurrentPinInput, newPinInput, confirmPinInput].forEach(input => { input.value = ''; });
-      modalBackdrop.classList.remove('open');
-      modalBackdrop.setAttribute('aria-hidden', 'true');
+    function closePinModal(options) {
+      [currentPinInput, changeCurrentPinInput, newPinInput, confirmPinInput].forEach(input => { input.value = ''; });
+      modalMessage.textContent = '';
+      closeCrownDialog(modalBackdrop, options);
     }
     function indicatorAdminSection(inner) {
       return headerState.isAdmin ? `<div data-admin-only data-admin-surface="indicator-modal" data-admin-enhanced="true">${inner}</div>` : '';
@@ -1580,12 +1581,12 @@ fn shell_document_3() -> &'static str {
       if (isInfoModalOpen() && infoBody.querySelector('[data-modal-kind-body="power-meter"]') && powerChartState.chart) renderPowerModal();
     });
     renderThemeChoices();
-    adminButton?.addEventListener('click', async () => {
+    adminButton?.addEventListener('click', async event => {
       if (headerState.isAdmin) await clearAdminMode();
-      else openPinModal('enter');
+      else openPinModal('enter', event.currentTarget);
     });
-    changePinButton?.addEventListener('click', () => openPinModal('change'));
-    document.querySelector('[data-pin-cancel]')?.addEventListener('click', closePinModal);
+    changePinButton?.addEventListener('click', event => openPinModal('change', event.currentTarget));
+    modalBackdrop?.querySelectorAll('[data-pin-cancel]').forEach(button => button.addEventListener('click', () => closePinModal()));
     function attendancePinFailureMessage(response, result, jsonValid) {
       if (!response || response.status === 503) return "Crown can't reach Caduceus";
       if (response.status === 401) return 'Invalid PIN';

@@ -27,8 +27,8 @@ fn shell_document_4() -> &'static str {
           uploadState.binding = null; uploadState.policyReady = false; uploadState.policyStale = true;
           uploadState.history = []; uploadState.historyReady = false; uploadState.historyStale = true; uploadState.blacklist = []; uploadState.blacklistReady = false; uploadState.blacklistStale = true;
           const root = binding.root; root?.querySelectorAll('[data-upload-submit], [data-upload-pin-toggle]').forEach(node => { node.disabled = true; });
-          closeUploadModal(root?.querySelector('[data-upload-history-modal]'));
-          root?.querySelectorAll('[data-upload-blacklist-backdrop], [data-upload-pin-backdrop]').forEach(node => { node.hidden = true; node.setAttribute('aria-hidden', 'true'); });
+          root?.querySelectorAll('[data-upload-history-backdrop], [data-upload-blacklist-backdrop], [data-upload-pin-backdrop]')
+            .forEach(dialog => closeUploadModal(dialog, { restoreFocus: false }));
           root?.querySelectorAll('[data-upload-history-list], [data-upload-blacklist-entries]').forEach(node => node.replaceChildren());
         });
       }
@@ -130,7 +130,7 @@ fn shell_document_4() -> &'static str {
       const removed = event.detail?.elt;
       if (!(removed instanceof Element)) return;
       document.querySelectorAll('dialog.crown-dialog:modal').forEach(dialog => {
-        if (removed === dialog || removed.contains(dialog)) closeCrownDialog(dialog);
+        if (removed === dialog || removed.contains(dialog)) closeRetiringCrownDialog(dialog, { restoreFocus: true });
       });
     });
     document.body.addEventListener('htmx:afterSwap', event => {
@@ -220,7 +220,11 @@ fn shell_document_4() -> &'static str {
     async function uploadSelectedFiles(batch = null, binding = uploadBinding()) {
       if (!binding || !uploadCurrent(binding) || !uploadState.policyReady || uploadState.policyStale) { if (batch) batch.pin = null; return; }
       if (!uploadState.selectedFiles.length) { if (batch) batch.pin = null; showCoronatioToast('No files selected for upload', 'error'); return; }
-      if (uploadState.pinRequired && !headerState.isAdmin && !batch?.pin) { openUploadModal('[data-upload-pin-modal]'); binding.root.querySelector('[data-upload-pin-input]')?.focus(); return; }
+      if (uploadState.pinRequired && !headerState.isAdmin && !batch?.pin) {
+        openUploadModal(binding.root.querySelector('[data-upload-pin-modal]'));
+        binding.root.querySelector('[data-upload-pin-input]')?.focus();
+        return;
+      }
       uploadState.batch = batch;
       uploadState.uploading = true;
       const submit = uploadSubmit();
@@ -251,7 +255,7 @@ fn shell_document_4() -> &'static str {
       const submitAfterUpload = uploadSubmit();
       if (submitAfterUpload) { submitAfterUpload.textContent = 'Upload Selected Files'; submitAfterUpload.disabled = uploadState.selectedFiles.length === 0 || !uploadState.policyReady || uploadState.policyStale; }
       if (pinSignal) {
-        openUploadModal('[data-upload-pin-modal]');
+        openUploadModal(binding.root.querySelector('[data-upload-pin-modal]'));
         const message = binding.root.querySelector('[data-upload-pin-message]');
         if (message) message.textContent = pinSignal === 'exousia-pin-wrong' ? "That PIN isn't right." : pinSignal === 'exousia-pin-not-yet-provisioned' ? 'This house has no PIN set yet' : '';
         binding.root.querySelector('[data-upload-pin-input]')?.focus(); return;
@@ -288,13 +292,24 @@ fn shell_document_4() -> &'static str {
         }
       });
     }
-    function openUploadModal(selector) { const modal = document.querySelector(selector); if (modal) { modal.hidden = false; modal.classList.add('open'); modal.setAttribute('aria-hidden', 'false'); } }
-    function closeUploadModal(modal) {
-      if (modal?.matches('dialog[data-upload-history-modal]')) {
-        if (modal.open) closeCrownDialog(modal);
-        return;
+    function openUploadModal(dialog, opener) {
+      openOwnedCrownDialog(dialog, options => closeUploadModal(dialog, options), opener);
+    }
+    function closeUploadModal(dialog, { resumeUpload = false, restoreFocus = true } = {}) {
+      if (!(dialog instanceof HTMLDialogElement) || !dialog.open) return;
+      if (dialog.matches('[data-upload-pin-modal]')) {
+        if (!resumeUpload) {
+          if (uploadState.batch) uploadState.batch.pin = null;
+          uploadState.batch = null;
+          uploadState.resumeIndex = 0;
+          uploadState.batchTally = null;
+        }
+        const input = dialog.querySelector('[data-upload-pin-input]');
+        const message = dialog.querySelector('[data-upload-pin-message]');
+        if (input) input.value = '';
+        if (message) message.textContent = '';
       }
-      if (modal) { modal.classList.remove('open'); modal.setAttribute('aria-hidden', 'true'); modal.hidden = true; const pin = modal.querySelector('[data-upload-pin-input]'); if (pin) pin.value = ''; const message = modal.querySelector('[data-upload-pin-message]'); if (message) message.textContent = ''; }
+      closeCrownDialog(dialog, { restoreFocus });
     }
     function paintUploadHistoryEntry(entry, index) {
       const time = Date.parse(entry.at);
@@ -358,7 +373,7 @@ fn shell_document_4() -> &'static str {
       }
     }
     async function refreshUploadBlacklist(binding = uploadBinding()) {
-      const modal = binding?.root.querySelector('[data-upload-blacklist-modal]'), entries = modal?.querySelector('[data-upload-blacklist-entries]');
+      const modal = binding?.root.querySelector('[data-upload-blacklist-modal]');
       if (!binding || !uploadCurrent(binding) || !headerState.isAdmin || !modal) return false;
       return scaffoldRegistry.run(binding, 'upload-blacklist', async context => {
         const data = await context.fetchJson('/api/upload/blacklist/list', { headers: uploadAdminHeaders() });
@@ -367,25 +382,40 @@ fn shell_document_4() -> &'static str {
         uploadState.blacklist = data.blacklist.slice(); uploadState.blacklistReady = true; uploadState.blacklistStale = false;
         if (!context.current() || !uploadCurrent(binding)) return false;
         refreshUploadBlacklistDomOnly(binding);
-        uploadReadStatus(modal.querySelector('.modal-content'), 'upload-blacklist', '', 'ready');
+        uploadReadStatus(modal.querySelector('.crown-dialog__body'), 'upload-blacklist', '', 'ready');
         return true;
       }, { slots: [], timeoutMs: 8000, slowMs: 750, onFailure: ({ current, reason }) => {
         if (!current() || !uploadCurrent(binding) || !headerState.isAdmin) return;
         uploadState.blacklistStale = true;
         refreshUploadBlacklistDomOnly(binding);
-        uploadReadStatus(modal.querySelector('.modal-content'), 'upload-blacklist', `Blacklist refresh unavailable: ${reason || 'Read failed'}. ${uploadState.blacklistReady ? 'Showing last known entries.' : ''}`, 'stale', true);
+        uploadReadStatus(modal.querySelector('.crown-dialog__body'), 'upload-blacklist', `Blacklist refresh unavailable: ${reason || 'Read failed'}. ${uploadState.blacklistReady ? 'Showing last known entries.' : ''}`, 'stale', true);
       } });
     }
     function refreshUploadBlacklistDomOnly(binding = uploadState.binding) {
       if (!uploadCurrent(binding) || !headerState.isAdmin) return;
-      const entries = binding.root.querySelector('[data-upload-blacklist-entries]');
-      if (entries) morphLivePane(entries, uploadState.blacklist.map((entry, index) => `<div class="blacklist-entry" data-blacklist-entry="${escapeHtml(entry)}"><span class="entry-path">${escapeHtml(entry)}</span><button type="button" class="ui-icon-button ui-icon-button--small ui-icon-button--circle ui-icon-button--ghost ui-icon-button--danger" data-blacklist-remove="${index}" ${uploadState.blacklistStale ? 'disabled' : ''} aria-label="Remove entry">×</button></div>`).join('') || '<p class="blacklist-empty" data-blacklist-empty>No blocked paths.</p>');
       const modal = binding.root.querySelector('[data-upload-blacklist-modal]');
+      const entries = modal?.querySelector('[data-upload-blacklist-entries]');
+      const template = modal?.querySelector('[data-upload-blacklist-entry-template]');
+      if (entries && template) {
+        const rows = document.createDocumentFragment();
+        uploadState.blacklist.forEach((entry, index) => {
+          const row = template.content.cloneNode(true);
+          row.querySelector('[data-blacklist-entry]').dataset.blacklistEntry = entry;
+          row.querySelector('.entry-path').textContent = entry;
+          const remove = row.querySelector('[data-blacklist-remove]');
+          remove.dataset.blacklistRemove = String(index);
+          remove.disabled = uploadState.blacklistStale;
+          rows.append(row);
+        });
+        if (!rows.hasChildNodes()) rows.append(modal.querySelector('[data-upload-blacklist-empty-template]').content.cloneNode(true));
+        morphLivePane(entries, rows);
+      }
       modal?.querySelectorAll('[data-upload-blacklist-add], [data-upload-blacklist-submit]').forEach(node => { node.disabled = uploadState.blacklistStale; });
     }
     async function verifyUploadPin(binding = uploadBinding()) {
       if (!binding || !uploadCurrent(binding) || !uploadState.policyReady || uploadState.batch) return;
       const modal = binding.root.querySelector('[data-upload-pin-modal]'), input = modal?.querySelector('[data-upload-pin-input]'), message = modal?.querySelector('[data-upload-pin-message]');
+      if (!modal?.open) return;
       const batch = { pin: input?.value?.trim() || '' };
       if (!batch.pin) { if (message) message.textContent = 'Admin PIN is required.'; input?.focus(); return; }
       uploadState.batch = batch;
@@ -400,10 +430,10 @@ fn shell_document_4() -> &'static str {
           if (message) message.textContent = result.firstMissingSignal === 'exousia-pin-not-yet-provisioned' ? 'This house has no PIN set yet' : "That PIN isn't right."; input?.focus(); return;
         }
         showCoronatioToast('PIN Verified.', 'success');
-        closeUploadModal(modal);
+        closeUploadModal(modal, { resumeUpload: true });
         await uploadSelectedFiles(batch, binding);
       } catch (_) {
-        if (uploadCurrent(binding)) { if (message) message.textContent = 'The PIN check isn\'t available right now.'; input?.focus(); }
+        if (uploadCurrent(binding) && modal.open && batch.pin) { if (message) message.textContent = 'The PIN check isn\'t available right now.'; input?.focus(); }
       } finally {
         batch.pin = null;
         if (uploadState.batch === batch) uploadState.batch = null;
@@ -419,6 +449,10 @@ fn shell_document_4() -> &'static str {
       if (retry) { const binding = uploadBinding(); if (!binding || !uploadCurrent(binding) || !headerState.isAdmin) return; event.preventDefault(); retry.disabled = true; scaffoldRegistry.retry(binding, retry.dataset.uploadReadRetry).finally(() => { if (retry.isConnected) retry.disabled = false; }); return; }
 
       const control = target.closest('[data-upload-remove], [data-blacklist-remove], [data-upload-breadcrumb-path], [data-upload-modal-close], [data-upload-pin-cancel], [data-upload-submit], [data-upload-pin-confirm], [data-upload-refresh], [data-upload-set-default], [data-upload-history], [data-upload-blacklist], [data-upload-blacklist-add], [data-upload-blacklist-submit], [data-upload-clear-history], [data-upload-pin-toggle]'); if (!control) return;
+      if (control.matches('[data-upload-modal-close], [data-upload-pin-cancel]')) {
+        closeUploadModal(control.closest('[data-upload-history-backdrop], [data-upload-blacklist-backdrop], [data-upload-pin-backdrop]'));
+        return;
+      }
       const binding = uploadBinding(); if (!binding || !binding.root.contains(control) || !uploadCurrent(binding)) return;
       if (control.matches('[data-upload-remove]')) {
         const filename = control.dataset.uploadRemove; const upload = uploadState.activeUploads.get(filename);
@@ -435,18 +469,17 @@ fn shell_document_4() -> &'static str {
       }
       if (control.matches('[data-blacklist-remove]')) { if (!headerState.isAdmin || !uploadState.blacklistReady || uploadState.blacklistStale) return; uploadState.blacklist.splice(Number(control.dataset.blacklistRemove), 1); refreshUploadBlacklistDomOnly(binding); return; }
       if (control.matches('[data-upload-breadcrumb-path]')) { uploadState.currentPath = control.dataset.uploadBreadcrumbPath || '/mnt/nas'; const field = document.querySelector('[data-upload-current-path]'); if (field) field.value = uploadState.currentPath; renderUploadBreadcrumbs(uploadState.currentPath); refreshUploadTree(uploadState.currentPath); return; }
-      if (control.matches('[data-upload-modal-close], [data-upload-pin-cancel]')) { const modal = control.closest('[data-upload-history-backdrop], [data-upload-blacklist-backdrop], [data-upload-pin-backdrop]'); if (modal?.matches('[data-upload-pin-backdrop]')) { if (uploadState.batch) uploadState.batch.pin = null; uploadState.batch = null; uploadState.resumeIndex = 0; uploadState.batchTally = null; } closeUploadModal(modal); return; }
       if (control.matches('[data-upload-submit]')) { await uploadSelectedFiles(null, binding); return; }
       if (control.matches('[data-upload-pin-confirm]')) { await verifyUploadPin(binding); return; }
       if (control.matches('[data-upload-refresh]')) { refreshUploadTree(); return; }
       if (control.matches('[data-upload-set-default]')) { await postUploadDirectoryAction('/api/upload/default-directory', 'Default directory updated successfully'); return; }
       if (control.matches('[data-upload-history]')) {
         if (!headerState.isAdmin) return;
-        openCrownDialog(binding.root.querySelector('[data-upload-history-modal]'), control);
+        openUploadModal(binding.root.querySelector('[data-upload-history-modal]'), control);
         await refreshUploadHistory(binding);
         return;
       }
-      if (control.matches('[data-upload-blacklist]')) { if (!headerState.isAdmin) return; openUploadModal('[data-upload-blacklist-modal]'); await refreshUploadBlacklist(binding); return; }
+      if (control.matches('[data-upload-blacklist]')) { if (!headerState.isAdmin) return; openUploadModal(binding.root.querySelector('[data-upload-blacklist-modal]'), control); await refreshUploadBlacklist(binding); return; }
       if (control.matches('[data-upload-blacklist-add]')) { if (!headerState.isAdmin || !uploadState.blacklistReady || uploadState.blacklistStale) return; const input = binding.root.querySelector('[data-upload-blacklist-input]'); const next = input?.value?.trim(); if (next && !uploadState.blacklist.includes(next)) { uploadState.blacklist.push(next); input.value = ''; refreshUploadBlacklistDomOnly(binding); } return; }
       if (control.matches('[data-upload-blacklist-submit]')) { if (!headerState.isAdmin || !uploadState.blacklistReady || uploadState.blacklistStale) return; const response = await fetch('/api/upload/blacklist/update', { method: 'PUT', headers: uploadAdminHeaders(true), body: JSON.stringify({ blacklist: uploadState.blacklist }) }); if (uploadCurrent(binding) && response.ok) refreshUploadTree(); return; }
       if (control.matches('[data-upload-clear-history]')) { await clearUploadHistory(binding, control); return; }
@@ -1060,8 +1093,23 @@ fn shell_document_4() -> &'static str {
       const node = form.querySelector('[data-portal-add-error]');
       if (node) { node.textContent = message || ''; node.hidden = !message; }
     }
+    let portalFormOpening = 0;
+    function addPortalForm(dialog) { return dialog?.querySelector('[data-portal-add-form]')?.closest('form'); }
+    function resetAddPortalForm(form) {
+      form.reset();
+      form.querySelectorAll('details').forEach(details => { details.open = false; });
+      ['name', 'description', 'localURL', 'services', 'port'].forEach(field => setPortalFormError(form, field, ''));
+      portalAddError(form, '');
+    }
     async function submitPortalForm(event) {
-      event.preventDefault(); const form = event.currentTarget, type = form.querySelector('input[name="type"]:checked')?.value || 'link';
+      event.preventDefault();
+      const form = event.currentTarget;
+      const dialog = form.closest('[data-add-portal-modal]');
+      const opening = portalFormOpening;
+      const isCurrent = () => dialog?.open && headerState.isAdmin && opening === portalFormOpening;
+      const submit = event.submitter;
+      if (!isCurrent() || submit?.disabled) return;
+      const type = form.querySelector('input[name="type"]:checked')?.value || 'link';
       const name = form.elements.name.value.trim(), description = form.elements.description.value.trim();
       const servicesText = form.elements.services.value.trim(), services = servicesText.split(',').map(service => service.trim()).filter(Boolean);
       const portText = form.elements.port.value.trim(), port = Number(portText), localURL = form.elements.localURL.value.trim();
@@ -1070,21 +1118,25 @@ fn shell_document_4() -> &'static str {
       Object.entries(errors).forEach(([field, message]) => setPortalFormError(form, field, message));
       if (Object.values(errors).some(Boolean)) return;
       const portal = { name, description, type, localURL, services: type === 'link' ? [] : services }; if (type !== 'link') portal.port = port;
-      const submit = form.querySelector('[type="submit"]'); if (submit) { submit.disabled = true; submit.setAttribute('aria-busy', 'true'); submit.textContent = 'Adding...'; }
+      if (submit) { submit.disabled = true; submit.setAttribute('aria-busy', 'true'); submit.textContent = 'Adding...'; }
       try {
         const response = await fetch('/api/portals', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(portal) });
         if (!response.ok) {
+          if (!isCurrent()) return;
           if (response.status === 401 || response.status === 403) { portalAddError(form, 'Admin Mode has ended. Enter your PIN again.'); return; }
           if (response.status >= 500) { portalAddError(form, "Your box couldn't save it just now. Try again in a moment."); return; }
-          let body; try { body = await response.json(); } catch (_) { portalAddError(form, "Your box couldn't save it just now. Try again in a moment."); return; }
+          const body = await response.json();
+          if (!isCurrent()) return;
           const signal = body?.firstMissingSignal || body?.first_missing_signal || body?.signal || body?.error;
           if (signal === 'caduceus-portals-slug-exists') setPortalFormError(form, 'name', 'A portal with that name is already here. Pick another name.');
           else if (signal === 'coronatio-portal-store-unavailable') portalAddError(form, "Your box couldn't save it just now. Try again in a moment.");
           else portalAddError(form, "Your box couldn't save this portal. Check the addresses and try again.");
           return;
         }
-        form.reset(); closePortalModals(); await refreshElementFragment('portals'); showCoronatioToast(`Portal "${name}" created successfully`, 'success');
-      } catch (_) { portalAddError(form, "Your box couldn't save it just now. Try again in a moment."); }
+        if (isCurrent()) closePortalModal(dialog);
+        await refreshElementFragment('portals');
+        showCoronatioToast(`Portal "${name}" created successfully`, 'success');
+      } catch (_) { if (isCurrent()) portalAddError(form, "Your box couldn't save it just now. Try again in a moment."); }
       finally { if (submit) { submit.disabled = false; submit.removeAttribute('aria-busy'); submit.textContent = 'Add Portal'; } }
     }
     async function deletePortal(event) {
@@ -1098,25 +1150,36 @@ fn shell_document_4() -> &'static str {
       } catch (error) { showCoronatioToast(error.message || 'Failed to delete portal', 'error'); }
     }
 
-    function openPortalModal(selector) {
-      const modal = document.querySelector(selector); if (!modal) return;
-      const form = modal.querySelector('[data-portal-add-form]');
-      if (form) { form.reset(); form.querySelectorAll('details').forEach(details => { details.open = false; }); ['name', 'description', 'localURL', 'services', 'port'].forEach(field => setPortalFormError(form, field, '')); portalAddError(form, ''); }
-      modal.hidden = false;
-      if (form) {
-        const slot = form.querySelector('[data-portal-kind-dot]');
-        if (slot) {
-          if (!slot.dataset.plainDot) slot.dataset.plainDot = slot.innerHTML;
-          slot.innerHTML = slot.dataset.plainDot;
-          const opening = {}; slot.portalKindOpening = opening;
-          fetch('/api/explain/portal-kind', { cache: 'no-store' }).then(response => {
-            if (!response.ok) throw new Error('unavailable');
-            return response.text();
-          }).then(markup => { if (!modal.hidden && slot.portalKindOpening === opening && markup) slot.innerHTML = markup; }).catch(() => {});
-        }
-      }
+    function openPortalModal(opener) {
+      const dialog = document.querySelector('[data-add-portal-modal]');
+      if (!headerState.isAdmin || !(dialog instanceof HTMLDialogElement) || dialog.open) return;
+      const form = addPortalForm(dialog);
+      if (!form) return;
+      const opening = ++portalFormOpening;
+      resetAddPortalForm(form);
+      openOwnedCrownDialog(dialog, options => closePortalModal(dialog, options), opener);
+      form.elements.namedItem('name')?.focus();
+      const slot = form.querySelector('[data-portal-kind-dot]');
+      if (!slot) return;
+      if (!slot.dataset.plainDot) slot.dataset.plainDot = slot.innerHTML;
+      fetch('/api/explain/portal-kind', { cache: 'no-store' }).then(response => {
+        if (!response.ok) throw new Error('unavailable');
+        return response.text();
+      }).then(markup => { if (dialog.open && opening === portalFormOpening && markup) slot.innerHTML = markup; }).catch(() => {});
     }
-    function closePortalModals() { document.querySelectorAll('[data-add-portal-modal], [data-service-status-modal]').forEach(modal => { modal.hidden = true; const slot = modal.querySelector('[data-portal-kind-dot]'); if (slot && slot.dataset.plainDot) { slot.portalKindOpening = null; slot.innerHTML = slot.dataset.plainDot; } }); }
+    function closePortalModal(dialog, options) {
+      if (!(dialog instanceof HTMLDialogElement) || !dialog.open) return;
+      const form = addPortalForm(dialog);
+      if (form) {
+        portalFormOpening++;
+        resetAddPortalForm(form);
+        const slot = form.querySelector('[data-portal-kind-dot]');
+        if (slot?.dataset.plainDot) slot.innerHTML = slot.dataset.plainDot;
+      }
+      const report = portalStatusReadout(dialog);
+      if (report) report.textContent = '';
+      closeCrownDialog(dialog, options);
+    }
     function cartridgeIdFromTitle(title) { return String(title || '').toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, ''); }
     const caduceusStaffReceiptSchema = 'caduceus.staff.receipt.v1';
     function caduceusReceiptMatchesPath(body, path) {
@@ -1258,15 +1321,19 @@ fn shell_document_4() -> &'static str {
       if (unreachableSignals.has(signal)) return 'The appliance service controller is unreachable.';
       return result?.message || result?.error || result?.output || result?.stdout || fallback;
     }
-    function showPortalServiceStatus(results) {
-      const modal = document.querySelector('[data-service-status-modal]'); const content = modal?.querySelector('[data-service-status-content]');
-      if (content) content.textContent = results.map(result => {
+    function portalStatusReadout(dialog) { return dialog?.querySelector('[data-service-status-content] [data-log-content]'); }
+    function showPortalServiceStatus(results, opener) {
+      if (!headerState.isAdmin) return;
+      const dialog = document.querySelector('[data-service-status-modal]');
+      const content = portalStatusReadout(dialog);
+      if (!content) return;
+      content.textContent = results.map(result => {
         const header = `=== ${result.service || 'service'} ===`; const decoratedError = result.decoratedError || (result.error ? portalServiceFailureMessage(result, result.error) : ''); const status = decoratedError || result.output || result.message || result.stdout || result.raw || 'No status available';
         if (decoratedError) return `${header}\n⚠️ Error State:\n${status}`;
         const isActive = result.active !== undefined ? result.active : result.success;
         return `${header}\n${!isActive ? '⚠️ Service Inactive/Failed:\n' : ''}${status}`;
       }).join('\n\n');
-      if (modal) modal.hidden = false;
+      openOwnedCrownDialog(dialog, options => closePortalModal(dialog, options), opener);
     }
     const portalServiceSettles = new Map();
     const portalServiceBusy = new Map();
@@ -1298,6 +1365,8 @@ fn shell_document_4() -> &'static str {
     window.addEventListener('coronatio:privileged-state-retired', () => {
       portalServiceSettles.forEach(controller => controller.abort());
       portalServiceSettles.clear();
+      document.querySelectorAll('dialog[data-add-portal-modal][open], dialog[data-service-status-modal][open]')
+        .forEach(dialog => closePortalModal(dialog, { restoreFocus: false }));
     });
     function settlePortalServiceAction(portalName, goal, controller, attendance, flight) {
       const { signal } = controller;
@@ -1345,7 +1414,7 @@ fn shell_document_4() -> &'static str {
       const portalName = card?.dataset.portalName || services.join(', ');
       if (button.disabled || portalServiceBusy.has(portalName)) return;
       if (!services.length) {
-        if (action === 'status') showPortalServiceStatus([{ service: 'service', error: 'No services specified for this portal.' }]);
+        if (action === 'status') showPortalServiceStatus([{ service: 'service', error: 'No services specified for this portal.' }], button);
         else showCoronatioToast('No services specified', 'error');
         return;
       }
@@ -1390,7 +1459,7 @@ fn shell_document_4() -> &'static str {
             if (action !== 'status') showCoronatioToast(unreachableMessage, 'error');
           }
         }
-        if (action === 'status') showPortalServiceStatus(results);
+        if (action === 'status' && coronatioAttendanceRuntime.currentAttendance === attendance) showPortalServiceStatus(results, button);
       } finally {
         if (settleController && !settleController.signal.aborted) {
           if (goal) flight.finish();
@@ -1790,15 +1859,22 @@ fn shell_document_4() -> &'static str {
       const removeCartridgeButton = event.target.closest('[data-cartridge-remove]');
       if (removeCartridgeButton) { removeCartridge(removeCartridgeButton.dataset.cartridgeRemove, removeCartridgeButton.closest('[data-tab-lane]')?.dataset.tabLane); return; }
       const addPortal = event.target.closest('[data-add-portal-open]');
-      if (addPortal) { openPortalModal('[data-add-portal-modal]'); return; }
+      if (addPortal) { openPortalModal(addPortal); return; }
       const addTabModal = dismiss?.closest(addTabDialogSelector);
       if (addTabModal) { closeAddTabModal(addTabModal); return; }
 
       const portalModalClose = event.target.closest('[data-portal-modal-close]');
-      if (portalModalClose) { closePortalModals(); return; }
+      if (portalModalClose) { closePortalModal(portalModalClose.closest('[data-add-portal-modal], [data-service-status-modal]')); return; }
 
       const copyStatus = event.target.closest('[data-service-status-copy]');
-      if (copyStatus) { navigator.clipboard?.writeText(document.querySelector('[data-service-status-content]')?.textContent || ''); showCoronatioToast('Status copied to clipboard', 'success'); return; }
+      if (copyStatus) {
+        const dialog = copyStatus.closest('[data-service-status-modal]');
+        if (dialog?.open) {
+          navigator.clipboard?.writeText(portalStatusReadout(dialog)?.textContent || '')
+            .then(() => showCoronatioToast('Status copied to clipboard', 'success'), () => showCoronatioToast('Could not copy status', 'error'));
+        }
+        return;
+      }
       const fileButton = event.target.closest('[data-upload-file-button]');
       if (fileButton) { uploadFileInput?.click(); return; }
       const health = event.target.closest('[data-health-board-check]');
@@ -1828,7 +1904,19 @@ fn shell_document_4() -> &'static str {
     }, true); document.body.addEventListener('animationend', event => {
       const toast = event.target.closest?.('[data-coronatio-toast]');
       if (toast && toast.classList.contains('toast-exit') && event.animationName === 'toast-slide-out') toast.remove();
-    }); document.querySelector('[data-portal-add-form]')?.addEventListener('change', event => { if (event.target.matches('input[name="type"]') && event.target.value !== 'link') { const bubble = event.currentTarget.querySelector('details.ui-collapsible--bubble'); if (bubble) bubble.open = true; } }); document.querySelector('[data-portal-add-form]')?.addEventListener('submit', submitPortalForm); document.querySelector('[data-cartridge-add-form]')?.addEventListener('submit', submitCartridgeForm); document.querySelector('[data-made-tab-form]')?.addEventListener('submit', submitMadeTabForm);
+    });
+    const portalForm = addPortalForm(document.querySelector('[data-add-portal-modal]'));
+    if (portalForm) {
+      portalForm.noValidate = true; // Keep the existing field-level errors, including for invalid addresses.
+      portalForm.addEventListener('change', event => {
+        if (event.target.matches('input[name="type"]') && event.target.value !== 'link') {
+          const bubble = event.currentTarget.querySelector('details.ui-collapsible--bubble');
+          if (bubble) bubble.open = true;
+        }
+      });
+      portalForm.addEventListener('submit', submitPortalForm);
+    }
+    document.querySelector('[data-cartridge-add-form]')?.addEventListener('submit', submitCartridgeForm); document.querySelector('[data-made-tab-form]')?.addEventListener('submit', submitMadeTabForm);
     document.body.addEventListener('input', event => {
       const slider = event.target.closest('[data-ui-slider]');
       if (slider) { const item = slider.closest('.showcase-item'); const out = item?.querySelector('[data-slider-value]'); if (out) out.textContent = slider.value; const min = Number(slider.min); const max = Number(slider.max); const value = Number(slider.value); const percent = max > min ? ((value - min) / (max - min)) * 100 : 0; const fill = slider.closest('.ui-slider__container')?.querySelector('.ui-slider__fill'); if (fill) fill.style.width = `${Math.max(0, Math.min(100, percent))}%`; if (slider.matches('[data-dhcp-example-boundary]')) { const reservedEnd = value + 1; const poolStart = reservedEnd + 1; const reservedOut = item?.querySelector('[data-dhcp-example-reserved-end]'); const poolOut = item?.querySelector('[data-dhcp-example-pool-start]'); if (reservedOut) reservedOut.textContent = String(reservedEnd); if (poolOut) poolOut.textContent = String(poolStart); } return; }
@@ -1844,8 +1932,18 @@ fn shell_document_4() -> &'static str {
       if (domainFile) { const section = domainFile.closest('[data-test-domain-file-section]'); const names = Array.from(domainFile.files || []).map(file => file.name); const readback = section?.querySelector('[data-test-domain-file-name]'); const submit = section?.querySelector('[data-test-domain-submit]'); if (readback) readback.textContent = names.length ? names.join(', ') : 'No files selected'; if (submit) submit.disabled = names.length === 0; }
     }); let uxModalDemoOpener = null;
     const crownDialogOpeners = new WeakMap();
+    const crownDialogOwnerClosers = new WeakMap();
     const guestCrownDialogs = new WeakSet();
     let closingAllCoronatioModals = false;
+    function openOwnedCrownDialog(dialog, close, opener) {
+      if (!(dialog instanceof HTMLDialogElement) || dialog.open) return;
+      crownDialogOwnerClosers.set(dialog, close);
+      openCrownDialog(dialog, opener);
+    }
+    function closeRetiringCrownDialog(dialog, fallback = { restoreFocus: false }) {
+      crownDialogOwnerClosers.get(dialog)?.({ restoreFocus: false });
+      if (dialog.open) closeCrownDialog(dialog, fallback);
+    }
     function openCrownDialog(dialog, opener = document.activeElement) {
       if (!(dialog instanceof HTMLDialogElement) || dialog.open) return;
       crownDialogOpeners.set(dialog, opener);
@@ -1856,6 +1954,8 @@ fn shell_document_4() -> &'static str {
       if (!(dialog instanceof HTMLDialogElement)) return;
       if (dialog.id === 'admin-user-keys') clearAdminUserKeysDialog(dialog);
       if (dialog.open) dialog.close();
+      window.CrownModalDismiss?.reset(dialog);
+      crownDialogOwnerClosers.delete(dialog);
       guestCrownDialogs.delete(dialog);
       if (!document.querySelector('dialog.crown-dialog:modal')) document.body.classList.remove('crown-dialog-open');
       const opener = crownDialogOpeners.get(dialog); crownDialogOpeners.delete(dialog);
@@ -1961,6 +2061,7 @@ fn shell_document_4() -> &'static str {
       const dialog = event.target;
       if (!(dialog instanceof HTMLDialogElement) || !dialog.matches('.crown-dialog')) return;
       event.preventDefault();
+      if (crownDialogOwnerClosers.has(dialog)) dismissCoronatioModal(dialog);
     }, true);
     const coronatioModalConfirmControls = '[data-pin-confirm-button], [data-upload-pin-confirm], [data-note-confirm], [data-manager-confirm]';
     const modalFamily = '.modal-backdrop, .ui-modal-backdrop, .ux-modal-backdrop, .modal-overlay, .portal-modal-overlay, .backup-overlay, .manager-modal-backdrop';
@@ -1981,7 +2082,7 @@ fn shell_document_4() -> &'static str {
       closingAllCoronatioModals = true;
       try {
         for (const dialog of document.querySelectorAll('dialog[open]')) {
-          if (dialog.matches('.crown-dialog')) closeCrownDialog(dialog, { restoreFocus: false });
+          if (dialog.matches('.crown-dialog')) closeRetiringCrownDialog(dialog);
           else {
             dismissCoronatioModal(dialog);
             if (dialog.open) dialog.close();
@@ -2012,21 +2113,27 @@ fn shell_document_4() -> &'static str {
       return event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom;
     }
     let modalPointerPress = null;
+    function modalForPointer(event) {
+      const dialog = event.target;
+      return crownDialogOwnerClosers.has(dialog) && dialog.matches(':modal') ? dialog : openCoronatioModal();
+    }
     document.addEventListener('pointerdown', event => {
-      const modal = openCoronatioModal();
+      const modal = modalForPointer(event);
       modalPointerPress = event.isPrimary && event.button === 0 && modalBackdropHit(event, modal) ? { modal, pointerId: event.pointerId } : null;
     }, true);
     document.addEventListener('pointercancel', () => { modalPointerPress = null; }, true);
     document.addEventListener('pointerup', event => {
       const press = modalPointerPress; modalPointerPress = null;
-      const modal = openCoronatioModal();
+      const modal = modalForPointer(event);
       if (press && event.isPrimary && event.button === 0 && press.pointerId === event.pointerId && press.modal === modal && modalBackdropHit(event, modal) && !window.CrownModalDismiss?.hasTypedText(modal)) dismissCoronatioModal(modal);
     }, true);
     document.addEventListener('keydown', event => {
-      const modal = openCoronatioModal();
-      if (!modal) return;
       const target = event.target instanceof Element ? event.target : null;
+      const modal = target?.closest('dialog.crown-dialog:modal') || openCoronatioModal();
+      if (!modal) return;
       if (event.key === 'Escape') {
+        // Let the browser deliver cancel to the top-layer owner, not a DOM-order guess.
+        if (crownDialogOwnerClosers.has(modal)) return;
         event.preventDefault(); dismissCoronatioModal(modal);
         return;
       }
