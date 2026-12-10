@@ -2,7 +2,20 @@ pub(crate) fn openvpn_manifest() -> IndicatorManifest {
     IndicatorManifest { id: "openvpn", topic_id: "vpn.status", order: 30, title: "VPN & Transmission", icon_id: "lock", initial_state: "loading", admin_interactive: true, render_indicator: render_openvpn_indicator, render_modal: render_openvpn_modal, collector: Some(openvpn_collector) }
 }
 
-fn render_openvpn_indicator(ctx: IndicatorRenderContext) -> String { let _ = ctx.session; r##"<button type="button" class="indicator loading openvpn-indicator" data-indicator="openvpn" data-modal-kind="openvpn" data-modal-title="VPN &amp; Transmission" aria-label="VPN &amp; Transmission" title="VPN &amp; Transmission"><svg class="indicator-icon" data-packed-icon="lock" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10V8a5 5 0 0 1 10 0v2h2v11H5V10h2zm2 0h6V8a3 3 0 0 0-6 0v2zm2 4v3h2v-3h-2z"/></svg></button>"##.to_string() }
+fn render_openvpn_indicator(_ctx: IndicatorRenderContext) -> String {
+    use maud::{PreEscaped, Render};
+    use xenia_kit::ux::{IndicatorChip, IndicatorState};
+
+    IndicatorChip {
+        kind_class: Some("openvpn-indicator".into()),
+        state: Some(IndicatorState::Loading),
+        title: Some("VPN & Transmission".into()),
+        aria_label: "VPN & Transmission".into(),
+        icon: PreEscaped(r#"<svg class="indicator-icon" data-packed-icon="lock" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10V8a5 5 0 0 1 10 0v2h2v11H5V10h2zm2 0h6V8a3 3 0 0 0-6 0v2zm2 4v3h2v-3h-2z"/></svg>"#.into()),
+        seats: indicator_chip_seats("openvpn", "VPN & Transmission"),
+        ..IndicatorChip::default()
+    }.render().into_string()
+}
 
 fn render_openvpn_modal(ctx: IndicatorRenderContext) -> String {
     use maud::{html, Render};
@@ -17,7 +30,7 @@ fn render_openvpn_modal(ctx: IndicatorRenderContext) -> String {
     use xenia_kit::ux::{Button, ButtonTone, Card, CardBody, Form, Select, SelectOption, Size};
 
     let _ = ctx.session;
-    let seat = indicator_modal_seat;
+    let seat = indicator_seat;
     let line = |words: &str, seats| ResultLine {
         words: words.into(),
         seats: ResultLineSeats { words: seats, ..Default::default() },

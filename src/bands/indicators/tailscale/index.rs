@@ -2,37 +2,19 @@ pub(crate) fn tailscale_manifest() -> IndicatorManifest {
     IndicatorManifest { id: "tailscale", topic_id: "tailscale.status", order: 10, title: "Tailscale Configuration", icon_id: "network-wired", initial_state: "loading", admin_interactive: true, render_indicator: render_tailscale_indicator, render_modal: render_tailscale_modal, collector: Some(tailscale_collector) }
 }
 
-fn render_tailscale_indicator(ctx: IndicatorRenderContext) -> String { let _ = ctx.session; r##"<button type="button" class="indicator loading tailscale-indicator" data-indicator="tailscale" data-modal-kind="tailscale" data-modal-title="Tailscale Configuration" aria-label="Tailscale Status" title="Checking Tailscale status…"><svg class="indicator-icon" data-packed-icon="network-wired" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v8H4V5zm2 2v4h12V7H6zm5 8h2v2h7v2h-2v-2H4v-2h7v-2z"/></svg></button>"##.to_string() }
+fn render_tailscale_indicator(_ctx: IndicatorRenderContext) -> String {
+    use maud::{PreEscaped, Render};
+    use xenia_kit::ux::{IndicatorChip, IndicatorState};
 
-fn indicator_modal_seat(name: &str, value: Option<&str>) -> xenia_kit::fragment::DataSeat {
-    xenia_kit::fragment::DataSeat::new(name, value.map(str::to_owned)).expect("valid indicator modal seat")
-}
-
-// Attach static caller-owned attributes not exposed by the builder.
-fn indicator_modal_control(mut markup: maud::Markup, tag: &str, attrs: &str) -> maud::Markup {
-    let start = markup.0.find(&format!("<{tag} ")).expect("kit rendered the named control");
-    markup.0.insert_str(start + tag.len() + 1, attrs);
-    markup
-}
-
-fn indicator_modal_post(label: &str, tone: xenia_kit::ux::ButtonTone, submit: bool, attrs: &str) -> maud::Markup {
-    use maud::Render;
-    use xenia_kit::ux::{Button, Size};
-    let button = Button {
-        tone: Some(tone),
-        size: Some(Size::Small),
-        button_type: !submit,
-        ..Button::new(label)
-    };
-    let kind = if submit { r#" type="submit""# } else { "" };
-    indicator_modal_control(button.render(), "button", &format!(r#"{kind} data-method="POST" {attrs}"#))
-}
-
-fn indicator_drilldown_by_role(guest: maud::Markup, admin: maud::Markup) -> maud::Markup {
-    let escape = |markup: maud::Markup| markup.0.replace('\\', "\\\\").replace('`', "\\`").replace("${", "\\${");
-    // The chrome registry evaluates this inside its outer template literal. Only
-    // the chosen role's complete kit tree mounts; hidden admin controls are not guest markup.
-    maud::PreEscaped(format!("${{headerState.isAdmin ? indicatorAdminSection(`{}`) : `{}`}}", escape(admin), escape(guest)))
+    IndicatorChip {
+        kind_class: Some("tailscale-indicator".into()),
+        state: Some(IndicatorState::Loading),
+        title: Some("Checking Tailscale status…".into()),
+        aria_label: "Tailscale Status".into(),
+        icon: PreEscaped(r#"<svg class="indicator-icon" data-packed-icon="network-wired" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v8H4V5zm2 2v4h12V7H6zm5 8h2v2h7v2h-2v-2H4v-2h7v-2z"/></svg>"#.into()),
+        seats: indicator_chip_seats("tailscale", "Tailscale Configuration"),
+        ..IndicatorChip::default()
+    }.render().into_string()
 }
 
 fn render_tailscale_modal(ctx: IndicatorRenderContext) -> String {
@@ -46,29 +28,42 @@ fn render_tailscale_modal(ctx: IndicatorRenderContext) -> String {
     use xenia_kit::ux::{Button, ButtonTone, Card, CardBody, Input, Size};
 
     let _ = ctx.session;
-    let seat = indicator_modal_seat;
-    let action = |label, tone, verb, pending| {
-        indicator_modal_post(label, tone, false, &format!(
-            r#"data-tailscale-action="{verb}" data-modal-fetch="/api/status/tailscale/{verb}" data-operation-label="{pending}""#,
-        ))
+    let seat = indicator_seat;
+    let action = |label, tone, verb, pending| Button {
+        tone: Some(tone), size: Some(Size::Small), button_type: true,
+        seats: vec![
+            seat("data-method", Some("POST")),
+            seat("data-tailscale-action", Some(verb)),
+            seat("data-modal-fetch", Some(&format!("/api/status/tailscale/{verb}"))),
+            seat("data-operation-label", Some(pending)),
+        ],
+        ..Button::new(label)
     };
-    let copy_url = indicator_modal_control(Button {
-        tone: Some(ButtonTone::Secondary), size: Some(Size::Small), button_type: true, ..Button::new("Copy URL")
-    }.render(), "button", r#" data-copy-login-url title="Copy URL to clipboard" hidden"#);
-    let auth_key = indicator_modal_control(Input {
+    // The login section starts hidden; hydration reveals both it and this button only with a login URL.
+    let copy_url = Button {
+        tone: Some(ButtonTone::Secondary), size: Some(Size::Small), button_type: true,
+        title: Some("Copy URL to clipboard".into()),
+        seats: vec![seat("data-copy-login-url", None)],
+        ..Button::new("Copy URL")
+    };
+    let auth_key = Input {
+        id: Some("tailscale-authkey".into()),
+        aria_label: Some("Tailscale auth key".into()),
         kind: Some("password".into()),
         placeholder: Some("Enter your tskey-auth-... or tskey-client-... key".into()),
         autocomplete: Some("new-password".into()),
         seats: vec![seat("data-authkey-input", None)],
         ..Input::default()
-    }.render(), "input", r#" id="tailscale-authkey" aria-label="Tailscale auth key""#);
-    let tailnet_input = indicator_modal_control(Input {
+    };
+    let tailnet_input = Input {
+        id: Some("tailscale-tailnet-input".into()),
+        aria_label: Some("Tailnet name".into()),
         kind: Some("text".into()),
         placeholder: Some("Enter Tailnet name".into()),
         autocomplete: Some("off".into()),
         seats: vec![seat("data-tailscale-tailnet-input", None)],
         ..Input::default()
-    }.render(), "input", r#" id="tailscale-tailnet-input" aria-label="Tailnet name""#);
+    };
     let status_tiles = |include_service: bool| {
         let mut tiles = vec![StatTile {
             label: "Tailscale Status".into(),

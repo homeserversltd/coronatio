@@ -129,7 +129,23 @@ pub(crate) fn notifications_manifest() -> IndicatorManifest {
 }
 
 fn render_notifications_indicator(_ctx: IndicatorRenderContext) -> String {
-    format!(r#"<button type="button" class="indicator notifications-indicator" data-indicator="notifications" data-modal-kind="notifications" data-modal-title="Notifications" aria-label="Notifications" title="Notifications" hx-get="/api/indicators/notifications/badge" hx-trigger="load, notifications.status from:body" hx-swap="innerHTML">{NOTIFICATIONS_ICON}</button>"#)
+    use maud::{PreEscaped, Render};
+    use xenia_kit::ux::{Hx, IndicatorChip, Swap};
+
+    IndicatorChip {
+        kind_class: Some("notifications-indicator".into()),
+        title: Some("Notifications".into()),
+        aria_label: "Notifications".into(),
+        icon: PreEscaped(NOTIFICATIONS_ICON.into()),
+        hx: Hx {
+            get: Some("/api/indicators/notifications/badge".into()),
+            trigger: Some("load, notifications.status from:body".into()),
+            swap: Some(Swap::InnerHtml),
+            ..Hx::default()
+        },
+        seats: indicator_chip_seats("notifications", "Notifications"),
+        ..IndicatorChip::default()
+    }.render().into_string()
 }
 
 fn render_notifications_modal(_ctx: IndicatorRenderContext) -> String {
@@ -195,6 +211,10 @@ fn notifications_modal_html(
     pin_view: Option<&str>,
 ) -> String {
     use maud::Render as _;
+    use xenia_kit::ux::{Button, ButtonTone, Input, Size};
+
+    // Leave the form's native default submit available to Enter without displaying a second action.
+    let implicit_submit = || maud::html! { span hidden { (Button::new("Submit")) } };
     let hidden = hidden && session == Session::Admin;
     if let Some(id) = pin_view {
         if let Some(item) = view.items.iter().find(|item| item.id == id) {
@@ -204,10 +224,14 @@ fn notifications_modal_html(
                     data-hx-target=(NOTIFICATION_TARGET) data-hx-swap=(NOTIFICATION_SWAP)
                     data-hx-sync=(NOTIFICATION_SYNC) data-hx-disabled-elt=(NOTIFICATION_DISABLED)
                     style="display: contents" {
-                    label class="ui-input-label" { (format!("{}'s PIN", item.hostname))
-                        input class="ui-input" type="password" name="pin" autocomplete="off";
-                    }
-                    button type="submit" hidden {}
+                    (Input {
+                        label: Some(format!("{}'s PIN", item.hostname)),
+                        kind: Some("password".into()),
+                        name: Some("pin".into()),
+                        autocomplete: Some("off".into()),
+                        ..Input::default()
+                    })
+                    (implicit_submit())
                 }
             };
             let mut seats = xenia_kit::composite::NotificationTileSeats::default();
@@ -226,8 +250,15 @@ fn notifications_modal_html(
                 div class="notifications-modal modal-content" data-modal-kind-body="notifications" data-indicator-fragment {
                     div {
                         @if let Some((message, ok)) = notice { p class="notifications-result" data-notifications-result data-ok=(ok) role="status" { (message) } }
-                        button type="button" class="ui-button ui-button--secondary ui-button--small"
-                            data-hx-get=(back_path) data-hx-target=(NOTIFICATION_TARGET) data-hx-swap=(NOTIFICATION_SWAP) { "Back" }
+                        (Button {
+                            tone: Some(ButtonTone::Secondary), size: Some(Size::Small), button_type: true,
+                            seats: vec![
+                                indicator_seat("data-hx-get", Some(back_path)),
+                                indicator_seat("data-hx-target", Some(NOTIFICATION_TARGET)),
+                                indicator_seat("data-hx-swap", Some(NOTIFICATION_SWAP)),
+                            ],
+                            ..Button::new("Back")
+                        })
                         (list.render())
                     }
                 }
@@ -246,14 +277,18 @@ fn notifications_modal_html(
                         data-hx-sync=(NOTIFICATION_SYNC) data-hx-disabled-elt=(NOTIFICATION_DISABLED)
                         style="display: contents" {
                         @for (index, name) in names.iter().enumerate() {
-                            (xenia_kit::ux::Input { label: Some(if index == 0 { "Portal name".into() } else { format!("Alias {index}") }), name: Some("names".into()), value: Some(name.clone()), ..Default::default() })
+                            (Input { label: Some(if index == 0 { "Portal name".into() } else { format!("Alias {index}") }), name: Some("names".into()), value: Some(name.clone()), ..Input::default() })
                         }
                         @if item.kind == "house-link-up" {
-                            label class="ui-input-label" { (format!("{}'s PIN", item.hostname))
-                                input class="ui-input" type="password" name="child_pin" autocomplete="off";
-                            }
+                            (Input {
+                                label: Some(format!("{}'s PIN", item.hostname)),
+                                kind: Some("password".into()),
+                                name: Some("child_pin".into()),
+                                autocomplete: Some("off".into()),
+                                ..Input::default()
+                            })
                         }
-                        button type="submit" hidden {}
+                        (implicit_submit())
                     }
                 })
             } else { None }

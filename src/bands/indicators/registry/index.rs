@@ -6,6 +6,29 @@ pub(crate) struct IndicatorRenderContext {
 pub(crate) type IndicatorRenderer = fn(IndicatorRenderContext) -> String;
 pub(crate) type IndicatorCollector = fn(Session) -> Result<serde_json::Value, String>;
 
+fn indicator_seat(name: &str, value: Option<&str>) -> xenia_kit::fragment::DataSeat {
+    xenia_kit::fragment::DataSeat::new(name, value.map(str::to_owned)).expect("valid indicator data seat")
+}
+
+fn indicator_chip_seats(kind: &str, title: &str) -> Vec<xenia_kit::fragment::DataSeat> {
+    vec![
+        indicator_seat("data-indicator", Some(kind)),
+        indicator_seat("data-modal-kind", Some(kind)),
+        indicator_seat("data-modal-title", Some(title)),
+    ]
+}
+
+// Serialize kit markup as a string inside a ${...} expression, not a nested HTML template.
+fn indicator_template_string(markup: maud::Markup) -> String {
+    serde_json::to_string(&markup.into_string()).expect("indicator markup serializes as a string")
+}
+
+fn indicator_drilldown_by_role(guest: maud::Markup, admin: maud::Markup) -> maud::Markup {
+    let guest = indicator_template_string(guest);
+    let admin = indicator_template_string(admin);
+    maud::PreEscaped(format!("${{headerState.isAdmin ? indicatorAdminSection({admin}) : {guest}}}"))
+}
+
 #[allow(dead_code)]
 #[derive(Clone, Copy)]
 pub(crate) struct IndicatorManifest {
