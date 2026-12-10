@@ -24,10 +24,10 @@ In `homeserver.json`, `tabs.starred` stores the appliance's default tab, and `ta
 Coronatio SHALL add a crown pane through this five-step ladder:
 
 1. Add one `CrownPane` literal to `native_crown_panes()` with a lowercase-hyphen `id`, an `order`, `route: /#<id>`, and `state_route: /api/panes/<id>`.
-2. Write `render_<pane>()` returning `<section class="pane" data-pane-panel="<id>" data-view-panel="<id>">` and compose it only from `ui-*` primitives proven in the Test tab showcase. The Test tab is the executable spec; copy its markup, do not invent classes.
+2. Write `render_<pane>()` returning `<section class="pane" data-pane-panel="<id>" data-view-panel="<id>">`. Render the pane's UI with `xenia_kit::ux::*` and `xenia_kit::composite::*` builders demonstrated on the Test tab.
 3. Splice the pane through a `__PLACEHOLDER__` in `render_crown_shell()` so the shell owns placement while the pane owns its body.
 4. Put visible CSS in the right UX hierarchy home: xenia-kit `style/library/` for shared primitives, `src/bands/shell/ux/packs/` for crown-only pane packs, and `src/bands/shell/ux/shell/` for crown-only shell substrate; then add the file to `src/bands/shell/ux/index.json` in serve order.
 4. Deliver server state as HTMX `/admit/<pane>` fragments with `Cache-Control: no-store`.
 5. Bind interactivity through delegated body listeners keyed by `data-*` attributes. Do not bind listeners when a pane fragment initializes: HTMX swaps replace the fragment, but the delegated body listeners remain.
 
-Pane HTML lives in `r#""#` `format!` bodies; literal braces are escaped as `{{ }}`.
+Do not hand-copy raw `ui-*` markup into `format!` strings. If the kit lacks a pattern, land its builder and Test tab specimen in xenia-kit before using it here (`pali:workflow-xenia-kit-mandatory-ui-builder-protocol-law-20261209`).

@@ -820,7 +820,7 @@ fn devices_pane() -> String {
         label: "Reserved addresses".into(), state: "RANGE_STATE".into(),
         sub: Some("The first numbers are kept for pinned devices. The rest go to whoever walks in, first come first served. Slide to keep more or fewer, then press Apply.".into()),
         actions: Some(html! { (button("Apply", xenia_kit::ux::ButtonTone::Primary, "data-dhcp-boundary-save disabled", false)) }),
-        body: Some(html! { (maud::PreEscaped(xenia_kit::ux::Slider { min: 0, max: 253, value: 0, step: None, disabled: true, dhcp_boundary: false, hx: Default::default() }.render().into_string().replacen("<input ", "<input id=\"devices-reservation-boundary\" aria-label=\"Reserved addresses\" data-dhcp-boundary ", 1))) }),
+        body: Some(html! { (maud::PreEscaped(xenia_kit::ux::Slider { min: 0, max: 253, value: 0, step: None, disabled: true, dhcp_boundary: false, hx: Default::default(), seats: Vec::new() }.render().into_string().replacen("<input ", "<input id=\"devices-reservation-boundary\" aria-label=\"Reserved addresses\" data-dhcp-boundary ", 1))) }),
         seats: UtilityRowSeats { row: vec![DataSeat::new("data-dhcp-boundary-control", None).unwrap(), part("range-row")], note: seat("data-dhcp-range-warning"), ..Default::default() },
         ..Default::default()
     }] }.render().into_string().replacen("RANGE_STATE", "<span data-dhcp-boundary-value>—</span> (<span data-dhcp-boundary-min>—</span>–<span data-dhcp-boundary-max>—</span>)", 1)
