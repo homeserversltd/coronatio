@@ -192,7 +192,7 @@ fn shell_native_htmx_owner_client() -> &'static str {
           || !owner.pane.contains(owner.target)
           || !owner.target.isConnected) return false;
       if (owner.logsClear && (!headerState.isAdmin || !coronatioAttendanceRuntime.currentAttendance
-          || !owner.target.parentElement.matches(':modal'))) return false;
+          || !owner.target.matches(nativeAdminLogsModalSlot))) return false;
       return !requireSource || (owner.source?.isConnected && owner.pane.contains(owner.source));
     }
 
@@ -378,14 +378,17 @@ fn shell_native_htmx_owner_client() -> &'static str {
     }
 
     const nativeAdminLogsPath = '/admit/admin/action/view-logs';
-    const nativeAdminLogsSlot = 'dialog.crown-dialog#admin-appliance-logs > #admin-log-slot';
+    const nativeAdminLogsDialog = 'dialog.crown-dialog#admin-appliance-logs';
+    const nativeAdminLogsSlotPath = '> .crown-dialog__body > #admin-log-slot';
+    const nativeAdminLogsSlot = `${nativeAdminLogsDialog} ${nativeAdminLogsSlotPath}`;
+    const nativeAdminLogsModalSlot = `${nativeAdminLogsDialog}:modal ${nativeAdminLogsSlotPath}`;
     const nativeAdminLogsButton = 'button[data-admin-action-id="view-logs"][data-crown-dialog-open="admin-appliance-logs"]';
     const nativeAdminLogsClearPath = '/admit/admin/action/view-logs-clear';
     const nativeAdminLogsClearButton = 'button[data-admin-log-clear]';
     function nativeAdminLogsClearAllowed(request, source, target, pane) {
       const slot = pane?.querySelector(nativeAdminLogsSlot);
       return pane?.dataset.panePanel === 'admin' && headerState.isAdmin && Boolean(coronatioAttendanceRuntime.currentAttendance)
-        && Boolean(slot && target === slot && slot.parentElement.matches(':modal'))
+        && Boolean(slot && target === slot && slot.matches(nativeAdminLogsModalSlot))
         && source instanceof HTMLButtonElement && request === source && !source.disabled
         && source === slot.querySelector(nativeAdminLogsClearButton)
         && source.getAttribute('hx-post') === nativeAdminLogsClearPath && source.getAttribute('hx-swap') === 'innerHTML';
@@ -412,7 +415,7 @@ fn shell_native_htmx_owner_client() -> &'static str {
       return path.startsWith(`${nativeAdminLogsPath}?`)
         && /^offset=\d+&limit=\d+$/.test(path.slice(nativeAdminLogsPath.length + 1))
         && request.matches('[data-admin-log-pager="previous"], [data-admin-log-pager="next"]')
-        && Boolean(slot && pane.contains(slot) && slot.parentElement.matches(':modal'));
+        && Boolean(slot && pane.contains(slot) && slot.matches(nativeAdminLogsModalSlot));
     }
 
     function showNativeAdminLogsReadRefusal(pane, source) {

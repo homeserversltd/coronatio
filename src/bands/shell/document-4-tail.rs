@@ -246,7 +246,7 @@ const SHELL_DOCUMENT_4_TAIL: &str = r####"    // modal open/close/backdrop click
       if (!opener && !button) return;
       const pane = source.closest('[data-pane-panel="admin"]');
       const dialog = pane?.querySelector('dialog.crown-dialog#admin-restart:modal');
-      const slot = dialog?.querySelector(':scope > #admin-restart-slot');
+      const slot = dialog?.querySelector(':scope > .crown-dialog__body > #admin-restart-slot');
       const attendance = coronatioAttendanceRuntime.currentAttendance;
       if (!slot || !adminRestartCurrent(dialog, attendance)) return;
       if (opener && opener === pane.querySelector(adminRestartOpener)) void loadAdminRestartList(dialog, slot, attendance);

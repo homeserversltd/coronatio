@@ -1,7 +1,7 @@
 // Attendance is the sole content-admission event for this document. This fragment
 // is never part of a fresh crown shell.
-fn shell_admin_document_patch() -> &'static str {
-    r####"      <section class="pane" id="pane-admin" data-pane-panel="admin" data-view-panel="admin" data-admin-only-pane="true" data-scaffold-root data-guest-id="admin" data-scaffold-version="1" role="tabpanel" aria-label="Admin">
+fn shell_admin_document_patch() -> String {
+    let mut pane = String::from(r####"      <section class="pane" id="pane-admin" data-pane-panel="admin" data-view-panel="admin" data-admin-only-pane="true" data-scaffold-root data-guest-id="admin" data-scaffold-version="1" role="tabpanel" aria-label="Admin">
 
         <div class="admin-tablet" data-admin-only="true" data-admin-viewport="admin">
           <section class="mb-6" style="margin-bottom: 0.5rem">
@@ -53,22 +53,25 @@ fn shell_admin_document_patch() -> &'static str {
             </div>
           </section>
         </div>
-        <dialog class="crown-dialog" id="admin-restart" data-size="large" aria-labelledby="admin-restart-title">
-          <button type="button" class="crown-dialog__close" data-modal-dismiss aria-label="Close">×</button>
-          <h2 class="crown-dialog__title" id="admin-restart-title">Restart</h2>
-          <div id="admin-restart-slot" style="display: contents"></div>
-        </dialog>
-        <dialog class="crown-dialog" id="admin-appliance-logs" data-size="full" aria-labelledby="admin-appliance-logs-title">
-          <button type="button" class="crown-dialog__close" data-modal-dismiss aria-label="Close">×</button>
-          <h2 class="crown-dialog__title" id="admin-appliance-logs-title">Appliance Logs</h2>
-          <!-- Keep one swap target without wrapping the scrolling body and pinned actions in a layout box. -->
-          <div id="admin-log-slot" style="display: contents"></div>
-        </dialog>
-        <dialog class="crown-dialog" id="admin-user-keys" data-size="large" aria-labelledby="admin-user-keys-title">
-          <button type="button" class="crown-dialog__close" data-modal-dismiss aria-label="Close">×</button>
-          <h2 class="crown-dialog__title" id="admin-user-keys-title">Your Keys</h2>
-          <div id="admin-user-keys-slot" style="display: contents"></div>
-        </dialog>
-      </section>
-"####
+"####);
+    pane.push_str(&shell_admin_dialogs().into_string());
+    pane.push_str("\n      </section>\n");
+    pane
+}
+
+fn shell_admin_dialogs() -> maud::Markup {
+    use maud::html;
+    use xenia_kit::ux::{Dialog, DialogId, DialogSize, Form};
+
+    let dialog = |id, title, size, body| {
+        Dialog::new(DialogId::new(id).expect("valid Admin dialog id"), title, size, body)
+    };
+    html! {
+        (dialog("admin-restart", "Restart", DialogSize::Large, html! { div id="admin-restart-slot" {} }))
+        // The kit's in-form layout keeps the log footer pinned inside one HTMX slot.
+        // Paging and Clear are non-submit buttons; their requests still belong to HTMX.
+        (dialog("admin-appliance-logs", "Appliance Logs", DialogSize::Full,
+            Form::render_dialog("admin-log-slot", html! {})))
+        (dialog("admin-user-keys", "Your Keys", DialogSize::Large, html! { div id="admin-user-keys-slot" {} }))
+    }
 }

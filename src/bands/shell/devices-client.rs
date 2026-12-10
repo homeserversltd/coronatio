@@ -267,7 +267,13 @@ fn shell_devices_client() -> &'static str {
 
       const sites = pane?.querySelector('[data-devices-sites]'); if (sites) { closeCrownDialog(sites); if (deviceInternet.binding?.root === pane) deviceInternet.sheet = null; }
       const confirm = pane?.querySelector('[data-devices-confirm]'); if (confirm) { closeCrownDialog(confirm); clearDeviceConfirm(confirm); }
-      const dialog = pane?.querySelector('[data-devices-window]'); if (dialog) { closeCrownDialog(dialog); dialog.replaceChildren(); delete dialog.dataset.mac; }
+      const dialog = pane?.querySelector('[data-devices-window]');
+      if (dialog) {
+        closeCrownDialog(dialog);
+        dialog.querySelector('[data-devices-window-body]')?.replaceChildren();
+        dialog.setAttribute('aria-labelledby', 'devices-window-title');
+        delete dialog.dataset.mac;
+      }
     }
     let deviceViewRead = 0, deviceBuiltInAnswer = null, deviceBuiltInReady = null;
     const deviceViewInitial = new WeakMap();
@@ -435,9 +441,12 @@ fn shell_devices_client() -> &'static str {
       if (!group.hidden) group.appendChild(section);
     }
     function fillDevicesWindow(row, dialog) {
-      const template = identityState.binding.root.querySelector('template[data-device-sheet]'); if (!template) return;
+      const template = identityState.binding.root.querySelector('template[data-device-sheet]');
+      const body = dialog.querySelector('[data-devices-window-body]');
+      if (!template || !body) return;
       const f = deviceFields(row), sheet = template.content.cloneNode(true);
-      sheet.querySelector('[data-device-sheet-name]').textContent = deviceMasked(f.name, 'hostname');
+      const name = sheet.querySelector('[data-device-sheet-name]');
+      name.textContent = deviceMasked(f.name, 'hostname');
       sheet.querySelector('[data-device-sheet-subtitle]').textContent = deviceMasked(row.mac, 'mac');
       const role = sheet.querySelector('[data-device-sheet-role]');
       role.dataset.tone = f.tone; role.querySelector('.ui-status-mark__word').textContent = row.heard ? 'Here now · not pinned' : f.pinned ? (row.observed_lease ? 'Pinned · here now' : 'Pinned · not here') : (row.observed_lease ? 'On a lease' : 'Not here');
@@ -445,7 +454,9 @@ fn shell_devices_client() -> &'static str {
       const values = { using: using ? deviceMasked(using, 'ip') : '—', saved: f.pinned && f.address ? deviceMasked(f.address, 'ip') : 'Not pinned', last: identityLastActivityView(row, Date.now()).text, names: f.names.length ? f.names.map(name => deviceMasked(name, 'hostname')).join(', ') : 'None yet' };
       sheet.querySelectorAll('[data-device-fact]').forEach(node => { node.textContent = values[node.dataset.deviceFact] ?? ''; });
       renderDeviceManage(row, sheet);
-      dialog.dataset.mac = row.mac; dialog.replaceChildren(sheet);
+      dialog.dataset.mac = row.mac;
+      body.replaceChildren(sheet);
+      dialog.setAttribute('aria-labelledby', name.id);
     }
     function refreshDevicesWindow(mac) {
       const binding = identityState.binding, dialog = binding?.root.querySelector('[data-devices-window]');
@@ -727,10 +738,14 @@ fn shell_devices_client() -> &'static str {
       if (view && binding) { openDeviceView(binding, view); return; }
       const healthAgain = target.closest('[data-device-health-again]');
       if (healthAgain && !healthAgain.disabled && binding?.root.contains(healthAgain)) { readDeviceHealth(binding); return; }
+      const sites = target.closest('[data-devices-sites]');
+      if (sites && binding?.root.contains(sites) && target.closest('[data-devices-sites-cancel], [data-modal-dismiss]')) {
+        closeDeviceSites(binding);
+        return;
+      }
       if (deviceInternetReady(binding) && binding.root.contains(target)) {
         const only = target.closest('[data-device-internet] input.ui-segmented__input[value="only"]');
         if (only && !only.disabled) { event.preventDefault(); const mac = only.closest('[data-device-internet]').dataset.deviceInternet; redrawInternet(binding); openDeviceSites(binding, mac, only); return; }
-        if (target.closest('[data-devices-sites-cancel]')) { closeDeviceSites(binding); return; }
         const remove = target.closest('[data-device-site-remove]');
         if (remove && deviceInternet.sheet?.ready && !deviceInternet.busy.has(deviceInternet.sheet.mac)) { deviceInternet.sheet.hosts = deviceInternet.sheet.hosts.filter(host => host !== remove.dataset.deviceSiteRemove); renderDeviceSites(binding); return; }
         if (target.closest('[data-devices-sites-save]')) {
@@ -752,7 +767,7 @@ fn shell_devices_client() -> &'static str {
       if ((change || unpin) && binding?.root.contains(change || unpin)) { const button = change || unpin; openDeviceConfirm(change ? button.dataset.deviceChange : button.dataset.deviceUnpin, change ? 'edit' : 'remove', button); return; }
       const confirm = target.closest('[data-devices-confirm]');
       if (confirm && binding?.root.contains(confirm)) {
-        if (target.closest('[data-devices-confirm-cancel]')) { closeCrownDialog(confirm); return; }
+        if (target.closest('[data-devices-confirm-cancel], [data-modal-dismiss]')) { closeCrownDialog(confirm); return; }
         if (target.closest('[data-devices-confirm-save]') && !target.closest('[data-devices-confirm-save]').disabled) { if (confirm.dataset.mode === 'name-add') changeDeviceName(); else if (confirm.dataset.mode === 'note') saveDeviceWindowNote(); else saveDeviceNumber('edit'); return; }
         const removeName = target.closest('[data-device-remove-name]'); if (removeName) { changeDeviceName(removeName); return; }
         const adoptName = target.closest('[data-device-adopt-name]'); if (adoptName) { changeDeviceName(adoptName); return; }
@@ -768,7 +783,7 @@ fn shell_devices_client() -> &'static str {
     window.addEventListener('coronatio:privileged-state-retired', () => {
       deviceNotesBinding = null; identityState.notes = {}; clearDeviceInternet();
       window.scaffoldRegistry?.retire('devices', 'Admin role retired');
-      document.querySelectorAll('[data-pane-panel="devices"]').forEach(pane => { closeDevicesWindow(pane); resetDeviceViews(pane); pane.querySelector('[data-devices-tiles]')?.replaceChildren(); pane.querySelector('[data-devices-window]')?.replaceChildren(); });
+      document.querySelectorAll('[data-pane-panel="devices"]').forEach(pane => { closeDevicesWindow(pane); resetDeviceViews(pane); pane.querySelector('[data-devices-tiles]')?.replaceChildren(); });
     });
 "####
 }

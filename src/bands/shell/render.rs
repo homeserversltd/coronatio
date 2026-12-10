@@ -752,12 +752,12 @@ fn devices_pane() -> String {
             seats: vec![DataSeat::new("data-device-fact", Some(key.into())).expect("valid device fact")] }).collect();
     let sheet = DetailSheet {
         glyph: None, name: String::new(), name_id: Some("devices-window-name".into()), subtitle: Some(String::new()),
-        role: Some(StatusMark::new(MarkTone::Idle, "Not here")), close_label: Some("Close".into()),
+        role: Some(StatusMark::new(MarkTone::Idle, "Not here")), close_label: None,
         reading: None, value: 0.0, max: 1.0, detail: None, usage: false,
         groups: vec![DetailGroup { label: "Device".into(), seats: vec![], facts }, DetailGroup { label: "Manage".into(), seats: seat("data-device-manage"), facts: vec![] }], status: None, actions: None,
         danger: None,
         seats: DetailSheetSeats { name: seat("data-device-sheet-name"), subtitle: seat("data-device-sheet-subtitle"),
-            role: seat("data-device-sheet-role"), close: vec![DataSeat::new("data-devices-close", None).unwrap(), DataSeat::new("data-modal-dismiss", None).unwrap()], ..Default::default() },
+            role: seat("data-device-sheet-role"), ..Default::default() },
     };
     let rows = UtilityRows { label: "Manage".into(), rows: vec![UtilityRow { seats: UtilityRowSeats {
         row: seat("data-device-row"), label: seat("data-device-row-label"), state: seat("data-device-row-state"),
@@ -906,42 +906,69 @@ fn devices_pane() -> String {
             template data-device-rows { (rows.render()) }
             template data-device-ways { (ways.render()) }
             template data-device-health { (health.render()) }
-            dialog class="crown-dialog" data-size="medium" data-devices-sites aria-labelledby="devices-sites-title" {
-                h2 id="devices-sites-title" {}
-                p data-devices-sites-error role="alert" hidden {}
-                ul data-devices-sites-list {}
-                form data-devices-sites-form {
-                    (maud::PreEscaped(xenia_kit::ux::Input { label: Some("Website".into()), name: Some("site".into()), placeholder: Some("example.com".into()), ..Default::default() }.render().into_string().replacen("<input ", "<input maxlength=\"253\" ", 1)))
-                    (xenia_kit::ux::Button { text: "Add".into(), tone: Some(xenia_kit::ux::ButtonTone::Secondary), size: Some(xenia_kit::ux::Size::Small), ..Default::default() }.render())
-                }
-                p { "Some websites need helper sites to load fully." }
-                p { "If a device changes its private Wi-Fi address, choose its setting again." }
-                p { "Apps that skip the home DNS are stopped too, except ones that connect straight to an address." }
-                div class="ui-modal-actions" {
-                    (button("Cancel", xenia_kit::ux::ButtonTone::Secondary, "data-devices-sites-cancel", true))
-                    (button("Save", xenia_kit::ux::ButtonTone::Primary, "data-devices-sites-save", false))
-                }
-            }
-            dialog class="crown-dialog devices-window" data-size="medium" data-devices-window aria-labelledby="devices-window-name" {}
-            dialog class="crown-dialog devices-confirm" data-size="small" data-devices-confirm aria-labelledby="devices-confirm-title" {
-                h2 id="devices-confirm-title" {}
-                div data-devices-confirm-body {
-                    p data-devices-confirm-words {}
-                    (xenia_kit::ux::Input { label: Some("Saved number".into()), name: Some("ip".into()), ..Default::default() }.render())
-                    (xenia_kit::ux::Input { label: Some("Note".into()), name: Some("note".into()), ..Default::default() }.render())
-                    (xenia_kit::ux::Input { label: Some("Name".into()), name: Some("name".into()), ..Default::default() }.render())
-                    p data-devices-name-error role="alert" hidden {}
-                    ul data-devices-names-list hidden {}
-                }
-                div class="ui-modal-actions" {
-                    (button("Cancel", xenia_kit::ux::ButtonTone::Secondary, "data-devices-confirm-cancel", true))
-                    (button("Save", xenia_kit::ux::ButtonTone::Primary, "data-devices-confirm-save", false))
-                    (button("Unpin", xenia_kit::ux::ButtonTone::Danger, "data-devices-confirm-unpin", false))
-                    (button("Forget", xenia_kit::ux::ButtonTone::Primary, "data-devices-confirm-forget", false))
-                }
-            }
+            (devices_dialogs())
         }
     }.into_string()
+}
+
+fn devices_dialogs() -> maud::Markup {
+    use maud::html;
+    use xenia_kit::fragment::DataSeat;
+    use xenia_kit::ux::{ActionRow, Button, ButtonTone, Dialog, DialogId, DialogSeats, DialogSize, Form, Input, Size};
+
+    let seat = |name| vec![DataSeat::new(name, None).expect("valid Devices dialog seat")];
+    let id = |name| DialogId::new(name).expect("valid Devices dialog id");
+    let button = |text, tone, marker, modal_dismiss| Button {
+        tone: Some(tone), size: Some(Size::Small), button_type: true, modal_dismiss,
+        seats: seat(marker), ..Button::new(text)
+    };
+    let window = Dialog::new(id("devices-window"), "Device details", DialogSize::Medium, html! {})
+        .with_seats(DialogSeats {
+            dialog: seat("data-devices-window"),
+            body: seat("data-devices-window-body"),
+            close: seat("data-devices-close"),
+            ..DialogSeats::default()
+        });
+    let sites = Dialog::new(id("devices-sites"), "Allowed websites", DialogSize::Medium, html! {
+        p data-devices-sites-error role="alert" hidden {}
+        ul data-devices-sites-list {}
+        (Form {
+            seats: seat("data-devices-sites-form"),
+            body: html! {
+                (Input { label: Some("Website".into()), name: Some("site".into()),
+                    placeholder: Some("example.com".into()), maxlength: Some(253), ..Input::default() })
+                (Button { tone: Some(ButtonTone::Secondary), size: Some(Size::Small), ..Button::new("Add") })
+            },
+            ..Form::default()
+        })
+        p { "Some websites need helper sites to load fully." }
+        p { "If a device changes its private Wi-Fi address, choose its setting again." }
+        p { "Apps that skip the home DNS are stopped too, except ones that connect straight to an address." }
+    }).with_seats(DialogSeats { dialog: seat("data-devices-sites"), ..DialogSeats::default() })
+        .with_action_row(ActionRow::new(
+            button("Cancel", ButtonTone::Secondary, "data-devices-sites-cancel", true),
+            button("Save", ButtonTone::Primary, "data-devices-sites-save", false),
+        ));
+    let confirm = Dialog {
+        actions: Some(html! {
+            (button("Cancel", ButtonTone::Secondary, "data-devices-confirm-cancel", true))
+            (button("Save", ButtonTone::Primary, "data-devices-confirm-save", false))
+            (button("Unpin", ButtonTone::Danger, "data-devices-confirm-unpin", false))
+            (button("Forget", ButtonTone::Primary, "data-devices-confirm-forget", false))
+        }),
+        ..Dialog::new(id("devices-confirm"), "Confirm device change", DialogSize::Small, html! {
+            div data-devices-confirm-body {
+                p data-devices-confirm-words {}
+                (Input { label: Some("Saved number".into()), name: Some("ip".into()), ..Input::default() })
+                (Input { label: Some("Note".into()), name: Some("note".into()), ..Input::default() })
+                (Input { label: Some("Name".into()), name: Some("name".into()), ..Input::default() })
+                p data-devices-name-error role="alert" hidden {}
+                ul data-devices-names-list hidden {}
+            }
+        }).with_seats(DialogSeats { dialog: seat("data-devices-confirm"), ..DialogSeats::default() })
+    };
+    // Follow opening order: Sites and Confirm can sit above the device window.
+    html! { (window) (sites) (confirm) }
 }
 
 fn portal_kind_dot(url: Option<&str>, pointer: bool) -> String {

@@ -1206,7 +1206,7 @@ fn render_admin_service_credentials(presence: (Option<bool>, Option<bool>)) -> m
 }
 
 fn render_admin_user_keys(entries: Option<&[serde_json::Value]>, presence: (Option<bool>, Option<bool>), status: Option<&'static str>) -> String {
-    let mut body = format!(r#"<p data-admin-user-keys-status role="status">{}</p>{}<section class="crown-dialog__body" aria-label="User-managed keys">"#,
+    let mut body = format!(r#"<p data-admin-user-keys-status role="status">{}</p>{}<section aria-label="User-managed keys">"#,
         status.unwrap_or_default(), render_admin_service_credentials(presence).into_string());
     if let Some(entries) = entries {
         let mut items = String::new();
@@ -1338,14 +1338,16 @@ fn admin_logs_page_fragment(readback: &CaduceusHttpReadback, level: Option<u64>,
         )
     };
     format!(
-        r##"<section class="crown-dialog__body" data-admin-log-page tabindex="0" aria-label="Log entries">
+        r##"<section data-dialog-form-fields data-admin-log-page tabindex="0" aria-label="Log entries">
   {page}
 </section>
+<div>
 <div data-admin-log-clear-status role="status"></div>
 <div class="crown-dialog__actions">
   <button type="button" class="ui-button ui-button--secondary" data-admin-log-pager="previous" hx-get="/admit/admin/action/view-logs?offset={previous}&amp;limit={limit}" hx-target="#admin-log-slot" hx-swap="innerHTML"{previous_disabled}>Previous</button>
   <button type="button" class="ui-button ui-button--secondary" data-admin-log-pager="next" hx-get="/admit/admin/action/view-logs?offset={next}&amp;limit={limit}" hx-target="#admin-log-slot" hx-swap="innerHTML"{next_disabled}>Next</button>
   <button type="button" class="ui-button ui-button--danger" data-admin-log-clear hx-post="/admit/admin/action/view-logs-clear" hx-target="#admin-log-slot" hx-swap="innerHTML" hx-disabled-elt="this" hx-trigger="click queue:none" hx-confirm="Clear the entire appliance log? All log entries will be permanently deleted and cannot be recovered.">Clear</button>
+</div>
 </div>"##,
     )
 }
@@ -1460,7 +1462,7 @@ async fn admin_restart_list_fragment_route(headers: axum::http::HeaderMap) -> Re
         }
     };
     admin_html_fragment_response(StatusCode::OK, format!(
-        r#"<section class="crown-dialog__body" data-admin-restart-list aria-label="Restartable services">{content}</section>"#,
+        r#"<section data-admin-restart-list aria-label="Restartable services">{content}</section>"#,
     ))
 }
 

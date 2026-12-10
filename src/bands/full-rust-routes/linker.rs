@@ -159,8 +159,10 @@ fn linker_result(s: &LinkerState) -> String {
 }
 fn linker_fragment(s: &LinkerState, _readback: Option<&CaduceusHttpReadback>) -> String {
     use maud::Render;
+    use xenia_kit::fragment::DataSeat;
     use xenia_kit::listing::{ListingKind, ListingRow, ListingRowSeats, ListingRows, Crumb, PocketItem, PathLine, PathLineSeats};
     use xenia_kit::review::{InlineReview, InlineReviewSeats, ReviewTarget, KeyHint, KeyHints};
+    use xenia_kit::ux::{Dialog, DialogId, DialogSeats, DialogSize};
     let root = LinkerState::default().path;
     let suffix = s.path.strip_prefix(&root).filter(|p| p.is_empty() || p.starts_with('/')).unwrap_or("");
     let segments: Vec<_> = suffix.split('/').filter(|p| !p.is_empty()).collect();
@@ -235,8 +237,16 @@ fn linker_fragment(s: &LinkerState, _readback: Option<&CaduceusHttpReadback>) ->
         ("n", "new folder here"),
         ("Esc", "close"),
         ("?", "this list"),
-    ].into_iter().map(|(key, word)| vec![hint(key, word, None)]).collect() }.render().into_string();
-    let dialog = format!(r##"<dialog class="crown-dialog" data-size="small" data-linker-keys aria-labelledby="linker-keys-title"><button type="button" class="crown-dialog__close" data-modal-dismiss aria-label="Close">×</button><h2 class="crown-dialog__title" id="linker-keys-title">Keys on the Linker tab</h2><div class="crown-dialog__body">{key_lines}</div></dialog>"##);
+    ].into_iter().map(|(key, word)| vec![hint(key, word, None)]).collect() }.render();
+    let dialog = Dialog::new(
+        DialogId::new("linker-keys").expect("valid Linker dialog id"),
+        "Keys on the Linker tab",
+        DialogSize::Small,
+        key_lines,
+    ).with_seats(DialogSeats {
+        dialog: vec![DataSeat::new("data-linker-keys", None).expect("valid Linker dialog seat")],
+        ..DialogSeats::default()
+    }).render().into_string();
     let cards = xenia_kit::composite::ExplainCards { name: "linker".into(), cards: vec![
         xenia_kit::explain_card!("listing", "One file, two shelves", "A link is a second name for the same file.", Does, "The file shows up in two folders and uses disk space once, so a download can also sit in your library."),
         xenia_kit::explain_card!("pocket", "The pocket", "Tick a file to put it in the pocket.", Does, "The pocket rides along while you walk to another folder."),
