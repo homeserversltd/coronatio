@@ -196,6 +196,7 @@ fn portal_image_roots() -> Vec<PathBuf> {
     }
     vec![
         PathBuf::from("/var/www/homeserver/src/tablets/portals/images"),
+        PathBuf::from("/var/lib/coronatio/portal-images"),
     ]
 }
 
