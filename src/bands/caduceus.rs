@@ -209,6 +209,30 @@ async fn update_manager_module_mode(
     update_manager_mutation(&headers, "/api/v1/update/module-mode", Some(body))
 }
 
+async fn update_manager_schedule(
+    headers: axum::http::HeaderMap,
+    body: Bytes,
+) -> (StatusCode, Json<serde_json::Value>) {
+    let bad_request = || (StatusCode::BAD_REQUEST, Json(serde_json::json!({"ok": false})));
+    let Ok(body) = serde_json::from_slice::<serde_json::Value>(&body) else { return bad_request(); };
+    let valid = match body.as_object() {
+        Some(fields) if fields.is_empty() => true,
+        Some(fields) if fields.len() == 1 => match fields.get("calendar") {
+            Some(serde_json::Value::Null) => true,
+            Some(serde_json::Value::String(calendar)) => {
+                !calendar.is_empty() && calendar.len() <= 128 && !calendar.contains(['\r', '\n'])
+            }
+            _ => false,
+        },
+        _ => false,
+    };
+    if !valid { return bad_request(); }
+    if matches!(face_stage_async().await, FaceStage::Vault) {
+        return (StatusCode::LOCKED, Json(serde_json::json!({"code": "face-stage-vault"})));
+    }
+    update_manager_mutation(&headers, "/api/v1/update/schedule", Some(body))
+}
+
 async fn update_manager_interactable(headers: axum::http::HeaderMap, Path((id, action)): Path<(String, String)>) -> (StatusCode, Json<serde_json::Value>) {
     let Some(_) = update_manager_segment(&id) else { return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"ok":false}))); };
     if !matches!(action.as_str(), "run" | "silence" | "unsilence") { return (StatusCode::NOT_FOUND, Json(serde_json::json!({"ok":false}))); }

@@ -409,6 +409,7 @@
       "storage/nas/setup",
       "storage/shares/converge",
       "storage/vault-unlock/open-the-vault-by-its-passphrase-and-mount-it",
+      "update/schedule",
       "update/service/status",
       "update/service/toggle"
     ],

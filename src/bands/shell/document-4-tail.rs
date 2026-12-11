@@ -1947,6 +1947,7 @@ const SHELL_DOCUMENT_4_TAIL: &str = r####"    // modal open/close/backdrop click
     __EXPLAIN_CLIENT__
 __CHOICE_CLIENT__
 __FOLDER_PICKER_CLIENT__
+__SCHEDULE_MODAL_CLIENT__
 __TABLE_SORT_CLIENT__
 __MODAL_DISMISS_CLIENT__
     __DHCP_CLIENT__

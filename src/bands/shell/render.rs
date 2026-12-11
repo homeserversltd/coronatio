@@ -10,6 +10,7 @@ const SHELL_UX_README: &str = include_str!("ux/README.md");
 #[allow(dead_code)]
 const SHELL_UX_CHILDREN: &[&str] = &[
     "shell/base-and-chrome.css", "shell/explain.css", "library/_badge.css", "library/_breadcrumbs.css", "library/_bubble-card.css", "library/_pane-frame.css", "library/_button.css", "library/_calendar.css", "library/_card.css", "library/_checkbox.css", "library/_choice.css", "library/_segmented.css", "library/_collapsible.css", "library/_editable-field.css", "library/_empty-state.css", "library/_exhibit.css", "library/_file-input.css", "library/_health-board.css", "library/_headless-disconnect.css", "library/_ip-calendar.css", "library/_icon-button.css", "library/_input.css", "library/_loading-spinner.css", "library/_modal.css", "library/_folder-picker.css", "library/_nested-button.css", "library/_plus-button.css", "library/_progress-bar.css", "library/_row-info-tile.css", "library/_secret-tile.css", "library/_select.css", "library/_setting-row.css", "library/_skeleton.css", "library/_slot.css", "library/_slider.css", "library/_stat-tile.css", "library/_status-tile.css", "library/_device-tile.css", "library/_utility-rows.css", "library/_sub-tabs.css", "library/_switch.css", "library/_table.css", "library/_tabs.css", "library/_text-box.css", "library/_time-picker.css", "library/_toast.css", "library/_toggle.css", "library/_update-card.css", "library/_update-history.css", "library/_update-modules.css", "library/_usage-bar.css", "library/_detail-sheet.css", "library/_notification-tile.css", "library/_visibility-toggle.css", "packs/upload.css", "packs/stats.css", "packs/portals.css", "packs/test-services.css", "packs/test-animations.css", "packs/test-config.css", "packs/admin.css", "packs/dhcp.css", "packs/unbound.css", "packs/backblaze.css", "packs/headless.css", "packs/add-tab.css", "shell/document-2-css.css",
+    "library/_schedule-modal.css",
 ];
 // Resolve each named kit sheet at compile time as well as at runtime: a missing
 // shared path must fail the build rather than the first page request.
@@ -107,6 +108,7 @@ static SHELL_UX_CONTENTS: std::sync::LazyLock<Vec<&'static str>> = std::sync::La
     include_str!("ux/packs/headless.css"),
     include_str!("ux/packs/add-tab.css"),
     shared_sheet!("shell/document-2-css.css"),
+    shared_sheet!("library/_schedule-modal.css"),
 ]);
 
 static LINKER_KIT_SHEETS: std::sync::LazyLock<Vec<&'static str>> = std::sync::LazyLock::new(|| vec![
@@ -142,6 +144,7 @@ fn crown_chrome_js() -> String {
     .replace("__EXPLAIN_CLIENT__", xenia_kit::style::EXPLAIN_SCRIPT)
         .replace("__CHOICE_CLIENT__", xenia_kit::style::CHOICE_SCRIPT)
         .replace("__FOLDER_PICKER_CLIENT__", xenia_kit::style::FOLDER_PICKER_SCRIPT)
+        .replace("__SCHEDULE_MODAL_CLIENT__", xenia_kit::style::SCHEDULE_MODAL_SCRIPT)
         .replace("__TABLE_SORT_CLIENT__", xenia_kit::style::TABLE_SORT_SCRIPT)
         .replace("__MODAL_DISMISS_CLIENT__", xenia_kit::style::MODAL_DISMISS_SCRIPT)
     .replace("__DHCP_CLIENT__", shell_dhcp_client())
@@ -210,6 +213,7 @@ fn assemble_admin_document_patch(privileged_panes: Vec<String>, role_templates: 
         drive_sheet_template(),
         hestia_certificate_dialog(),
         update_manager_dialog(),
+        maud::Render::render(&xenia_kit::ScheduleModal::new(xenia_kit::ux::DialogId::new("update-schedule-modal").expect("static dialog id"))).into_string(),
     ]
     .concat();
     admin.insert_str(end - "</section>".len(), &dialogs);
@@ -511,7 +515,7 @@ fn update_manager_control_templates() -> maud::Markup {
     use xenia_kit::{
         composite::{Switch, UpdateCard, UpdateCardSeats, UpdateCards},
         fragment::DataSeat,
-        ux::{ActionRow, ActionRowSeats, Button, ButtonTone, Select, SelectOption, Size},
+        ux::{ActionRow, ActionRowSeats, Button, ButtonTone, DialogId, Select, SelectOption, Size},
     };
 
     let small = |label, tone, disabled, loading| Button {
@@ -597,6 +601,16 @@ fn update_manager_control_templates() -> maud::Markup {
                     ..Switch::default()
                 })
             }
+        }
+        template data-update-schedule-change-template {
+            (Button {
+                tone: Some(ButtonTone::Secondary),
+                size: Some(Size::Small),
+                button_type: true,
+                schedule_modal_open: Some(DialogId::new("update-schedule-modal").expect("static dialog id")),
+                seats: update_manager_seats("data-update-schedule-button"),
+                ..Button::new("Change schedule")
+            })
         }
         template data-update-ledger-filter-template { (ledger_filter) }
         template data-update-ledger-pager-template { div { p data-update-ledger-count {} (ledger_pager) } }
@@ -1409,6 +1423,7 @@ fn build_crown_shell_source(session: Session) -> String {
         .replace("__EXPLAIN_CLIENT__", xenia_kit::style::EXPLAIN_SCRIPT)
         .replace("__CHOICE_CLIENT__", xenia_kit::style::CHOICE_SCRIPT)
         .replace("__FOLDER_PICKER_CLIENT__", xenia_kit::style::FOLDER_PICKER_SCRIPT)
+        .replace("__SCHEDULE_MODAL_CLIENT__", xenia_kit::style::SCHEDULE_MODAL_SCRIPT)
         .replace("__TABLE_SORT_CLIENT__", xenia_kit::style::TABLE_SORT_SCRIPT)
         .replace("__MODAL_DISMISS_CLIENT__", xenia_kit::style::MODAL_DISMISS_SCRIPT)
         .replace("__DHCP_CLIENT__", shell_dhcp_client())

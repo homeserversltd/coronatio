@@ -154,6 +154,7 @@ fn app(state: AppState) -> Router {
         .route("/api/caduceus/update/modules", get(update_manager_modules))
         .route("/api/caduceus/update/modules/:id", post(update_manager_module))
         .route("/api/caduceus/update/module-mode", post(update_manager_module_mode))
+        .route("/api/caduceus/update/schedule", post(update_manager_schedule))
         .route("/api/caduceus/update/history", get(update_manager_history))
         .route("/api/caduceus/interactables", get(update_manager_interactables))
         .route("/api/caduceus/interactables/:id/:action", post(update_manager_interactable))
@@ -225,8 +226,8 @@ fn app(state: AppState) -> Router {
         .fallback(face_stage_fallback)
         .route_layer(axum::middleware::from_fn(
             |request: axum::extract::Request, next: axum::middleware::Next| async move {
-                // The module-mode handler checks the vault after local validation.
-                if request.method() == Method::POST && request.uri().path() == "/api/caduceus/update/module-mode" {
+                // These handlers check the vault after local validation.
+                if request.method() == Method::POST && matches!(request.uri().path(), "/api/caduceus/update/module-mode" | "/api/caduceus/update/schedule") {
                     next.run(request).await
                 } else {
                     face_stage_route_gate(request, next).await

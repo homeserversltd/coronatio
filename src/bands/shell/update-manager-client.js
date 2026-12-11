@@ -11,6 +11,8 @@
       updateManagerSessions.get(modal)?.();
       const lifetime = new AbortController();
       const {signal} = lifetime;
+      const scheduleDialog = modal.parentElement?.querySelector('#update-schedule-modal');
+      let confirmedCalendar = '', scheduleSaving = false;
       const active = () => !signal.aborted && modal.open && modal.isConnected && headerState.isAdmin;
       const tabs = new Map(Array.from(modal.querySelectorAll('[data-tab-id]'), tab => [tab.dataset.tabId, tab]));
       const panels = new Map(Array.from(modal.querySelectorAll('[data-tab-panel]'), panel => [panel.dataset.tabPanel, panel.querySelector('[data-update-content]')]));
@@ -90,6 +92,7 @@
       function retire() {
         lifetime.abort();
         updateManagerSessions.delete(modal);
+        if (scheduleDialog instanceof HTMLDialogElement && scheduleDialog.open) scheduleDialog.close();
         if (flight) retireFlight(flight);
         const nested = modal.querySelector('[data-update-mode-delta-dialog]');
         if (nested) {
@@ -380,12 +383,13 @@
           return;
         }
         content.textContent = 'Reading updates…';
-        const [status, history, interactables, modules, modeState, service, stats] = await Promise.all([
+        const [status, history, interactables, modules, modeState, service, stats, scheduleState] = await Promise.all([
           read('update/status'), read('update/history'), read('interactables'),
           selected === 'Modules' ? read('update/modules') : null,
           selected === 'Modules' ? read('update/module-mode', {method:'POST', headers:{'Content-Type':'application/json'}, body:'{}'}) : null,
           selected === 'Schedule' ? read('update/service/status') : null,
-          selected === 'Overview' ? read('appliance/stats') : null
+          selected === 'Overview' ? read('appliance/stats') : null,
+          selected === 'Schedule' ? read('update/schedule', {method:'POST', headers:{'Content-Type':'application/json'}, body:'{}'}) : null
         ]);
         if (!currentView(current)) return;
         const runs = recent(history), rows = list(interactables, 'interactables').filter(row => typeof row?.target_path === 'string' && row.target_path.length > 0);
@@ -427,13 +431,21 @@
         } else if (selected === 'Schedule') {
           const enabled = typeof service?.enabledBool === 'boolean' ? service.enabledBool : typeof service?.enabled === 'boolean' ? service.enabled : null;
           const known = typeof enabled === 'boolean';
-          const cadence = status?.cadence ?? status?.schedule;
           const timerStatus = typeof service?.active === 'boolean' ? `Timer ${service.active ? 'active' : 'inactive'}` : 'Timer status unavailable';
+          const value = scheduleState?.calendar ?? scheduleState?.payload?.calendar;
+          const calendar = typeof value === 'string' && value ? value : null;
+          confirmedCalendar = calendar ?? '';
+          if (scheduleDialog instanceof HTMLDialogElement) scheduleDialog.dataset.value = confirmedCalendar;
           const schedule = switchSpecimen(!known).cloneNode(true);
           schedule.querySelector('[data-update-schedule]').checked = enabled === true;
           content.replaceChildren(schedule);
-          content.append(textElement('p', known ? timerStatus : 'Automatic updates status unavailable'));
-          if (typeof cadence === 'string' && cadence) content.append(textElement('p', cadence));
+          if (!known) content.append(textElement('p', 'Automatic updates status unavailable'));
+          content.append(textElement('p', timerStatus));
+          if (calendar) {
+            const button = cloneTemplate('template[data-update-schedule-change-template]');
+            button.disabled = scheduleSaving;
+            content.append(textElement('p', window.CrownScheduleModal?.format?.(calendar) || calendar), button);
+          } else content.append(textElement('p', 'Update schedule unavailable'));
         } else if (selected === 'Interactables') {
           if (!(Array.isArray(interactables) || Array.isArray(interactables?.interactables))) {
             content.replaceChildren(textElement('p', 'Updates unavailable'));
@@ -581,6 +593,17 @@
           breakerPending = false;
           if (view === 'Modules') await render();
         }
+      }, {signal});
+      scheduleDialog?.addEventListener('schedule:change', async event => {
+        const calendar = event.detail?.calendar;
+        if (!active() || view !== 'Schedule' || scheduleSaving || typeof calendar !== 'string' || !calendar) return;
+        scheduleDialog.dataset.value = confirmedCalendar;
+        scheduleSaving = true;
+        const button = content.querySelector('[data-update-schedule-button]');
+        if (button) button.disabled = true;
+        await post('update/schedule', {calendar}, 'Update schedule saved.');
+        scheduleSaving = false;
+        if (active() && view === 'Schedule') await render();
       }, {signal});
       updateManagerSessions.set(modal, retire);
       modal.addEventListener('close', () => { if (!modal.open) close(false); }, {signal});
