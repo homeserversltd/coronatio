@@ -117,44 +117,6 @@ async fn update_manager_modules(headers: axum::http::HeaderMap) -> impl IntoResp
 async fn update_manager_history(headers: axum::http::HeaderMap) -> impl IntoResponse { update_manager_named_read(&headers, "/api/v1/appliance/harmonia-update-engine/list-every-harmonia-update-history-entry") }
 async fn update_manager_interactables(headers: axum::http::HeaderMap) -> impl IntoResponse { update_manager_named_read(&headers, "/api/v1/appliance/harmonia-pending-interactables/list-every-pending-harmonia-interactable") }
 
-async fn update_manager_ledger(
-    headers: axum::http::HeaderMap,
-    body: Bytes,
-) -> (StatusCode, Json<serde_json::Value>) {
-    use serde_json::Value;
-
-    let bad_request = || (StatusCode::BAD_REQUEST, Json(serde_json::json!({"ok": false})));
-    let mut fields = if body.is_empty() {
-        serde_json::Map::new()
-    } else if let Ok(Value::Object(fields)) = serde_json::from_slice(&body) {
-        fields
-    } else {
-        return bad_request();
-    };
-    if fields.get("page").is_some_and(|value| !value.as_u64().is_some_and(|page| page > 0))
-        || fields.get("per_page").is_some_and(|value| {
-            !value.as_u64().is_some_and(|size| (1..=25).contains(&size))
-        })
-        || fields.get("module").is_some_and(|value| {
-            !value.as_str().is_some_and(|module| {
-                module.chars().count() <= 64 && !module.chars().any(char::is_control)
-            })
-        })
-    {
-        return bad_request();
-    }
-    fields.retain(|key, _| matches!(key.as_str(), "page" | "per_page" | "module"));
-    tokio::task::spawn_blocking(move || {
-        update_manager_named_read_with_body(
-            &headers,
-            "/api/v1/appliance/hyalos-appliance-log/list-one-page-of-the-harmonia-receipt-ledger-by-its-page-per-page-and-module",
-            Value::Object(fields),
-        )
-    })
-    .await
-    .unwrap_or_else(|_| (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"ok": false}))))
-}
-
 fn update_manager_segment(id: &str) -> Option<String> {
     if id.is_empty() || id.len() > 512 || id.chars().any(char::is_control) { return None; }
     let mut encoded = String::new();

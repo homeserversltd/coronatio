@@ -50,7 +50,7 @@
         } catch (_) { if (active()) showCoronatioToast('This action could not be completed.', 'warning'); }
       };
       let view, content, generation = 0, flight = null, resultLine = '';
-      let ledgerPage = 1, ledgerModule = '';
+      let historyModule = '';
       let breakerPending = false;
       const currentView = current => generation === current && active();
       const currentFlight = run => flight === run && active();
@@ -292,10 +292,32 @@
         row.querySelector('[data-update-history-time]').textContent = time;
         row.querySelector('[data-update-history-badges]').prepend(cloneTemplate(`template[data-update-history-pill-template="${tone}"]`));
       }
-      function paintHistory(runs, history) {
-        content.replaceChildren();
+      function paintHistory(runs, history, modules) {
+        const moduleIds = new Set(list(modules, 'modules').map(row => row?.id).filter(id => typeof id === 'string' && id));
+        for (const run of list(history, 'runs')) {
+          for (const id of Array.isArray(run.updated) ? run.updated : []) {
+            if (typeof id === 'string' && id) moduleIds.add(id);
+          }
+          for (const failure of Array.isArray(run.failures) ? run.failures : []) {
+            if (typeof failure?.module === 'string' && failure.module) moduleIds.add(failure.module);
+          }
+        }
+        if (historyModule) moduleIds.add(historyModule);
+        content.replaceChildren(cloneTemplate('template[data-update-history-filter-template]'));
+        const select = content.querySelector('[data-update-history-module]');
+        for (const id of [...moduleIds].sort()) {
+          const option = textElement('option', id);
+          option.value = id;
+          select.append(option);
+        }
+        select.value = historyModule;
+        if (historyModule) runs = runs.filter(run =>
+          (Array.isArray(run.updated) && run.updated.includes(historyModule)) ||
+          (Array.isArray(run.failures) && run.failures.some(failure => failure?.module === historyModule))
+        );
+        runs = runs.slice(0, 10);
         if (!runs.length) {
-          content.append(textElement('p', history === null ? 'No update history available.' : 'No updates recorded yet.'));
+          content.append(textElement('p', history === null ? 'No update history available.' : historyModule ? 'No updates found for this module.' : 'No updates recorded yet.'));
           return;
         }
         const [rows, specimen] = historyList('template[data-update-run-list-template]');
@@ -304,6 +326,9 @@
           const tone = run.outcome === 'ok' || run.outcome === 'failed' ? run.outcome : 'unknown';
           paintHistoryHead(row, tone, localTime(run.finished_at));
           row.querySelector('[data-update-history-meta]').textContent = `${run.duration_ms ?? ''} ms · ${run.module_count ?? ''} modules · ${run.updated_count ?? ''} updated`;
+          const updated = Array.isArray(run.updated) ? run.updated : [];
+          const updatedMore = Number.isSafeInteger(run.updated_more) && run.updated_more > 0 ? run.updated_more : 0;
+          if (updated.length) row.querySelector('[data-update-history-meta]').after(textElement('p', `Updated: ${updated.join(', ')}${updatedMore ? ` (+${updatedMore} more)` : ''}`));
           const failures = Array.isArray(run.failures) ? run.failures : [];
           const entries = row.querySelector('[data-update-history-failures]');
           if (!failures.length) entries.remove();
@@ -318,74 +343,13 @@
         }
         content.append(rows);
       }
-      function paintLedger(ledger, modules) {
-        const moduleIds = new Set(list(modules, 'modules').map(row => row?.id).filter(id => typeof id === 'string' && id));
-        if (ledgerModule) moduleIds.add(ledgerModule);
-        content.replaceChildren(cloneTemplate('template[data-update-ledger-filter-template]'));
-        const select = content.querySelector('[data-update-ledger-module]');
-        for (const id of [...moduleIds].sort()) {
-          const option = textElement('option', id);
-          option.value = id;
-          select.append(option);
-        }
-        select.value = ledgerModule;
-        const {page, totalPages, totalEntries, entries} = ledger ?? {};
-        if (!Number.isSafeInteger(page) || page < 1 || !Number.isSafeInteger(totalPages) || totalPages < 1 || !Number.isSafeInteger(totalEntries) || totalEntries < 0 || !Array.isArray(entries)) {
-          content.append(textElement('p', 'No receipt ledger available.'));
-          return;
-        }
-        ledgerPage = page;
-        const pager = cloneTemplate('template[data-update-ledger-pager-template]');
-        pager.querySelector('[data-update-ledger-count]').textContent = `Page ${page} of ${totalPages} (${totalEntries} entries)`;
-        pager.querySelector('[data-update-ledger-page="previous"]').disabled = page <= 1;
-        pager.querySelector('[data-update-ledger-page="next"]').disabled = page >= totalPages;
-        const [rows, specimen] = historyList('template[data-update-receipt-list-template]');
-        const text = value => typeof value === 'string' ? value : '';
-        for (const {entry} of entries.filter(row => typeof row?.entry?.module_id === 'string' && typeof row.entry.ok === 'boolean')) {
-          const signal = text(entry.first_missing_signal);
-          const error = text(entry.error), step = text(entry.step);
-          const details = [signal && signal !== 'none' && `Signal: ${signal}`, error && `Error: ${error}`, step && `Step: ${step}`].filter(Boolean);
-          const outcome = entry.ok ? 'OK' : 'Failed';
-          const changed = entry.changed === true ? 'Changed' : entry.changed === false ? 'Unchanged' : 'Change unknown';
-          const recordedAt = localTime(text(entry.recorded_at));
-          const row = specimen.cloneNode(true);
-          paintHistoryHead(row, entry.ok ? 'ok' : 'failed', recordedAt);
-          row.querySelector('[data-update-history-title]').textContent = entry.module_id;
-          row.querySelector('[data-update-history-change]').textContent = changed;
-          const detail = row.querySelector('[data-update-history-detail]');
-          for (const value of details) {
-            const paragraph = detail.cloneNode(true);
-            paragraph.textContent = value;
-            detail.before(paragraph);
-          }
-          detail.remove();
-          const actions = row.querySelector('[data-update-history-actions]');
-          if (entry.ok) actions.remove();
-          else {
-            const summary = [recordedAt, entry.module_id, outcome, changed].filter(Boolean).join(' · ');
-            actions.querySelector('[data-copy-failure]').dataset.copyFailure = [summary, ...details].join('\n');
-          }
-          rows.append(row);
-        }
-        content.append(pager, rows.childElementCount ? rows : textElement('p', 'No receipts found.'));
-      }
       async function render() {
         if (!active()) return;
         const current = ++generation, selected = view;
-        if (selected === 'Ledger') {
-          content.textContent = 'Reading receipts…';
-          const body = {page:ledgerPage, per_page:10, ...(ledgerModule ? {module:ledgerModule} : {})};
-          const [ledger, modules] = await Promise.all([
-            read('update/ledger', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)}),
-            read('update/modules')
-          ]);
-          if (currentView(current)) paintLedger(ledger, modules);
-          return;
-        }
         content.textContent = 'Reading updates…';
         const [status, history, interactables, modules, modeState, service, stats, scheduleState] = await Promise.all([
           read('update/status'), read('update/history'), read('interactables'),
-          selected === 'Modules' ? read('update/modules') : null,
+          selected === 'Modules' || selected === 'History' ? read('update/modules') : null,
           selected === 'Modules' ? read('update/module-mode', {method:'POST', headers:{'Content-Type':'application/json'}, body:'{}'}) : null,
           selected === 'Schedule' ? read('update/service/status') : null,
           selected === 'Overview' ? read('appliance/stats') : null,
@@ -508,7 +472,7 @@
           }
           content.replaceChildren(frame);
         } else {
-          paintHistory(runs, history);
+          paintHistory(list(history, 'runs').slice().sort((a,b) => String(b.finished_at || '').localeCompare(String(a.finished_at || ''))), history, modules);
         }
       }
       function selectView(name, focus = false) {
@@ -536,12 +500,7 @@
         if (view === 'Overview' && outcome) { selectView(outcome.dataset.updateView, true); return; }
         const modeDelta = target?.closest('[data-update-mode-delta-open]');
         if (view === 'Modules' && modeDelta) { openModeDelta(modeDelta); return; }
-        const pager = target?.closest('[data-update-ledger-page]');
-        if (view === 'Ledger' && pager && !pager.disabled) {
-          ledgerPage += pager.dataset.updateLedgerPage === 'previous' ? -1 : 1;
-          await render();
-          return;
-        }
+
         const action = target?.closest('[data-update-action]');
         if (action && view === 'Overview') {
           if (flight) return;
@@ -569,9 +528,8 @@
       modal.addEventListener('change', async event => {
         if (!active()) return;
         const input = event.target;
-        if (view === 'Ledger' && input instanceof HTMLSelectElement && input.matches('[data-update-ledger-module]')) {
-          ledgerModule = input.value;
-          ledgerPage = 1;
+        if (view === 'History' && input instanceof HTMLSelectElement && input.matches('[data-update-history-module]')) {
+          historyModule = input.value;
           await render();
           return;
         }

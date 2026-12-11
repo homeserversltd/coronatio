@@ -415,7 +415,7 @@ fn update_manager_dialog() -> String {
     let tabs = SubTabs {
         scope: "update-manager".into(),
         label: "Update manager views".into(),
-        tabs: ["Overview", "Modules", "Schedule", "Interactables", "History", "Ledger"]
+        tabs: ["Overview", "Modules", "Schedule", "Interactables", "History"]
             .into_iter()
             .map(|name| SubTab {
                 id: name.into(),
@@ -484,17 +484,13 @@ fn update_manager_control_templates() -> maud::Markup {
             "data-update-action", "check", "now",
         )
     };
-    let ledger_filter = Select {
+    let history_filter = Select {
         label: "Module".into(),
         choices: vec![SelectOption { label: "All modules".into(), ..SelectOption::default() }],
-        seats: update_manager_seats("data-update-ledger-module"),
+        seats: update_manager_seats("data-update-history-module"),
         ..Select::default()
     };
-    let ledger_pager = pair(
-        small("Previous", ButtonTone::Secondary, false, false),
-        small("Next", ButtonTone::Secondary, false, false),
-        "data-update-ledger-page", "previous", "next",
-    );
+
     // The with-diff specimens supply the kit's context, addition, and removal line skins.
     let card = |key, silenced, has_diff: bool| UpdateCard {
         silenced,
@@ -553,8 +549,7 @@ fn update_manager_control_templates() -> maud::Markup {
                 ..Button::new("Change schedule")
             })
         }
-        template data-update-ledger-filter-template { (ledger_filter) }
-        template data-update-ledger-pager-template { div { p data-update-ledger-count {} (ledger_pager) } }
+        template data-update-history-filter-template { (history_filter) }
         template data-update-cards-template { (cards) }
     }
 }
@@ -610,7 +605,7 @@ fn update_history_templates() -> maud::Markup {
     use maud::{html, Render};
     use xenia_kit::composite::{
         UpdateHistoryFailure, UpdateHistoryList, UpdateOutcomePill, UpdateOutcomeTone,
-        UpdateReceiptItem, UpdateReceiptItemSeats, UpdateRunItem, UpdateRunItemSeats,
+        UpdateRunItem, UpdateRunItemSeats,
     };
 
     let marker = update_manager_seats;
@@ -625,20 +620,7 @@ fn update_history_templates() -> maud::Markup {
         },
         ..UpdateRunItem::default()
     };
-    let receipt = UpdateReceiptItem {
-        omit_status_pill: true,
-        seats: UpdateReceiptItemSeats {
-            title: marker("data-update-history-title"),
-            time: marker("data-update-history-time"),
-            badges: marker("data-update-history-badges"),
-            change: marker("data-update-history-change"),
-            detail: marker("data-update-history-detail"),
-            actions: marker("data-update-history-actions"),
-            copy: marker("data-copy-failure"),
-            ..UpdateReceiptItemSeats::default()
-        },
-        ..UpdateReceiptItem::default()
-    };
+
     let failure = UpdateHistoryFailure {
         signal_seats: marker("data-update-history-signal"),
         copy_seats: marker("data-copy-failure"),
@@ -654,9 +636,7 @@ fn update_history_templates() -> maud::Markup {
             (UpdateHistoryList { ordered: true, items: vec![run.render()], ..UpdateHistoryList::default() })
         }
         template data-update-history-failure-template { (failure) }
-        template data-update-receipt-list-template {
-            (UpdateHistoryList { items: vec![receipt.render()], ..UpdateHistoryList::default() })
-        }
+
     }
 }
 
