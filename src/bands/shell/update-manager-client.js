@@ -291,11 +291,8 @@
       }
       function paintHistory(runs, history) {
         content.replaceChildren();
-        if (Number.isInteger(history?.level) && history.level < 3) {
-          content.append(textElement('p', 'Only failed updates are recorded on this device.'));
-        }
         if (!runs.length) {
-          if (!content.firstElementChild) content.append(textElement('p', history === null ? 'No update history available.' : 'No updates recorded yet.'));
+          content.append(textElement('p', history === null ? 'No update history available.' : 'No updates recorded yet.'));
           return;
         }
         const [rows, specimen] = historyList('template[data-update-run-list-template]');
