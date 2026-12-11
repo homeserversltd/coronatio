@@ -663,6 +663,28 @@ const SHELL_DOCUMENT_4_TAIL: &str = r####"    // modal open/close/backdrop click
       keymanLines(node, rule ? [] : lines);
       return !rule;
     }
+    function keymanReplaceLines(target) {
+      const changes = {
+        vault: ['What will change: System Vault unlock password (the device sticker will no longer unlock the vault) and any extra recovery keys on the vault are removed.'],
+        external: ['What will change: Mounted NAS drives and the saved NAS key (the device sticker will no longer unlock those drives, and any extra recovery keys on them are removed).', 'Disconnected drives are not updated and will need Sync Vault Key to Drive.'],
+        both: ['What will change: System Vault unlock password, Mounted NAS drives, and the saved NAS key (the device sticker will no longer unlock them, and any extra recovery keys are removed).', 'Disconnected drives are not updated and will need Sync Vault Key to Drive.'],
+      };
+      return [
+        'WARNING: Replacing the primary key invalidates the device sticker password for the selected target(s) and removes any extra recovery keys.',
+        ...(changes[target] || []),
+        'What stays on the device sticker: Root password, Admin/SSH and Samba password, web app logins, and your Admin Mode PIN.',
+      ];
+    }
+    function keymanExplainCards(node, lines) {
+      node.replaceChildren();
+      const shown = lines.map(line => {
+        const part = document.createElement('p');
+        node.append(part);
+        return keymanExplain(part, 'card', line);
+      }).every(Boolean);
+      node.hidden = !shown;
+      return shown;
+    }
     function keymanFailureReason(result) {
       const signal = [result?.firstMissingSignal, result?.receipt?.firstMissingSignal, result?.receipt?.first_missing_signal]
         .find(value => typeof value === 'string' && value && value !== 'none');
@@ -737,6 +759,9 @@ const SHELL_DOCUMENT_4_TAIL: &str = r####"    // modal open/close/backdrop click
       const oldVault = field('[data-manager-old-vault-password]'), currentDevices = field('[data-keyman-current-devices]');
       const password = field(create ? '[data-manager-password]' : '[data-manager-new-password]');
       const confirmation = field('[data-manager-confirm-password]'), match = field('[data-keyman-match]');
+      const replaceAckWrap = field('[data-keyman-replace-ack-wrap]');
+      const ackSeat = field('[data-keyman-replace-ack]');
+      const replaceAck = ackSeat?.matches('input[type="checkbox"]') ? ackSeat : ackSeat?.querySelector('input[type="checkbox"]');
       const controls = () => [...modal.querySelectorAll('input,select')];
       const needsVaultPassword = () => target.value === 'vault' || target.value === 'both';
       const needsDevicePasswords = () => target.value === 'external' || target.value === 'both';
@@ -758,7 +783,8 @@ const SHELL_DOCUMENT_4_TAIL: &str = r####"    // modal open/close/backdrop click
           const line = !both ? '' : create ? (matches ? '' : 'Passwords do not match') : matches ? '✓ Passwords match' : '✗ Passwords do not match';
           keymanLines(match, line ? [line] : []);
         }
-        const choiceConfirmed = !reviewedCreation || (reviewedCreation.readable && reviewedCreation.target === target.value && reviewedCreation.strategy === strategy.value);
+        const choiceConfirmed = !reviewedCreation || (reviewedCreation.readable && reviewedCreation.target === target.value && reviewedCreation.strategy === strategy.value
+          && (strategy.value !== 'replace_primary' || replaceAck?.checked === true));
         const valid = warningShown && choiceConfirmed && (create ? Boolean(matches && Object.hasOwn(keymanTargets, target.value) && Object.hasOwn(keymanOperations, strategy.value)
           && (!needsVaultPassword() || oldVault.value) && (!needsDevicePasswords() || devicePasswordsReady()))
           : update ? Boolean(currentDriveCensus() && device.value && current.value && Object.hasOwn(keymanStrategies, strategy.value)) : Boolean(old.value && matches));
@@ -804,17 +830,24 @@ const SHELL_DOCUMENT_4_TAIL: &str = r####"    // modal open/close/backdrop click
             currentDevices.append(fragment);
           }
         }
-        paintSlots(); validate();
+        paintSlots(); paintStrategy();
       };
       const paintStrategy = () => {
         const choice = (create ? keymanOperations : keymanStrategies)[strategy.value];
-        if (choice) warningShown = keymanExplain(field('[data-keyman-strategy-line]'), 'line', ...choice);
+        const inline = field('[data-keyman-replace-inline]');
+        if (create && strategy.value === 'replace_primary') {
+          keymanLines(field('[data-keyman-strategy-line]'), []);
+          warningShown = keymanExplainCards(inline, keymanReplaceLines(target.value));
+        } else {
+          if (inline) { inline.replaceChildren(); inline.hidden = true; }
+          if (choice) warningShown = keymanExplain(field('[data-keyman-strategy-line]'), 'line', ...choice);
+        }
         validate();
       };
       if (create) {
         keymanExplain(field('[data-keyman-create-intro]'), 'card', 'Choose a new encryption password and write it to the system vault, your mounted NAS drives, or both. Enter your current password(s) below to authorize the change.');
         keymanExplain(field('[data-keyman-password-line]'), 'line', 'Password can contain any characters including letters, numbers, and special symbols.');
-        target.addEventListener('change', paintTarget); paintTarget();
+        target.addEventListener('change', () => { if (replaceAck) replaceAck.checked = false; paintTarget(); }); paintTarget();
       } else if (update) {
         keymanExplain(field('[data-keyman-update-intro]'), 'card', "Copy this HomeServer's existing NAS key from the vault onto a plugged-in encrypted drive. Enter the drive's current password so the HomeServer can enroll its key.");
         const syncDevice = () => {
@@ -860,7 +893,7 @@ const SHELL_DOCUMENT_4_TAIL: &str = r####"    // modal open/close/backdrop click
         warningShown = [...modal.querySelectorAll('[data-keyman-admin-warning]')].map((node, index) =>
           keymanExplain(node, 'card', keymanAdminWarnings[index])).every(Boolean);
       }
-      if (strategy) { strategy.addEventListener('change', paintStrategy); paintStrategy(); }
+      if (strategy) { strategy.addEventListener('change', () => { if (replaceAck) replaceAck.checked = false; paintStrategy(); }); paintStrategy(); }
       if (create || update) void keymanPost('key-status', {}).then(({ httpOk, result }) => {
         if (!modal.isConnected) return;
         const rows = result?.receipt?.details?.rows;
@@ -870,9 +903,12 @@ const SHELL_DOCUMENT_4_TAIL: &str = r####"    // modal open/close/backdrop click
       });
       fields.addEventListener('input', validate);
       fields.addEventListener('change', validate);
+      replaceAck?.addEventListener('change', validate);
       const showApproval = review => {
         reviewedCreation = review;
         const active = Boolean(review);
+        if (replaceAck) replaceAck.checked = false;
+        if (replaceAckWrap) replaceAckWrap.hidden = !(active && review.strategy === 'replace_primary');
         fields.hidden = active;
         field('[data-keyman-approval]').hidden = !active;
         action.textContent = active ? 'Confirm' : actionLabel;
@@ -890,7 +926,7 @@ const SHELL_DOCUMENT_4_TAIL: &str = r####"    // modal open/close/backdrop click
           const replaceWarning = field('[data-keyman-replace-warning]');
           const replace = strategy.value === 'replace_primary';
           if (!replace) keymanLines(replaceWarning, []);
-          const risk = !replace || keymanExplain(replaceWarning, 'card', 'WARNING: You are using the Replace Primary Key operation, which replaces the primary key. This is a high-risk operation and could result in permanent data loss if not done properly.');
+          const risk = !replace || keymanExplain(replaceWarning, 'card', `WARNING: This permanent change means the device sticker password will no longer unlock ${chosen}. Extra recovery keys will be removed, and forgotten passwords cannot be recovered.`);
           keymanLines(state, []);
           showApproval({ target: target.value, strategy: strategy.value, readable: question && permanent && risk });
           validate();
