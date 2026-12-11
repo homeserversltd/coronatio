@@ -1,37 +1,4 @@
 const CROWN_HTMX_SCRIPT_PATH: &str = "/static/vendor/htmx.min.js";
-const DNS_SETTINGS_TEMPLATE: &str = r#"<section class="dns-group dns-adblock-section ui-panel ui-panel--bordered"><div class="dns-group-heading">
-  <div class="dns-label">__DNS_ADBLOCK_DOT__</div>
-  <label class="ui-toggle ui-toggle--medium" aria-label="Ad blocking"><span class="ui-toggle__switch"><input class="ui-toggle__input" type="checkbox" data-dns-adblock data-dns-resolver-control disabled><span class="ui-toggle__slider"></span></span></label></div><div class="dns-help-text">__DNS_ADBLOCK_LINE__</div><div class="dns-detail-line"><span data-dns-blocklist-status>Blocklist unavailable</span><button type="button" class="ui-button ui-button--secondary" data-dns-blocklist-update data-dns-resolver-control disabled>Update now</button></div><div class="dns-blocklist-sources" data-dns-blocklist-sources></div><div class="dns-blocklist-presets" data-dns-blocklist-presets></div><div class="dns-blocklist-add"><label for="dns-blocklist-url">Blocklist URL</label><input id="dns-blocklist-url" class="ui-input ui-input--medium" type="url" placeholder="https://example.com/blocklist.txt" data-dns-blocklist-url data-dns-resolver-control disabled><button type="button" class="ui-button ui-button--secondary" data-dns-blocklist-add data-dns-resolver-control disabled>Add</button></div></section><section class="dns-group dns-resolver-section ui-panel ui-panel--bordered">
-  <div class="dns-label">__DNS_RESOLVER_DOT__</div>
-  <div data-scaffold-slot="dns-resolver" data-scaffold-placeholder="resolver settings"><div class="ui-upstream-resolver" data-dns-upstream-control>
-    <div class="ui-upstream-resolver__list" role="radiogroup" aria-label="Resolver">
-      <div class="ui-upstream-resolver__row">
-        <label><input type="radio" name="dns-resolver" data-dns-upstream-provider value="quad9" data-dns-resolver-control disabled><span>Quad9</span><small class="dns-provider-addresses">9.9.9.9 · 149.112.112.112</small></label>
-        __DNS_QUAD9_DOT__
-      </div>
-      <div class="ui-upstream-resolver__row">
-        <label><input type="radio" name="dns-resolver" data-dns-upstream-provider value="cloudflare-family" data-dns-resolver-control disabled><span>Family safe</span><small class="dns-provider-addresses">1.1.1.3 · 1.0.0.3</small></label>
-        __DNS_FAMILY_DOT__
-      </div>
-      <div class="ui-upstream-resolver__row">
-        <label><input type="radio" name="dns-resolver" data-dns-upstream-provider value="cloudflare" data-dns-resolver-control disabled><span>Cloudflare</span><small class="dns-provider-addresses">1.1.1.1 · 1.0.0.1</small></label>
-        __DNS_CLOUDFLARE_DOT__
-      </div>
-      <div class="ui-upstream-resolver__row">
-        <label><input type="radio" name="dns-resolver" data-dns-upstream-provider value="google" data-dns-resolver-control disabled><span>Google</span><small class="dns-provider-addresses">8.8.8.8 · 8.8.4.4</small></label>
-        __DNS_GOOGLE_DOT__
-      </div>
-      <div class="ui-upstream-resolver__row">
-        <label><input type="radio" name="dns-resolver" value="custom" data-dns-upstream-custom-toggle data-dns-resolver-control disabled><span>Custom…</span></label>
-        __DNS_CUSTOM_DOT__
-      </div>
-    </div>
-    <div class="dns-custom-addresses" data-dns-upstream-custom hidden><label>First address<input class="ui-input ui-input--medium" data-dns-upstream-custom-addresses data-dns-resolver-control disabled></label><label>Second address<input class="ui-input ui-input--medium" data-dns-upstream-custom-addresses data-dns-resolver-control disabled></label></div>
-    <div class="dns-encryption">
-      __DNS_ENCRYPTED_DOT__
-      <label class="ui-toggle ui-toggle--medium"><span class="ui-toggle__label">Encrypted DNS</span><span class="ui-toggle__switch"><input class="ui-toggle__input" type="checkbox" data-dns-dot data-dns-resolver-control disabled><span class="ui-toggle__slider"></span></span></label>
-    </div>
-    __DNS_SECURE_LINE__<div class="dns-actions"><button type="button" class="ui-button ui-button--secondary" data-dns-upstream-cancel data-dns-resolver-control disabled>Cancel</button><button type="button" class="ui-button ui-button--primary" data-dns-upstream-save data-dns-resolver-control disabled>Save resolver</button></div></div></div></section>"#;
 const CROWN_CHROME_SCRIPT_PATH: &str = "/static/crown/chrome.js";
 const CROWN_THEME_SCRIPT_PATH: &str = "/static/crown/theme.js";
 const CROWN_CONTENT_SECURITY_POLICY: &str = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; base-uri 'self'; frame-ancestors 'self'; frame-src http: https:";
@@ -839,16 +806,7 @@ fn devices_pane() -> String {
         ..Default::default()
     }] }.render().into_string().replacen("RANGE_STATE", "<span data-dhcp-boundary-value>—</span> (<span data-dhcp-boundary-min>—</span>–<span data-dhcp-boundary-max>—</span>)", 1)
         .replacen("data-dhcp-range-warning", "data-dhcp-range-warning hidden", 1);
-    let dns = dns_settings()
-        .replacen("<label class=\"ui-toggle ui-toggle--medium\" aria-label=\"Ad blocking\"", "<label data-explain-part=\"adblock-switch\" class=\"ui-toggle ui-toggle--medium\" aria-label=\"Ad blocking\"", 1)
-        .replacen("data-dns-blocklist-update", "data-explain-part=\"update-lists\" data-dns-blocklist-update", 1)
-        .replacen("data-dns-blocklist-sources", "data-explain-part=\"blocklists\" data-dns-blocklist-sources", 1)
-        .replacen("<label class=\"ui-toggle ui-toggle--medium\"><span class=\"ui-toggle__label\">Encrypted DNS", "<label data-explain-part=\"encrypted-dns\" class=\"ui-toggle ui-toggle--medium\"><span class=\"ui-toggle__label\">Encrypted DNS", 1);
-    let (adblock, resolver) = dns.split_once("<section class=\"dns-group dns-resolver-section").expect("resolver group");
-    // The cards tie to the group's heading and its first choice: a card beside a small part stays near it.
-    let resolver = format!("<section class=\"dns-group dns-resolver-section{resolver}")
-        .replacen("<div class=\"dns-label\"", "<div data-explain-part=\"resolver-group\" class=\"dns-label\"", 1)
-        .replacen("<div class=\"ui-upstream-resolver__row\"", "<div data-explain-part=\"resolver-choices\" class=\"ui-upstream-resolver__row\"", 1);
+    let (adblock, resolver) = dns_settings();
     let tab = |id: &str, label: &str, cards: Vec<xenia_kit::explain::Card>, content: maud::Markup| {
         let content = html! { (content) (ExplainCards { name: "devices".into(), cards }.render()) };
         SubTab { id: id.into(), label: label.into(), content, ..Default::default() }
@@ -895,12 +853,12 @@ fn devices_pane() -> String {
                 xenia_kit::explain_card!("adblock-switch", "Blocked callers", "Pages call out to ad and tracking companies as they load.", Does, "With this on, your HomeServer keeps a blocked-callers list and those calls never connect, for every device at home."),
                 xenia_kit::explain_card!("blocklists", "The lists", "A list is a catalog of ad sites, kept by people outside your home.", Put, "Add one for stronger blocking, or remove one if a site you need stops working."),
                 xenia_kit::explain_card!("update-lists", "Keeping them fresh", "New ad sites appear every day.", Does, "Your HomeServer fetches fresh lists with each update, and Update now fetches them at once."),
-            ], html! { p data-devices-view-error role="alert" hidden {} (maud::PreEscaped(adblock.to_string())) }),
+            ], html! { p data-devices-view-error role="alert" hidden {} (adblock) }),
             tab("resolver", "Resolver", vec![
                 xenia_kit::explain_card!("resolver-group", "Looking up a site", "Devices reach a website by its number, not its name.", Does, "Your HomeServer looks the number up, like a contact list that turns a name into a phone number."),
                 xenia_kit::explain_card!("resolver-choices", "Resolver", "When your HomeServer does not know a number, it asks a directory service.", Put, "The one you pick here is who it asks."),
                 xenia_kit::explain_card!("encrypted-dns", "Encrypted DNS", "This seals the question in an envelope.", Does, "Your internet company carries it but cannot read which site was asked for."),
-            ], html! { p data-devices-view-error role="alert" hidden {} (maud::PreEscaped(resolver))
+            ], html! { p data-devices-view-error role="alert" hidden {} (resolver)
                 div class="dns-status-line" role="status" { span data-dns-service-status { "Unbound unavailable · Resolver unavailable · encryption unavailable" } span data-dns-state aria-live="polite" {} }
             }),
             tab("names", "Names", vec![
@@ -1051,19 +1009,143 @@ fn portal_more_options() -> String {
         seats: vec![DataSeat::new("data-portal-service-fields", None).expect("valid portal seat")], body }.render().0
 }
 
-fn dns_settings() -> String {
-    use maud::Render;
-    DNS_SETTINGS_TEMPLATE
-        .replace("__DNS_ADBLOCK_DOT__", &xenia_kit::explain_dot!("Ad blocking", "When ad blocking is on, your HomeServer refuses lookups for known ad, tracking and malware sites.", Does, "Those sites never load on any device here: phones, TVs and computers alike, with nothing to install.").render().0)
-        .replace("__DNS_RESOLVER_DOT__", &xenia_kit::explain_dot!("Resolver", "When a device in your home asks for a website, your HomeServer looks up where it lives by asking a resolver on the internet.", Does, "We chose Quad9 for you; you can pick another here.").render().0)
-        .replace("__DNS_QUAD9_DOT__", &xenia_kit::explain_dot!("Quad9", "A nonprofit resolver that never records your home's address and checks that each answer is genuine.", Does, "It refuses known malware and phishing sites before they load, and it is the one we chose for you.").align_end().render().0)
-        .replace("__DNS_FAMILY_DOT__", &xenia_kit::explain_dot!("Family safe", "Blocks adult sites as well as malware for every device in your home, with nothing to install on the kids' tablets.", Does, "It is run by Cloudflare.", Limit, "A device using its own secure DNS or a VPN can get around it.").align_end().render().0)
-        .replace("__DNS_CLOUDFLARE_DOT__", &xenia_kit::explain_dot!("Cloudflare", "A very fast, privacy-minded resolver run by Cloudflare.", Limit, "It adds no protection: harmful sites answer like any other.").align_end().render().0)
-        .replace("__DNS_GOOGLE_DOT__", &xenia_kit::explain_dot!("Google", "A fast, reliable resolver run by Google.", Limit, "Google keeps short-term logs of lookups, and it adds no protection.").align_end().render().0)
-        .replace("__DNS_CUSTOM_DOT__", &xenia_kit::explain_dot!("Custom", "Use any resolver you trust by typing its two addresses.", Put, "Type the first address, then the second, then press Save resolver.").align_end().render().0)
-        .replace("__DNS_ENCRYPTED_DOT__", &xenia_kit::explain_dot!("Encrypted DNS", "Seals every lookup that leaves your home, so your internet company can't read what your home looks up.", Limit, "It does not hide which servers your devices connect to afterward.").render().0)
-        .replace("__DNS_ADBLOCK_LINE__", &xenia_kit::explain_line!("Ad blocking lists", "Each list below is a catalog of sites to refuse, refreshed with each update.", Put, "Add more for stronger blocking, or remove one if a site you need stops working.").render().0)
-        .replace("__DNS_SECURE_LINE__", &xenia_kit::explain_line!("Secure DNS and blocking", "A browser or device that uses its own secure DNS goes around this blocking.", Put, "To keep blocking on that device, turn its secure DNS off.").render().0)
+fn dns_settings() -> (maud::Markup, maud::Markup) {
+    use maud::html;
+    use xenia_kit::{fragment::DataSeat, ux::{Button, ButtonTone, Input, Size, Toggle}};
+
+    let seat = |name| DataSeat::new(name, None).expect("valid DNS control seat");
+    let part = |name: &str| DataSeat::new("data-explain-part", Some(name.into())).expect("valid DNS explain part");
+    let control_seats = |name| vec![seat(name), seat("data-dns-resolver-control")];
+    let action = |text, tone, marker, explain: Option<&str>| Button {
+        tone: Some(tone),
+        button_type: true,
+        disabled: true,
+        seats: control_seats(marker).into_iter().chain(explain.map(part)).collect(),
+        ..Button::new(text)
+    };
+    let custom_address = || Input {
+        size: Some(Size::Medium),
+        disabled: true,
+        seats: control_seats("data-dns-upstream-custom-addresses"),
+        ..Input::default()
+    };
+
+    let adblock = html! {
+        section class="dns-group dns-adblock-section ui-panel ui-panel--bordered" {
+            div class="dns-group-heading" {
+                div class="dns-label" {
+                    (xenia_kit::explain_dot!("Ad blocking", "When ad blocking is on, your HomeServer refuses lookups for known ad, tracking and malware sites.", Does, "Those sites never load on any device here: phones, TVs and computers alike, with nothing to install."))
+                }
+                (Toggle {
+                    aria_label: Some("Ad blocking".into()),
+                    size: Some(Size::Medium),
+                    disabled: true,
+                    seats: vec![part("adblock-switch")],
+                    input_seats: control_seats("data-dns-adblock"),
+                    ..Toggle::default()
+                })
+            }
+            div class="dns-help-text" {
+                (xenia_kit::explain_line!("Ad blocking lists", "Each list below is a catalog of sites to refuse, refreshed with each update.", Put, "Add more for stronger blocking, or remove one if a site you need stops working."))
+            }
+            div class="dns-detail-line" {
+                span data-dns-blocklist-status { "Blocklist unavailable" }
+                (action("Update now", ButtonTone::Secondary, "data-dns-blocklist-update", Some("update-lists")))
+            }
+            div class="dns-blocklist-sources" data-dns-blocklist-sources data-explain-part="blocklists" {}
+            div class="dns-blocklist-presets" data-dns-blocklist-presets {}
+            div class="dns-blocklist-add" {
+                label for="dns-blocklist-url" { "Blocklist URL" }
+                (Input {
+                    id: Some("dns-blocklist-url".into()),
+                    kind: Some("url".into()),
+                    size: Some(Size::Medium),
+                    placeholder: Some("https://example.com/blocklist.txt".into()),
+                    disabled: true,
+                    seats: control_seats("data-dns-blocklist-url"),
+                    ..Input::default()
+                })
+                (action("Add", ButtonTone::Secondary, "data-dns-blocklist-add", None))
+            }
+        }
+    };
+
+    // Attach the cards to the resolver heading and the first row, not the whole list.
+    let resolver = html! {
+        section class="dns-group dns-resolver-section ui-panel ui-panel--bordered" {
+            div class="dns-label" data-explain-part="resolver-group" {
+                (xenia_kit::explain_dot!("Resolver", "When a device in your home asks for a website, your HomeServer looks up where it lives by asking a resolver on the internet.", Does, "We chose Quad9 for you; you can pick another here."))
+            }
+            div data-scaffold-slot="dns-resolver" data-scaffold-placeholder="resolver settings" {
+                div class="ui-upstream-resolver" data-dns-upstream-control {
+                    div class="ui-upstream-resolver__list" role="radiogroup" aria-label="Resolver" {
+                        div class="ui-upstream-resolver__row" data-explain-part="resolver-choices" {
+                            label {
+                                input type="radio" name="dns-resolver" data-dns-upstream-provider value="quad9" data-dns-resolver-control disabled;
+                                span { "Quad9" }
+                                small class="dns-provider-addresses" { "9.9.9.9 · 149.112.112.112" }
+                            }
+                            (xenia_kit::explain_dot!("Quad9", "A nonprofit resolver that never records your home's address and checks that each answer is genuine.", Does, "It refuses known malware and phishing sites before they load, and it is the one we chose for you.").align_end())
+                        }
+                        div class="ui-upstream-resolver__row" {
+                            label {
+                                input type="radio" name="dns-resolver" data-dns-upstream-provider value="cloudflare-family" data-dns-resolver-control disabled;
+                                span { "Family safe" }
+                                small class="dns-provider-addresses" { "1.1.1.3 · 1.0.0.3" }
+                            }
+                            (xenia_kit::explain_dot!("Family safe", "Blocks adult sites as well as malware for every device in your home, with nothing to install on the kids' tablets.", Does, "It is run by Cloudflare.", Limit, "A device using its own secure DNS or a VPN can get around it.").align_end())
+                        }
+                        div class="ui-upstream-resolver__row" {
+                            label {
+                                input type="radio" name="dns-resolver" data-dns-upstream-provider value="cloudflare" data-dns-resolver-control disabled;
+                                span { "Cloudflare" }
+                                small class="dns-provider-addresses" { "1.1.1.1 · 1.0.0.1" }
+                            }
+                            (xenia_kit::explain_dot!("Cloudflare", "A very fast, privacy-minded resolver run by Cloudflare.", Limit, "It adds no protection: harmful sites answer like any other.").align_end())
+                        }
+                        div class="ui-upstream-resolver__row" {
+                            label {
+                                input type="radio" name="dns-resolver" data-dns-upstream-provider value="google" data-dns-resolver-control disabled;
+                                span { "Google" }
+                                small class="dns-provider-addresses" { "8.8.8.8 · 8.8.4.4" }
+                            }
+                            (xenia_kit::explain_dot!("Google", "A fast, reliable resolver run by Google.", Limit, "Google keeps short-term logs of lookups, and it adds no protection.").align_end())
+                        }
+                        div class="ui-upstream-resolver__row" {
+                            label {
+                                input type="radio" name="dns-resolver" value="custom" data-dns-upstream-custom-toggle data-dns-resolver-control disabled;
+                                span { "Custom…" }
+                            }
+                            (xenia_kit::explain_dot!("Custom", "Use any resolver you trust by typing its two addresses.", Put, "Type the first address, then the second, then press Save resolver.").align_end())
+                        }
+                    }
+                    div class="dns-custom-addresses" data-dns-upstream-custom hidden {
+                        label { "First address" (custom_address()) }
+                        label { "Second address" (custom_address()) }
+                    }
+                    div class="dns-encryption" {
+                        (xenia_kit::explain_dot!("Encrypted DNS", "Seals every lookup that leaves your home, so your internet company can't read what your home looks up.", Limit, "It does not hide which servers your devices connect to afterward."))
+                        (Toggle {
+                            label: Some("Encrypted DNS".into()),
+                            label_before: true,
+                            size: Some(Size::Medium),
+                            disabled: true,
+                            seats: vec![part("encrypted-dns")],
+                            input_seats: control_seats("data-dns-dot"),
+                            ..Toggle::default()
+                        })
+                    }
+                    (xenia_kit::explain_line!("Secure DNS and blocking", "A browser or device that uses its own secure DNS goes around this blocking.", Put, "To keep blocking on that device, turn its secure DNS off."))
+                    div class="dns-actions" {
+                        (action("Cancel", ButtonTone::Secondary, "data-dns-upstream-cancel", None))
+                        (action("Save resolver", ButtonTone::Primary, "data-dns-upstream-save", None))
+                    }
+                }
+            }
+        }
+    };
+
+    (adblock, resolver)
 }
 
 
