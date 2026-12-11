@@ -1861,7 +1861,7 @@ fn shell_document_4() -> &'static str {
 
       const toastDismiss = event.target.closest('[data-coronatio-toast]'); const loadingToggle = event.target.closest('[data-loading-spinner-toggle]');
       if (toastDismiss) { dismissCoronatioToast(toastDismiss); return; } if (loadingToggle) return toggleLoadingSpinnerDemo(loadingToggle);
-      const catalogEye = event.target.closest('[data-ui-visibility-toggle]');
+      const catalogEye = event.target.closest('[data-ui-visibility-toggle]:not([data-stat-visibility-toggle]):not([data-tab-visibility-toggle])');
       if (catalogEye) { event.preventDefault(); const visible = catalogEye.dataset.visible !== 'true'; catalogEye.dataset.visible = String(visible); catalogEye.setAttribute('aria-pressed', String(visible)); catalogEye.classList.toggle('ui-visibility-toggle--visible', visible); catalogEye.classList.toggle('ui-visibility-toggle--hidden', !visible); const icon = catalogEye.querySelector('i'); if (icon) icon.className = visible ? 'fas fa-eye' : 'fas fa-eye-slash'; const specimen = catalogEye.closest('[data-visibility-specimen]'); if (specimen) { specimen.dataset.visible = String(visible); const label = specimen.querySelector('[data-visibility-state-label]'); if (label) label.textContent = visible ? 'Visible' : 'Dimmed hidden'; } return; }
       const stillness = event.target.closest('[data-motion-stillness]');
       if (stillness) { stillMotionLab(stillness.closest('[data-animation-lab]')); return; }

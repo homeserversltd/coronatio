@@ -165,31 +165,31 @@ fn render_stats_elements_fragment_from_facts(session: Session, facts: &IrisFacts
 
 fn stat_element_templates() -> Vec<(&'static str, &'static str)> {
     const RAW: &str = r####"          <div class="stat-element" data-stat-element-id="cpu-chart" data-visible="true" data-scaffold-slot="stats.cpu" data-scaffold-key="stats.cpu" data-scaffold-fill="stats.cpu" data-scaffold-state="pending" aria-busy="true">
-            <div class="stat-header"><button type="button" class="visibility-toggle" data-admin-only="true" data-admin-viewport="stats" data-stat-visibility-toggle="cpu-chart" data-visible="true" aria-label="Hide CPU Usage & Load">👁</button><h3 class="stat-title">CPU Usage &amp; Load</h3></div>
+            <div class="stat-header">__STAT_VISIBILITY_TOGGLE__<h3 class="stat-title">CPU Usage &amp; Load</h3></div>
             <div class="stat-content"><div class="cpu-stats-container"><div class="cpu-chart" data-chartjs-chart="cpu" data-chart-authority="serverbox-original-homeserver-stats"><div class="chart-container" id="cpu-chart-container"><canvas id="cpuChart" class="coronatio-chart-canvas" data-full-width-canvas="true" data-chart-left-axis="percent-suffix" data-chart-right-axis="celsius-suffix"></canvas></div></div><div class="load-averages"><div class="load-average-values"><div class="load-average-item"><span class="load-label">1 min:</span><span class="load-value" id="load-1min">—</span></div><div class="load-average-item"><span class="load-label">5 min:</span><span class="load-value" id="load-5min">—</span></div><div class="load-average-item"><span class="load-label">15 min:</span><span class="load-value" id="load-15min">—</span></div></div></div></div></div>
           </div>
           <div class="stat-element" data-stat-element-id="network-chart" data-visible="true" data-scaffold-slot="stats.network" data-scaffold-key="stats.network" data-scaffold-fill="stats.network" data-scaffold-state="pending" aria-busy="true">
-            <div class="stat-header"><button type="button" class="visibility-toggle" data-admin-only="true" data-admin-viewport="stats" data-stat-visibility-toggle="network-chart" data-visible="true" aria-label="Hide Network Traffic (WAN)">👁</button><h3 class="stat-title">Network Traffic (WAN)</h3></div>
+            <div class="stat-header">__STAT_VISIBILITY_TOGGLE__<h3 class="stat-title">Network Traffic (WAN)</h3></div>
             <div class="stat-content"><div class="network-stats-container"><div class="network-speed-chart" data-chartjs-chart="network" data-chart-authority="serverbox-original-homeserver-stats"><div class="chart-container" id="network-chart-container"><canvas id="networkChart" class="coronatio-chart-canvas" data-full-width-canvas="true" data-chart-left-axis="byte-rate-suffix" data-chart-right-axis="byte-rate-suffix" data-synchronized-axes="true"></canvas></div></div><div class="network-interfaces ui-table"><table class="network-interfaces-table"><thead><tr><th>Interface</th><th>Total Received</th><th>Total Sent</th></tr></thead><tbody data-network-interfaces></tbody></table></div><div data-stats-history-status hidden aria-live="polite"></div></div></div>
           </div>
           <div class="stat-element" data-stat-element-id="io-section" data-visible="true" data-scaffold-slot="stats.io" data-scaffold-key="stats.io" data-scaffold-fill="stats.io" data-scaffold-state="pending" aria-busy="true">
-            <div class="stat-header"><button type="button" class="visibility-toggle" data-admin-only="true" data-admin-viewport="stats" data-stat-visibility-toggle="io-section" data-visible="true" aria-label="Hide Disk I/O">👁</button><h3 class="stat-title">Disk I/O</h3></div>
+            <div class="stat-header">__STAT_VISIBILITY_TOGGLE__<h3 class="stat-title">Disk I/O</h3></div>
             <div class="stat-content"><div class="disk-io-chart"><div class="device-controls" id="io-drive-selector" data-device-controls data-original-control="drive-checkbox"></div><div class="chart-container" id="disk-io-chart-container"><canvas id="io-chart" class="coronatio-chart-canvas" data-full-width-canvas="true"></canvas></div><div class="io-chart-legend" id="io-chart-legend"></div></div></div>
           </div>
           <div class="stat-element" data-stat-element-id="memory-usage" data-visible="true" data-scaffold-slot="stats.memory" data-scaffold-key="stats.memory" data-scaffold-fill="stats.memory" data-scaffold-state="pending" aria-busy="true">
-            <div class="stat-header"><button type="button" class="visibility-toggle" data-admin-only="true" data-admin-viewport="stats" data-stat-visibility-toggle="memory-usage" data-visible="true" aria-label="Hide Memory Usage">👁</button><h3 class="stat-title">Memory Usage</h3></div>
+            <div class="stat-header">__STAT_VISIBILITY_TOGGLE__<h3 class="stat-title">Memory Usage</h3></div>
             <div class="stat-content"><div class="memory-stats"><div class="memory-current"><div class="memory-label">RAM</div><div class="memory-bar ui-progress-bar__container"><div class="memory-bar-fill ui-progress-bar__fill ui-progress-bar__fill--memory" id="memory-bar-fill"><span class="memory-text ui-progress-bar__text" id="memory-percent">—</span></div></div><div class="memory-details"><div id="memory-used">Used: —</div><div id="memory-available">Available: —</div><div id="memory-total">Total: —</div></div></div><div class="memory-current"><div class="memory-label">Swap</div><div class="memory-bar ui-progress-bar__container"><div class="memory-bar-fill memory-bar-fill-swap ui-progress-bar__fill ui-progress-bar__fill--swap" id="swap-bar-fill"><span class="memory-text ui-progress-bar__text" id="swap-percent">—</span></div></div><div class="memory-details"><div id="swap-used">Used: —</div><div id="swap-free">Free: —</div><div id="swap-total">Total: —</div></div></div></div></div>
           </div>
           <div class="stat-element" data-stat-element-id="disk-usage" data-visible="true" data-scaffold-slot="stats.storage" data-scaffold-key="stats.storage" data-scaffold-fill="stats.storage" data-scaffold-state="pending" aria-busy="true">
-            <div class="stat-header"><button type="button" class="visibility-toggle" data-admin-only="true" data-admin-viewport="stats" data-stat-visibility-toggle="disk-usage" data-visible="true" aria-label="Hide Disk Usage">👁</button><h3 class="stat-title">Disk Usage</h3></div>
+            <div class="stat-header">__STAT_VISIBILITY_TOGGLE__<h3 class="stat-title">Disk Usage</h3></div>
             <div class="stat-content"><div class="disk-usage-stats" data-disk-usage-stats></div></div>
           </div>
           <div class="stat-element" data-stat-element-id="kea-leases" data-visible="true" data-scaffold-slot="stats.kea-leases" data-scaffold-key="stats.kea-leases" data-scaffold-fill="stats.kea-leases" data-scaffold-state="pending" aria-busy="true">
-            <div class="stat-header"><button type="button" class="visibility-toggle" data-admin-only="true" data-admin-viewport="stats" data-stat-visibility-toggle="kea-leases" data-visible="true" aria-label="Hide Network activity">👁</button><h3 class="stat-title">Network activity</h3></div>
-            <div class="stat-content"><section class="identity-roster-host kea-leases-table ui-table ui-table--responsive" data-identity-roster-host="stats" data-identity-perspective="liveness"><div data-identity-roster><span class="loading-spinner medium" role="progressbar" aria-label="Loading network activity"></span>Loading network activity...</div></section></div>
+            <div class="stat-header">__STAT_VISIBILITY_TOGGLE__<h3 class="stat-title">Network activity</h3></div>
+            <div class="stat-content"><section class="identity-roster-host kea-leases-table ui-table ui-table--responsive" data-identity-roster-host="stats" data-identity-perspective="liveness"><div data-identity-roster>__STATS_NETWORK_LOADING_SPINNER__Loading network activity...</div></section></div>
           </div>
           <div class="stat-element" data-stat-element-id="process-usage" data-visible="true" data-scaffold-slot="stats.processes" data-scaffold-key="stats.processes" data-scaffold-fill="stats.processes" data-scaffold-state="pending" aria-busy="true">
-            <div class="stat-header"><button type="button" class="visibility-toggle" data-admin-only="true" data-admin-viewport="stats" data-stat-visibility-toggle="process-usage" data-visible="true" aria-label="Hide CPU Usage by Process">👁</button><h3 class="stat-title">CPU Usage by Process</h3></div>
+            <div class="stat-header">__STAT_VISIBILITY_TOGGLE__<h3 class="stat-title">CPU Usage by Process</h3></div>
             <div class="stat-content"><div class="process-usage-list" data-process-usage-list><p>Loading process usage...</p></div></div>
           </div>
 "####;
@@ -214,7 +214,17 @@ fn render_stat_element_from_grant(session: Session, facts: &IrisFacts, element_i
     let grant = default_element_grant_from_facts(facts, session, "stats", element_id);
     if grant.state == RenderState::Absent { return None; }
     let visible = grant.state == RenderState::Visible;
-    let eye = if visible { "fa-eye" } else { "fa-eye-slash" };
+    use xenia_kit::{fragment::DataSeat, ux::{Hx, LoadingSpinner, Size, VisibilityToggle}, Render};
+    let title = match element_id {
+        "cpu-chart" => "CPU Usage & Load",
+        "network-chart" => "Network Traffic (WAN)",
+        "io-section" => "Disk I/O",
+        "memory-usage" => "Memory Usage",
+        "disk-usage" => "Disk Usage",
+        "kea-leases" => "Network activity",
+        "process-usage" => "CPU Usage by Process",
+        _ => return None,
+    };
     let verb = if visible { "Hide" } else { "Show" };
     let mut html = template.to_string();
     html = html.replacen(
@@ -223,8 +233,28 @@ fn render_stat_element_from_grant(session: Session, facts: &IrisFacts, element_i
         1,
     );
     html = replace_data_visible(&html, visible);
-    html = replace_visibility_toggle(&html, "data-stat-visibility-toggle", element_id, visible, eye, verb);
-    Some(html)
+    let spinner = LoadingSpinner {
+        size: Size::Medium,
+        label: Some("Loading network activity".into()),
+        inline: true,
+        hidden: false,
+        hx: Hx::default(),
+        seats: vec![],
+    }.render().into_string();
+    html = html.replace("__STATS_NETWORK_LOADING_SPINNER__", &spinner);
+    let toggle = VisibilityToggle {
+        visible,
+        size: None,
+        label: format!("{verb} {title}"),
+        tab_column: false,
+        hx: Hx::default(),
+        seats: vec![
+            DataSeat::new("data-admin-only", Some("true".into())).expect("valid admin seat"),
+            DataSeat::new("data-admin-viewport", Some("stats".into())).expect("valid stats viewport seat"),
+            DataSeat::new("data-stat-visibility-toggle", Some(element_id.into())).expect("valid stat visibility seat"),
+        ],
+    }.render().into_string();
+    Some(html.replace("__STAT_VISIBILITY_TOGGLE__", &toggle))
 }
 
 fn render_portals_elements_fragment(session: Session, host: &str) -> String {
@@ -393,19 +423,4 @@ fn default_element_grant(tab_visible: bool, element_visible: bool, session: Sess
 fn replace_data_visible(html: &str, visible: bool) -> String {
     let replacement = format!(r#"data-visible="{}""#, visible);
     html.replacen(r#"data-visible="true""#, &replacement, 1).replacen(r#"data-visible="false""#, &replacement, 1)
-}
-
-fn replace_visibility_toggle(html: &str, attr: &str, element_id: &str, visible: bool, eye: &str, verb: &str) -> String {
-    let mut next = html.to_string();
-    let attr_old = format!(r#"{}="{}""#, attr, element_id);
-    if !next.contains(&attr_old) { return next; }
-    for old_visible in [true, false] {
-        let old = format!(r#"{}="{}" data-visible="{}""#, attr, element_id, old_visible);
-        let new = format!(r#"{}="{}" data-visible="{}""#, attr, element_id, visible);
-        next = next.replace(&old, &new);
-    }
-    next = next.replace("class=\"visibility-toggle\"", "class=\"visibility-toggle ui-visibility-toggle\"");
-    next = next.replace(">👁</button>", &format!(" aria-pressed=\"{}\"><i class=\"fas {}\" aria-hidden=\"true\"></i></button>", visible, eye));
-    next = next.replace("Hide ", &format!("{} ", verb));
-    next
 }

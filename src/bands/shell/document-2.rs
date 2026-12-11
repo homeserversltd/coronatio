@@ -143,7 +143,7 @@ fn shell_document_2() -> &'static str {
               <div class="directory-breadcrumb-container">
                 <div class="breadcrumb-navigation" data-upload-breadcrumbs><button type="button" class="breadcrumb-item current" data-upload-breadcrumb-path="/mnt/nas" aria-current="page">nas</button></div>
               </div>
-              <div class="directory-loading-initial" data-upload-directory-loading hidden><span class="loading-spinner large" role="progressbar" aria-label="Loading directory tree"></span></div>
+              <div class="directory-loading-initial" data-upload-directory-loading hidden>__UPLOAD_DIRECTORY_LOADING_SPINNER__</div>
               <div class="directory-tree-container" data-upload-tree data-scaffold-slot="upload-tree" data-scaffold-placeholder="directory entries" role="tree">__UPLOAD_TREE_FRAGMENT__</div>
             </div>
             <div class="file-upload-section" data-upload-regular="file-ingress" data-upload-file-section>
@@ -403,7 +403,7 @@ fn shell_document_2() -> &'static str {
 "####;
     use maud::Render;
     use xenia_kit::fragment::DataSeat;
-    use xenia_kit::ux::{ActionRow, Button, ButtonTone, Dialog, DialogId, DialogSeats, DialogSize, Size};
+    use xenia_kit::ux::{ActionRow, Button, ButtonTone, Dialog, DialogId, DialogSeats, DialogSize, Hx, LoadingSpinner, Size};
     let action_row = |back_seat: &str, confirm_seat: &str, label: &str, disabled: bool| {
         let back = Button { tone: Some(ButtonTone::Secondary), size: Some(Size::Medium), ..Button::dismiss("Close") };
         let confirm = Button { tone: Some(ButtonTone::Primary), size: Some(Size::Medium), button_type: true, disabled, ..Button::new(label) };
@@ -465,7 +465,16 @@ fn shell_document_2() -> &'static str {
     let backups_schedule = backups_button("Schedule", schedule_seat);
     let backups_pair_picker = backups_button("Add a drive in another room", pair_picker_seat);
     let backups_add_offsite = backups_button("+ Add off-site copy", add_offsite_seat);
+    let upload_directory_spinner = LoadingSpinner {
+        size: Size::Large,
+        label: Some("Loading directory tree".into()),
+        inline: true,
+        hidden: false,
+        hx: Hx::default(),
+        seats: vec![],
+    }.render().into_string();
     let shell = render_backups_explainers(&template
+        .replace("__UPLOAD_DIRECTORY_LOADING_SPINNER__", &upload_directory_spinner)
         .replace("__UPLOAD_TOOLBAR_BUTTONS__", &upload_toolbar_buttons().into_string())
         .replace("__UPLOAD_SUBMIT_BUTTON__", &upload_submit)
         .replace("__BACKUPS_CHANGE_TIMES_BUTTON__", &backups_change_times)
