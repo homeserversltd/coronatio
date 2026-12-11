@@ -855,14 +855,34 @@ fn fragment_fault_with_signal(status: StatusCode, tab_id: &str, fault_kind: Cart
 }
 
 fn render_fragment_fault(status: StatusCode, tab_id: &str, receipt: &CartridgeFaultReceipt, signal: &str, message: &str) -> Response {
-    let fault = receipt.fault_kind.as_str();
-    let probe_signal = receipt.probe_signal.as_deref().map(html_escape).unwrap_or_default();
-    let probe_endpoint = receipt.probe_endpoint.as_deref().map(html_escape).unwrap_or_default();
-    let body = format!(
-        r#"<div hidden data-cartridge-fault="true" data-cartridge-fault-kind="{}" data-first-missing-signal="{}" data-probe-signal="{}" data-probe-endpoint="{}" data-tab-id="{}" data-cartridge-fault-occurred-at="{}"></div><section class="pane-content"><h1>{} is unavailable</h1><p>{}</p><button class="ui-button ui-button--secondary" type="button" hx-get="/admit/{}" hx-target="closest [data-view-panel]" hx-swap="innerHTML">Try again</button></section>"#,
-        fault, html_escape(signal), probe_signal, probe_endpoint, html_escape(tab_id), receipt.occurred_at,
-        html_escape(tab_id), html_escape(message), html_escape(tab_id),
-    );
+    use maud::html;
+    use xenia_kit::ux::{Button, ButtonTone, Hx, Swap};
+
+    let body = html! {
+        div hidden data-cartridge-fault="true"
+            data-cartridge-fault-kind=(receipt.fault_kind.as_str())
+            data-first-missing-signal=(signal)
+            data-probe-signal=(receipt.probe_signal.as_deref().unwrap_or_default())
+            data-probe-endpoint=(receipt.probe_endpoint.as_deref().unwrap_or_default())
+            data-tab-id=(tab_id)
+            data-cartridge-fault-occurred-at=(receipt.occurred_at) {}
+        section class="pane-content" {
+            h1 { (tab_id) " is unavailable" }
+            p { (message) }
+            (Button {
+                tone: Some(ButtonTone::Secondary),
+                button_type: true,
+                hx: Hx {
+                    get: Some(format!("/admit/{tab_id}")),
+                    target: Some("closest [data-view-panel]".into()),
+                    swap: Some(Swap::InnerHtml),
+                    ..Hx::default()
+                },
+                ..Button::new("Try again")
+            })
+        }
+    }
+    .into_string();
     let mut response = (status, [("x-coronatio-fault", "cartridge-fragment")], Html(body)).into_response();
     response.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     response.headers_mut().insert("x-content-type-options", HeaderValue::from_static("nosniff"));
