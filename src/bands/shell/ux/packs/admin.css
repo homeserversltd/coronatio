@@ -675,9 +675,7 @@ Holding-pen drain: system/key/disk/admin-tablet selectors are owned here; sessio
 .update-mode-delta-card h3 { margin: 0 0 var(--theme-spacing-xs); }
 .update-mode-delta-card p { margin: 0; }
 
-/* Hestia content inside the kit-owned dialog and drill-down. */
-.crown-dialog .hestia-certificate-intro { margin: 0; padding-inline-start: 1.4rem; }
-.crown-dialog .hestia-certificate-intro li + li { margin-top: var(--theme-spacing-xs); }
+/* Hestia content inside the kit-owned dialog and tabs. */
 .crown-dialog [data-hestia-status],
 .crown-dialog .hestia-renew-warning {
   margin-block: 1rem;
@@ -691,17 +689,16 @@ Holding-pen drain: system/key/disk/admin-tablet selectors are owned here; sessio
 .crown-dialog [data-hestia-status] dt { font-weight: 700; }
 .crown-dialog [data-hestia-status] dd { margin: 0 0 0.5rem; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .crown-dialog [data-hestia-status] dd:last-child { margin-bottom: 0; }
-.crown-dialog .hestia-certificate-controls { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-block: 0.75rem 1rem; }
+.crown-dialog [data-hestia-certificate-steps] { padding-inline-start: 1.4rem; }
+.crown-dialog [data-hestia-certificate-steps] li + li { margin-top: var(--theme-spacing-xs); }
+.crown-dialog .hestia-certificate-browser-note { color: var(--text-muted); }
 .crown-dialog [data-hestia-certificate-download] { text-decoration: none; }
-.crown-dialog .hestia-certificate-guide details + details { margin-top: var(--theme-spacing-xs); }
 .crown-dialog .hestia-renew-warning {
   border-color: var(--error);
   border-inline-start-width: 4px;
   background: color-mix(in srgb, var(--error) 12%, var(--background));
 }
 .crown-dialog .hestia-renew-warning strong { color: var(--error); }
-/* Confirmation uses the ActionRow's Cancel instead of a second back control. */
-.crown-dialog [data-hestia-view-back] { display: none; }
 
 /* Provenance: OG KeyManager.css/DiskManager.css; token fold --primary,--border,--text,--warning => Crown theme aliases. */
 

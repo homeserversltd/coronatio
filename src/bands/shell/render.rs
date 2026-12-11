@@ -251,9 +251,9 @@ fn hestia_certificate_opener() -> String {
 fn hestia_certificate_dialog() -> String {
     use maud::{html, Render};
     use xenia_kit::{
-        composite::{DrillDown, DrillDownSeats, DrillDownView, DrillDownViewSeats},
+        composite::{SubTab, SubTabs},
         fragment::DataSeat,
-        ux::{ActionRow, ActionRowSeats, Button, ButtonTone, Dialog, DialogId, DialogSize, Select, SelectOption, Size},
+        ux::{ActionRow, ActionRowSeats, Button, ButtonTone, Dialog, DialogId, DialogSize, LinkButton, Select, SelectOption, Size},
     };
     let seats = |name, value: Option<&str>| {
         vec![DataSeat::new(name, value.map(str::to_owned)).expect("valid Hestia seat")]
@@ -284,58 +284,57 @@ fn hestia_certificate_dialog() -> String {
         confirm: seats("data-hestia-renew-confirm", None),
         ..ActionRowSeats::default()
     };
-    let views = DrillDown {
-        overview: html! {
-            ul.hestia-certificate-intro {
-                li { strong { "Safe & Recommended" } " — Install the public CA from your own HomeServer to trust its local HTTPS services." }
-                li { strong { "One-Time Setup" } " — Install once per device or browser trust store. Service certificate renewals under the same root do not require a new download." }
-                li { strong { "Privacy Preserved" } " — Only the public household CA is downloaded. Your household’s private key stays on the HomeServer." }
-            }
-            section data-hestia-status aria-labelledby="hestia-certificate-status-title" {
-                h3 id="hestia-certificate-status-title" { "Certificate Status" }
-                div aria-live="polite" {
-                    p data-hestia-status-note { "Loading certificate status…" }
-                    dl data-hestia-status-facts hidden {
-                        dt { "Hestia Root CA" }
-                        dd data-hestia-root-expiry {}
-                        dt { "Nearest Service Certificate" }
-                        dd data-hestia-leaf-expiry {}
+    let download = LinkButton {
+        tone: Some(ButtonTone::Primary), size: Some(Size::Medium),
+        download: Some("homeserver-house-ca-linux.crt".into()),
+        seats: seats("data-hestia-certificate-download", None),
+        ..LinkButton::new("/api/admin/download-root-crt?platform=linux", "Download Certificate")
+    };
+    let tabs = SubTabs {
+        scope: "hestia-certificate".into(), label: "Certificate views".into(), depth: 1,
+        selected: Some("install".into()),
+        tabs: vec![
+            SubTab {
+                id: "install".into(), label: "Install".into(),
+                content: html! {
+                    (platform)
+                    ol data-hestia-certificate-steps {}
+                    p.hestia-certificate-browser-note { "Firefox may use its own store: Settings → Privacy & Security → Certificates → Authorities; Chromium follows the OS store." }
+                    (download)
+                },
+                ..SubTab::default()
+            },
+            SubTab {
+                id: "renew".into(), label: "Renew Certificate".into(),
+                content: html! {
+                    section data-hestia-status aria-labelledby="hestia-certificate-status-title" {
+                        h3 id="hestia-certificate-status-title" { "Certificate Status" }
+                        div aria-live="polite" {
+                            p data-hestia-status-note { "Loading certificate status…" }
+                            dl data-hestia-status-facts hidden {
+                                dt { "Hestia Root CA" } dd data-hestia-root-expiry {}
+                                dt { "Nearest Service Certificate" } dd data-hestia-leaf-expiry {}
+                            }
+                        }
                     }
-                }
-            }
-            (platform)
-            div.hestia-certificate-controls {
-                // A native download link, not a submitting button.
-                a class="ui-button ui-button--primary ui-button--medium" data-hestia-certificate-download
-                    href="/api/admin/download-root-crt?platform=linux" download="homeserver-house-ca-linux.crt" { "Download Certificate" }
-                (renew)
-            }
-            (hestia_certificate_guide())
-        },
-        views: vec![DrillDownView {
-            title: "Renew Household Certificate".into(),
-            title_id: Some("hestia-renew-title".into()),
-            body: html! {
-                p.hestia-renew-warning {
-                    strong { "This will disconnect your browser session immediately." }
-                    " Renewal replaces the household root key and certificate. Install the new certificate on every device that trusted the old root."
-                }
-                (hestia_certificate_recovery_steps())
-                p data-hestia-renew-note role="status" {}
-                (confirmation)
+                    p.hestia-renew-warning {
+                        "Routine service certificates renew automatically under the same root. Renew Certificate rotates the 10-year household root key and certificate. "
+                        strong { "This disconnects your browser session immediately." }
+                        " Reinstall the new certificate on every device that trusted the old root."
+                    }
+                    (hestia_certificate_recovery_steps())
+                    p data-hestia-renew-note role="status" {}
+                    (renew)
+                    div data-hestia-renew-confirm-row hidden { (confirmation) }
+                },
+                ..SubTab::default()
             },
-            seats: DrillDownViewSeats {
-                section: seats("data-hestia-view", Some("confirm")),
-                back: seats("data-hestia-view-back", None),
-            },
-            ..DrillDownView::default()
-        }],
-        seats: DrillDownSeats { overview: seats("data-hestia-view", Some("main")), ..Default::default() },
-        ..DrillDown::default()
+        ],
+        ..SubTabs::default()
     };
     Dialog::new(
         DialogId::new(HESTIA_CERTIFICATE_DIALOG_ID).expect("valid Hestia dialog id"),
-        "Install Household Certificate", DialogSize::Large, views.render(),
+        "Install Household Certificate", DialogSize::Medium, tabs.render(),
     ).render().into_string()
 }
 
@@ -349,65 +348,6 @@ fn hestia_certificate_recovery_steps() -> maud::Markup {
         }
     }
 }
-
-fn hestia_certificate_guide() -> maud::Markup {
-    use maud::{html, Markup};
-    use xenia_kit::composite::CollapsibleBubble;
-    let steps = |items: &[&str]| html! { ol { @for step in items { li { (step) } } } };
-    let bubble = |title: &str, body: Markup| CollapsibleBubble { title: title.into(), body, ..Default::default() };
-    html! {
-        section.hestia-certificate-guide aria-labelledby="hestia-certificate-guide-title" {
-            h3 id="hestia-certificate-guide-title" { "Installation & Renewal Guide" }
-            p { "Select the receiving device and download the public CA-only .crt or .cer file. Install it as a trusted root, not a personal or client certificate." }
-            (bubble("Chrome / Chromium / Edge", steps(&[
-                "On Windows or macOS, follow the system trust steps below and restart the browser.",
-                "On Linux, start with your distribution’s trust store. If the browser still does not trust the CA, use its certificate manager to import the file under Authorities for website trust. Do not import it under personal certificates.",
-            ])))
-            (bubble("Firefox", steps(&[
-                "In desktop Firefox, open Settings → Privacy & Security → Certificates → View Certificates.",
-                "Under Authorities, select Import and open the downloaded .crt or .cer. Allow the CA to identify websites, then restart Firefox.",
-                "On a phone or tablet, follow the device instructions below. Whether Firefox uses that trust store depends on the platform and browser settings.",
-            ])))
-            (bubble("Windows", steps(&[
-                "Open the downloaded .cer and select Install Certificate.",
-                "Choose Current User, or Local Machine for all users if you have administrator access. Select Place all certificates in the following store, then Trusted Root Certification Authorities.",
-                "Finish the import and restart the browser.",
-            ])))
-            (bubble("macOS", steps(&[
-                "In Keychain Access, import the downloaded .crt into the System keychain.",
-                "Open the imported CA, expand Trust and set Secure Sockets Layer (SSL) to Always Trust. Approve the system prompt and restart your browser.",
-            ])))
-            (bubble("Linux (Arch, Debian/Ubuntu, Fedora/RHEL)", html! {
-                ul {
-                    li { strong { "Arch: " } "Copy the .crt to " code { "/etc/ca-certificates/trust-source/anchors/" } " and run " code { "sudo update-ca-trust extract" } "." }
-                    li { strong { "Debian/Ubuntu: " } "Copy the .crt to " code { "/usr/local/share/ca-certificates/" } " and run " code { "sudo update-ca-certificates" } "." }
-                    li { strong { "Fedora/RHEL: " } "Copy the .crt to " code { "/etc/pki/ca-trust/source/anchors/" } " and run " code { "sudo update-ca-trust extract" } "." }
-                }
-                p { "Restart open browsers. A browser with its own trust store may also need the import described above." }
-            }))
-            (bubble("Android", steps(&[
-                "In Settings, find Encryption & credentials under Security or Security & privacy. Menu names vary by device.",
-                "Choose Install a certificate → CA certificate and select the downloaded .crt. Android may warn about network monitoring or ask you to unlock the device.",
-                "Restart your browser. Some Android apps do not trust user-installed CAs.",
-            ])))
-            (bubble("iOS / iPadOS", steps(&[
-                "Download the .crt in Safari and open it. In Settings, tap Profile Downloaded or open General → VPN & Device Management, then install the downloaded certificate.",
-                "Go to Settings → General → About → Certificate Trust Settings. Under Enable Full Trust for Root Certificates, enable trust for this household CA.",
-                "Close and reopen your browser.",
-            ])))
-            (bubble("ChromeOS", steps(&[
-                "In Chrome settings, search for Manage certificates and open Authorities.",
-                "Choose Import, select the downloaded .crt and allow this CA to identify websites. Restart Chrome.",
-            ])))
-            (bubble("Certificate Renewal Steps", html! {
-                p { "Routine service certificate renewal does not change the root. Renew Certificate in this dialog is a full root rotation; use it only when you are ready to replace household trust on your devices." }
-                (hestia_certificate_recovery_steps())
-                p { "Repeat the installation on every device or browser trust store that used the old root. After the new bundle works, remove the old household root." }
-            }))
-        }
-    }
-}
-
 
 fn drive_sheet_template() -> String {
     use maud::{html, Render};

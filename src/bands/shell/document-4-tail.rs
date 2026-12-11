@@ -425,11 +425,50 @@ const SHELL_DOCUMENT_4_TAIL: &str = r####"    // modal open/close/backdrop click
       if (value.includes('mac')) return 'macos';
       return 'linux';
     }
+    const hestiaInstallSteps = {
+      windows: [
+        'Download and open the .cer file, then choose Install Certificate.',
+        'Choose Current User (or Local Machine for all users), then place the certificate in Trusted Root Certification Authorities.',
+        'Finish the import and restart your browser.'
+      ],
+      macos: [
+        'Download the certificate and import it into the System keychain in Keychain Access.',
+        'Open the imported CA, expand Trust and set Secure Sockets Layer (SSL) to Always Trust; approve the system prompt.',
+        'Restart your browser.'
+      ],
+      linux: [
+        'Arch: copy the downloaded .crt to /etc/ca-certificates/trust-source/anchors/ and run sudo update-ca-trust extract.',
+        'Debian/Ubuntu: copy the .crt to /usr/local/share/ca-certificates/ and run sudo update-ca-certificates.',
+        'Fedora/RHEL: copy the .crt to /etc/pki/ca-trust/source/anchors/ and run sudo update-ca-trust extract.',
+        'Restart your browser.'
+      ],
+      android: [
+        'Download the certificate, then find Encryption & credentials in Settings under Security or Security & privacy.',
+        'Choose Install a certificate → CA certificate and select the downloaded .crt; unlock the device if asked.',
+        'Restart your browser. Some Android apps do not trust user-installed CAs.'
+      ],
+      ios: [
+        'Download the certificate in Safari. In Settings, tap Profile Downloaded or open General → VPN & Device Management and install the profile.',
+        'Open Settings → General → About → Certificate Trust Settings and enable full trust for this root certificate.',
+        'Close and reopen your browser.'
+      ],
+      chromeos: [
+        'Download the certificate and search Chrome settings for Manage certificates.',
+        'Open Authorities, choose Import and select the downloaded .crt; allow the CA to identify websites.',
+        'Restart Chrome.'
+      ]
+    };
     function updateHestiaDownload(dialog, platform) {
       const download = dialog.querySelector('[data-hestia-certificate-download]');
       const bundle = platform === 'ios' ? 'macos' : platform;
       download.href = `/api/admin/download-root-crt?platform=${encodeURIComponent(platform)}`;
       download.download = `homeserver-house-ca-${bundle}.${bundle === 'windows' ? 'cer' : 'crt'}`;
+      const steps = dialog.querySelector('[data-hestia-certificate-steps]');
+      steps.replaceChildren(...(hestiaInstallSteps[platform] || hestiaInstallSteps.linux).map(text => {
+        const item = document.createElement('li');
+        item.textContent = text;
+        return item;
+      }));
     }
     function hestiaExpiry(days, date, identity) {
       if (days < 0) return ['Expired', identity, date].filter(Boolean).join(' · ');
@@ -466,9 +505,9 @@ const SHELL_DOCUMENT_4_TAIL: &str = r####"    // modal open/close/backdrop click
         if (hestiaStatusReads.get(dialog) === request) hestiaStatusReads.delete(dialog);
       }
     }
-    function showHestiaView(dialog, name) {
-      dialog.querySelectorAll('[data-hestia-view]').forEach(view => { view.hidden = view.dataset.hestiaView !== name; });
-      dialog.querySelector('.crown-dialog__body').scrollTop = 0;
+    function setHestiaRenewConfirmation(dialog, confirmed) {
+      dialog.querySelector('[data-hestia-renew-open]').hidden = confirmed;
+      dialog.querySelector('[data-hestia-renew-confirm-row]').hidden = !confirmed;
       dialog.querySelector('[data-hestia-renew-note]').textContent = '';
     }
     async function renewHestiaCertificate(dialog, button) {
@@ -518,7 +557,9 @@ const SHELL_DOCUMENT_4_TAIL: &str = r####"    // modal open/close/backdrop click
         // The Crown's delegated opener has already called showModal().
         const dialog = opener.closest('[data-pane-panel="admin"]')?.querySelector(`${hestiaDialogSelector}:modal`);
         if (!dialog) return;
-        showHestiaView(dialog, 'main');
+        switchScopedTabs(dialog.querySelector('[data-tab-scope="hestia-certificate"] [data-tab-id="install"]'));
+        setHestiaRenewConfirmation(dialog, false);
+        dialog.querySelector('.crown-dialog__body').scrollTop = 0;
         const select = dialog.querySelector('[data-hestia-certificate-platform]');
         select.value = detectHestiaPlatform();
         updateHestiaDownload(dialog, select.value);
@@ -529,13 +570,13 @@ const SHELL_DOCUMENT_4_TAIL: &str = r####"    // modal open/close/backdrop click
       const dialog = source?.closest(`${hestiaDialogSelector}:modal`);
       if (!dialog || hestiaRenewing) return;
       if (source.closest('[data-hestia-renew-open]')) {
-        showHestiaView(dialog, 'confirm');
+        setHestiaRenewConfirmation(dialog, true);
         dialog.querySelector('[data-hestia-renew-cancel]').focus();
       } else if (source.closest('[data-hestia-renew-cancel]')) {
-        showHestiaView(dialog, 'main');
+        setHestiaRenewConfirmation(dialog, false);
         dialog.querySelector('[data-hestia-renew-open]').focus();
       } else {
-        const confirm = source.closest('[data-hestia-view="confirm"]:not([hidden]) [data-hestia-renew-confirm]');
+        const confirm = source.closest('[data-hestia-renew-confirm-row]:not([hidden]) [data-hestia-renew-confirm]');
         if (confirm) void renewHestiaCertificate(dialog, confirm);
       }
     });
