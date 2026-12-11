@@ -100,7 +100,7 @@ fn shell_document_2() -> &'static str {
             </div>
             <div class="file-upload-section" data-upload-regular="file-ingress" data-upload-file-section>
               <input type="file" multiple data-upload-file aria-label="Upload files">
-              <button type="button" class="ui-button ui-button--primary ui-button--medium" data-upload-submit disabled>Upload Selected Files</button>
+              __UPLOAD_SUBMIT_BUTTON__
             </div>
           </div>
           __UPLOAD_HISTORY_DIALOG__
@@ -111,11 +111,11 @@ fn shell_document_2() -> &'static str {
       </section>
       <section class="pane" id="pane-backblaze" data-pane-panel="backblaze" data-view-panel="backblaze" data-admin-only-pane="true" data-scaffold-root data-guest-id="backblaze" data-scaffold-version="1" role="tabpanel" aria-label="Backups">
         <article class="backblaze-tablet" data-backblaze-tablet>
-          <div class="backblaze-ribbon" data-backblaze-ribbon><div>Happened <span data-backups-happened>Loading…</span></div><div>Next <span data-backups-next>Loading…</span></div><button type="button" class="ui-button ui-button--secondary ui-button--small" data-backups-open="schedule">Change times</button><button type="button" class="ui-button ui-button--secondary ui-button--small" data-backups-open="ledger">≡ Ledger</button></div>
+          <div class="backblaze-ribbon" data-backblaze-ribbon><div>Happened <span data-backups-happened>Loading…</span></div><div>Next <span data-backups-next>Loading…</span></div>__BACKUPS_CHANGE_TIMES_BUTTON____BACKUPS_LEDGER_BUTTON__</div>
           <div class="backup-places" data-backblaze-panel="main">
-            <section class="backup-place" data-backup-place="box"><div class="backup-place-label"><strong>In this box</strong>__BACKUPS_BOX_EXPLAIN__</div><div class="backup-place-body"><div class="backup-heading"><strong data-backups-headline>Checking your backup schedule…</strong><div><button type="button" class="ui-button ui-button--secondary ui-button--small" data-backups-sync hidden>Sync now</button><button type="button" class="ui-button ui-button--secondary ui-button--small" data-backups-open="schedule">Schedule</button></div></div><div class="backup-drives" data-backups-drives></div><p data-backups-no-nas hidden>Copying to your backup drive is not scheduled yet. Press Schedule to choose when.</p></div></section>
-            <section class="backup-place" data-backup-place="room"><div class="backup-place-label"><strong>In another room</strong>__BACKUPS_PAIR_EXPLAIN__</div><div class="backup-place-body"><button type="button" class="ui-button ui-button--secondary ui-button--small" data-pair-open-picker>Add a drive in another room</button><div data-backups-pair-waiting></div><div class="backup-drives" data-backups-paired-boxes></div><div data-backups-room-empty hidden>__BACKUPS_ROOM_EMPTY__</div></div></section>
-            <section class="backup-place" data-backup-place="away"><div class="backup-place-label"><strong>Away from home</strong>__BACKUPS_AWAY_EXPLAIN__</div><div class="backup-place-body"><button type="button" class="ui-button ui-button--secondary ui-button--small" data-backups-open="add">+ Add off-site copy</button><div data-backups-buckets></div></div></section>
+            <section class="backup-place" data-backup-place="box"><div class="backup-place-label"><strong>In this box</strong>__BACKUPS_BOX_EXPLAIN__</div><div class="backup-place-body"><div class="backup-heading"><strong data-backups-headline>Checking your backup schedule…</strong><div><button type="button" class="ui-button ui-button--secondary ui-button--small" data-backups-sync hidden>Sync now</button>__BACKUPS_SCHEDULE_BUTTON__</div></div><div class="backup-drives" data-backups-drives></div><p data-backups-no-nas hidden>Copying to your backup drive is not scheduled yet. Press Schedule to choose when.</p></div></section>
+            <section class="backup-place" data-backup-place="room"><div class="backup-place-label"><strong>In another room</strong>__BACKUPS_PAIR_EXPLAIN__</div><div class="backup-place-body">__BACKUPS_PAIR_PICKER_BUTTON__<div data-backups-pair-waiting></div><div class="backup-drives" data-backups-paired-boxes></div><div data-backups-room-empty hidden>__BACKUPS_ROOM_EMPTY__</div></div></section>
+            <section class="backup-place" data-backup-place="away"><div class="backup-place-label"><strong>Away from home</strong>__BACKUPS_AWAY_EXPLAIN__</div><div class="backup-place-body">__BACKUPS_ADD_OFFSITE_BUTTON__<div data-backups-buckets></div></div></section>
           </div><p data-backups-result role="status"></p>
           __BACKUPS_DIALOGS__
         </article>
@@ -382,7 +382,47 @@ fn shell_document_2() -> &'static str {
         ..DialogSeats::default()
     });
     info_dialog.actions = Some(maud::PreEscaped(info_row));
+    let upload_submit = Button {
+        tone: Some(ButtonTone::Primary),
+        size: Some(Size::Medium),
+        button_type: true,
+        disabled: true,
+        seats: vec![DataSeat::new("data-upload-submit", None).expect("valid Upload submit seat")],
+        ..Button::new("Upload Selected Files")
+    }
+    .render()
+    .into_string();
+    let backups_button = |label: &str, seat: DataSeat| {
+        Button {
+            tone: Some(ButtonTone::Secondary),
+            size: Some(Size::Small),
+            button_type: true,
+            seats: vec![seat],
+            ..Button::new(label)
+        }
+        .render()
+        .into_string()
+    };
+    let schedule_seat = DataSeat::new("data-backups-open", Some("schedule".into()))
+        .expect(r#"valid data-backups-open="schedule" seat"#);
+    let ledger_seat = DataSeat::new("data-backups-open", Some("ledger".into()))
+        .expect(r#"valid data-backups-open="ledger" seat"#);
+    let pair_picker_seat = DataSeat::new("data-pair-open-picker", None)
+        .expect("valid Backups pair picker seat");
+    let add_offsite_seat = DataSeat::new("data-backups-open", Some("add".into()))
+        .expect(r#"valid data-backups-open="add" seat"#);
+    let backups_change_times = backups_button("Change times", schedule_seat.clone());
+    let backups_ledger = backups_button("≡ Ledger", ledger_seat);
+    let backups_schedule = backups_button("Schedule", schedule_seat);
+    let backups_pair_picker = backups_button("Add a drive in another room", pair_picker_seat);
+    let backups_add_offsite = backups_button("+ Add off-site copy", add_offsite_seat);
     let shell = render_backups_explainers(&template
+        .replace("__UPLOAD_SUBMIT_BUTTON__", &upload_submit)
+        .replace("__BACKUPS_CHANGE_TIMES_BUTTON__", &backups_change_times)
+        .replace("__BACKUPS_LEDGER_BUTTON__", &backups_ledger)
+        .replace("__BACKUPS_SCHEDULE_BUTTON__", &backups_schedule)
+        .replace("__BACKUPS_PAIR_PICKER_BUTTON__", &backups_pair_picker)
+        .replace("__BACKUPS_ADD_OFFSITE_BUTTON__", &backups_add_offsite)
         .replace("__ADMIN_PIN_DIALOG__", &render_admin_pin_dialog())
         .replace("__INFO_DIALOG__", &info_dialog.render().into_string())
         .replace("__UPLOAD_HISTORY_DIALOG__", &render_upload_history_dialog())
