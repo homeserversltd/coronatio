@@ -963,8 +963,10 @@ const SHELL_DOCUMENT_4_TAIL: &str = r####"    // modal open/close/backdrop click
       const modal = managerModal('key-guide', opener);
       if (!modal) return;
       const action = modal.querySelector('[data-manager-confirm]');
-      action.disabled = false;
-      action.addEventListener('click', () => closeManagerModal(modal));
+      if (action) {
+        action.disabled = false;
+        action.addEventListener('click', () => closeManagerModal(modal));
+      }
     }
     function escapeDiskHtml(value) { const node = document.createElement('span'); node.textContent = String(value); return node.innerHTML; }
     const adminNasSetupRequests = new Set();
@@ -1152,17 +1154,28 @@ const SHELL_DOCUMENT_4_TAIL: &str = r####"    // modal open/close/backdrop click
       }
     }
     function renderDriveCard(device, owner) {
+      const template = owner.host.closest('[data-pane-panel="admin"]')?.querySelector('template[data-drive-card-template]');
+      const card = template?.content.firstElementChild?.cloneNode(true);
+      if (!card) throw new Error('Drive card template unavailable.');
       const name = diskCensusDeviceName(device);
       const label = typeof device?.label === 'string' && device.label ? device.label : 'Unlabelled disk';
       const connection = driveConnectionWord(device);
       const hint = driveHintLine(device, owner.devices);
-      const attr = value => escapeDiskHtml(value).replace(/"/g, '&quot;').replace(/'/g, '&#39;');
       const space = device?.space;
       const hasSpace = Number.isFinite(space?.availableBytes) && Number.isFinite(space?.sizeBytes) && space.sizeBytes > 0;
       const used = hasSpace ? Math.max(0, Math.min(100, Math.round(100 * (space.sizeBytes - space.availableBytes) / space.sizeBytes))) : 0;
-      const spaceMarkup = hasSpace ? `<p class="drive-card-space">${escapeDiskHtml(diskSpaceDisplayValue(space))}</p><span class="drive-space-bar" aria-hidden="true"><span class="drive-space-fill" style="width: ${escapeDiskHtml(used)}%"></span></span>` : '';
-      const hintMarkup = hint ? `<p class="drive-card-hint">${escapeDiskHtml(hint)}</p>` : '';
-      return `<article class="disk-item drive-card" role="button" tabindex="0" aria-haspopup="dialog" data-drive-card data-drive-device="${attr(name)}" data-drive-kind="${attr(driveKindOf(device))}" data-disk-parent="${attr(name)}" data-scaffold-key="disk-census-${attr(name || label)}"><span class="disk-icon" aria-hidden="true">▣</span><div class="disk-info"><div class="disk-name">${escapeDiskHtml(label)}</div><div class="drive-card-facts">${escapeDiskHtml(name)}${connection ? ` · ${escapeDiskHtml(connection)}` : ''}</div><p class="drive-card-status">${escapeDiskHtml(driveStatusLine(device))}</p>${spaceMarkup}${hintMarkup}</div></article>`;
+      card.classList.add('disk-item', 'drive-card');
+      card.setAttribute('role', 'button'); card.setAttribute('tabindex', '0'); card.setAttribute('aria-haspopup', 'dialog');
+      card.dataset.driveDevice = name; card.dataset.driveKind = driveKindOf(device); card.dataset.diskParent = name;
+      card.dataset.scaffoldKey = `disk-census-${name || label}`;
+      card.querySelector('.disk-name').textContent = label;
+      card.querySelector('.drive-card-facts').textContent = `${name}${connection ? ` · ${connection}` : ''}`;
+      card.querySelector('.drive-card-status').textContent = driveStatusLine(device);
+      const spaceNode = card.querySelector('.drive-card-space'), bar = card.querySelector('.drive-space-bar');
+      spaceNode.hidden = !hasSpace; bar.hidden = !hasSpace;
+      if (hasSpace) { spaceNode.textContent = diskSpaceDisplayValue(space); card.querySelector('.drive-space-fill').style.width = `${used}%`; }
+      const hintNode = card.querySelector('.drive-card-hint'); hintNode.hidden = !hint; hintNode.textContent = hint;
+      return card;
     }
     function admittedAdminDiskHost() {
       const family = adminDiskSnapshotFamily;
@@ -1326,8 +1339,16 @@ const SHELL_DOCUMENT_4_TAIL: &str = r####"    // modal open/close/backdrop click
       }));
     }
     function adminDiskCensusMarkup(owner) {
-      if (owner.devices.length) return owner.devices.map(device => renderDriveCard(device, owner)).join('');
-      return '<div class="disk-item empty" data-scaffold-key="disk-census-empty"><span class="disk-icon" aria-hidden="true">▣</span><div class="disk-info"><div class="disk-name">No disks found.</div></div></div>';
+      const fragment = document.createDocumentFragment();
+      if (owner.devices.length) owner.devices.forEach(device => fragment.appendChild(renderDriveCard(device, owner)));
+      else {
+        const template = owner.host.closest('[data-pane-panel="admin"]')?.querySelector('template[data-drive-empty-template]');
+        const card = template?.content.firstElementChild?.cloneNode(true);
+        if (!card) throw new Error('Empty drive template unavailable.');
+        card.classList.add('disk-item', 'empty'); card.dataset.scaffoldKey = 'disk-census-empty';
+        fragment.appendChild(card);
+      }
+      return fragment;
     }
     function reconcileAdminDiskSnapshot() {
       const host = admittedAdminDiskHost();

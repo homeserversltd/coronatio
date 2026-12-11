@@ -1,17 +1,25 @@
 // Attendance is the sole content-admission event for this document. This fragment
 // is never part of a fresh crown shell.
 fn shell_admin_document_patch() -> String {
-    use maud::Render;
+    use maud::{html, PreEscaped, Render};
     use xenia_kit::{
+        composite::{PaneFrame, PaneTone},
         fragment::DataSeat,
-        ux::{Button, ButtonTone, DialogId, Hx, Size, Swap},
+        ux::{Button, ButtonTone, Card, CardBody, DialogId, Hx, Size, Swap},
+    };
+
+    let guide = Button {
+        tone: Some(ButtonTone::Secondary), size: Some(Size::Small), button_type: true,
+        left_icon: Some("ⓘ".into()), aria_label: Some("View Full Guide & Critical Warnings".into()),
+        seats: vec![DataSeat::new("data-manager-open", Some("key-guide".into())).expect("valid seat")],
+        ..Button::new("View Full Guide & Critical Warnings")
     };
 
     let mut pane = String::from(r####"      <section class="pane" id="pane-admin" data-pane-panel="admin" data-view-panel="admin" data-admin-only-pane="true" data-scaffold-root data-guest-id="admin" data-scaffold-version="1" role="tabpanel" aria-label="Admin">
 
         <div class="admin-tablet" data-admin-only="true" data-admin-viewport="admin">
-          <section class="mb-6" style="margin-bottom: 0.5rem">
-            <div class="system-controls-container ui-panel" aria-label="System controls">
+          <section class="mb-6">
+            __SYSTEM_FRAME_START__<div class="system-controls-container" aria-label="System controls">
               <div class="system-controls" data-admin-action-strip="wrapped-row" data-admin-action-strip-count="6">
                 <button type="button" class="ui-button ui-button--primary ui-button--medium system-controls-btn" data-admin-action-id="update" data-update-manager-open><span class="admin-action-icon">⬇</span><span>Update</span></button>
                 <button type="button" class="ui-button ui-button--primary ui-button--medium system-controls-btn" data-admin-action-id="restart" hx-post="/admit/admin/action/restart" hx-target="[data-admin-action-result]" hx-swap="innerHTML" hx-disabled-elt="this" hx-confirm="Restart the HomeServer now? It, and the network it runs, will be down until it is back, usually a few minutes."><span class="admin-action-icon">⟳</span><span>Restart</span></button>
@@ -22,34 +30,21 @@ fn shell_admin_document_patch() -> String {
               </div>
               <div class="system-service-controls" data-admin-service-controls>
                 <div class="ssh-controls">
-                  <div class="ssh-control ui-panel ui-panel--filled" data-service-card="ssh-password-authentication" hx-get="/admit/admin/service/ssh-password-authentication" hx-trigger="admin-ready" hx-target="this" hx-swap="innerHTML"><div class="ssh-status" data-admin-toggle-card="ssh-password-authentication"><h3>SSH Password Authentication</h3><div class="ssh-toggle"><span class="toggle-label">Loading…</span></div></div></div>
-                  <div class="ssh-control ui-panel ui-panel--filled" data-service-card="ssh-service" hx-get="/admit/admin/service/ssh-service" hx-trigger="admin-ready" hx-target="this" hx-swap="innerHTML"><div class="ssh-status" data-admin-toggle-card="ssh-service"><h3>SSH Service</h3><div class="ssh-toggle"><span class="toggle-label">Loading…</span></div></div></div>
+                  __SSH_PASSWORD__
+                  __SSH_SERVICE__
                 </div>
-                <div class="samba-control ui-panel ui-panel--filled" data-service-card="samba-file-sharing" hx-get="/admit/admin/service/samba-file-sharing" hx-trigger="admin-ready" hx-target="this" hx-swap="innerHTML"><div class="samba-status" data-admin-toggle-card="samba-file-sharing"><h3>Samba File Sharing</h3><div class="samba-toggle"><span class="toggle-label">Loading…</span></div></div></div>
+                __SAMBA__
               </div>
               <div class="update-status-container" data-admin-action-result data-og-affordance="toast-mapped-to-result-strip" aria-live="polite"></div>
-            </div>
+            </div>__SYSTEM_FRAME_END__
           </section>
 
-          <section class="mb-6" style="margin-bottom: 0.5rem">
-            <div class="key-manager ui-panel">
-              <h3><span class="admin-action-icon">⚿</span> Key Management</h3>
+          <section class="mb-6">
+            __KEY_FRAME_START__<div class="key-manager">
               <div class="key-manager-content">
                 <div class="key-manager-left">
                   <div class="security-status">
-                    <div class="status-item"><span class="status-icon secure">🛡</span><div class="status-details"><p>This is the key to your vault. When you boot your HOMESERVER and visit home.arpa, this is what unlocks your encrypted storage system - just like unlocking your smartphone. Your /vault partition contains the sensitive keys stored on the device. Unlock the vault and everything HOMESERVER specifically stores is accessible. This is the device's master key."####);
-    let guide_label = "View Full Guide & Critical Warnings";
-    let guide = Button {
-        tone: Some(ButtonTone::Secondary),
-        size: Some(Size::Small),
-        button_type: true,
-        left_icon: Some("ⓘ".into()),
-        aria_label: Some(guide_label.into()),
-        seats: vec![DataSeat::new("data-manager-open", Some("key-guide".into())).expect("valid seat")],
-        ..Button::new(guide_label)
-    };
-    pane.push_str(&guide.render().into_string());
-    pane.push_str(r####"</p></div></div>
+                    __VAULT_CARD__
                   </div>
                 </div>
                 <div class="key-manager-right"><div class="key-actions">
@@ -104,19 +99,54 @@ fn shell_admin_document_patch() -> String {
     pane.push_str(r####"
                 </div></div>
               </div>
-            </div>
+            </div>__KEY_FRAME_END__
           </section>
 
-          <section class="mb-6" style="margin-bottom: 0.5rem">
-            <div class="disk-manager ui-panel">
+          <section class="mb-6">
+            __DISK_FRAME_START__<div class="disk-manager">
               <div class="disk-manager-container">
                 <div class="disk-column"><p class="admin-nas-status" data-admin-nas-status aria-live="polite"><span class="ui-skeleton__line ui-skeleton__line--medium" aria-hidden="true"></span></p><div class="disk-list" data-disk-census-readback="/api/v1/storage/disk/census" data-scaffold-slot="admin-disk-census" data-scaffold-placeholder="available devices"><div class="ui-skeleton" aria-hidden="true"><span class="ui-skeleton__line"></span><span class="ui-skeleton__line ui-skeleton__line--short"></span><span class="ui-skeleton__block"></span></div></div></div>
               </div>
               <div class="nas-setup-result" data-admin-nas-setup-result aria-live="polite"></div>
-            </div>
+              __DRIVE_TEMPLATES__
+            </div>__DISK_FRAME_END__
           </section>
         </div>
 "####);
+    let service = |id: &str, title: &str, layout: &str, status: &str, toggle: &str| {
+        let card = Card {
+            hx: Hx { get: Some(format!("/admit/admin/service/{id}")), trigger: Some("admin-ready".into()), target: Some("this".into()), swap: Some(Swap::InnerHtml), ..Hx::default() },
+            seats: vec![DataSeat::new("data-service-card", Some(id.into())).expect("valid seat")],
+            body: CardBody::Markup(html! { div class=(status) data-admin-toggle-card=(id) { h3 { (title) } div class=(toggle) { span class="toggle-label" { "Loading…" } } } }),
+            ..Card::default()
+        };
+        html! { div class=(layout) { (card) } }.into_string()
+    };
+    pane = pane.replace("__SSH_PASSWORD__", &service("ssh-password-authentication", "SSH Password Authentication", "ssh-control", "ssh-status", "ssh-toggle"))
+        .replace("__SSH_SERVICE__", &service("ssh-service", "SSH Service", "ssh-control", "ssh-status", "ssh-toggle"))
+        .replace("__SAMBA__", &service("samba-file-sharing", "Samba File Sharing", "samba-control", "samba-status", "samba-toggle"));
+    let vault = Card {
+        body: CardBody::Markup(html! { div class="status-item" { span class="status-icon secure" { "🛡" } div class="status-details" { p { "This is the key to your vault. When you boot your HOMESERVER and visit home.arpa, this is what unlocks your encrypted storage system - just like unlocking your smartphone. Your /vault partition contains the sensitive keys stored on the device. Unlock the vault and everything HOMESERVER specifically stores is accessible. This is the device's master key." } } } }),
+        footer: vec![guide], ..Card::default()
+    };
+    pane = pane.replace("__VAULT_CARD__", &vault.render().into_string());
+    let drive_card = Card {
+        seats: vec![DataSeat::new("data-drive-card", None).expect("valid seat")],
+        body: CardBody::Markup(html! { div class="drive-card-content" { span class="disk-icon" aria-hidden="true" { "▣" } div class="disk-info" { div class="disk-name" {} div class="drive-card-facts" {} p class="drive-card-status" {} p class="drive-card-space" hidden {} span class="drive-space-bar" aria-hidden="true" hidden { span class="drive-space-fill" {} } p class="drive-card-hint" hidden {} } } }),
+        ..Card::default()
+    };
+    let empty_card = Card { body: CardBody::Markup(html! { div class="drive-card-content" { span class="disk-icon" aria-hidden="true" { "▣" } div class="disk-info" { div class="disk-name" { "No disks found." } } } }), ..Card::default() };
+    pane = pane.replace("__DRIVE_TEMPLATES__", &html! { template data-drive-card-template { (drive_card) } template data-drive-empty-template { (empty_card) } }.into_string());
+    for (start, end, tone, title) in [
+        ("__SYSTEM_FRAME_START__", "__SYSTEM_FRAME_END__", PaneTone::Accent, None),
+        ("__KEY_FRAME_START__", "__KEY_FRAME_END__", PaneTone::Info, Some("⚿ Key Management".to_string())),
+        ("__DISK_FRAME_START__", "__DISK_FRAME_END__", PaneTone::Success, None),
+    ] {
+        let (before, rest) = pane.split_once(start).expect("frame start");
+        let (body, after) = rest.split_once(end).expect("frame end");
+        let frame = PaneFrame { tone, title, body: PreEscaped(body.to_string()), ..PaneFrame::default() };
+        pane = format!("{}{}{}", before, frame.render().into_string(), after);
+    }
     pane.push_str(&shell_admin_dialogs().into_string());
     pane.push_str("\n      </section>\n");
     pane
