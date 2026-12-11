@@ -708,7 +708,7 @@ fn update_history_templates() -> maud::Markup {
 fn devices_pane() -> String {
     use maud::{html, Render};
     use xenia_kit::ux::{Button, ButtonTone};
-    use xenia_kit::{composite::{DeviceTile, DeviceTileSeats, DeviceTiles, DetailFact, DetailGroup, DetailSheet, DetailSheetSeats, EmptyState, ExplainCards, MarkTone, StatusMark, UtilityRow, UtilityRowSeats, UtilityRows, Segmented, SegmentedOption, StatTile, StatTileSeats, StatTiles, SubTab, SubTabs, ScaleStrip, ScaleBand, ScaleBandSeats, ScaleMark, ScaleTone}, fragment::DataSeat, ux::{Badge, Cell, Size, SortDir, Table, Tone}};
+    use xenia_kit::{composite::{DeviceTile, DeviceTileSeats, DeviceTiles, DetailFact, DetailGroup, DetailSheet, DetailSheetSeats, EmptyState, ExplainCards, MarkTone, StatusMark, UtilityRow, UtilityRowSeats, UtilityRows, Segmented, SegmentedOption, StatTile, StatTileSeats, StatTiles, SubTab, SubTabs, ScaleStrip, ScaleBand, ScaleBandSeats, ScaleMark, ScaleTone, PaneFrame, PaneTone}, fragment::DataSeat, ux::{Badge, Cell, Size, SortDir, Table, Tone}};
     let seat = |name| vec![DataSeat::new(name, None).expect("valid device seat")];
     let part = |name: &str| DataSeat::new("data-explain-part", Some(name.into())).expect("valid explain part");
     let mut tile = DeviceTile::new("", "");
@@ -720,7 +720,7 @@ fn devices_pane() -> String {
         pin: vec![DataSeat::new("data-device-pin", None).unwrap(), part("device-pin")], claim: seat("data-dhcp-pin"),
         gauge: seat("data-device-gauge"), gauge_label: seat("data-device-gauge-label"),
     };
-    let tiles = DeviceTiles { label: "Devices".into(), tiles: vec![tile] };
+    let tiles = DeviceTiles { label: "Devices".into(), tiles: vec![tile], seats: vec![part("tile-grid")] };
     let facts = [("Using now", "using"), ("Saved number", "saved"), ("Last activity", "last"), ("Names", "names")]
         .into_iter().map(|(label, key)| DetailFact { label: label.into(), value: String::new(),
             seats: vec![DataSeat::new("data-device-fact", Some(key.into())).expect("valid device fact")] }).collect();
@@ -768,19 +768,12 @@ fn devices_pane() -> String {
                ("older name", Some(Tone::Warning), false), ("written by hand", Some(Tone::Primary), false),
                ("other", None, true)].into_iter().map(|(word, tone, outline)| vec![
             Cell::Text(String::new()), Cell::Text(String::new()),
-            Cell::Badge(Badge { text: word.into(), tone, size: Some(Size::Small), pill: true, outline, ..Default::default() }),
+            Cell::Badge(Badge { text: word.into(), tone, size: Some(Size::Small), pill: true, outline, seats: match word { "built in" => vec![part("built-in-badge")], "nickname" => vec![part("nickname-badge")], _ => vec![] }, ..Default::default() }),
         ]).collect(),
-        initial_sort: Some((0, SortDir::Asc)),
+        initial_sort: Some((0, SortDir::Asc)), thead_seats: vec![part("names-table")],
         ..Default::default()
     };
-    let mut names_markup = names_table.render().into_string().replacen("<thead>", "<thead data-explain-part=\"names-table\">", 1);
-    for (index, name) in [(0, "built-in-badge"), (1, "nickname-badge")] {
-        if let Cell::Badge(badge) = &names_table.rows[index][2] {
-            let markup = badge.render().into_string();
-            let marked = markup.replacen("<span ", &format!("<span data-explain-part=\"{name}\" "), 1);
-            names_markup = names_markup.replacen(&markup, &marked, 1);
-        }
-    }
+
     let names_empty = EmptyState { title: "Names are not available right now.".into(), ..Default::default() };
     let bands = [("home", "HomeServer", ScaleTone::Primary), ("reserved", "Reserved", ScaleTone::Accent),
                  ("lease", "Lease pool", ScaleTone::Success), ("spare", "Spare", ScaleTone::Muted)]
@@ -794,7 +787,7 @@ fn devices_pane() -> String {
         seats: vec![DataSeat::new("data-network-strip", None).unwrap(), part("network-strip")], marks_seats: seat("data-network-marks"), ..Default::default() };
     let mark_example = ScaleStrip { first: 1, last: 254, marks: vec![ScaleMark { unit: 1, label: String::new() }], ..Default::default() };
     let range_row = UtilityRows { label: "Reserved addresses".into(), rows: vec![UtilityRow {
-        label: "Reserved addresses".into(), state: "RANGE_STATE".into(),
+        label: "Reserved addresses".into(), state_markup: Some(html! { span data-dhcp-boundary-value { "—" } " (" span data-dhcp-boundary-min { "—" } "–" span data-dhcp-boundary-max { "—" } ")" }), note_hidden: true,
         sub: Some("The first numbers are kept for pinned devices. The rest go to whoever walks in, first come first served. Slide to keep more or fewer, then press Apply.".into()),
         actions: Some(html! {
             (Button {
@@ -802,13 +795,13 @@ fn devices_pane() -> String {
                 ..button("Apply", ButtonTone::Primary, seat("data-dhcp-boundary-save"))
             })
         }),
-        body: Some(html! { (maud::PreEscaped(xenia_kit::ux::Slider { min: 0, max: 253, value: 0, step: None, disabled: true, dhcp_boundary: false, hx: Default::default(), seats: Vec::new() }.render().into_string().replacen("<input ", "<input id=\"devices-reservation-boundary\" aria-label=\"Reserved addresses\" data-dhcp-boundary ", 1))) }),
+        body: Some(html! { (xenia_kit::ux::Slider { min: 0, max: 253, value: 0, disabled: true, id: Some("devices-reservation-boundary".into()), aria_label: Some("Reserved addresses".into()), input_seats: seat("data-dhcp-boundary"), ..Default::default() }) }),
         seats: UtilityRowSeats { row: vec![DataSeat::new("data-dhcp-boundary-control", None).unwrap(), part("range-row")], note: seat("data-dhcp-range-warning"), ..Default::default() },
         ..Default::default()
-    }] }.render().into_string().replacen("RANGE_STATE", "<span data-dhcp-boundary-value>—</span> (<span data-dhcp-boundary-min>—</span>–<span data-dhcp-boundary-max>—</span>)", 1)
-        .replacen("data-dhcp-range-warning", "data-dhcp-range-warning hidden", 1);
+    }] };
     let (adblock, resolver) = dns_settings();
     let tab = |id: &str, label: &str, cards: Vec<xenia_kit::explain::Card>, content: maud::Markup| {
+        let content = match id { "numbers" | "names" => PaneFrame { tone: PaneTone::Info, body: content, ..Default::default() }.render(), _ => content };
         let content = html! { (content) (ExplainCards { name: "devices".into(), cards }.render()) };
         SubTab { id: id.into(), label: label.into(), content, ..Default::default() }
     };
@@ -832,7 +825,7 @@ fn devices_pane() -> String {
                 xenia_kit::explain_card!("device-pin", "Pinned or passing through", "A solid tile always gets the same number.", Put, "A dashed tile is here on a borrowed number; press Claim to pin it."),
                 xenia_kit::explain_card!("device-tile", "The front door", "Open a tile to manage that device.", Does, "Your HomeServer is the front door: each device is let out to the internet, kept home, or let out only to places you list."),
                 xenia_kit::explain_card!("anonymize", "Anonymize", "Hides names and numbers on this screen so you can show it to someone.", Limit, "Nothing on your network changes."),
-            ], html! { div data-scaffold-slot="identity-roster" data-scaffold-placeholder="network device roster" { div data-devices-tiles { div class="ui-skeleton" aria-hidden="true" { span class="ui-skeleton__line" {} } } } }),
+            ], html! { div data-scaffold-slot="identity-roster" data-scaffold-placeholder="network device roster" { div data-devices-tiles { (xenia_kit::ux::Skeleton::new("devices", "1").expect("valid skeleton").with_children(vec![xenia_kit::ux::SkeletonChild::Line(xenia_kit::ux::SkeletonLine::Full)])) } } }),
             tab("numbers", "Numbers", vec![
                 xenia_kit::explain_card!("network-strip", "The ticket counter", "Your HomeServer is a deli counter for your network.", Does, "Every device that walks in takes a numbered ticket, and that number is how it is found."),
                 xenia_kit::explain_card!("reserved", "Reserved", "The first tickets are set aside for devices you pinned.", Does, "Each gets the same number every visit, like a regular with a standing order."),
@@ -847,7 +840,7 @@ fn devices_pane() -> String {
                             p data-network-home {}
                         }
                         template data-network-mark-template { (mark_example.render()) }
-                        (maud::PreEscaped(range_row.clone()))
+                        (range_row.render())
                     }
             }),
             tab("ad-blocking", "Ad blocking", vec![
@@ -883,11 +876,18 @@ fn devices_pane() -> String {
                 span hidden data-scaffold-slot="identity-mutation" data-scaffold-placeholder="network change" {}
                 (views.render())
             }
-            template data-device-names-table { (maud::PreEscaped(names_markup)) }
+            template data-device-names-table { (names_table.render()) }
             template data-device-names-empty { (names_empty.render()) }
-            template data-device-tile { (maud::PreEscaped(tiles.render().into_string().replacen("<ul ", "<ul data-explain-part=\"tile-grid\" ", 1))) }
+            template data-device-tile { (tiles.render()) }
             template data-device-sheet { (sheet.render()) }
             template data-device-rows { (rows.render()) }
+            template data-device-row-dot-template { (xenia_kit::explain_dot!("Device", "A setting for this device.", Does, "This setting manages the device.")) }
+            @for (name, tone) in [("primary", ButtonTone::Primary), ("secondary", ButtonTone::Secondary), ("danger", ButtonTone::Danger)] {
+                template data-device-row-action-template=(name) { (button("", tone, vec![])) }
+            }
+            @for (name, tone) in [("secondary", ButtonTone::Secondary), ("danger", ButtonTone::Danger)] {
+                template data-device-list-action-template=(name) { (button("", tone, vec![])) }
+            }
             template data-device-ways { (ways.render()) }
             template data-device-health { (health.render()) }
             (devices_dialogs())
@@ -974,7 +974,7 @@ fn portal_kind_choice() -> String {
         value: value.into(), icon: icon.into(), title: title.into(), line: line.into(), checked,
         ..ChoiceOption::default()
     }).collect();
-    Choice { name: "type".into(), label: "Kind".into(), options, seats: vec![] }.render().0
+    Choice { name: "type".into(), label: "Kind".into(), options, ..Choice::default() }.render().0
 }
 
 fn portal_more_options() -> String {
@@ -1011,8 +1011,8 @@ fn portal_more_options() -> String {
 }
 
 fn dns_settings() -> (maud::Markup, maud::Markup) {
-    use maud::html;
-    use xenia_kit::{fragment::DataSeat, ux::{Button, ButtonTone, Input, Size, Toggle}};
+    use maud::{html, Render};
+    use xenia_kit::{composite::{Choice, ChoiceOption, PaneFrame, PaneTone}, fragment::DataSeat, ux::{Button, ButtonTone, Input, Size, Toggle}};
 
     let seat = |name| DataSeat::new(name, None).expect("valid DNS control seat");
     let part = |name: &str| DataSeat::new("data-explain-part", Some(name.into())).expect("valid DNS explain part");
@@ -1032,7 +1032,7 @@ fn dns_settings() -> (maud::Markup, maud::Markup) {
     };
 
     let adblock = html! {
-        section class="dns-group dns-adblock-section ui-panel ui-panel--bordered" {
+        section class="dns-group dns-adblock-section" {
             div class="dns-group-heading" {
                 div class="dns-label" {
                     (xenia_kit::explain_dot!("Ad blocking", "When ad blocking is on, your HomeServer refuses lookups for known ad, tracking and malware sites.", Does, "Those sites never load on any device here: phones, TVs and computers alike, with nothing to install."))
@@ -1091,53 +1091,20 @@ fn dns_settings() -> (maud::Markup, maud::Markup) {
 
     // Attach the cards to the resolver heading and the first row, not the whole list.
     let resolver = html! {
-        section class="dns-group dns-resolver-section ui-panel ui-panel--bordered" {
+        section class="dns-group dns-resolver-section" {
             div class="dns-label" data-explain-part="resolver-group" {
                 (xenia_kit::explain_dot!("Resolver", "When a device in your home asks for a website, your HomeServer looks up where it lives by asking a resolver on the internet.", Does, "We chose Quad9 for you; you can pick another here."))
             }
             div data-scaffold-slot="dns-resolver" data-scaffold-placeholder="resolver settings" {
                 div class="ui-upstream-resolver" data-dns-upstream-control {
-                    div class="ui-upstream-resolver__list" role="radiogroup" aria-label="Resolver" {
-                        div class="ui-upstream-resolver__row" data-explain-part="resolver-choices" {
-                            label {
-                                input type="radio" name="dns-resolver" data-dns-upstream-provider value="quad9" data-dns-resolver-control disabled;
-                                span { "Quad9" }
-                                small class="dns-provider-addresses" { "9.9.9.9 · 149.112.112.112" }
-                            }
-                            (xenia_kit::explain_dot!("Quad9", "A nonprofit resolver that never records your home's address and checks that each answer is genuine.", Does, "It refuses known malware and phishing sites before they load, and it is the one we chose for you.").align_end())
-                        }
-                        div class="ui-upstream-resolver__row" {
-                            label {
-                                input type="radio" name="dns-resolver" data-dns-upstream-provider value="cloudflare-family" data-dns-resolver-control disabled;
-                                span { "Family safe" }
-                                small class="dns-provider-addresses" { "1.1.1.3 · 1.0.0.3" }
-                            }
-                            (xenia_kit::explain_dot!("Family safe", "Blocks adult sites as well as malware for every device in your home, with nothing to install on the kids' tablets.", Does, "It is run by Cloudflare.", Limit, "A device using its own secure DNS or a VPN can get around it.").align_end())
-                        }
-                        div class="ui-upstream-resolver__row" {
-                            label {
-                                input type="radio" name="dns-resolver" data-dns-upstream-provider value="cloudflare" data-dns-resolver-control disabled;
-                                span { "Cloudflare" }
-                                small class="dns-provider-addresses" { "1.1.1.1 · 1.0.0.1" }
-                            }
-                            (xenia_kit::explain_dot!("Cloudflare", "A very fast, privacy-minded resolver run by Cloudflare.", Limit, "It adds no protection: harmful sites answer like any other.").align_end())
-                        }
-                        div class="ui-upstream-resolver__row" {
-                            label {
-                                input type="radio" name="dns-resolver" data-dns-upstream-provider value="google" data-dns-resolver-control disabled;
-                                span { "Google" }
-                                small class="dns-provider-addresses" { "8.8.8.8 · 8.8.4.4" }
-                            }
-                            (xenia_kit::explain_dot!("Google", "A fast, reliable resolver run by Google.", Limit, "Google keeps short-term logs of lookups, and it adds no protection.").align_end())
-                        }
-                        div class="ui-upstream-resolver__row" {
-                            label {
-                                input type="radio" name="dns-resolver" value="custom" data-dns-upstream-custom-toggle data-dns-resolver-control disabled;
-                                span { "Custom…" }
-                            }
-                            (xenia_kit::explain_dot!("Custom", "Use any resolver you trust by typing its two addresses.", Put, "Type the first address, then the second, then press Save resolver.").align_end())
-                        }
-                    }
+                    (Choice { name: "dns-resolver".into(), label: "Resolver".into(), inline: true,
+                        options: vec![
+                            ChoiceOption { value: "quad9".into(), title: "Quad9".into(), line: "9.9.9.9 · 149.112.112.112".into(), disabled: true, seats: vec![part("resolver-choices")], input_seats: control_seats("data-dns-upstream-provider"), trailing: Some(xenia_kit::explain_dot!("Quad9", "A nonprofit resolver that never records your home's address and checks that each answer is genuine.", Does, "It refuses known malware and phishing sites before they load, and it is the one we chose for you.").align_end().render()), ..Default::default() },
+                            ChoiceOption { value: "cloudflare-family".into(), title: "Family safe".into(), line: "1.1.1.3 · 1.0.0.3".into(), disabled: true, input_seats: control_seats("data-dns-upstream-provider"), trailing: Some(xenia_kit::explain_dot!("Family safe", "Blocks adult sites as well as malware for every device in your home, with nothing to install on the kids' tablets.", Does, "It is run by Cloudflare.", Limit, "A device using its own secure DNS or a VPN can get around it.").align_end().render()), ..Default::default() },
+                            ChoiceOption { value: "cloudflare".into(), title: "Cloudflare".into(), line: "1.1.1.1 · 1.0.0.1".into(), disabled: true, input_seats: control_seats("data-dns-upstream-provider"), trailing: Some(xenia_kit::explain_dot!("Cloudflare", "A very fast, privacy-minded resolver run by Cloudflare.", Limit, "It adds no protection: harmful sites answer like any other.").align_end().render()), ..Default::default() },
+                            ChoiceOption { value: "google".into(), title: "Google".into(), line: "8.8.8.8 · 8.8.4.4".into(), disabled: true, input_seats: control_seats("data-dns-upstream-provider"), trailing: Some(xenia_kit::explain_dot!("Google", "A fast, reliable resolver run by Google.", Limit, "Google keeps short-term logs of lookups, and it adds no protection.").align_end().render()), ..Default::default() },
+                            ChoiceOption { value: "custom".into(), title: "Custom…".into(), disabled: true, input_seats: control_seats("data-dns-upstream-custom-toggle"), trailing: Some(xenia_kit::explain_dot!("Custom", "Use any resolver you trust by typing its two addresses.", Put, "Type the first address, then the second, then press Save resolver.").align_end().render()), ..Default::default() },
+                        ], ..Default::default() })
                     div class="dns-custom-addresses" data-dns-upstream-custom hidden {
                         label { "First address" (custom_address()) }
                         label { "Second address" (custom_address()) }
@@ -1164,7 +1131,8 @@ fn dns_settings() -> (maud::Markup, maud::Markup) {
         }
     };
 
-    (adblock, resolver)
+    (PaneFrame { tone: PaneTone::Success, body: adblock, ..Default::default() }.render(),
+     PaneFrame { tone: PaneTone::Accent, body: resolver, ..Default::default() }.render())
 }
 
 

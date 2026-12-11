@@ -380,14 +380,14 @@ fn shell_devices_client() -> &'static str {
       const add = (name, state, sub, hint, buttons) => {
         const item = example.cloneNode(true), label = item.querySelector('[data-device-row-label]');
         label.textContent = name;
-        const dot = document.createElement('button'); dot.type = 'button'; dot.dataset.explainDot = '';
+        const dot = identityState.binding.root.querySelector('template[data-device-row-dot-template]').content.firstElementChild.cloneNode(true);
         dot.setAttribute('aria-label', `About ${name}`); dot.setAttribute('aria-expanded', 'false');
-        dot.dataset.explainHint = hint; dot.textContent = 'ⓘ'; label.appendChild(dot);
+        dot.dataset.explainHint = hint; label.appendChild(dot);
         item.querySelector('[data-device-row-state]').textContent = state;
         const subSeat = item.querySelector('[data-device-row-sub]'); subSeat.textContent = sub; subSeat.hidden = !sub;
         const note = item.querySelector('[data-device-row-note]'); note.textContent = ''; note.hidden = true;
         const actions = item.querySelector('[data-device-row-actions]');
-        buttons.forEach(([text, tone, key]) => { const button = document.createElement('button'); button.type = 'button'; button.className = `ui-button ui-button--${tone} ui-button--small`; button.dataset[key] = row.mac; button.textContent = text; if (key === 'deviceWake') button.disabled = deviceWakeInFlight.has(firewallMac(row.mac)); actions.appendChild(button); });
+        buttons.forEach(([text, tone, key]) => { const button = identityState.binding.root.querySelector(`template[data-device-row-action-template="${tone}"]`).content.firstElementChild.cloneNode(true); button.dataset[key] = row.mac; button.textContent = text; if (key === 'deviceWake') button.disabled = deviceWakeInFlight.has(firewallMac(row.mac)); actions.appendChild(button); });
         const body = item.querySelector('[data-device-row-body]'); body.hidden = name !== 'Internet';
         item.dataset.deviceUtility = name;
         section.appendChild(item);
@@ -487,8 +487,9 @@ fn shell_devices_client() -> &'static str {
       const error = dialog.querySelector('[data-devices-name-error]'); error.textContent = ''; error.hidden = true;
       const list = dialog.querySelector('[data-devices-names-list]'); list.replaceChildren(); list.hidden = mode !== 'name-remove' && mode !== 'name-adopt';
       if (!list.hidden) (mode === 'name-adopt' ? deviceAdoptableNames(row) : deviceRemovableNames(row)).forEach(name => {
-        const li = document.createElement('li'), text = document.createElement('span'), remove = document.createElement('button');
-        text.textContent = deviceMasked(name.name, 'hostname'); remove.type = 'button'; remove.className = `ui-button ui-button--${mode === 'name-adopt' ? 'secondary' : 'danger'} ui-button--small`;
+        const li = document.createElement('li'), text = document.createElement('span'), tone = mode === 'name-adopt' ? 'secondary' : 'danger';
+        const remove = binding.root.querySelector(`template[data-device-list-action-template="${tone}"]`).content.firstElementChild.cloneNode(true);
+        text.textContent = deviceMasked(name.name, 'hostname');
         if (mode === 'name-adopt') remove.dataset.deviceAdoptName = name.name; else remove.dataset.deviceRemoveName = name.name;
         remove.dataset.deviceNameAddress = name.address; remove.textContent = mode === 'name-adopt' ? 'Adopt' : 'Remove'; li.append(text, remove); list.appendChild(li);
       });
@@ -607,8 +608,9 @@ fn shell_devices_client() -> &'static str {
       const dialog = binding.root.querySelector('[data-devices-sites]'), state = deviceInternet.sheet;
       const list = dialog.querySelector('[data-devices-sites-list]'); list.replaceChildren();
       state.hosts.forEach(host => {
-        const li = document.createElement('li'), text = document.createElement('span'), remove = document.createElement('button');
-        text.textContent = host; remove.type = 'button'; remove.className = 'ui-button ui-button--secondary ui-button--small';
+        const li = document.createElement('li'), text = document.createElement('span');
+        const remove = binding.root.querySelector('template[data-device-list-action-template="secondary"]').content.firstElementChild.cloneNode(true);
+        text.textContent = host;
         remove.dataset.deviceSiteRemove = host; remove.textContent = 'Remove'; li.append(text, remove); list.appendChild(li);
       });
       dialog.querySelector('[data-devices-sites-save]').disabled = !state.ready || deviceInternet.busy.has(state.mac);
