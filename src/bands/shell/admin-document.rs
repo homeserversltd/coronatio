@@ -1,6 +1,12 @@
 // Attendance is the sole content-admission event for this document. This fragment
 // is never part of a fresh crown shell.
 fn shell_admin_document_patch() -> String {
+    use maud::Render;
+    use xenia_kit::{
+        fragment::DataSeat,
+        ux::{Button, ButtonTone, DialogId, Hx, Size, Swap},
+    };
+
     let mut pane = String::from(r####"      <section class="pane" id="pane-admin" data-pane-panel="admin" data-view-panel="admin" data-admin-only-pane="true" data-scaffold-root data-guest-id="admin" data-scaffold-version="1" role="tabpanel" aria-label="Admin">
 
         <div class="admin-tablet" data-admin-only="true" data-admin-viewport="admin">
@@ -31,14 +37,71 @@ fn shell_admin_document_patch() -> String {
               <div class="key-manager-content">
                 <div class="key-manager-left">
                   <div class="security-status">
-                    <div class="status-item"><span class="status-icon secure">🛡</span><div class="status-details"><p>This is the key to your vault. When you boot your HOMESERVER and visit home.arpa, this is what unlocks your encrypted storage system - just like unlocking your smartphone. Your /vault partition contains the sensitive keys stored on the device. Unlock the vault and everything HOMESERVER specifically stores is accessible. This is the device's master key.<button type="button" class="ui-button ui-button--secondary ui-button--small" data-manager-open="key-guide" aria-label="View Full Guide &amp; Critical Warnings"><span>ⓘ</span> View Full Guide &amp; Critical Warnings</button></p></div></div>
+                    <div class="status-item"><span class="status-icon secure">🛡</span><div class="status-details"><p>This is the key to your vault. When you boot your HOMESERVER and visit home.arpa, this is what unlocks your encrypted storage system - just like unlocking your smartphone. Your /vault partition contains the sensitive keys stored on the device. Unlock the vault and everything HOMESERVER specifically stores is accessible. This is the device's master key."####);
+    let guide_label = "View Full Guide & Critical Warnings";
+    let guide = Button {
+        tone: Some(ButtonTone::Secondary),
+        size: Some(Size::Small),
+        button_type: true,
+        left_icon: Some("ⓘ".into()),
+        aria_label: Some(guide_label.into()),
+        seats: vec![DataSeat::new("data-manager-open", Some("key-guide".into())).expect("valid seat")],
+        ..Button::new(guide_label)
+    };
+    pane.push_str(&guide.render().into_string());
+    pane.push_str(r####"</p></div></div>
                   </div>
                 </div>
                 <div class="key-manager-right"><div class="key-actions">
-                  <button type="button" class="ui-button ui-button--primary ui-button--large ui-button--full-width" data-manager-open="create-key" title="Choose a new encryption password for the system vault, your mounted NAS drives, or both."><span>+ Set New Encryption Key</span></button>
-                  <button type="button" class="ui-button ui-button--primary ui-button--large ui-button--full-width" data-manager-open="update-key" title="Copy this HomeServer's current NAS key from the vault onto an encrypted drive."><span>⟳ Sync Vault Key to Drive</span></button>
-                  <button type="button" class="ui-button ui-button--primary ui-button--large ui-button--full-width" data-manager-open="admin-password" title="Update the system administrator password"><span>🔒 Admin Password</span></button>
-                  <button type="button" class="ui-button ui-button--secondary ui-button--large ui-button--full-width" data-admin-only="true" data-crown-dialog-open="admin-user-keys" aria-haspopup="dialog" aria-controls="admin-user-keys" hx-get="/admit/admin/user-keys" hx-trigger="click queue:none" hx-target="#admin-user-keys-slot" hx-swap="innerHTML">Your Keys</button>
+"####);
+    for button in [
+        Button {
+            tone: Some(ButtonTone::Primary),
+            size: Some(Size::Large),
+            full_width: true,
+            button_type: true,
+            title: Some("Choose a new encryption password for the system vault, your mounted NAS drives, or both.".into()),
+            seats: vec![DataSeat::new("data-manager-open", Some("create-key".into())).expect("valid seat")],
+            ..Button::new("+ Set New Encryption Key")
+        },
+        Button {
+            tone: Some(ButtonTone::Primary),
+            size: Some(Size::Large),
+            full_width: true,
+            button_type: true,
+            title: Some("Copy this HomeServer's current NAS key from the vault onto an encrypted drive.".into()),
+            seats: vec![DataSeat::new("data-manager-open", Some("update-key".into())).expect("valid seat")],
+            ..Button::new("⟳ Sync Vault Key to Drive")
+        },
+        Button {
+            tone: Some(ButtonTone::Primary),
+            size: Some(Size::Large),
+            full_width: true,
+            button_type: true,
+            title: Some("Update the system administrator password".into()),
+            seats: vec![DataSeat::new("data-manager-open", Some("admin-password".into())).expect("valid seat")],
+            ..Button::new("🔒 Admin Password")
+        },
+        Button {
+            tone: Some(ButtonTone::Secondary),
+            size: Some(Size::Large),
+            full_width: true,
+            button_type: true,
+            crown_dialog_open: Some(DialogId::new("admin-user-keys").expect("valid id")),
+            hx: Hx {
+                get: Some("/admit/admin/user-keys".into()),
+                trigger: Some("click queue:none".into()),
+                target: Some("#admin-user-keys-slot".into()),
+                swap: Some(Swap::InnerHtml),
+                ..Hx::default()
+            },
+            seats: vec![DataSeat::new("data-admin-only", Some("true".into())).expect("valid seat")],
+            ..Button::new("Your Keys")
+        },
+    ] {
+        pane.push_str(&button.render().into_string());
+    }
+    pane.push_str(r####"
                 </div></div>
               </div>
             </div>
