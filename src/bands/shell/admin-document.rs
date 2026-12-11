@@ -124,7 +124,7 @@ fn shell_admin_document_patch() -> String {
 
 fn shell_admin_dialogs() -> maud::Markup {
     use maud::html;
-    use xenia_kit::ux::{Dialog, DialogId, DialogSize, Form};
+    use xenia_kit::{fragment::DataSeat, ux::{Dialog, DialogId, DialogSeats, DialogSize, Form}};
 
     let dialog = |id, title, size, body| {
         Dialog::new(DialogId::new(id).expect("valid Admin dialog id"), title, size, body)
@@ -135,6 +135,10 @@ fn shell_admin_dialogs() -> maud::Markup {
         // Paging and Clear are non-submit buttons; their requests still belong to HTMX.
         (dialog("admin-appliance-logs", "Appliance Logs", DialogSize::Full,
             Form::render_dialog("admin-log-slot", html! {})))
-        (dialog("admin-user-keys", "Your Keys", DialogSize::Large, html! { div id="admin-user-keys-slot" {} }))
+        (dialog("admin-user-keys", "Your Keys", DialogSize::Large, html! { div id="admin-user-keys-slot" {} })
+            .with_seats(DialogSeats {
+                dialog: vec![DataSeat::new("data-keys-modal", None).expect("valid seat")],
+                ..DialogSeats::default()
+            }))
     }
 }

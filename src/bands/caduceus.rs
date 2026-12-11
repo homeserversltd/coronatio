@@ -1037,6 +1037,7 @@ struct AdminUserKeyPut {
     name: String,
     about: Option<String>,
     value: String,
+    value_verify: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -1049,6 +1050,7 @@ struct AdminServiceCredentials {
     service: String,
     username: String,
     password: String,
+    password_verify: Option<String>,
 }
 
 fn valid_user_key_name(name: &str) -> bool {
@@ -1076,9 +1078,11 @@ async fn admin_user_keys_put_route(
     form: Result<Form<AdminUserKeyPut>, axum::extract::rejection::FormRejection>,
 ) -> Response {
     let action = match form {
-        Ok(Form(AdminUserKeyPut { name, about, value })) if valid_user_key_name(&name) && !value.is_empty() => {
+        Ok(Form(AdminUserKeyPut { name, about, value, value_verify })) if valid_user_key_name(&name) && !value.is_empty() => {
             let about = about.filter(|note| !note.trim().is_empty());
-            if name.contains(&value) || about.as_deref().is_some_and(|note| note.contains(&value)) {
+            if value_verify.as_deref().is_some_and(|verify| !verify.is_empty() && verify != value) {
+                Err("Key values do not match.")
+            } else if name.contains(&value) || about.as_deref().is_some_and(|note| note.contains(&value)) {
                 Err("Keep the key value out of the name and public note.")
             } else {
                 Ok(Some(AdminUserKeysAction::Put { name, about, value }))
@@ -1108,7 +1112,11 @@ async fn admin_user_keys_service_route(
         Ok(Form(credentials)) if matches!(credentials.service.as_str(), "pia" | "transmission")
             && !credentials.username.is_empty() && !credentials.password.is_empty() =>
         {
-            Ok(Some(AdminUserKeysAction::Service(credentials)))
+            if credentials.password_verify.as_deref().is_some_and(|verify| !verify.is_empty() && verify != credentials.password) {
+                Err("Passwords do not match.")
+            } else {
+                Ok(Some(AdminUserKeysAction::Service(credentials)))
+            }
         }
         _ => Err("Enter a username and password for PIA VPN or Transmission."),
     };
@@ -1134,7 +1142,7 @@ impl AdminUserKeysAction {
                 admin_user_keys_call(attendance, KEYMAN_USER_KEYS_DELETE, serde_json::json!({"name": name}), 62),
                 "Key deleted.", "The vault did not confirm the deletion.",
             ),
-            Self::Service(AdminServiceCredentials { service, username, password }) => {
+            Self::Service(AdminServiceCredentials { service, username, password, .. }) => {
                 let success = if service == "pia" { "PIA VPN credentials updated." } else { "Transmission credentials updated." };
                 let payload = serde_json::json!({"service": service, "username": username, "password": password});
                 (admin_user_keys_call(attendance, TRANSMISSION_KEYS_REPLACE_TARGET, payload, 180),
@@ -1174,149 +1182,78 @@ async fn refresh_admin_user_keys(
     admin_html_fragment_response(StatusCode::OK, markup)
 }
 
-fn render_admin_user_key_form(key: Option<(&str, &str)>) -> maud::Markup {
-    use maud::html;
-    use xenia_kit::ux::{Button, ButtonTone, Input};
-
-    let (note, caption) = match key {
-        Some((_, about)) => (about, "Replace"),
-        None => ("", "Add"),
-    };
-    html! {
-        form method="post" action=(ADMIN_USER_KEYS_PUT) hx-post=(ADMIN_USER_KEYS_PUT)
-            hx-target="#admin-user-keys-slot" hx-swap="innerHTML" data-admin-user-key-put {
-            @if let Some((name, _)) = key {
-                input type="hidden" name="name" value=(name);
-            } @else {
-                (Input {
-                    label: Some("Key name".into()),
-                    name: Some("name".into()),
-                    required: true,
-                    maxlength: Some(64),
-                    pattern: Some("[A-Za-z0-9_]{1,64}".into()),
-                    ..Input::default()
-                })
-            }
-            (Input {
-                label: Some("About (optional, not secret)".into()),
-                name: Some("about".into()),
-                value: Some(note.into()),
-                maxlength: Some(200),
-                ..Input::default()
-            })
-            (Input {
-                label: Some("Key value".into()),
-                name: Some("value".into()),
-                kind: Some("password".into()),
-                autocomplete: Some("new-password".into()),
-                required: true,
-                ..Input::default()
-            })
-            (Button { tone: Some(ButtonTone::Primary), button_type: false, ..Button::new(caption) })
-        }
-    }
-}
-
-fn render_admin_service_credentials(presence: (Option<bool>, Option<bool>)) -> maud::Markup {
-    use maud::html;
-    use xenia_kit::fragment::DataSeat;
-    use xenia_kit::ux::{Button, ButtonTone, Form, Hx, Input, Swap};
-
-    html! {
-        section aria-label="Service credentials" {
-            h3 { "Service credentials" }
-            @for (service, label, submit, present) in [
-                ("pia", "PIA VPN", "Update PIA Key", presence.0),
-                ("transmission", "Transmission", "Update Transmission", presence.1),
-            ] {
-                h4 { (label) }
-                p { (match present { Some(true) => "Key set", Some(false) => "Not set", None => "Unavailable" }) }
-                (Form {
-                    method_post: true,
-                    hx: Hx {
-                        post: Some(ADMIN_USER_KEYS_SERVICE.into()),
-                        target: Some("#admin-user-keys-slot".into()),
-                        swap: Some(Swap::InnerHtml),
-                        ..Default::default()
-                    },
-                    seats: vec![DataSeat::new("data-admin-service-credentials", Some(service.into())).expect("static form seat")],
-                    body: html! {
-                        (Input { kind: Some("hidden".into()), name: Some("service".into()), value: Some(service.into()), ..Default::default() })
-                        (Input {
-                            label: Some("Username".into()), kind: Some("text".into()), name: Some("username".into()),
-                            required: true, autocomplete: Some("username".into()), ..Default::default()
-                        })
-                        (Input {
-                            label: Some("Password".into()), kind: Some("password".into()), name: Some("password".into()),
-                            required: true, autocomplete: Some("new-password".into()), ..Default::default()
-                        })
-                        (Button { tone: Some(ButtonTone::Primary), ..Button::new(submit) })
-                    },
-                    ..Form::default()
-                })
-            }
-        }
-    }
-}
-
 fn render_admin_user_keys(entries: Option<&[serde_json::Value]>, presence: (Option<bool>, Option<bool>), status: Option<&'static str>) -> String {
-    use maud::html;
+    use maud::Render;
     use xenia_kit::fragment::DataSeat;
-    use xenia_kit::ux::{Button, ButtonTone, Hx, Swap};
+    use xenia_kit::keys_modal::{KeyDeleteAction, KeyEntry, KeyEntryState, KeyFormKind, KeyFormTarget, YourKeysBody};
+    use xenia_kit::ux::{Hx, Swap};
 
-    let mut body = format!(r#"<p data-admin-user-keys-status role="status">{}</p>{}<section aria-label="User-managed keys">"#,
-        status.unwrap_or_default(), render_admin_service_credentials(presence).into_string());
+    let seat = |name| DataSeat::new(name, None).expect("static form seat");
+    let hx = |path: &str| Hx {
+        post: Some(path.into()), target: Some("#admin-user-keys-slot".into()),
+        swap: Some(Swap::InnerHtml), ..Hx::default()
+    };
+    let target = |path: &str, submit: &str, fields: Vec<(String, String)>, marker| KeyFormTarget {
+        action: Some(path.into()), hx: Some(hx(path)), hidden_fields: fields,
+        submit_label: submit.into(), seats: vec![seat(marker)], ..KeyFormTarget::default()
+    };
+    let state = |present| match present {
+        Some(true) => KeyEntryState::Set, Some(false) => KeyEntryState::Unset, None => KeyEntryState::Unavailable,
+    };
+    let service = |id: &str, label: &str, about: &str, submit: &str, present| KeyEntry {
+        id: id.into(), label: label.into(), about: Some(about.into()), state: state(present),
+        status_label: None, prompt: None,
+        form_kind: KeyFormKind::Credentials {
+            username_name: "username".into(), password_name: "password".into(),
+            username_label: "New Username".into(), password_label: "New Password".into(),
+            verify_label: "Verify New Password".into(),
+        },
+        form: target(ADMIN_USER_KEYS_SERVICE, submit, vec![("service".into(), id.into())], "data-admin-service-credentials"),
+        delete: None, tile_seats: vec![],
+    };
+    let mut keys = vec![
+        service("pia", "PIA VPN", "VPN tunnel login", "Update PIA Key", presence.0),
+        service("transmission", "Transmission", "Web & RPC login", "Update Transmission", presence.1),
+    ];
     if let Some(entries) = entries {
-        let mut items = String::new();
-        for entry in entries {
-            // The producer omits this flag after filtering the register. Also
-            // refuse explicitly non-user entries if a reply carries the flag.
-            if !matches!(entry.get("builtin"), None | Some(serde_json::Value::Bool(false))) {
-                continue;
-            }
+        for (i, entry) in entries.iter().enumerate() {
+            // The producer omits this flag after filtering; reject explicit builtins.
+            if !matches!(entry.get("builtin"), None | Some(serde_json::Value::Bool(false))) { continue; }
             let Some(name) = entry.get("name").and_then(|name| name.as_str()).filter(|name| valid_user_key_name(name)) else { continue; };
             let about = entry.get("about").and_then(|about| about.as_str()).unwrap_or_default();
-            let item = html! {
-                li {
-                    h3 { (name) }
-                    p { (about) }
-                    details {
-                        summary { "Replace " (name) }
-                        (render_admin_user_key_form(Some((name, about))))
-                    }
-                    form method="post" action=(ADMIN_USER_KEYS_DELETE) {
-                        input type="hidden" name="name" value=(name);
-                        (Button {
-                            tone: Some(ButtonTone::Danger),
-                            button_type: true,
-                            aria_label: Some(format!("Delete key {name}")),
-                            hx: Hx {
-                                post: Some(ADMIN_USER_KEYS_DELETE.into()),
-                                target: Some("#admin-user-keys-slot".into()),
-                                swap: Some(Swap::InnerHtml),
-                                confirm: Some(format!("Delete the key {name}?")),
-                                ..Hx::default()
-                            },
-                            seats: vec![DataSeat::new("data-admin-user-key-delete", None).expect("static delete button seat")],
-                            ..Button::new("Delete")
-                        })
-                    }
-                }
-            };
-            items.push_str(&item.into_string());
+            keys.push(KeyEntry {
+                id: format!("user-{i}"), label: name.into(), about: Some(about.into()), state: KeyEntryState::Set,
+                status_label: None, prompt: None,
+                form_kind: KeyFormKind::SecretValue {
+                    value_name: "value".into(), value_label: "New Key Value".into(),
+                    verify_label: "Verify New Key Value".into(), minlength: None, maxlength: None,
+                },
+                form: target(ADMIN_USER_KEYS_PUT, "Update Key", vec![("name".into(), name.into()), ("about".into(), about.into())], "data-admin-user-key-put"),
+                delete: Some(KeyDeleteAction {
+                    label: "Delete".into(), confirm: Some(format!("Delete the key {name}?")),
+                    action: Some(ADMIN_USER_KEYS_DELETE.into()), hx: Some(hx(ADMIN_USER_KEYS_DELETE)),
+                    hidden_fields: vec![("name".into(), name.into())], seats: vec![seat("data-admin-user-key-delete")],
+                    ..KeyDeleteAction::default()
+                }),
+                tile_seats: vec![],
+            });
         }
-        if items.is_empty() {
-            body.push_str(r#"<p>No user-managed keys yet. Add keys for your own scripts and read them locally with <code>cli.py keyman secret get &lt;name&gt; --raw</code>.</p>"#);
-        } else {
-            body.push_str(&format!("<ul>{items}</ul>"));
-        }
-        body.push_str("<h3>Add a key</h3><p>If the name already exists, this replaces the key.</p>");
-        body.push_str(&render_admin_user_key_form(None).into_string());
-    } else {
-        body.push_str("<p>Your keys could not be listed. Close and reopen this window to try again.</p>");
     }
-    body.push_str("</section>");
-    body
+    let add = KeyEntry {
+        id: "add".into(), label: "Add a key".into(), about: Some("Store a personal key for your scripts".into()),
+        state: KeyEntryState::Unset, status_label: None,
+        prompt: Some("Add a new key to your vault. If the name already exists, this replaces it.".into()),
+        form_kind: KeyFormKind::AddKey { name_field: "name".into(), about_field: "about".into(), value_field: "value".into(), name_pattern: None },
+        form: target(ADMIN_USER_KEYS_PUT, "Add Key", vec![], "data-admin-user-key-put"), delete: None, tile_seats: vec![],
+    };
+    let list_failed = entries.is_none();
+    let status_message = status.or(if list_failed { Some("Your keys could not be listed. Close and reopen this window to try again.") } else { None });
+    let status_error = status_message.is_some_and(|message| !matches!(message, "Key saved." | "Key deleted." | "PIA VPN credentials updated." | "Transmission credentials updated."));
+    YourKeysBody {
+        blurb: "These are your appliance service credentials and personal vault keys. Values are never shown back to you.".into(),
+        cli_hint: Some("cli.py keyman secret get <name> --raw".into()),
+        status_message: status_message.map(str::to_owned), status_error, entries: keys, add_entry: Some(add), ..YourKeysBody::default()
+    }.render().into_string()
 }
 
 const ADMIN_SSH_STATUS_PATH: &str = "/api/v1/settings/ssh/status";

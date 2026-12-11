@@ -2019,7 +2019,10 @@ fn shell_document_4() -> &'static str {
     }, true);
     function closeAdminUserKeysIn(root) {
       const dialog = root?.querySelector('dialog#admin-user-keys');
-      if (dialog) closeCrownDialog(dialog);
+      if (dialog) {
+        dialog.querySelectorAll('[data-keys-modal-root]').forEach(root => window.CrownKeysModal?.reset(root));
+        closeCrownDialog(dialog);
+      }
     }
     window.addEventListener('coronatio:native-pane-reset', event => {
       if (event.detail?.id === 'admin') closeAdminUserKeysIn(event.detail.pane);
@@ -2046,7 +2049,7 @@ fn shell_document_4() -> &'static str {
       const write = requestConfig?.verb === 'post' && source?.getAttribute('hx-post') === path
         && dialog?.matches(':modal') && slot?.contains(source)
         && ((path === `${adminUserKeysPath}/put` && source.matches('form[data-admin-user-key-put]'))
-          || (path === `${adminUserKeysPath}/delete` && source.matches('button[data-admin-user-key-delete]'))
+          || (path === `${adminUserKeysPath}/delete` && source.matches('form[data-admin-user-key-delete]'))
           || (path === adminServiceCredentialsPath && source.matches('form[data-admin-service-credentials]')));
       if (!xhr || !slot || target !== slot || pathInfo?.finalRequestPath !== path
           || !headerState.isAdmin || !coronatioAttendanceRuntime.currentAttendance
