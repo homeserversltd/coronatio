@@ -1,5 +1,5 @@
     const CORE_SYZYGY_MODULES = new Set([
-      'harmonia', 'caduceus', 'sbin', 'documentation', 'sudoers', 'keyman', 'coronatio', 'noesis', 'sway'
+      'harmonia', 'caduceus', 'sbin', 'documentation', 'keyman', 'coronatio', 'noesis', 'rebis'
     ]);
 
     const updateManagerSessions = new WeakMap();
