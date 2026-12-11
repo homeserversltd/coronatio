@@ -204,7 +204,9 @@ fn linker_fragment(s: &LinkerState, _readback: Option<&CaduceusHttpReadback>, sk
         );
         actions.seats.back = linker_act("cancel", "data-hx-post", "/admit/linker/cancel".into());
         let actions = actions.render();
-        let form = maud::html! { form data-linker-naming data-hx-post=(format!("/admit/linker/{path}")) data-hx-target="#linker-fragment" data-hx-swap="outerHTML" { (input) (actions) } };
+        let mut form_seats = linker_hx("data-hx-post", format!("/admit/linker/{path}"));
+        form_seats.push(linker_seat("data-linker-naming", ""));
+        let form = xenia_kit::ux::Form { body: maud::html! { (input) (actions) }, seats: form_seats, ..Default::default() }.render();
         BubbleCard { title: if s.rename_naming { "Rename folder".into() } else { "New folder".into() }, body: form, ..Default::default() }.render()
     } else { maud::html! {} };
     let hint = |key: &str, word: &str, action: Option<(&str, &str, String)>| {
