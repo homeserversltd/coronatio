@@ -53,6 +53,16 @@ fn shell_backblaze_client() -> &'static str {
     const roleAuthorized = () => Boolean(headerState?.isAdmin && coronatioAttendanceRuntime?.currentAttendance);
     const root = (binding = state.binding) => binding?.root instanceof Element ? binding.root : null;
     const el = (selector, binding = state.binding) => root(binding)?.querySelector(selector) || null;
+    function cloneBackupButton(binding, tone, label, attrs, disabled = false) {
+      const source = el(`template[data-backups-${tone}-button-template]`, binding)?.content.querySelector('button');
+      // Keep the readout intact without an action if its template is absent.
+      if (!source) return document.createDocumentFragment();
+      const button = source.cloneNode(true);
+      button.textContent = label;
+      button.disabled = disabled;
+      for (const [name, value] of Object.entries(attrs)) button.setAttribute(name, value ?? '');
+      return button;
+    }
     const backupModal = (name, binding = state.binding) => el(`dialog[data-backups-modal="${CSS.escape(name)}"]`, binding);
     const current = (binding = state.binding) => Boolean(binding && state.binding === binding && admitted() && scaffoldRegistry.current(binding));
     const canUse = (binding = state.binding) => current(binding) && state.statusReady && !state.statusStale && isRecord(state.data);
@@ -402,14 +412,24 @@ fn shell_backblaze_client() -> &'static str {
       const report = pair.report_outcome === 'ok' ? `Last good copy ${formatDate(pair.report_at)}` : ['failed','refused'].includes(pair.report_outcome) ? `Missed its last copy · ${pair.report_signal || '—'} · ${formatDate(pair.report_at)}` : 'No copy yet';
       return `<article class="backup-drive-card backup-drive-card--backup ui-panel ui-panel--filled"><strong>Backup drive · in ${esc(name)}</strong><span class="backup-health backup-health--${tone}">${esc(health)}</span><p>${drive ? esc(drive.model || 'Model unavailable') + ' · ' + esc(formatBytes(drive.sizeBytes)) : esc(health)}</p>${drive ? `<div class="backup-meter" role="img" aria-label="${esc(formatBytes(drive.usedBytes))} used of ${esc(formatBytes(drive.sizeBytes))}"><span style="width:${percent.toFixed(1)}%"></span></div><p>${esc(formatBytes(drive.usedBytes))} used · ${esc(formatBytes(drive.freeBytes))} free</p><p>Read errors this boot <strong>${esc(drive.readErrors ?? '—')}</strong></p>` : ''}<p class="${['failed','refused'].includes(pair.report_outcome) ? 'backup-result--paused' : ''}">${esc(report)}</p><button type="button" data-pair-copy="${esc(pair.mac)}">Copy now</button> <button type="button" data-pair-remove="${esc(pair.mac)}">Remove…</button></article>`;
     }
-    function folderOnlySummary(pairs, open) {
+    function folderOnlySummary(pairs, open, binding) {
       const count = pairs.length;
-      if (!count) return '';
-      const rows = pairs.map(pair => {
+      if (!count) return null;
+      const summary = document.createElement('details');
+      summary.dataset.backupsFolderOnly = '';
+      summary.open = Boolean(open);
+      summary.innerHTML = `<summary>Folders from other boxes · ${count} ${count === 1 ? 'box' : 'boxes'} saving folders to this HomeServer</summary><ul></ul>`;
+      const list = summary.querySelector('ul');
+      for (const pair of pairs) {
         const name = pair.hostname || pair.mac;
-        return `<li><strong>${esc(name)}</strong> · Linked <button type="button" class="ui-button ui-button--secondary ui-button--small" data-pair-remove="${esc(pair.mac)}" aria-label="Remove ${esc(name)}">Remove</button></li>`;
-      }).join('');
-      return `<details data-backups-folder-only${open ? ' open' : ''}><summary>Folders from other boxes · ${count} ${count === 1 ? 'box' : 'boxes'} saving folders to this HomeServer</summary><ul>${rows}</ul></details>`;
+        const row = document.createElement('li');
+        row.innerHTML = `<strong>${esc(name)}</strong> · Linked `;
+        row.append(cloneBackupButton(binding, 'secondary', 'Remove', {
+          'data-pair-remove': pair.mac, 'aria-label': `Remove ${name ?? ''}`
+        }));
+        list.append(row);
+      }
+      return summary;
     }
     function renderDriveCards(binding = state.binding) {
       const host = el('[data-backups-drives]', binding);
@@ -424,7 +444,9 @@ fn shell_backblaze_client() -> &'static str {
         const drivePairs = state.pairs.filter(isAcceptedDrivePair);
         const folderOnlyPairs = state.pairs.filter(isFolderOnlyPair);
         const open = paired.querySelector('[data-backups-folder-only]')?.open;
-        paired.innerHTML = drivePairs.map(boxCard).join('') + folderOnlySummary(folderOnlyPairs, open);
+        const summary = folderOnlySummary(folderOnlyPairs, open, binding);
+        paired.innerHTML = drivePairs.map(boxCard).join('');
+        if (summary) paired.append(summary);
       }
     }
     function newestNasSync(rows = state.summaryRows) {
@@ -444,7 +466,7 @@ fn shell_backblaze_client() -> &'static str {
       if (!host) return;
       if (!state.statusReady || state.statusStale) { host.innerHTML = '<p class="backup-empty">Off-site copies are unavailable until this box’s status can be read.</p>'; return; }
       if (!buckets().length) { host.innerHTML = '<p class="backup-empty">No off-site copies yet.</p>'; return; }
-      host.innerHTML = buckets().map(bucket => {
+      host.replaceChildren(...buckets().map(bucket => {
         const manager = bucket.managers?.forgejo || {};
         const skipCount = Array.isArray(manager.skip) ? manager.skip.length : 0;
         const items = Array.isArray(bucket.items) ? bucket.items : [];
@@ -455,18 +477,34 @@ fn shell_backblaze_client() -> &'static str {
         const added = localRun ? formatBytes(localRun.added_bytes) : '—';
         const menuOpen = state.menuBucket === bucket.bucket;
         const editable = canRewriteConfig(binding) && bucketWritable(bucket);
-        return `<article class="backup-offsite-card ui-panel ui-panel--filled" data-offsite-card="${esc(bucket.bucket)}">
-          <div class="backup-card-heading backup-offsite-heading"><div><strong>${esc(bucket.bucket)}</strong><span>Backblaze B2 bucket · ${esc(connected.toLowerCase())}</span></div><div class="backup-settings"><button type="button" class="ui-button ui-button--secondary ui-button--small" data-settings-toggle="${esc(bucket.bucket)}" aria-expanded="${menuOpen}" aria-haspopup="true">Settings ▾</button><div class="backup-settings-menu" role="group" aria-label="Settings for ${esc(bucket.bucket)}" ${menuOpen ? '' : 'hidden'}>
-            <button type="button" class="ui-button ui-button--secondary ui-button--small" data-bucket-action="run" data-bucket="${esc(bucket.bucket)}" ${canUse(binding) ? '' : 'disabled'}>Run now</button><button type="button" class="ui-button ui-button--secondary ui-button--small" data-bucket-action="verify" data-bucket="${esc(bucket.bucket)}" ${canUse(binding) ? '' : 'disabled'}>Check connection</button><button type="button" class="ui-button ui-button--secondary ui-button--small" data-bucket-action="credentials" data-bucket="${esc(bucket.bucket)}" ${editable ? '' : 'disabled'}>Update credentials</button><button type="button" class="ui-button ui-button--danger ui-button--small" data-bucket-action="remove" data-bucket="${esc(bucket.bucket)}" ${editable ? '' : 'disabled'}>Remove this copy</button>
-          </div></div><span class="backup-run-state">${esc(latest.state)}</span></div>
+        const usable = canUse(binding);
+        const card = document.createElement('article');
+        card.className = 'backup-offsite-card ui-panel ui-panel--filled';
+        card.dataset.offsiteCard = bucket.bucket;
+        card.innerHTML = `
+          <div class="backup-card-heading backup-offsite-heading"><div><strong>${esc(bucket.bucket)}</strong><span>Backblaze B2 bucket · ${esc(connected.toLowerCase())}</span></div><div class="backup-settings"><div class="backup-settings-menu" role="group" aria-label="Settings for ${esc(bucket.bucket)}" ${menuOpen ? '' : 'hidden'}></div></div><span class="backup-run-state">${esc(latest.state)}</span></div>
           <div class="backup-figures"><div><strong>${esc(size)}</strong><span>Size of your copy</span><small>as of the last run</small></div><div><strong>${esc(added)}</strong><span>Added last run</span><small>only what changed</small></div><div><strong>${esc(formatDate(localRun?.at, '—'))}</strong><span>Last run</span><small>took ${esc(formatDuration(localRun?.duration_ms))}</small></div></div>
           <p class="backup-costless">Counted by this box after every run, so checking it never asks Backblaze and never costs anything.</p>
           <div class="backup-includes"><strong>What this copy includes</strong>
             <label class="backup-check-row"><input type="checkbox" data-git-toggle="${esc(bucket.bucket)}" ${manager.backblazeBackup === true ? 'checked' : ''} ${editable ? '' : 'disabled'}><span><strong>Git server</strong><small>Everything on your Git server: repositories, database and settings. Skipping ${skipCount} names you chose.</small></span></label><button type="button" class="ui-button ui-button--link ui-button--small backup-subaction" data-open-skip="${esc(bucket.bucket)}" ${editable ? '' : 'disabled'}>Choose what to skip</button>
             <label class="backup-check-row"><input type="checkbox" aria-label="Folders from your drive included" ${items.length ? 'checked' : ''} disabled><span><strong>Folders from your drive</strong><small>Pick the folders worth keeping off-site, like photos and documents.</small></span></label><button type="button" class="ui-button ui-button--link ui-button--small backup-subaction" data-open-folders="${esc(bucket.bucket)}" ${editable ? '' : 'disabled'}>Choose folders</button>
           </div>
-        </article>`;
-      }).join('');
+        `;
+        const menu = card.querySelector('.backup-settings-menu');
+        menu.before(cloneBackupButton(binding, 'secondary', 'Settings ▾', {
+          'data-settings-toggle': bucket.bucket, 'aria-expanded': menuOpen, 'aria-haspopup': 'true'
+        }));
+        const action = (tone, label, kind, disabled) => cloneBackupButton(binding, tone, label, {
+          'data-bucket-action': kind, 'data-bucket': bucket.bucket
+        }, disabled);
+        menu.append(
+          action('secondary', 'Run now', 'run', !usable),
+          action('secondary', 'Check connection', 'verify', !usable),
+          action('secondary', 'Update credentials', 'credentials', !editable),
+          action('danger', 'Remove this copy', 'remove', !editable)
+        );
+        return card;
+      }));
     }
     function jobLabel(job) {
       return job?.kind === 'nas' || job?.schedule_id === 'nas-sync' ? 'Backup drive' : `Off-site to ${job?.bucket || 'your bucket'}`;
@@ -1368,13 +1406,16 @@ fn shell_backblaze_client() -> &'static str {
           return { ...box, ready, tooSmall, model: verify?.model || 'Model unavailable', size: formatBytes(verify?.sizeBytes) };
         }).sort((left, right) => Number(right.ready) - Number(left.ready));
         if (!state.boxCandidates.length) { host.textContent = noAnswer; return; }
-        host.innerHTML = state.boxCandidates.map(box => {
-          const name = esc(box.hostname || box.mac);
-          const buttonClass = 'ui-button ui-button--secondary ui-button--small';
-          return box.ready
-            ? `<div><strong>${name}</strong> <button type="button" class="${buttonClass}" data-pair-choose="${esc(box.mac)}">${esc(box.model)} · ${esc(box.size)} · Ready</button></div>`
-            : `<div class="backup-muted"><strong>${name}</strong> <button type="button" class="${buttonClass}" disabled>${esc(unavailablePairReason(box))}</button></div>`;
-        }).join('');
+        host.replaceChildren(...state.boxCandidates.map(box => {
+          const row = document.createElement('div');
+          if (!box.ready) row.className = 'backup-muted';
+          row.innerHTML = `<strong>${esc(box.hostname || box.mac)}</strong> `;
+          const button = box.ready
+            ? cloneBackupButton(binding, 'secondary', `${box.model} · ${box.size} · Ready`, {'data-pair-choose': box.mac})
+            : cloneBackupButton(binding, 'secondary', unavailablePairReason(box), {}, true);
+          row.append(button);
+          return row;
+        }));
       } catch (_) {
         if (stillScanning()) host.textContent = noAnswer;
       } finally {

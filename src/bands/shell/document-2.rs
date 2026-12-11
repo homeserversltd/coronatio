@@ -60,6 +60,22 @@ fn upload_toolbar_buttons() -> maud::Markup {
     }
 }
 
+fn backups_button_templates() -> maud::Markup {
+    use maud::html;
+    use xenia_kit::ux::{Button, ButtonTone, Size};
+
+    let button = |tone| Button {
+        tone: Some(tone),
+        size: Some(Size::Small),
+        button_type: true,
+        ..Button::new("")
+    };
+    html! {
+        template data-backups-secondary-button-template { (button(ButtonTone::Secondary)) }
+        template data-backups-danger-button-template { (button(ButtonTone::Danger)) }
+    }
+}
+
 fn shell_document_2() -> &'static str {
     static DOCUMENT: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     DOCUMENT.get_or_init(|| {
@@ -149,6 +165,7 @@ fn shell_document_2() -> &'static str {
             <section class="backup-place" data-backup-place="room"><div class="backup-place-label"><strong>In another room</strong>__BACKUPS_PAIR_EXPLAIN__</div><div class="backup-place-body">__BACKUPS_PAIR_PICKER_BUTTON__<div data-backups-pair-waiting></div><div class="backup-drives" data-backups-paired-boxes></div><div data-backups-room-empty hidden>__BACKUPS_ROOM_EMPTY__</div></div></section>
             <section class="backup-place" data-backup-place="away"><div class="backup-place-label"><strong>Away from home</strong>__BACKUPS_AWAY_EXPLAIN__</div><div class="backup-place-body">__BACKUPS_ADD_OFFSITE_BUTTON__<div data-backups-buckets></div></div></section>
           </div><p data-backups-result role="status"></p>
+          __BACKUPS_BUTTON_TEMPLATES__
           __BACKUPS_DIALOGS__
         </article>
       </section>
@@ -456,6 +473,7 @@ fn shell_document_2() -> &'static str {
         .replace("__BACKUPS_SCHEDULE_BUTTON__", &backups_schedule)
         .replace("__BACKUPS_PAIR_PICKER_BUTTON__", &backups_pair_picker)
         .replace("__BACKUPS_ADD_OFFSITE_BUTTON__", &backups_add_offsite)
+        .replace("__BACKUPS_BUTTON_TEMPLATES__", &backups_button_templates().into_string())
         .replace("__ADMIN_PIN_DIALOG__", &render_admin_pin_dialog())
         .replace("__INFO_DIALOG__", &info_dialog.render().into_string())
         .replace("__UPLOAD_HISTORY_DIALOG__", &render_upload_history_dialog())
