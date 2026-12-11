@@ -281,6 +281,7 @@ fn render_stage_fragment() -> String {
                 size: Some(Size::Medium),
                 autocomplete: Some("current-password".into()),
                 seats: vec![seat("data-stage-vault-password")],
+                allow_password_manager: true,
                 ..Input::default()
             })
             (Button {
