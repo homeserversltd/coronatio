@@ -1,7 +1,3 @@
-    const CORE_SYZYGY_MODULES = new Set([
-      'harmonia', 'caduceus', 'sbin', 'documentation', 'keyman', 'coronatio', 'noesis', 'rebis'
-    ]);
-
     const updateManagerSessions = new WeakMap();
 
     function systemUpdateManager(opener) {
@@ -243,10 +239,12 @@
         const otherGrid = other.lastElementChild;
         for (const module of list(modules, 'modules')) {
           if (typeof module?.id !== 'string' || !module.id) continue;
-          const isCore = CORE_SYZYGY_MODULES.has(module.id) || safeSet.has(module.id);
+          const isCore = typeof module.in_syzygy === 'boolean' ? module.in_syzygy : safeSet.has(module.id);
           const bubble = bubbleTemplate.cloneNode(true);
           const title = module.title || module.id.replace(/[-_]+/g, ' ');
-          bubble.querySelector(':scope > h4').textContent = title;
+          bubble.querySelector('.ui-update-module-bubble__title').textContent = title;
+          const repo = bubble.querySelector('.ui-update-module-bubble__repo');
+          if (repo) repo.textContent = (typeof module.repo === 'string' && module.repo.trim()) || module.id;
           bubble.setAttribute('aria-label', title);
           const detail = bubble.querySelector(':scope > p');
           if (module.summary) detail.textContent = module.summary;

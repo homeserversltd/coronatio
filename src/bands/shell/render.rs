@@ -569,6 +569,7 @@ fn update_modules_templates() -> maud::Markup {
     };
     let bubble = UpdateModuleBubble {
         summary: Some(String::new()),
+        repo: Some(String::new()),
         input_seats: marker("data-update-module"),
         ..UpdateModuleBubble::default()
     };
