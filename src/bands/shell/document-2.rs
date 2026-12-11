@@ -50,6 +50,7 @@ fn shell_document_2() -> &'static str {
     </header>
     __ADMIN_PIN_DIALOG__
     __INFO_DIALOG__
+    __NOTE_AND_MANAGER_DIALOGS__
     <nav class="tab-bar" aria-label="Coronatio primary tabs" role="tablist" data-admin-mode="false" data-hidden="false">__NAV__</nav>
     <section class="content" data-immortal-floor-shell data-startup-phase="Booting">
       <div class="immortal-floor-underlay" data-immortal-floor-layer="0" aria-hidden="true"></div>
@@ -381,7 +382,7 @@ fn shell_document_2() -> &'static str {
         ..DialogSeats::default()
     });
     info_dialog.actions = Some(maud::PreEscaped(info_row));
-    render_backups_explainers(&template
+    let shell = render_backups_explainers(&template
         .replace("__ADMIN_PIN_DIALOG__", &render_admin_pin_dialog())
         .replace("__INFO_DIALOG__", &info_dialog.render().into_string())
         .replace("__UPLOAD_HISTORY_DIALOG__", &render_upload_history_dialog())
@@ -389,8 +390,152 @@ fn shell_document_2() -> &'static str {
         .replace("__UPLOAD_PIN_DIALOG__", &render_upload_pin_dialog())
         .replace("__ADD_PORTAL_DIALOG__", &render_add_portal_dialog())
         .replace("__PORTAL_SERVICE_STATUS_DIALOG__", &render_portal_service_status_dialog())
-        .replace("__BACKUPS_DIALOGS__", &render_backups_dialogs()))
+        .replace("__BACKUPS_DIALOGS__", &render_backups_dialogs()));
+    let (before, after) = shell.split_once("__NOTE_AND_MANAGER_DIALOGS__").expect("shell dialog slot");
+    format!("{before}{}{after}", maud::html! { (render_edit_note_dialog()) (render_manager_dialogs()) }.into_string())
     }).as_str()
+}
+
+fn render_edit_note_dialog() -> maud::Markup {
+    use maud::{html, Render};
+    use xenia_kit::ux::{ActionRow, Button, ButtonTone, Dialog, DialogId, DialogSeats, DialogSize, Size, Textarea};
+
+    Dialog::new(DialogId::new("edit-note-modal").expect("valid note dialog id"), "Edit Note", DialogSize::Small, html! {
+        (Textarea {
+            label: Some("Device note".into()), rows: Some(4), size: Some(Size::Medium),
+            seats: shell_dialog_seats(&["data-note-textarea"]), ..Textarea::default()
+        })
+        p class="error-message" data-note-error role="alert" hidden {}
+    })
+    .with_seats(DialogSeats { title: shell_dialog_seats(&["data-note-modal-title"]), ..DialogSeats::default() })
+    .with_action_row(ActionRow::new(
+        Button { tone: Some(ButtonTone::Secondary), size: Some(Size::Medium), ..Button::dismiss("Cancel") },
+        Button { button_type: true, size: Some(Size::Medium), seats: shell_dialog_seats(&["data-note-confirm"]), ..Button::new("Save") },
+    ))
+    .render()
+}
+
+fn render_manager_dialogs() -> maud::Markup {
+    use maud::{html, Markup};
+    use xenia_kit::fragment::DataSeat;
+    use xenia_kit::ux::{ActionRow, Button, ButtonTone, Checkbox, Dialog, DialogId, DialogSeats, DialogSize, Input, Select, SelectOption, Size};
+
+    let manager = |kind: &str, title: &str, size, body: Markup, action: &str| {
+        let dialog = Dialog::new(DialogId::new(format!("manager-{kind}-dialog")).expect("valid manager dialog id"), title, size, html! {
+            div data-manager-content { (body) }
+            p class="manager-route-state" data-manager-route-state aria-live="polite" {}
+        })
+        .with_seats(DialogSeats {
+            dialog: vec![DataSeat::new("data-manager-modal", Some(kind.into())).expect("valid manager seat")],
+            close: shell_dialog_seats(&["data-manager-close"]), ..DialogSeats::default()
+        })
+        .with_action_row(ActionRow::new(
+            Button { tone: Some(ButtonTone::Secondary), size: Some(Size::Small), seats: shell_dialog_seats(&["data-manager-close", "data-manager-cancel"]), ..Button::dismiss("Cancel") },
+            Button { button_type: true, size: Some(Size::Small), disabled: true, seats: shell_dialog_seats(&["data-manager-confirm"]), ..Button::new(action) },
+        ));
+        html! { template data-manager-dialog-template=(kind) { (dialog) } }
+    };
+    let password = |label: &str, seat: &str, autocomplete: &str, placeholder: Option<&str>| Input {
+        label: Some(label.into()), kind: Some("password".into()), size: Some(Size::Medium),
+        autocomplete: Some(autocomplete.into()), placeholder: placeholder.map(str::to_owned),
+        seats: shell_dialog_seats(&[seat]), ..Input::default()
+    };
+    let select = |label: &str, seat: &str, choices: &[(&str, &str)], selected: &str| Select {
+        label: label.into(), seats: shell_dialog_seats(&[seat]),
+        choices: choices.iter().map(|&(value, label)| SelectOption {
+            value: value.into(), label: label.into(), selected: value == selected, ..SelectOption::default()
+        }).collect(),
+        ..Select::default()
+    };
+    let keep = Checkbox { label: "Keep my old password on this drive too".into(), seats: shell_dialog_seats(&["data-foreign-keep"]), ..Checkbox::default() };
+    html! {
+        (manager("create-key", "Set New Encryption Key", DialogSize::Medium, html! {
+            div data-keyman-fields {
+                p data-keyman-create-intro hidden {}
+                div {
+                    (select("Target Device:", "data-manager-target", &[("external", "External Device(s)"), ("vault", "System Vault"), ("both", "Both")], "both"))
+                    p data-keyman-target-line hidden {}
+                }
+                p data-keyman-slots aria-live="polite" hidden {}
+                div {
+                    (select("Key Operation:", "data-manager-strategy", &[("replace_primary", "Replace Primary Key"), ("safe_rotation", "Safe Key Rotation"), ("flexible_addition", "Add New Key")], "safe_rotation"))
+                    p data-keyman-strategy-line hidden {}
+                }
+                div data-keyman-current-vault hidden { (password("Current Vault Password:", "data-manager-old-vault-password", "current-password", Some("Enter current vault password"))) }
+                div data-keyman-current-devices hidden {}
+                div {
+                    (password("New Password:", "data-manager-password", "new-password", None))
+                    p data-keyman-password-line hidden {}
+                }
+                (password("Confirm Password:", "data-manager-confirm-password", "new-password", None))
+                p data-keyman-match aria-live="polite" hidden {}
+            }
+            section data-keyman-approval hidden {
+                p data-keyman-approval-target {}
+                p data-keyman-permanent {}
+                p class="warning-section" data-keyman-replace-warning hidden {}
+            }
+        }, "Set New Key"))
+        template data-keyman-current-device-template {
+            label {
+                span data-keyman-current-device-label {}
+                (Input {
+                    kind: Some("password".into()), size: Some(Size::Medium), autocomplete: Some("current-password".into()),
+                    placeholder: Some("Enter current device password".into()),
+                    seats: shell_dialog_seats(&["data-manager-old-device-password"]), ..Input::default()
+                })
+            }
+        }
+        (manager("update-key", "Sync Vault Key to Drive", DialogSize::Medium, html! {
+            div data-keyman-fields {
+                p data-keyman-update-intro hidden {}
+                (select("Select Device to Update:", "data-manager-device", &[("", "Select a device")], ""))
+                p data-keyman-devices aria-live="polite" hidden {}
+                div data-keyman-device-password hidden { (password("Current Device Password:", "data-manager-current-password", "current-password", Some("Enter current device password"))) }
+                p data-keyman-slots aria-live="polite" hidden {}
+                div {
+                    (select("Key Management Strategy:", "data-manager-strategy", &[("replace_primary", "Replace Primary Key"), ("safe_rotation", "Safe Key Rotation"), ("flexible_addition", "Flexible Key Addition")], "safe_rotation"))
+                    p data-keyman-strategy-line hidden {}
+                }
+            }
+        }, "Sync Key to Drive"))
+        (manager("admin-password", "Update Admin Password", DialogSize::Medium, html! {
+            div data-keyman-fields {
+                section class="warning-section" { @for _ in 0..4 { p data-keyman-admin-warning hidden {} } }
+                (password("Current Admin Password:", "data-manager-old-password", "current-password", None))
+                (password("New Admin Password:", "data-manager-new-password", "new-password", None))
+                (password("Confirm New Password:", "data-manager-confirm-password", "new-password", None))
+                p data-keyman-match aria-live="polite" hidden {}
+            }
+        }, "Update Password"))
+        (manager("key-guide", "Key Management Guide", DialogSize::Medium, render_key_manager_guide(), "Close"))
+        (manager("nas-setup", "Make this my NAS", DialogSize::Medium, html! {
+            p { "This will erase all data on " code data-nas-setup-device {} span data-nas-setup-filesystem {} " and prepare it as the " span data-nas-setup-role {} " NAS." }
+            p { "Type the displayed device name exactly to confirm erasure." }
+            (Input {
+                label: Some("Confirm device name".into()), kind: Some("text".into()), size: Some(Size::Medium),
+                autocomplete: Some("off".into()), seats: shell_dialog_seats(&["data-nas-setup-confirmation"]), ..Input::default()
+            })
+            p data-nas-setup-state aria-live="polite" { "Waiting for exact confirmation." }
+        }, "Erase and set up NAS"))
+        (manager("nas-setup-pin", "Confirm your PIN", DialogSize::Small, html! {
+            (password("Enter your PIN", "data-nas-setup-pin", "off", None))
+        }, "Set up"))
+        (manager("nas-foreign-unlock", "Unlock this drive", DialogSize::Medium, html! {
+            (password("Old password", "data-foreign-password", "off", None))
+            (keep)
+            (select("Use it as", "data-foreign-role", &[("", "Choose a role"), ("primary", "This HomeServer's NAS"), ("backup", "A backup drive")], ""))
+            ol data-foreign-steps {}
+        }, "Unlock"))
+        (manager("nas-forge-restore", "Restore my Forgejo", DialogSize::Small, html! {
+            p { "This replaces this HomeServer's Git server with the copy saved on this drive. If your Git server already holds your own repositories, nothing is replaced." }
+        }, "Continue"))
+        template data-forge-restore-pin-template { (password("Enter your PIN to restore", "data-restore-pin", "off", None)) }
+    }
+}
+
+fn render_key_manager_guide() -> maud::Markup {
+    maud::PreEscaped(r####"<section><h4>🛡 It is Strongly Recommended to use the defaults:</h4><p>Creating a new key with the default settings will replace the onboard service suite key, and set both the vault and nas keys to use the password you provide. Providing you access to your home server via the password that came with the device, and the password you have set.</p></section><section><h4>ⓘ Understanding Key Operations:</h4><p><strong>Set New Encryption Key:</strong></p><p>This is used to generate and implement a new primary encryption key for the vault and/or NAS drives. This sets the sole <code>service_suite.key</code> and <code>nas.key</code> files stored in your vault. These are set the same unless specified otherwise by performing other than the default settings. You can add new keys, replace all keys with your new password alone, or add inplace a single slot your prefered password; this is the recommended path.</p><p><strong>Sync Vault Key to Drive:</strong></p><p>While the &quot;Set New Encryption Key&quot; operation (especially with default settings) aims to update the vault and all currently managed/attached NAS drives with the new Service Suite Key, this &quot;Sync Vault Key to Drive&quot; function is primarily for:</p><p>Applying the current <code>nas.key</code> (from the vault) to encrypted drives that were not attached, unlocked, or managed by the system during the initial &quot;Set New Encryption Key&quot; process.</p><p>Synchronizing newly introduced encrypted drives with your system's existing NAS key.</p><p>If &quot;Set New Encryption Key&quot; (using defaults) has just successfully updated all relevant drives, this step might not be immediately necessary for those drives. However, it remains essential for managing keys on drives added or reconnected later. This function uses the <code>nas.key</code> file stored in your vault to add/update the decryption key on the selected drive, ensuring consistent access.</p></section><section class="warning-section"><h4>⚠ Critical Warning:</h4><p>If you change the vault's password or a primary NAS encryption passphrase without correctly updating the key slots on all associated drives, those drives may become inaccessible. This could lead to data loss or require complex manual recovery procedures. Always verify changes and ensure drive keys are updated. Home server can only unlock your drive if the keys it has stored work on your drive. If you change the keys, you must update the keys on your drive.</p></section>"####.into())
 }
 
 fn render_backups_dialogs() -> String {

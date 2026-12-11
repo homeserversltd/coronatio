@@ -601,16 +601,12 @@ Holding-pen drain: system/key/disk/admin-tablet selectors are owned here; sessio
 
 /* END OG src/tablets/admin/components/DiskManager.css */
 
-/* UX-MIGRATION-SLICE-09B manager continuation: OG anatomy, Crown tokens, portal-created dialog. */
-.manager-modal-backdrop { display: grid; place-items: center; padding: 1rem; z-index: 40; }
-.manager-modal-backdrop[data-manager-modal="nas-setup"],
-.manager-modal-backdrop[data-manager-modal="nas-foreign-unlock"],
-.manager-modal-backdrop[data-manager-modal="nas-forge-restore"] { z-index: 2600; }
-.manager-modal { width: min(100%, 42rem); max-height: min(88vh, 52rem); overflow: auto; }
-.manager-modal .modal-body { display: grid; gap: .75rem; }
-.manager-modal label { display: grid; gap: .3rem; color: var(--text); }
-.manager-modal .ui-input { width: 100%; }
+[data-manager-content],
+[data-keyman-fields]:not([hidden]),
+[data-keyman-current-devices]:not([hidden]) { display: grid; gap: .75rem; }
+[data-manager-content] label:not(.ui-checkbox) { display: grid; gap: .3rem; }
 .manager-route-state { color: var(--warning); border-left: 3px solid var(--warning); padding-left: .6rem; }
+.manager-route-state:empty { display: none; }
 
 [data-drive-modal] [data-drive-fact="device"],
 [data-drive-modal] [data-drive-fact="partition"],

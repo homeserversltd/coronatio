@@ -853,26 +853,55 @@ fn shell_document_4() -> &'static str {
     }
     function normalizeNetworkNotes(payload) { const notes = payload?.networkNotes || payload?.notes || payload?.data?.networkNotes || payload?.data?.notes || payload; return notes && typeof notes === 'object' && !Array.isArray(notes) ? notes : {}; }
     function canonicalNetworkNoteMac(value) { const raw = String(value ?? ''), match = raw.match(/^([0-9a-f]{2})([:-])(?:[0-9a-f]{2}\2){4}[0-9a-f]{2}$/i); return match ? raw.split(match[2]).map(octet => octet.toUpperCase()).join(':') : null; }
-    function ensureNoteModal() {
-      let modal = document.querySelector('[data-note-modal]'); if (modal) return modal;
-      modal = document.createElement('div'); modal.className = 'modal-backdrop'; modal.dataset.noteModal = ''; modal.hidden = true; modal.innerHTML = `<div class="modal-window edit-note-modal" role="dialog" aria-modal="true" aria-labelledby="note-modal-title"><h2 id="note-modal-title" data-note-modal-title></h2><textarea class="note-textarea" data-note-textarea rows="4"></textarea><div class="modal-actions"><button type="button" data-note-cancel data-modal-dismiss>Cancel</button><button type="button" data-note-confirm>Confirm</button></div><p class="error-message" data-note-error role="alert" hidden></p></div>`;
-      document.body.appendChild(modal); modal.addEventListener('click', event => { if (event.target.closest('[data-note-cancel]')) closeNoteModal(); }); modal.querySelector('[data-note-confirm]').addEventListener('click', saveDeviceNote); return modal;
+    const noteModal = document.querySelector('dialog#edit-note-modal');
+    let noteEditor = null;
+    function closeNoteModal(options) {
+      if (!noteEditor) return;
+      noteEditor = null;
+      noteModal.querySelector('[data-note-modal-title]').textContent = 'Edit Note';
+      noteModal.querySelector('[data-note-textarea]').value = '';
+      const error = noteModal.querySelector('[data-note-error]');
+      error.textContent = ''; error.hidden = true;
+      noteModal.querySelector('[data-note-confirm]').disabled = false;
+      closeCrownDialog(noteModal, options);
     }
-    function closeNoteModal() { const modal = document.querySelector('[data-note-modal]'); if (modal) { modal.hidden = true; modal.removeAttribute('data-mac'); } }
-    function openNoteModal(mac, note) { const modal = ensureNoteModal(); modal.dataset.mac = mac; modal.querySelector('[data-note-modal-title]').textContent = `Edit Note for ${mac}`; const textarea = modal.querySelector('[data-note-textarea]'); textarea.value = note; modal.querySelector('[data-note-error]').hidden = true; modal.hidden = false; textarea.focus(); }
+    function openNoteModal(opener) {
+      const { mac, note = '' } = opener.dataset;
+      if (!headerState.isAdmin || !noteModal || noteModal.open || !mac) return;
+      noteEditor = { mac };
+      noteModal.querySelector('[data-note-modal-title]').textContent = `Edit Note for ${mac}`;
+      const textarea = noteModal.querySelector('[data-note-textarea]');
+      textarea.value = note;
+      openOwnedCrownDialog(noteModal, closeNoteModal, opener);
+      textarea.focus();
+    }
+    noteModal?.addEventListener('click', event => {
+      if (event.target.closest('[data-modal-dismiss]')) closeNoteModal();
+      else if (event.target.closest('[data-note-confirm]')) void saveDeviceNote();
+    });
+    noteModal?.addEventListener('close', () => { if (!noteModal.open) closeNoteModal(); });
     async function saveDeviceNote() {
       const binding = scaffoldRegistry.capture('stats');
-      const modal = document.querySelector('[data-note-modal]'), mac = modal?.dataset.mac || '', textarea = modal?.querySelector('[data-note-textarea]'), errorNode = modal?.querySelector('[data-note-error]'), note = textarea?.value ?? '';
-      if (!statsAuthorizedBinding(binding) || !modal || !mac) return;
+      const editor = noteEditor;
+      if (!statsAuthorizedBinding(binding) || !noteModal?.open || !editor) return;
+      const save = noteModal.querySelector('[data-note-confirm]');
+      if (save.disabled) return;
+      const { mac } = editor, note = noteModal.querySelector('[data-note-textarea]').value;
+      const errorNode = noteModal.querySelector('[data-note-error]');
+      const current = () => noteEditor === editor && noteModal.open && statsAuthorizedBinding(binding);
+      save.disabled = true; errorNode.hidden = true;
       try {
         const response = await fetch('/api/network/notes', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mac, note }) });
         if (!response.ok) throw new Error(`Save failed (${response.status})`);
-        if (!statsAuthorizedBinding(binding) || !modal.isConnected || modal.dataset.mac !== mac) return;
+        if (!current()) return;
         const canonicalMac = canonicalNetworkNoteMac(mac);
         if (canonicalMac) identityState.notes[canonicalMac] = note;
         renderIdentityRoster('liveness', binding); closeNoteModal(); showCoronatioToast('Device note saved', 'success');
+      } catch (error) {
+        if (current()) { errorNode.textContent = String(error); errorNode.hidden = false; }
+      } finally {
+        if (noteEditor === editor) save.disabled = false;
       }
-      catch (error) { if (statsAuthorizedBinding(binding) && errorNode) { errorNode.textContent = String(error); errorNode.hidden = false; } }
     }
     function renderProcesses(data) {
       const stale=statsSectionStale(data,'processes'); setStatsRendererLoading('process-usage',stale);
@@ -1064,7 +1093,7 @@ fn shell_document_4() -> &'static str {
     window.addEventListener('coronatio:privileged-state-retired', () => {
       identityState.roster = []; identityState.notes = {}; identityState.ready.roster = false;
       retireTestLanIpCatalogForGuest();
-      closeNoteModal();
+      closeNoteModal({ restoreFocus: false });
       document.querySelectorAll('[data-pane-panel="stats"] [data-edit-note-button]').forEach(button => button.remove());
     });
     window.addEventListener('coronatio:native-pane-reset', event => {
@@ -1849,7 +1878,7 @@ fn shell_document_4() -> &'static str {
       const portalEye = event.target.closest('[data-portal-visibility-toggle]');
       if (portalEye) { event.preventDefault(); event.stopPropagation(); toggleElementVisibility('portals', portalEye.dataset.portalVisibilityToggle, portalEye.dataset.visible !== 'true'); return; }
       const editNote = event.target.closest('[data-edit-note-button]');
-      if (editNote) { event.preventDefault(); openNoteModal(editNote.dataset.mac || '', editNote.dataset.note || ''); return; }
+      if (editNote) { event.preventDefault(); openNoteModal(editNote); return; }
       const statEye = event.target.closest('[data-stat-visibility-toggle]');
       if (statEye) { event.preventDefault(); event.stopPropagation(); toggleElementVisibility('stats', statEye.dataset.statVisibilityToggle, statEye.dataset.visible !== 'true'); return; }
       const addTab = event.target.closest('[data-add-tab-button]');
@@ -2064,14 +2093,9 @@ fn shell_document_4() -> &'static str {
       if (crownDialogOwnerClosers.has(dialog)) dismissCoronatioModal(dialog);
     }, true);
     const coronatioModalConfirmControls = '[data-pin-confirm-button], [data-upload-pin-confirm], [data-note-confirm], [data-manager-confirm]';
-    const modalFamily = '.modal-backdrop, .ui-modal-backdrop, .ux-modal-backdrop, .modal-overlay, .portal-modal-overlay, .backup-overlay, .manager-modal-backdrop';
     function openCoronatioModal() {
-      const dialogs = document.querySelectorAll('dialog.crown-dialog:modal');
-      if (dialogs.length) return dialogs[dialogs.length - 1];
-      // The hit-test order reflects stacking contexts as well as z-index and DOM order.
-      return document.elementsFromPoint(innerWidth / 2, innerHeight / 2)
-        .map(element => element.closest(modalFamily))
-        .find(modal => modal && modal.getClientRects().length && !modal.closest('[hidden], [aria-hidden="true"]'));
+      const selector = 'dialog.crown-dialog:modal';
+      return document.elementFromPoint(0, 0)?.closest(selector) || document.activeElement?.closest(selector);
     }
     function dismissCoronatioModal(modal) {
       modal?.querySelector('[data-modal-dismiss]')?.click();
@@ -2081,7 +2105,7 @@ fn shell_document_4() -> &'static str {
       // Dismiss controls also run their ordinary, focus-restoring close handlers.
       closingAllCoronatioModals = true;
       try {
-        for (const dialog of document.querySelectorAll('dialog[open]')) {
+        for (const dialog of [...document.querySelectorAll('dialog[open]')].reverse()) {
           if (dialog.matches('.crown-dialog')) closeRetiringCrownDialog(dialog);
           else {
             dismissCoronatioModal(dialog);
@@ -2089,18 +2113,6 @@ fn shell_document_4() -> &'static str {
           }
         }
         if (!document.querySelector('dialog.crown-dialog:modal')) document.body.classList.remove('crown-dialog-open');
-
-        const isOpenOverlay = overlay => overlay.classList.contains('open') ||
-          (!overlay.hidden && overlay.getAttribute('aria-hidden') !== 'true' && overlay.getClientRects().length > 0);
-        for (const overlay of document.querySelectorAll(modalFamily)) {
-          if (!isOpenOverlay(overlay)) continue;
-          dismissCoronatioModal(overlay);
-          if (isOpenOverlay(overlay)) {
-            overlay.classList.remove('open');
-            overlay.hidden = true;
-            overlay.setAttribute('aria-hidden', 'true');
-          }
-        }
       } finally {
         modalPointerPress = null;
         closingAllCoronatioModals = false;
@@ -2108,14 +2120,13 @@ fn shell_document_4() -> &'static str {
     }
     function modalBackdropHit(event, modal) {
       if (event.target !== modal) return false;
-      if (!(modal instanceof HTMLDialogElement)) return true;
       const rect = modal.getBoundingClientRect();
       return event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom;
     }
     let modalPointerPress = null;
     function modalForPointer(event) {
       const dialog = event.target;
-      return crownDialogOwnerClosers.has(dialog) && dialog.matches(':modal') ? dialog : openCoronatioModal();
+      return dialog instanceof HTMLDialogElement && dialog.matches('.crown-dialog:modal') ? dialog : null;
     }
     document.addEventListener('pointerdown', event => {
       const modal = modalForPointer(event);

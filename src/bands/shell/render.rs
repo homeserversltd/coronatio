@@ -988,6 +988,7 @@ fn portal_kind_choice() -> String {
         ("script", "fa-scroll", "Script-started", "One-shot setup script. State isn't reversible, so you restart the box to reset it.", false),
     ].into_iter().map(|(value, icon, title, line, checked)| ChoiceOption {
         value: value.into(), icon: icon.into(), title: title.into(), line: line.into(), checked,
+        ..ChoiceOption::default()
     }).collect();
     Choice { name: "type".into(), label: "Kind".into(), options, seats: vec![] }.render().0
 }

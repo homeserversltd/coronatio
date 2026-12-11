@@ -548,42 +548,54 @@ const SHELL_DOCUMENT_4_TAIL: &str = r####"    // modal open/close/backdrop click
       if (event.target.matches?.(hestiaDialogSelector) && !event.target.open) hestiaStatusReads.get(event.target)?.abort();
     }, true);
     // Key Management is carried by the attended Crown-to-Caduceus membrane.
-    function managerModal(kind, title, body, confirmLabel = 'Continue') {
-      // These legacy confirmations must take the top layer's place until dismissed.
-      const drive = ['nas-foreign-unlock', 'nas-forge-restore'].includes(kind)
-        ? document.querySelector('dialog[data-drive-modal]:modal') : null;
-      const driveOwner = drive ? adminDiskSnapshotOwner : null;
-      const driveRows = driveOwner?.devices;
-      const returnTo = drive?.contains(document.activeElement) ? document.activeElement : null;
-      if (drive) closeDriveModal(drive);
-      const backdrop = document.createElement('div'); backdrop.className = 'modal-backdrop manager-modal-backdrop'; backdrop.dataset.managerModal = kind;
-      backdrop.innerHTML = `<section class="modal modal-window manager-modal" role="dialog" aria-modal="true" aria-labelledby="manager-modal-title"><button type="button" class="modal-close" data-manager-close data-modal-dismiss aria-label="Close modal">×</button><h2 id="manager-modal-title">${title}</h2><div class="modal-body">${body}</div><p class="manager-route-state" data-manager-route-state aria-live="polite"></p><div class="modal-actions"><button type="button" class="ui-button ui-button--secondary ui-button--small" data-manager-close data-modal-dismiss>Cancel</button><button type="button" class="ui-button ui-button--primary ui-button--small" data-manager-confirm disabled>${confirmLabel}</button></div></section>`;
-      const close = () => {
-        backdrop.remove();
-        if (!drive || !adminDiskSnapshotCurrent(driveOwner) || !driveOwner.dataReady || driveOwner.stale || driveOwner.devices !== driveRows
-            || document.querySelector('dialog.crown-dialog:modal')) return;
-        document.body.appendChild(drive);
-        drive.showModal();
-        document.body.classList.add('crown-dialog-open');
-        returnTo?.focus();
+    function managerModal(kind, opener) {
+      const template = document.querySelector(`template[data-manager-dialog-template="${CSS.escape(kind)}"]`);
+      const dialog = template?.content.firstElementChild?.cloneNode(true);
+      if (!(dialog instanceof HTMLDialogElement) || document.getElementById(dialog.id)) return null;
+      dialog.dataset.managerClone = '';
+      const drive = opener?.closest('dialog[data-drive-modal]:modal');
+      const owner = drive ? adminDiskSnapshotOwner : null;
+      const devices = owner?.devices;
+      const close = options => {
+        if (drive?.open && (!adminDiskSnapshotCurrent(owner) || !owner.dataReady || owner.stale || owner.devices !== devices)) {
+          closeDriveModal(drive);
+          closeManagerModal(dialog, { restoreFocus: false });
+        } else closeManagerModal(dialog, options);
       };
-      backdrop.addEventListener('click', event => { if (event.target.closest('[data-manager-close]')) close(); }); document.body.appendChild(backdrop);
-      return backdrop;
+      dialog.addEventListener('click', event => {
+        if (event.target.closest('[data-manager-close]')) close();
+      });
+      dialog.addEventListener('close', () => {
+        if (dialog.isConnected && !dialog.open) close();
+      });
+      document.body.append(dialog);
+      openOwnedCrownDialog(dialog, close, opener);
+      return dialog;
     }
+    function closeManagerModal(dialog, options) {
+      dialog.querySelectorAll('input[type="password"]').forEach(input => { input.value = ''; });
+      closeCrownDialog(dialog, options);
+      dialog.remove();
+    }
+    window.addEventListener('coronatio:privileged-state-retired', () => {
+      for (const dialog of [...document.querySelectorAll('dialog[data-manager-clone]')].reverse()) {
+        closeManagerModal(dialog, { restoreFocus: false });
+      }
+    });
     const keymanTargets = {
-      external: ['External Device(s)', 'Write the new password to mounted external NAS drives.', 'external drives'],
-      vault: ['System Vault', 'Write the new password to the system vault.', 'the system vault'],
-      both: ['Both', 'Write the new password to both mounted NAS drives and the system vault.', 'both external drives and system vault'],
+      external: ['Write the new password to mounted external NAS drives.', 'external drives'],
+      vault: ['Write the new password to the system vault.', 'the system vault'],
+      both: ['Write the new password to both mounted NAS drives and the system vault.', 'both external drives and system vault'],
     };
     const keymanOperations = {
-      replace_primary: ['Replace Primary Key', 'This operation replaces the primary key. Use with caution as this affects the main access key.'],
-      safe_rotation: ['Safe Key Rotation', 'This operation adds your new password as its own key and keeps the primary key working.'],
-      flexible_addition: ['Add New Key', 'This operation adds a new key to the next available slot.'],
+      replace_primary: ['This operation replaces the primary key. Use with caution as it affects the main access key.'],
+      safe_rotation: ['This operation adds your new password as its own key and keeps the primary key working.'],
+      flexible_addition: ['This operation adds a new key to the next available slot.'],
     };
     const keymanStrategies = {
-      replace_primary: ['Replace Primary Key', 'Replace the primary key', 'WARNING: This replaces the primary key. Ensure you have a backup or secondary key before proceeding.'],
-      safe_rotation: ['Safe Key Rotation', 'Add or replace one key, preserving the primary key', 'This is the safest option as it preserves the primary key.'],
-      flexible_addition: ['Flexible Key Addition', 'Add a new key to the next available slot', 'Adds a new key to the next available slot. A drive with no free slot is refused.'],
+      replace_primary: ['Replace the primary key', 'WARNING: This replaces the primary key. Ensure you have a backup or secondary key before proceeding.'],
+      safe_rotation: ['Add or replace one key, preserving the primary key', 'This is the safest option as it preserves the primary key.'],
+      flexible_addition: ['Add a new key, preserving the primary key', 'Adds a new key to the next available slot. A drive with no free slot is refused.'],
     };
     const keymanAdminWarnings = [
       'WARNING: Changing the admin password is a critical operation.',
@@ -592,40 +604,10 @@ const SHELL_DOCUMENT_4_TAIL: &str = r####"    // modal open/close/backdrop click
       'Note: Updating the admin password will also update the Samba (NAS file sharing) owner credentials. This ensures your new admin password is synchronized for both system and network file access.',
     ];
     const keymanActions = {
-      'create-key': { title: 'Set New Encryption Key', action: 'Set New Key', busy: 'Setting Key...', success: 'Encryption key set successfully. Remember to securely store this key!', failure: 'Failed to set encryption key' },
-      'update-key': { title: 'Sync Vault Key to Drive', action: 'Sync Key to Drive', busy: 'Syncing...', success: 'Vault key synced to drive.', failure: 'Failed to sync vault key to drive.' },
-      'admin-password': { title: 'Update Admin Password', action: 'Update Password', busy: 'Updating...', success: 'Admin password updated successfully', failure: 'Failed to update admin password' },
+      'create-key': { busy: 'Setting Key...', success: 'Encryption key set successfully. Remember to securely store this key!', failure: 'Failed to set encryption key' },
+      'update-key': { busy: 'Syncing...', success: 'Vault key synced to drive.', failure: 'Failed to sync vault key to drive.' },
+      'admin-password': { busy: 'Updating...', success: 'Admin password updated successfully', failure: 'Failed to update admin password' },
     };
-    const keymanOptions = (choices, selected) => Object.entries(choices).map(([value, [label]]) =>
-      `<option value="${value}"${value === selected ? ' selected' : ''}>${label}</option>`).join('');
-    function keymanPassword(label, field, autocomplete, placeholder = '') {
-      return `<label>${label}<input class="ui-input ui-input--medium" type="password" data-manager-${field} autocomplete="${autocomplete}"${placeholder ? ` placeholder="${placeholder}"` : ''}></label>`;
-    }
-    function keymanFields(kind) {
-      if (kind === 'create-key') return `
-        <p data-keyman-create-intro hidden></p>
-        <div><label>Target Device:<select class="ui-input ui-input--medium" data-manager-target>${keymanOptions(keymanTargets, 'both')}</select></label><p data-keyman-target-line hidden></p></div>
-        <p data-keyman-slots aria-live="polite" hidden></p>
-        <div><label>Key Operation:<select class="ui-input ui-input--medium" data-manager-strategy>${keymanOptions(keymanOperations, 'safe_rotation')}</select></label><p data-keyman-strategy-line hidden></p></div>
-        <div data-keyman-current-vault hidden>${keymanPassword('Current Vault Password:', 'old-vault-password', 'current-password', 'Enter current vault password')}</div>
-        <div data-keyman-current-devices hidden></div>
-        <div>${keymanPassword('New Password:', 'password', 'new-password')}<p data-keyman-password-line hidden></p></div>
-        ${keymanPassword('Confirm Password:', 'confirm-password', 'new-password')}
-        <p data-keyman-match aria-live="polite" hidden></p>`;
-      if (kind === 'update-key') return `
-        <p data-keyman-update-intro hidden></p>
-        <label>Select Device to Update:<select class="ui-input ui-input--medium" data-manager-device><option value="">Select a device</option></select></label>
-        <p data-keyman-devices aria-live="polite" hidden></p>
-        <div data-keyman-device-password hidden>${keymanPassword('Current Device Password:', 'current-password', 'current-password', 'Enter current device password')}</div>
-        <p data-keyman-slots aria-live="polite" hidden></p>
-        <div><label>Key Management Strategy:<select class="ui-input ui-input--medium" data-manager-strategy>${keymanOptions(keymanStrategies, 'safe_rotation')}</select></label><p data-keyman-strategy-line hidden></p></div>`;
-      return `
-        <section class="warning-section">${keymanAdminWarnings.map(() => '<p data-keyman-admin-warning hidden></p>').join('')}</section>
-        ${keymanPassword('Current Admin Password:', 'old-password', 'current-password')}
-        ${keymanPassword('New Admin Password:', 'new-password', 'new-password')}
-        ${keymanPassword('Confirm New Password:', 'confirm-password', 'new-password')}
-        <p data-keyman-match aria-live="polite" hidden></p>`;
-    }
     function keymanLines(node, lines) {
       node.replaceChildren();
       lines.forEach((line, index) => {
@@ -689,7 +671,7 @@ const SHELL_DOCUMENT_4_TAIL: &str = r####"    // modal open/close/backdrop click
       const allDevicesOk = devices.length > 0 && devices.every(row => row?.ok === true);
       if (httpOk && result?.ok === true && (kind !== 'create-key' || allDevicesOk)) {
         showCoronatioToast(copy.success, 'success');
-        modal.remove();
+        closeManagerModal(modal);
         return;
       }
       const partial = failed.length > 0 && devices.some(row => row?.ok === true);
@@ -700,21 +682,21 @@ const SHELL_DOCUMENT_4_TAIL: &str = r####"    // modal open/close/backdrop click
       if (reason) lines.push(reason);
       keymanLines(modal.querySelector('[data-manager-route-state]'), lines);
     }
-    function managerKeyModal(kind) {
+    function managerKeyModal(kind, opener) {
       if (!Object.hasOwn(keymanActions, kind)) return;
       const copy = keymanActions[kind], create = kind === 'create-key', update = kind === 'update-key';
-      const approval = create ? `<section data-keyman-approval hidden><p data-keyman-approval-target></p><p data-keyman-permanent></p><p class="warning-section" data-keyman-replace-warning hidden></p></section>` : '';
-      const modal = managerModal(kind, copy.title, `<div class="modal-body" data-keyman-fields>${keymanFields(kind)}</div>${approval}`, copy.action);
+      const modal = managerModal(kind, opener);
+      if (!modal) return;
       const field = selector => modal.querySelector(selector);
       const fields = field('[data-keyman-fields]'), action = field('[data-manager-confirm]');
-      const cancel = field('.modal-actions [data-manager-close]');
+      const cancel = field('[data-manager-cancel]'), actionLabel = action.textContent;
       const state = field('[data-manager-route-state]'), target = field('[data-manager-target]');
       const strategy = field('[data-manager-strategy]'), device = field('[data-manager-device]');
       const current = field('[data-manager-current-password]'), old = field('[data-manager-old-password]');
       const oldVault = field('[data-manager-old-vault-password]'), currentDevices = field('[data-keyman-current-devices]');
       const password = field(create ? '[data-manager-password]' : '[data-manager-new-password]');
       const confirmation = field('[data-manager-confirm-password]'), match = field('[data-keyman-match]');
-      const controls = () => [...modal.querySelectorAll('input,select,[data-manager-close]')];
+      const controls = () => [...modal.querySelectorAll('input,select')];
       const needsVaultPassword = () => target.value === 'vault' || target.value === 'both';
       const needsDevicePasswords = () => target.value === 'external' || target.value === 'both';
       const devicePasswords = () => [...modal.querySelectorAll('[data-manager-old-device-password]')];
@@ -766,22 +748,26 @@ const SHELL_DOCUMENT_4_TAIL: &str = r####"    // modal open/close/backdrop click
       };
       const paintTarget = () => {
         const choice = keymanTargets[target.value];
-        if (choice) keymanExplain(field('[data-keyman-target-line]'), 'line', choice[1]);
+        if (choice) keymanExplain(field('[data-keyman-target-line]'), 'line', choice[0]);
         field('[data-keyman-current-vault]').hidden = !needsVaultPassword();
         currentDevices.hidden = !needsDevicePasswords();
         // The modal reads key status once. Keep the inputs when the target changes so their values survive.
         if (!currentDevices.hidden && Array.isArray(slotRows) && !currentDevices.firstElementChild) {
-          currentDevices.innerHTML = slotRows.map(row => {
+          const template = document.querySelector('template[data-keyman-current-device-template]');
+          for (const row of slotRows) {
             const shortName = keymanDeviceName(row?.device);
-            if (row?.role === 'vault' || !shortName) return '';
-            return `<label>Current Password for ${shortName}:<input class="ui-input ui-input--medium" type="password" data-manager-old-device-password="${row.device}" autocomplete="current-password" placeholder="Enter current device password"></label>`;
-          }).join('');
+            if (row?.role === 'vault' || !shortName) continue;
+            const fragment = template.content.cloneNode(true);
+            fragment.querySelector('[data-keyman-current-device-label]').textContent = `Current Password for ${shortName}:`;
+            fragment.querySelector('[data-manager-old-device-password]').dataset.managerOldDevicePassword = row.device;
+            currentDevices.append(fragment);
+          }
         }
         paintSlots(); validate();
       };
       const paintStrategy = () => {
         const choice = (create ? keymanOperations : keymanStrategies)[strategy.value];
-        if (choice) warningShown = keymanExplain(field('[data-keyman-strategy-line]'), 'line', ...choice.slice(1));
+        if (choice) warningShown = keymanExplain(field('[data-keyman-strategy-line]'), 'line', ...choice);
         validate();
       };
       if (create) {
@@ -848,7 +834,7 @@ const SHELL_DOCUMENT_4_TAIL: &str = r####"    // modal open/close/backdrop click
         const active = Boolean(review);
         fields.hidden = active;
         field('[data-keyman-approval]').hidden = !active;
-        action.textContent = active ? 'Confirm' : copy.action;
+        action.textContent = active ? 'Confirm' : actionLabel;
       };
       cancel.addEventListener('click', event => {
         if (!reviewedCreation || sending) return;
@@ -857,7 +843,7 @@ const SHELL_DOCUMENT_4_TAIL: &str = r####"    // modal open/close/backdrop click
       action.addEventListener('click', async () => {
         if (!modal.isConnected || (update && !refreshDriveChoices()) || !validate()) return;
         if (create && !reviewedCreation) {
-          const chosen = keymanTargets[target.value][2];
+          const chosen = keymanTargets[target.value][1];
           const question = keymanExplain(field('[data-keyman-approval-target]'), 'line', `Are you sure you want to set a new encryption key for ${chosen}?`);
           const permanent = keymanExplain(field('[data-keyman-permanent]'), 'line', 'This action is permanent with no backups available.');
           const replaceWarning = field('[data-keyman-replace-warning]');
@@ -885,7 +871,7 @@ const SHELL_DOCUMENT_4_TAIL: &str = r####"    // modal open/close/backdrop click
           sending = false;
           controls().forEach(control => { control.disabled = false; });
           if (create) showApproval(null);
-          else action.textContent = copy.action;
+          else action.textContent = actionLabel;
           validate();
           if (modal.isConnected) (current || old || password).focus();
         }
@@ -893,9 +879,12 @@ const SHELL_DOCUMENT_4_TAIL: &str = r####"    // modal open/close/backdrop click
       keymanLines(state, []); validate(); field('input,select')?.focus();
       return modal;
     }
-    function managerGuideModal() {
-      const guide = `<section><h4>🛡 It is Strongly Recommended to use the defaults:</h4><p>Creating a new key with the default settings will replace the onboard service suite key, and set both the vault and nas keys to use the password you provide. Providing you access to your home server via the password that came with the device, and the password you have set.</p></section><section><h4>ⓘ Understanding Key Operations:</h4><p><strong>Set New Encryption Key:</strong></p><p>This is used to generate and implement a new primary encryption key for the vault and/or NAS drives. This sets the sole <code>service_suite.key</code> and <code>nas.key</code> files stored in your vault. These are set the same unless specified otherwise by performing other than the default settings. You can add new keys, replace all keys with your new password alone, or add inplace a single slot your prefered password; this is the recommended path.</p><p><strong>Sync Vault Key to Drive:</strong></p><p>While the &quot;Set New Encryption Key&quot; operation (especially with default settings) aims to update the vault and all currently managed/attached NAS drives with the new Service Suite Key, this &quot;Sync Vault Key to Drive&quot; function is primarily for:</p><p>Applying the current <code>nas.key</code> (from the vault) to encrypted drives that were not attached, unlocked, or managed by the system during the initial &quot;Set New Encryption Key&quot; process.</p><p>Synchronizing newly introduced encrypted drives with your system's existing NAS key.</p><p>If &quot;Set New Encryption Key&quot; (using defaults) has just successfully updated all relevant drives, this step might not be immediately necessary for those drives. However, it remains essential for managing keys on drives added or reconnected later. This function uses the <code>nas.key</code> file stored in your vault to add/update the decryption key on the selected drive, ensuring consistent access.</p></section><section class="warning-section"><h4>⚠ Critical Warning:</h4><p>If you change the vault's password or a primary NAS encryption passphrase without correctly updating the key slots on all associated drives, those drives may become inaccessible. This could lead to data loss or require complex manual recovery procedures. Always verify changes and ensure drive keys are updated. Home server can only unlock your drive if the keys it has stored work on your drive. If you change the keys, you must update the keys on your drive.</p></section>`;
-      const modal = managerModal('key-guide', 'Key Management Guide', guide, 'Close'); modal.querySelector('[data-manager-confirm]').disabled = false; modal.querySelector('[data-manager-confirm]').addEventListener('click', () => modal.remove());
+    function managerGuideModal(opener) {
+      const modal = managerModal('key-guide', opener);
+      if (!modal) return;
+      const action = modal.querySelector('[data-manager-confirm]');
+      action.disabled = false;
+      action.addEventListener('click', () => closeManagerModal(modal));
     }
     function escapeDiskHtml(value) { const node = document.createElement('span'); node.textContent = String(value); return node.innerHTML; }
     const adminNasSetupRequests = new Set();
@@ -1448,10 +1437,14 @@ const SHELL_DOCUMENT_4_TAIL: &str = r####"    // modal open/close/backdrop click
       const device = owner.devices.find(item => diskCensusDeviceName(item) === name);
       if (!device || !owner.dataReady || owner.stale || owner.nasSetupStateUnknown || owner.protectedParents.has(diskIdentity(name)) || !diskNameCanNormalize(name)) return;
       const role = requestedRole || (owner.primaryNasExists ? 'backup' : 'primary');
+      const opener = owner.host.querySelector(`[data-drive-card][data-drive-device="${CSS.escape(name)}"]`);
       closeDriveModal();
-      const foreignFilesystem = typeof device.foreign === 'string' && device.foreign ? ` (${escapeDiskHtml(device.foreign)})` : '';
-      const body = `<p>This will erase all data on <code>${escapeDiskHtml(name)}</code>${foreignFilesystem} and prepare it as the ${role} NAS.</p><p>Type the displayed device name exactly to confirm erasure.</p><label for="nas-setup-confirmation">Confirm device name<input id="nas-setup-confirmation" class="ui-input ui-input--medium" type="text" autocomplete="off" data-nas-setup-confirmation></label><p data-nas-setup-state aria-live="polite">Waiting for exact confirmation.</p>`;
-      const modal = managerModal('nas-setup', 'Make this my NAS', body, 'Erase and set up NAS');
+      const modal = managerModal('nas-setup', opener);
+      if (!modal) return;
+      const foreignFilesystem = typeof device.foreign === 'string' && device.foreign ? ` (${device.foreign})` : '';
+      modal.querySelector('[data-nas-setup-device]').textContent = name;
+      modal.querySelector('[data-nas-setup-filesystem]').textContent = foreignFilesystem;
+      modal.querySelector('[data-nas-setup-role]').textContent = role;
       const input = modal.querySelector('[data-nas-setup-confirmation]');
       const confirm = modal.querySelector('[data-manager-confirm]');
       const state = modal.querySelector('[data-nas-setup-state]');
@@ -1459,9 +1452,11 @@ const SHELL_DOCUMENT_4_TAIL: &str = r####"    // modal open/close/backdrop click
       input.addEventListener('input', validate);
       confirm.addEventListener('click', () => {
         if (modal.dataset.setupStarted === 'true' || input.value !== name || !adminDiskSnapshotCurrent(owner) || !owner.dataReady || owner.stale || owner.nasSetupStateUnknown || adminNasSetupInFlight || adminNasSetupRequests.has(diskIdentity(name))) return;
-        const pinModal = managerModal('nas-setup-pin', 'Confirm your PIN', '<label>Enter your PIN<input type="password" autocomplete="off" data-nas-setup-pin></label>', flash ? 'Flash it' : 'Set up');
+        const pinModal = managerModal('nas-setup-pin', confirm);
+        if (!pinModal) return;
         const pin = pinModal.querySelector('[data-nas-setup-pin]');
         const pinButton = pinModal.querySelector('[data-manager-confirm]');
+        if (flash) pinButton.textContent = 'Flash it';
         const pinState = pinModal.querySelector('[data-manager-route-state]');
         pin.addEventListener('input', () => { pinButton.disabled = !pin.value; });
         pinButton.addEventListener('click', async () => {
@@ -1473,7 +1468,7 @@ const SHELL_DOCUMENT_4_TAIL: &str = r####"    // modal open/close/backdrop click
             if (verified?.unavailable || !verifyResponse.ok) { pinState.textContent = "The PIN check isn't available right now."; return; }
             if (verified?.verified !== true) { pinState.textContent = "That PIN isn't right."; return; }
             if (!pinModal.isConnected || !modal.isConnected || !adminDiskSnapshotCurrent(owner) || !owner.dataReady || owner.stale || owner.nasSetupStateUnknown || adminNasSetupInFlight || input.value !== name) return;
-            pinModal.remove();
+            closeManagerModal(pinModal);
             await sendSetup();
           } catch (_) { pinState.textContent = "The PIN check isn't available right now."; }
           finally { pin.value = ''; }
@@ -1622,11 +1617,18 @@ const SHELL_DOCUMENT_4_TAIL: &str = r####"    // modal open/close/backdrop click
       };
       return messages[signal] || signal || 'The drive did not answer.';
     }
-    function openForeignUnlock(owner, row) {
+    function openForeignUnlock(owner, row, opener) {
       const taken = role => owner.devices.some(other => other !== row && other.label === `homeserver-${role}-nas`);
       const primary = taken('primary'), backup = taken('backup');
-      const modal = managerModal('nas-foreign-unlock', 'Unlock this drive', `<label>Old password<input type="password" autocomplete="off" data-foreign-password></label><label class="manager-plan"><input type="checkbox" data-foreign-keep> Keep my old password on this drive too</label><label>Use it as<select data-foreign-role><option value="">Choose a role</option><option value="primary" ${primary ? 'disabled' : 'selected'}>This HomeServer's NAS${primary ? ' — Unplug this HomeServer\'s NAS first' : ''}</option><option value="backup" ${backup ? 'disabled' : ''}>A backup drive${backup ? ' — Unplug this HomeServer\'s backup drive first' : ''}</option></select></label><ol data-foreign-steps></ol>`, 'Unlock');
+      const modal = managerModal('nas-foreign-unlock', opener);
+      if (!modal) return;
       const password = modal.querySelector('[data-foreign-password]'), role = modal.querySelector('[data-foreign-role]'), confirm = modal.querySelector('[data-manager-confirm]');
+      for (const [value, occupied, caption] of [['primary', primary, 'NAS'], ['backup', backup, 'backup drive']]) {
+        const option = role.querySelector(`option[value="${value}"]`);
+        option.disabled = occupied;
+        if (occupied) option.textContent += ` — Unplug this HomeServer's ${caption} first`;
+      }
+      if (!primary) role.value = 'primary';
       const validate = () => { confirm.disabled = !password.value || !role.value || taken(role.value) || driveRequestInFlight; };
       password.addEventListener('input', validate); role.addEventListener('change', validate); validate();
       confirm.addEventListener('click', async () => {
@@ -1636,7 +1638,7 @@ const SHELL_DOCUMENT_4_TAIL: &str = r####"    // modal open/close/backdrop click
         driveKeyProbes.delete(driveProbeKey(row)); driveRequestInFlight = true; confirm.disabled = true;
         const step = (name, message) => { const item = document.createElement('li'); item.textContent = `${name}: ${message}`; steps.appendChild(item); };
         try {
-          const response = await fetch('/api/v1/storage/nas/key/rekey', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: (() => { const json = JSON.stringify({key_role: chosen, partition: '/dev/' + row.partition, oldPassword: password.value, keepOld: modal.querySelector('[data-foreign-keep]').checked}); password.value = ''; return json; })() });
+          const response = await fetch('/api/v1/storage/nas/key/rekey', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: (() => { const json = JSON.stringify({key_role: chosen, partition: '/dev/' + row.partition, oldPassword: password.value, keepOld: modal.querySelector('[data-foreign-keep] input').checked}); password.value = ''; return json; })() });
           const result = await response.json();
           if (!response.ok || result?.ok !== true) { const text = driveSignalWords(result?.firstMissingSignal); step('Unlock', text); status.textContent = text; return; }
           step('Unlock', 'Done.');
@@ -1659,14 +1661,16 @@ const SHELL_DOCUMENT_4_TAIL: &str = r####"    // modal open/close/backdrop click
       if (!result.response.ok || !Array.isArray(result.body?.rows)) throw new Error('ledger-unavailable');
       return result.body.rows.filter(row => row?.verb === 'forgejo-nas-restore').sort ( (a,b) => String(b.at).localeCompare(String(a.at)) )[0] || null;
     }
-    function openForgeRestore(owner, row) {
-      const modal = managerModal('nas-forge-restore', 'Restore my Forgejo', `<p>This replaces this HomeServer's Git server with the copy saved on this drive. If your Git server already holds your own repositories, nothing is replaced.</p>`, 'Continue');
-      const button = modal.querySelector('[data-manager-confirm]'), content = modal.querySelector('.modal-body'), state = modal.querySelector('[data-manager-route-state]');
+    function openForgeRestore(owner, row, opener) {
+      const modal = managerModal('nas-forge-restore', opener);
+      if (!modal) return;
+      const button = modal.querySelector('[data-manager-confirm]'), content = modal.querySelector('[data-manager-content]'), state = modal.querySelector('[data-manager-route-state]');
       button.disabled = false;
       button.addEventListener('click', async () => {
         if (!adminDiskSnapshotCurrent(owner) || !owner.dataReady || owner.stale || !attachedAt(row, 'primary') || driveRequestInFlight) return;
         if (!modal.querySelector('[data-restore-pin]')) {
-          content.innerHTML = '<label>Enter your PIN to restore<input type="password" autocomplete="off" data-restore-pin></label>';
+          const template = document.querySelector('template[data-forge-restore-pin-template]');
+          content.replaceChildren(template.content.cloneNode(true));
           button.textContent = 'Restore'; button.disabled = true;
           const pin = modal.querySelector('[data-restore-pin]'); pin.addEventListener('input', () => { button.disabled = !pin.value; }); pin.focus(); return;
         }
@@ -1677,7 +1681,10 @@ const SHELL_DOCUMENT_4_TAIL: &str = r####"    // modal open/close/backdrop click
           const verified = await verifyResponse.json();
           if (verified?.unavailable || !verifyResponse.ok) { state.textContent = "The PIN check isn't available right now."; return; }
           if (verified?.verified !== true) { state.textContent = "That PIN isn't right."; return; }
+          const current = () => modal.open && modal.isConnected && adminDiskSnapshotCurrent(owner) && owner.dataReady && !owner.stale;
+          if (!current()) return;
           const baseline = await newestForgeRestore();
+          if (!current()) return;
           const restore = await drivePost('/api/v1/storage/backup/forgejo/nas-restore', {});
           if (!restore.response.ok || restore.body?.ok !== true || restore.body?.status !== 'accepted') { state.textContent = driveSignalWords(restore.body?.firstMissingSignal); return; }
           state.textContent = 'Restoring. This takes a few minutes.';
@@ -1816,7 +1823,6 @@ const SHELL_DOCUMENT_4_TAIL: &str = r####"    // modal open/close/backdrop click
       const opener = owner.host?.querySelector(`[data-drive-card][data-drive-device="${CSS.escape(name)}"]`);
       const dismiss = () => {
         closeDriveModal(modal);
-        // Reopening after a legacy confirmation resets the browser's native return-focus target.
         if (opener?.isConnected && opener.getClientRects().length && !document.querySelector('dialog.crown-dialog:modal')) opener.focus();
       };
       modal.dataset.driveDevice = name;
@@ -1879,8 +1885,8 @@ const SHELL_DOCUMENT_4_TAIL: &str = r####"    // modal open/close/backdrop click
               openDriveLifecycleConfirmation(modal, button, key, name, row, () => current() && driveOptionsFor(row, snapshot, prefire).includes(key));
               return;
             }
-            if (key === 'unlock-foreign') { openForeignUnlock(owner, row); return; }
-            if (key === 'restore-forge') { openForgeRestore(owner, row); return; }
+            if (key === 'unlock-foreign') { openForeignUnlock(owner, row, button); return; }
+            if (key === 'restore-forge') { openForgeRestore(owner, row, button); return; }
             if (key === 'make-nas' || key === 'make-backup' || key === 'flash-backup') { openNasSetupConfirmation(owner, name, key === 'make-nas' ? 'primary' : key === 'make-backup' ? 'backup' : prefireRole, key === 'flash-backup'); return; }
             driveSubmit(modal, key, name, row);
           });
@@ -1926,7 +1932,10 @@ const SHELL_DOCUMENT_4_TAIL: &str = r####"    // modal open/close/backdrop click
         return;
       }
       const manager = target?.closest('[data-manager-open]');
-      if (manager) { const kind = manager.dataset.managerOpen; if (kind === 'key-guide') managerGuideModal(); else managerKeyModal(kind); return; }
+      if (manager && headerState.isAdmin) {
+        const kind = manager.dataset.managerOpen;
+        if (kind === 'key-guide') managerGuideModal(manager); else managerKeyModal(kind, manager);
+      }
     });
     document.body.addEventListener('keydown', event => {
       const card = event.target instanceof Element && event.target.matches('[data-drive-card]') ? event.target : null;
