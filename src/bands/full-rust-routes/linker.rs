@@ -143,7 +143,7 @@ fn linker_act(act: &str, verb: &str, url: String) -> Vec<xenia_kit::fragment::Da
     seats.push(linker_seat("data-linker-act", act));
     seats
 }
-fn linker_result(s: &LinkerState) -> String {
+fn linker_result(s: &LinkerState) -> maud::Markup {
     use maud::Render;
     use xenia_kit::review::{ResultLine, ResultLineSeats, ResultMark};
     let mut button = Vec::new();
@@ -155,10 +155,11 @@ fn linker_result(s: &LinkerState) -> String {
         mark: if s.feedback.starts_with("Outcome unknown") { Some(ResultMark::Unknown) } else if s.naming_refused && s.mode == LinkerMode::Naming { Some(ResultMark::Refused) } else { match s.mode { LinkerMode::Fault => Some(ResultMark::Refused), LinkerMode::Result => Some(ResultMark::Done), _ => None } },
         words: s.feedback.clone(), button: s.retry_read.as_ref().map(|_| "Retry".into()),
         seats: ResultLineSeats { words: vec![linker_seat("data-linker-read-status", "")], button, ..Default::default() },
-    }.render().into_string()
+    }.render()
 }
-fn linker_fragment(s: &LinkerState, _readback: Option<&CaduceusHttpReadback>) -> String {
+fn linker_fragment(s: &LinkerState, _readback: Option<&CaduceusHttpReadback>, skeleton: bool) -> String {
     use maud::Render;
+    use xenia_kit::composite::{BubbleCard, PaneFrame, PaneTone};
     use xenia_kit::fragment::DataSeat;
     use xenia_kit::listing::{ListingKind, ListingRow, ListingRowSeats, ListingRows, Crumb, PocketItem, PathLine, PathLineSeats};
     use xenia_kit::review::{InlineReview, InlineReviewSeats, ReviewTarget, KeyHint, KeyHints};
@@ -179,8 +180,7 @@ fn linker_fragment(s: &LinkerState, _readback: Option<&CaduceusHttpReadback>) ->
         seats.push(linker_seat("data-hx-vals", serde_json::json!({"path":path}).to_string()));
         PocketItem { path: path.clone(), seats }
     }).collect();
-    let pathline = PathLine { label: "Where you are".into(), trail: crumbs, pocket, seats: PathLineSeats { nav: vec![linker_seat("data-linker-tree", "")], empty: linker_act("empty", "data-hx-post", "/admit/linker/empty".into()), ..Default::default() } }.render().into_string()
-        .replacen("<summary class=\"ui-collapsible__header\"", "<summary data-explain-part=\"pocket\" class=\"ui-collapsible__header\"", 1);
+    let pathline = PathLine { label: "Where you are".into(), trail: crumbs, pocket, seats: PathLineSeats { nav: vec![linker_seat("data-linker-tree", "")], pocket_summary: vec![linker_seat("data-explain-part", "pocket")], empty: linker_act("empty", "data-hx-post", "/admit/linker/empty".into()), ..Default::default() } }.render();
     let rows = s.entries.iter().map(|e| {
         let mut input = linker_hx("data-hx-post", "/admit/linker/select".into());
         input.push(linker_seat("data-hx-vals", serde_json::json!({"path":e.path}).to_string()));
@@ -188,26 +188,32 @@ fn linker_fragment(s: &LinkerState, _readback: Option<&CaduceusHttpReadback>) ->
         ListingRow { kind: if e.is_dir { ListingKind::Folder } else { ListingKind::File }, name: e.name.clone(), count: if e.is_dir { None } else { Some(e.nlink) }, checked: s.selected.contains(&e.path), cursor: false, input_name: Some("checked".into()), input_value: Some("on".into()), seats: ListingRowSeats { row: vec![linker_seat("data-linker-entry", ""), linker_seat("data-linker-directory", e.is_dir.to_string()), linker_seat("data-linker-path", e.path.clone())], input, name: if e.is_dir { linker_hx("data-hx-get", format!("/admit/linker?path={}", linker_url(&e.path))) } else { vec![] } } }
     }).collect();
     let folder = s.path.rsplit('/').next().unwrap_or("nas");
-    let listing = ListingRows { label: format!("Files in {folder}"), rows, seats: vec![] }.render().into_string();
+    let listing = ListingRows { label: format!("Files in {folder}"), rows, seats: vec![] }.render();
     let review = if s.mode == LinkerMode::Review {
         let eligible = s.review_targets.iter().filter(|(_, note)| note.is_none()).count();
         let mut confirm = linker_act("confirm", "data-hx-post", "/admit/linker/delete".into());
         confirm.push(linker_seat("data-hx-vals", r#"{"confirm":"yes"}"#));
-        InlineReview { question: format!("Delete {eligible}?"), targets: s.review_targets.iter().map(|(name, note)| ReviewTarget { name: name.clone(), note: note.clone(), seats: vec![] }).collect(), confirm: "Delete".into(), confirm_key: "y".into(), cancel: "Cancel".into(), cancel_key: "n".into(), seats: InlineReviewSeats { confirm, cancel: linker_act("cancel", "data-hx-post", "/admit/linker/cancel".into()), ..Default::default() } }.render().into_string()
-    } else { String::new() };
+        InlineReview { question: format!("Delete {eligible}?"), targets: s.review_targets.iter().map(|(name, note)| ReviewTarget { name: name.clone(), note: note.clone(), seats: vec![] }).collect(), confirm: "Delete".into(), confirm_key: "y".into(), cancel: "Cancel".into(), cancel_key: "n".into(), seats: InlineReviewSeats { confirm, cancel: linker_act("cancel", "data-hx-post", "/admit/linker/cancel".into()), ..Default::default() } }.render()
+    } else { maud::html! {} };
     let naming = if s.mode == LinkerMode::Naming {
         let (path, field, label, submit) = if s.rename_naming { ("rename", "new_name", "New name", "Rename") } else { ("mkdir", "new_dir_name", "Folder name", "Create") };
-        let input = xenia_kit::ux::Input { label: Some(label.into()), name: Some(field.into()), ..Default::default() }.render().into_string();
+        let input = xenia_kit::ux::Input { label: Some(label.into()), name: Some(field.into()), ..Default::default() }.render();
         let mut actions = xenia_kit::ux::ActionRow::new(
             xenia_kit::ux::Button { button_type: true, tone: Some(xenia_kit::ux::ButtonTone::Secondary), ..xenia_kit::ux::Button::new("Cancel") },
             xenia_kit::ux::Button { tone: Some(xenia_kit::ux::ButtonTone::Primary), ..xenia_kit::ux::Button::new(submit) },
         );
         actions.seats.back = linker_act("cancel", "data-hx-post", "/admit/linker/cancel".into());
-        let actions = actions.render().into_string();
-        format!(r##"<form data-linker-naming data-hx-post="/admit/linker/{path}" data-hx-target="#linker-fragment" data-hx-swap="outerHTML">{input}{actions}</form>"##)
-    } else { String::new() };
+        let actions = actions.render();
+        let form = maud::html! { form data-linker-naming data-hx-post=(format!("/admit/linker/{path}")) data-hx-target="#linker-fragment" data-hx-swap="outerHTML" { (input) (actions) } };
+        BubbleCard { title: if s.rename_naming { "Rename folder".into() } else { "New folder".into() }, body: form, ..Default::default() }.render()
+    } else { maud::html! {} };
     let hint = |key: &str, word: &str, action: Option<(&str, &str, String)>| {
-        KeyHint { key: key.into(), word: word.into(), button: action.is_some(), seats: action.map(|(act, verb, url)| {
+        let tone = match action.as_ref().map(|(act, _, _)| *act) {
+            Some("drop") => Some(xenia_kit::ux::ButtonTone::Primary),
+            Some("delete") => Some(xenia_kit::ux::ButtonTone::Danger),
+            _ => None,
+        };
+        KeyHint { key: key.into(), word: word.into(), button: action.is_some(), tone, seats: action.map(|(act, verb, url)| {
             let mut seats = linker_act(act, verb, url);
             if matches!(act, "drop" | "delete") { seats.push(linker_seat("data-explain-part", act)); }
             seats
@@ -222,10 +228,10 @@ fn linker_fragment(s: &LinkerState, _readback: Option<&CaduceusHttpReadback>) ->
         hint("del", "delete", post("delete", "delete")),
         hint("r", "rename", post("rename", "rename")),
         hint("n", "new folder", post("new", "naming")),
-        KeyHint { key: "?".into(), word: "keys".into(), button: true, seats: vec![linker_seat("data-linker-act", "keys"), linker_seat("data-key-hints-keyboard-only", "")] },
-        KeyHint { key: "ⓘ".into(), word: "Explain".into(), button: true, seats: vec![linker_seat("data-explain-cards-open", "linker")] },
+        KeyHint { key: "?".into(), word: "keys".into(), button: true, seats: vec![linker_seat("data-linker-act", "keys"), linker_seat("data-key-hints-keyboard-only", "")], ..Default::default() },
+        KeyHint { key: "ⓘ".into(), word: "Explain".into(), button: true, seats: vec![linker_seat("data-explain-cards-open", "linker")], ..Default::default() },
     ]);
-    let hints = KeyHints { label: "Linker actions".into(), rows: vec![acts] }.render().into_string();
+    let hints = KeyHints { label: "Linker actions".into(), rows: vec![acts] }.render();
     let key_lines = KeyHints { label: "Linker keys".into(), rows: [
         ("j k, Up, Down", "move"),
         ("l, Right, Enter", "open the folder"),
@@ -246,21 +252,31 @@ fn linker_fragment(s: &LinkerState, _readback: Option<&CaduceusHttpReadback>) ->
     ).with_seats(DialogSeats {
         dialog: vec![DataSeat::new("data-linker-keys", None).expect("valid Linker dialog seat")],
         ..DialogSeats::default()
-    }).render().into_string();
+    }).render();
     let cards = xenia_kit::composite::ExplainCards { name: "linker".into(), cards: vec![
         xenia_kit::explain_card!("listing", "One file, two shelves", "A link is a second name for the same file.", Does, "The file shows up in two folders and uses disk space once, so a download can also sit in your library."),
         xenia_kit::explain_card!("pocket", "The pocket", "Tick a file to put it in the pocket.", Does, "The pocket rides along while you walk to another folder."),
         xenia_kit::explain_card!("drop", "Drop here", "Drop places a link to each pocketed file in the folder you are standing in.", Limit, "Nothing is copied and nothing is overwritten."),
         xenia_kit::explain_card!("delete", "Deleting", "Deleting one name leaves the file safe in its other folder.", Limit, "A file's last copy is never deleted from here."),
-    ] }.render().into_string();
-    format!(r##"<section id="linker-fragment" data-linker-state="{}" data-linker-path="{}" data-linker-root="{}">{}{}{}{}{}<div class="linker-list" data-explain-part="listing">{}</div>{}{}</section>"##, s.mode.as_str(), linker_escape(&s.path), linker_escape(&root), pathline, hints, linker_result(s), review, naming, listing, dialog, cards)
+    ] }.render();
+    let result = linker_result(s);
+    let controls = PaneFrame { tone: PaneTone::Accent, body: maud::html! { (pathline) (hints) (result) }, ..Default::default() };
+    let files = PaneFrame { tone: PaneTone::Info, body: maud::html! { div class="linker-list" data-explain-part="listing" { (listing) } }, ..Default::default() };
+    let read_url = skeleton.then(|| format!("/admit/linker?path={}", linker_url(&s.path)));
+    maud::html! {
+        section id="linker-fragment" class="ui-bubble-stack" data-linker-state=(s.mode.as_str()) data-linker-path=(&s.path) data-linker-root=(&root)
+            data-linker-readback[skeleton] hx-get=[read_url.as_deref()] hx-trigger=[skeleton.then_some("linker-readback")]
+            hx-target=[skeleton.then_some("this")] hx-swap=[skeleton.then_some("outerHTML")] hx-request=[skeleton.then_some(r#"{"timeout":8000}"#)] {
+            (controls) (review) (naming) (files) (dialog) (cards)
+        }
+    }.into_string()
 }
 fn linker_response(
     s: &LinkerState,
     r: Option<&CaduceusHttpReadback>,
     status: StatusCode,
 ) -> Response {
-    let mut x = (status, Html(linker_fragment(s, r))).into_response();
+    let mut x = (status, Html(linker_fragment(s, r, false))).into_response();
     x.headers_mut()
         .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     x
@@ -352,11 +368,7 @@ async fn linker_fragment_route(h: axum::http::HeaderMap, Query(q): Query<LinkerQ
     if q.path.is_none() && q.filter.is_none() {
         let mut skeleton = LinkerState::default();
         skeleton.feedback = "Directory data loads after this view is admitted.".into();
-        let body = linker_fragment(&skeleton, None).replacen(
-            "<section id=\"linker-fragment\"",
-            &format!(r#"<section id="linker-fragment" data-linker-readback hx-get="/admit/linker?path={}" hx-trigger="linker-readback" hx-target="this" hx-swap="outerHTML" hx-request='{{"timeout":8000}}'"#, linker_url(&skeleton.path)),
-            1,
-        );
+        let body = linker_fragment(&skeleton, None, true);
         let mut response = (StatusCode::OK, Html(body)).into_response();
         response.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
         return response;
