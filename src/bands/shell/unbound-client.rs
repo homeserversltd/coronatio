@@ -74,12 +74,51 @@ fn shell_unbound_client() -> &'static str {
     }
     function resolverReceipt(envelope) { const known=['adblockEnabled','upstreams','dnsOverTls','blocklistDomainCount','blocklistLastUpdate','blocklistCheckedAt','blocklistSources','unboundActive'];return dnsFindObject(envelope,node=>known.some(key=>Object.prototype.hasOwnProperty.call(node,key)))||null; }
     function renderDnsBlocklistSources(status) {
-      const root=dnsUiState.binding?.root, list=root?.querySelector('[data-dns-blocklist-sources]'), presets=root?.querySelector('[data-dns-blocklist-presets]');
-      if(!list||!presets||!Array.isArray(status?.blocklistSources))return;
-      const sources=status.blocklistSources.filter(row=>typeof row?.url==='string');
-      const disabled=!dnsUiState.resolverReady||dnsUiState.mutationBusy?' disabled':'';
-      list.innerHTML=sources.map(row=>{const info=dnsBlocklistLabel(row.url),url=escapeHtml(row.url);return `<div class="dns-blocklist-source ui-setting-row ui-setting-row--ruled-top ui-setting-row--inline"><span class="dns-blocklist-source__text" title="${escapeHtml(info.detail)}"><strong>${escapeHtml(info.name)}</strong><small>${escapeHtml(info.detail)}</small><small class="dns-blocklist-source__url">${url}</small></span><button type="button" class="ui-button ui-button--danger ui-button--small" data-dns-blocklist-source-remove="${url}" data-dns-resolver-control${disabled}>Remove</button></div>`;}).join('');
-      presets.innerHTML=dnsBlocklistPresets.filter(([,url])=>!sources.some(source=>source.url===url)).map(([name,url,detail])=>`<button type="button" class="ui-button ui-button--secondary ui-button--small" data-dns-blocklist-preset="${escapeHtml(url)}" title="${escapeHtml(`Add ${name}: ${detail}`)}" data-dns-resolver-control${disabled}>+ ${escapeHtml(name)}</button>`).join('');
+      const root = dnsUiState.binding?.root;
+      const list = root?.querySelector('[data-dns-blocklist-sources]');
+      const presets = root?.querySelector('[data-dns-blocklist-presets]');
+      const removeTemplate = root?.querySelector('template[data-dns-source-remove-template]')?.content.querySelector('button');
+      const presetTemplate = root?.querySelector('template[data-dns-preset-button-template]')?.content.querySelector('button');
+      if (!list || !presets || !removeTemplate || !presetTemplate || !Array.isArray(status?.blocklistSources)) return;
+
+      const sources = status.blocklistSources.filter(row => typeof row?.url === 'string');
+      const disabled = !dnsUiState.resolverReady || dnsUiState.mutationBusy;
+      const rows = document.createDocumentFragment();
+      for (const { url } of sources) {
+        const { name, detail } = dnsBlocklistLabel(url);
+        const row = document.createElement('div');
+        row.className = 'dns-blocklist-source ui-setting-row ui-setting-row--ruled-top ui-setting-row--inline';
+        const text = document.createElement('span');
+        text.className = 'dns-blocklist-source__text';
+        text.title = detail;
+        const heading = document.createElement('strong');
+        heading.textContent = name;
+        const description = document.createElement('small');
+        description.textContent = detail;
+        const address = document.createElement('small');
+        address.className = 'dns-blocklist-source__url';
+        address.textContent = url;
+        text.append(heading, description, address);
+
+        const remove = removeTemplate.cloneNode(true);
+        remove.dataset.dnsBlocklistSourceRemove = url;
+        remove.disabled = disabled;
+        row.append(text, remove);
+        rows.append(row);
+      }
+      list.replaceChildren(rows);
+
+      const availablePresets = document.createDocumentFragment();
+      for (const [name, url, detail] of dnsBlocklistPresets) {
+        if (sources.some(source => source.url === url)) continue;
+        const preset = presetTemplate.cloneNode(true);
+        preset.dataset.dnsBlocklistPreset = url;
+        preset.title = `Add ${name}: ${detail}`;
+        preset.textContent = `+ ${name}`;
+        preset.disabled = disabled;
+        availablePresets.append(preset);
+      }
+      presets.replaceChildren(availablePresets);
     }
     function dnsUpstreamBase(address) { return String(address ?? '').trim().split(/[@#]/, 1)[0].trim(); }
     function dnsNormalizeUpstreams(addresses) { return [...new Set(dnsArray(addresses).map(dnsUpstreamBase).filter(Boolean))]; }

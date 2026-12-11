@@ -25,6 +25,41 @@ fn update_outcome_templates() -> maud::Markup {
     }
 }
 
+fn upload_toolbar_buttons() -> maud::Markup {
+    use maud::html;
+    use xenia_kit::{
+        fragment::DataSeat,
+        ux::{Button, ButtonTone, Size},
+    };
+
+    let button = |label: &str, title: &str, action: &str, admin: bool| {
+        let mut seats = Vec::new();
+        if admin {
+            seats.push(DataSeat::new("data-admin-only", None).expect("valid admin seat"));
+            seats.push(
+                DataSeat::new("data-admin-viewport", Some("upload".into()))
+                    .expect("valid Upload viewport seat"),
+            );
+        }
+        seats.push(DataSeat::new(action, None).expect("valid Upload toolbar action seat"));
+        Button {
+            tone: Some(ButtonTone::Secondary),
+            size: Some(Size::Small),
+            button_type: true,
+            title: Some(title.into()),
+            seats,
+            ..Button::new(label)
+        }
+    };
+
+    html! {
+        (button("🔄", "Refresh Directory Tree", "data-upload-refresh", false))
+        (button("📌 Default", "Set as Default Directory (Admin)", "data-upload-set-default", true))
+        (button("🚫 Blacklist", "Manage Blacklist (Admin)", "data-upload-blacklist", true))
+        (button("📜 History", "View Upload History (Admin)", "data-upload-history", true))
+    }
+}
+
 fn shell_document_2() -> &'static str {
     static DOCUMENT: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     DOCUMENT.get_or_init(|| {
@@ -86,10 +121,7 @@ fn shell_document_2() -> &'static str {
           <div class="upload-controls">
             <div class="directory-browser" data-upload-regular="directory-browser" data-directory-browser>
               <div class="directory-browser-header">
-                <button type="button" class="ui-button ui-button--secondary ui-button--small" data-upload-refresh title="Refresh Directory Tree">🔄</button>
-                <button type="button" class="ui-button ui-button--secondary ui-button--small" data-admin-only data-admin-viewport="upload" data-upload-set-default title="Set as Default Directory (Admin)">📌 Default</button>
-                <button type="button" class="ui-button ui-button--secondary ui-button--small" data-admin-only data-admin-viewport="upload" data-upload-blacklist title="Manage Blacklist (Admin)">🚫 Blacklist</button>
-                <button type="button" class="ui-button ui-button--secondary ui-button--small" data-admin-only data-admin-viewport="upload" data-upload-history title="View Upload History (Admin)">📜 History</button>
+                __UPLOAD_TOOLBAR_BUTTONS__
                 <button type="button" class="toggle-pin-button" data-admin-only data-admin-viewport="upload" data-upload-pin-toggle title="Enable PIN requirement for uploads (Currently Off)" aria-label="Toggle PIN requirement (currently disabled)"><span class="loading-spinner" data-upload-pin-spinner hidden role="progressbar" aria-label="Saving PIN requirement"></span></button>
               </div>
               <div class="directory-breadcrumb-container">
@@ -417,6 +449,7 @@ fn shell_document_2() -> &'static str {
     let backups_pair_picker = backups_button("Add a drive in another room", pair_picker_seat);
     let backups_add_offsite = backups_button("+ Add off-site copy", add_offsite_seat);
     let shell = render_backups_explainers(&template
+        .replace("__UPLOAD_TOOLBAR_BUTTONS__", &upload_toolbar_buttons().into_string())
         .replace("__UPLOAD_SUBMIT_BUTTON__", &upload_submit)
         .replace("__BACKUPS_CHANGE_TIMES_BUTTON__", &backups_change_times)
         .replace("__BACKUPS_LEDGER_BUTTON__", &backups_ledger)

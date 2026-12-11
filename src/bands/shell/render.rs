@@ -1054,6 +1054,24 @@ fn dns_settings() -> (maud::Markup, maud::Markup) {
             }
             div class="dns-blocklist-sources" data-dns-blocklist-sources data-explain-part="blocklists" {}
             div class="dns-blocklist-presets" data-dns-blocklist-presets {}
+            template data-dns-source-remove-template {
+                (Button {
+                    tone: Some(ButtonTone::Danger),
+                    size: Some(Size::Small),
+                    button_type: true,
+                    seats: vec![seat("data-dns-resolver-control")],
+                    ..Button::new("Remove")
+                })
+            }
+            template data-dns-preset-button-template {
+                (Button {
+                    tone: Some(ButtonTone::Secondary),
+                    size: Some(Size::Small),
+                    button_type: true,
+                    seats: vec![seat("data-dns-resolver-control")],
+                    ..Button::default()
+                })
+            }
             div class="dns-blocklist-add" {
                 label for="dns-blocklist-url" { "Blocklist URL" }
                 (Input {
