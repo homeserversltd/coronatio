@@ -76,6 +76,51 @@ fn backups_button_templates() -> maud::Markup {
     }
 }
 
+fn backups_pane(change_times: &str, ledger: &str, schedule: &str, pair_picker: &str, add_offsite: &str) -> maud::Markup {
+    use maud::{html, PreEscaped, Render};
+    use xenia_kit::{composite::{BubbleCard, PaneFrame, PaneTone, StatTile}, fragment::DataSeat};
+    let seat = |name, value: Option<&str>| DataSeat::new(name, value.map(str::to_owned)).expect("valid Backups seat");
+    let frame = |tone, title: &str, actions, place, body| PaneFrame {
+        tone, title: Some(title.into()), head_actions: Some(actions), body,
+        seats: vec![seat("data-backup-place", Some(place))], ..PaneFrame::default()
+    };
+    let ribbon = PaneFrame {
+        tone: PaneTone::Success,
+        seats: vec![seat("data-backblaze-ribbon", None)],
+        body_seats: vec![seat("data-backblaze-ribbon-body", None)],
+        body: html! {
+            div { "Happened " span data-backups-happened { "Loading…" } }
+            div { "Next " span data-backups-next { "Loading…" } }
+            (PreEscaped(change_times)) (PreEscaped(ledger))
+        }, ..PaneFrame::default()
+    };
+    let box_explain = html! { (xenia_kit::explain_dot!("In this box", "Your main drive holds your files, and the backup drive beside it is a full copy of it.", Limit, "A file leaves the copy only when you deleted it on purpose, and a copy cut short deletes nothing.")) };
+    let pair_explain = html! { (xenia_kit::explain_dot!("Add a drive in another room", "Plug a USB drive into a HomeTV or HomeSI on your network, then choose it here.", Does, "Copies mirror to it automatically so one lost room does not take every copy.")) };
+    let away_explain = html! { (xenia_kit::explain_dot!("Away from home", "A copy kept with a storage provider, in case the whole box is lost.", Does, "It is locked on this box before anything leaves, so the provider never sees your files.", Limit, "The password printed on your HomeServer opens it on a new box.")) };
+    html! {
+        (ribbon.render())
+        div class="backup-places" data-backblaze-panel="main" {
+            (frame(PaneTone::Accent, "In this box", box_explain, "box", html! {
+                div class="backup-heading" { strong data-backups-headline { "Checking your backup schedule…" } div {
+                    button type="button" class="ui-button ui-button--secondary ui-button--small" data-backups-sync hidden { "Sync now" }
+                    (PreEscaped(schedule))
+                } }
+                div class="backup-drives" data-backups-drives {}
+                p data-backups-no-nas hidden { "Copying to your backup drive is not scheduled yet. Press Schedule to choose when." }
+            }).render())
+            (frame(PaneTone::Info, "In another room", pair_explain, "room", html! {
+                (PreEscaped(pair_picker)) div data-backups-pair-waiting {} div class="backup-drives" data-backups-paired-boxes {}
+                div data-backups-room-empty hidden { (xenia_kit::explain_empty!("No drive in another room yet.", "Press Add a drive in another room to put a copy there.")) }
+            }).render())
+            (frame(PaneTone::Warning, "Away from home", away_explain, "away", html! { (PreEscaped(add_offsite)) div data-backups-buckets {} }).render())
+        }
+        p data-backups-result role="status" {}
+        (backups_button_templates())
+        template data-backup-bubble-card-template { (BubbleCard { title: String::new(), body: html! {}, ..BubbleCard::default() }) }
+        template data-backup-stat-tile-template { (StatTile { label: String::new(), reading: String::new(), detail: Some(String::new()), ..StatTile::default() }) }
+    }
+}
+
 fn shell_document_2() -> &'static str {
     static DOCUMENT: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     DOCUMENT.get_or_init(|| {
@@ -159,13 +204,7 @@ fn shell_document_2() -> &'static str {
       </section>
       <section class="pane" id="pane-backblaze" data-pane-panel="backblaze" data-view-panel="backblaze" data-admin-only-pane="true" data-scaffold-root data-guest-id="backblaze" data-scaffold-version="1" role="tabpanel" aria-label="Backups">
         <article class="backblaze-tablet" data-backblaze-tablet>
-          <div class="backblaze-ribbon" data-backblaze-ribbon><div>Happened <span data-backups-happened>Loading…</span></div><div>Next <span data-backups-next>Loading…</span></div>__BACKUPS_CHANGE_TIMES_BUTTON____BACKUPS_LEDGER_BUTTON__</div>
-          <div class="backup-places" data-backblaze-panel="main">
-            <section class="backup-place" data-backup-place="box"><div class="backup-place-label"><strong>In this box</strong>__BACKUPS_BOX_EXPLAIN__</div><div class="backup-place-body"><div class="backup-heading"><strong data-backups-headline>Checking your backup schedule…</strong><div><button type="button" class="ui-button ui-button--secondary ui-button--small" data-backups-sync hidden>Sync now</button>__BACKUPS_SCHEDULE_BUTTON__</div></div><div class="backup-drives" data-backups-drives></div><p data-backups-no-nas hidden>Copying to your backup drive is not scheduled yet. Press Schedule to choose when.</p></div></section>
-            <section class="backup-place" data-backup-place="room"><div class="backup-place-label"><strong>In another room</strong>__BACKUPS_PAIR_EXPLAIN__</div><div class="backup-place-body">__BACKUPS_PAIR_PICKER_BUTTON__<div data-backups-pair-waiting></div><div class="backup-drives" data-backups-paired-boxes></div><div data-backups-room-empty hidden>__BACKUPS_ROOM_EMPTY__</div></div></section>
-            <section class="backup-place" data-backup-place="away"><div class="backup-place-label"><strong>Away from home</strong>__BACKUPS_AWAY_EXPLAIN__</div><div class="backup-place-body">__BACKUPS_ADD_OFFSITE_BUTTON__<div data-backups-buckets></div></div></section>
-          </div><p data-backups-result role="status"></p>
-          __BACKUPS_BUTTON_TEMPLATES__
+          __BACKUPS_PANE__
           __BACKUPS_DIALOGS__
         </article>
       </section>
@@ -477,12 +516,6 @@ fn shell_document_2() -> &'static str {
         .replace("__UPLOAD_DIRECTORY_LOADING_SPINNER__", &upload_directory_spinner)
         .replace("__UPLOAD_TOOLBAR_BUTTONS__", &upload_toolbar_buttons().into_string())
         .replace("__UPLOAD_SUBMIT_BUTTON__", &upload_submit)
-        .replace("__BACKUPS_CHANGE_TIMES_BUTTON__", &backups_change_times)
-        .replace("__BACKUPS_LEDGER_BUTTON__", &backups_ledger)
-        .replace("__BACKUPS_SCHEDULE_BUTTON__", &backups_schedule)
-        .replace("__BACKUPS_PAIR_PICKER_BUTTON__", &backups_pair_picker)
-        .replace("__BACKUPS_ADD_OFFSITE_BUTTON__", &backups_add_offsite)
-        .replace("__BACKUPS_BUTTON_TEMPLATES__", &backups_button_templates().into_string())
         .replace("__ADMIN_PIN_DIALOG__", &render_admin_pin_dialog())
         .replace("__INFO_DIALOG__", &info_dialog.render().into_string())
         .replace("__UPLOAD_HISTORY_DIALOG__", &render_upload_history_dialog())
@@ -492,7 +525,8 @@ fn shell_document_2() -> &'static str {
         .replace("__PORTAL_SERVICE_STATUS_DIALOG__", &render_portal_service_status_dialog())
         .replace("__BACKUPS_DIALOGS__", &render_backups_dialogs()));
     let (before, after) = shell.split_once("__NOTE_AND_MANAGER_DIALOGS__").expect("shell dialog slot");
-    format!("{before}{}{after}", maud::html! { (render_edit_note_dialog()) (render_manager_dialogs()) }.into_string())
+    let assembled = format!("{before}{}{after}", maud::html! { (render_edit_note_dialog()) (render_manager_dialogs()) }.into_string());
+    assembled.replace("__BACKUPS_PANE__", &backups_pane(&backups_change_times, &backups_ledger, &backups_schedule, &backups_pair_picker, &backups_add_offsite).into_string())
     }).as_str()
 }
 
