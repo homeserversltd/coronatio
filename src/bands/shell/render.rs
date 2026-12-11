@@ -256,19 +256,24 @@ const HESTIA_CERTIFICATE_DIALOG_ID: &str = "hestia-certificate-dialog";
 
 fn hestia_certificate_opener() -> String {
     use maud::Render;
-    use xenia_kit::ux::{Button, ButtonTone, DialogId, Size};
+    use xenia_kit::{
+        fragment::DataSeat,
+        ux::{Button, ButtonTone, DialogId, Size},
+    };
     Button {
         crown_dialog_open: Some(DialogId::new(HESTIA_CERTIFICATE_DIALOG_ID).expect("valid Hestia dialog id")),
         tone: Some(ButtonTone::Primary),
         size: Some(Size::Medium),
         left_icon: Some("◆".into()),
         aria_label: Some("Install Certificate".into()),
+        seats: vec![
+            DataSeat::new("data-admin-only", Some("true".into())).expect("valid Hestia admin seat"),
+            DataSeat::new("data-hestia-certificate-open", None).expect("valid Hestia opener seat"),
+        ],
         ..Button::new("Install Certificate")
-    }.render().into_string().replacen(
-        "<button ",
-        r#"<button data-admin-only="true" data-hestia-certificate-open aria-haspopup="dialog" aria-controls="hestia-certificate-dialog" "#,
-        1,
-    )
+    }
+    .render()
+    .into_string()
 }
 
 fn hestia_certificate_dialog() -> String {
@@ -284,10 +289,10 @@ fn hestia_certificate_dialog() -> String {
     let button = |label, tone| Button {
         tone: Some(tone), size: Some(Size::Medium), button_type: true, ..Button::new(label)
     };
-    // The pinned standalone Button has no DataSeat field. As with the other
-    // crown controls, attach just the delegated hook to the built button.
-    let renew = maud::PreEscaped(button("Renew Certificate", ButtonTone::Warning).render()
-        .into_string().replacen("<button ", "<button data-hestia-renew-open ", 1));
+    let renew = Button {
+        seats: seats("data-hestia-renew-open", None),
+        ..button("Renew Certificate", ButtonTone::Warning)
+    };
     let platform = Select {
         label: "This device".into(),
         choices: [
@@ -734,6 +739,7 @@ fn update_history_templates() -> maud::Markup {
 
 fn devices_pane() -> String {
     use maud::{html, Render};
+    use xenia_kit::ux::{Button, ButtonTone};
     use xenia_kit::{composite::{DeviceTile, DeviceTileSeats, DeviceTiles, DetailFact, DetailGroup, DetailSheet, DetailSheetSeats, EmptyState, ExplainCards, MarkTone, StatusMark, UtilityRow, UtilityRowSeats, UtilityRows, Segmented, SegmentedOption, StatTile, StatTileSeats, StatTiles, SubTab, SubTabs, ScaleStrip, ScaleBand, ScaleBandSeats, ScaleMark, ScaleTone}, fragment::DataSeat, ux::{Badge, Cell, Size, SortDir, Table, Tone}};
     let seat = |name| vec![DataSeat::new(name, None).expect("valid device seat")];
     let part = |name: &str| DataSeat::new("data-explain-part", Some(name.into())).expect("valid explain part");
@@ -781,9 +787,12 @@ fn devices_pane() -> String {
             ..Default::default()
         }, ..Default::default()
     }).collect() };
-    let button = |text: &str, tone, marker: &str, dismiss| {
-        let markup = xenia_kit::ux::Button { text: text.into(), tone: Some(tone), size: Some(xenia_kit::ux::Size::Small), button_type: true, modal_dismiss: dismiss, ..Default::default() }.render().into_string();
-        maud::PreEscaped(markup.replacen("<button ", &format!("<button {marker} "), 1))
+    let button = |text, tone, seats| Button {
+        tone: Some(tone),
+        size: Some(Size::Small),
+        button_type: true,
+        seats,
+        ..Button::new(text)
     };
     let names_table = Table {
         headers: ["Name", "Points to", "Kind"].into_iter().map(String::from).collect(),
@@ -819,7 +828,12 @@ fn devices_pane() -> String {
     let range_row = UtilityRows { label: "Reserved addresses".into(), rows: vec![UtilityRow {
         label: "Reserved addresses".into(), state: "RANGE_STATE".into(),
         sub: Some("The first numbers are kept for pinned devices. The rest go to whoever walks in, first come first served. Slide to keep more or fewer, then press Apply.".into()),
-        actions: Some(html! { (button("Apply", xenia_kit::ux::ButtonTone::Primary, "data-dhcp-boundary-save disabled", false)) }),
+        actions: Some(html! {
+            (Button {
+                disabled: true,
+                ..button("Apply", ButtonTone::Primary, seat("data-dhcp-boundary-save"))
+            })
+        }),
         body: Some(html! { (maud::PreEscaped(xenia_kit::ux::Slider { min: 0, max: 253, value: 0, step: None, disabled: true, dhcp_boundary: false, hx: Default::default(), seats: Vec::new() }.render().into_string().replacen("<input ", "<input id=\"devices-reservation-boundary\" aria-label=\"Reserved addresses\" data-dhcp-boundary ", 1))) }),
         seats: UtilityRowSeats { row: vec![DataSeat::new("data-dhcp-boundary-control", None).unwrap(), part("range-row")], note: seat("data-dhcp-range-warning"), ..Default::default() },
         ..Default::default()
@@ -841,7 +855,18 @@ fn devices_pane() -> String {
     };
     let views = SubTabs {
         scope: "devices-views".into(), label: "Devices views".into(), depth: 1,
-        trailing: Some(html! { (button("ⓘ Explain", xenia_kit::ux::ButtonTone::Accent, "data-explain-cards-open=\"devices\"", false)) (button("Anonymize", xenia_kit::ux::ButtonTone::Accent, "data-explain-part=\"anonymize\" data-devices-anonymize aria-pressed=\"false\"", false)) }),
+        trailing: Some(html! {
+            (button("ⓘ Explain", ButtonTone::Accent, vec![
+                DataSeat::new("data-explain-cards-open", Some("devices".into())).expect("valid explain opener seat"),
+            ]))
+            (Button {
+                aria_pressed: Some(false),
+                ..button("Anonymize", ButtonTone::Accent, vec![
+                    part("anonymize"),
+                    DataSeat::new("data-devices-anonymize", None).expect("valid device seat"),
+                ])
+            })
+        }),
         tabs: vec![
             tab("devices", "Devices", vec![
                 xenia_kit::explain_card!("tile-grid", "Your devices", "Each tile is one device your HomeServer knows.", Does, "The dot shows if it is here now, and the big number is its place on your network."),
@@ -995,16 +1020,30 @@ fn portal_kind_choice() -> String {
 
 fn portal_more_options() -> String {
     use maud::{html, Render};
-    use xenia_kit::{composite::CollapsibleBubble, fragment::DataSeat};
+    use xenia_kit::{composite::CollapsibleBubble, fragment::DataSeat, ux::Input};
     let body = html! {
         div class="form-group" {
             label for="portal-services" { "Programs that run it" (xenia_kit::explain_dot!("Programs that run it", "The background programs behind this app, like jellyfin.", Put, "Separate several with commas.", Limit, "The box watches whether they're running.")) }
-            input id="portal-services" name="services" type="text" placeholder="jellyfin";
+            (Input {
+                id: Some("portal-services".into()),
+                name: Some("services".into()),
+                kind: Some("text".into()),
+                placeholder: Some("jellyfin".into()),
+                ..Input::default()
+            })
             span class="error-text" data-portal-error-for="services" hidden {}
         }
         div class="form-group" {
             label for="portal-port" { "Port" (xenia_kit::explain_dot!("Port", "The number the app listens on, like 8096.", Put, "Use a number from 1 to 65535.")) }
-            input id="portal-port" name="port" type="number" min="1" max="65535" placeholder="8096";
+            (Input {
+                id: Some("portal-port".into()),
+                name: Some("port".into()),
+                kind: Some("number".into()),
+                min: Some("1".into()),
+                max: Some("65535".into()),
+                placeholder: Some("8096".into()),
+                ..Input::default()
+            })
             span class="error-text" data-portal-error-for="port" hidden {}
         }
     };
@@ -1037,7 +1076,7 @@ fn render_backups_explainers(document: &str) -> String {
 }
 
 fn add_tab_modal() -> String {
-    use maud::{html, Markup, Render};
+    use maud::{html, Render};
     use xenia_kit::{
         composite::{
             CollapsibleBubble, EmptyState, ManagedRow, ManagedRowSeats, ManagedRows, SubTab,
@@ -1050,18 +1089,11 @@ fn add_tab_modal() -> String {
         },
     };
     let seat = |name| vec![DataSeat::new(name, None).expect("valid add-tab seat")];
-    // Add only static caller attributes not exposed by this kit revision.
-    let with_attrs = |mut control: Markup, attrs: &'static str| {
-        let end = control.0.find('>').expect("kit control start tag");
-        let end = if control.0[..end].ends_with('/') { end - 1 } else { end };
-        control.0.insert_str(end, attrs);
-        control
-    };
-    let form = |name, body| {
-        with_attrs(
-            Form { body, seats: seat(name), ..Form::default() }.render(),
-            " class=\"portal-form\"",
-        )
+    let form = |name, body| Form {
+        class: Some("portal-form".into()),
+        body,
+        seats: seat(name),
+        ..Form::default()
     };
     let add = Button { tone: Some(ButtonTone::Primary), ..Button::new("Add") };
     let actions = ActionRow {
@@ -1083,20 +1115,22 @@ fn add_tab_modal() -> String {
                         "Request for your assistant"
                         (xenia_kit::explain_dot!("Request for your assistant", "Give your assistant these words.", Does, "It makes the tab and tells you when it is ready."))
                     }
-                    (with_attrs(Input {
+                    (Input {
+                        id: Some("tab-request".into()),
                         kind: Some("text".into()),
                         readonly: true,
                         value: Some("Make me a HomeServer tab that shows ________. Follow the HomeServer guide \"Your own tab\" and tell me when its first Release is ready.".into()),
                         seats: seat("data-tab-request"),
                         ..Input::default()
-                    }.render(), " id=\"tab-request\""))
+                    })
                     div class="add-tab-copy-row" {
-                        (with_attrs(Button {
+                        (Button {
                             tone: Some(ButtonTone::Secondary),
                             size: Some(Size::Small),
                             button_type: true,
+                            seats: seat("data-tab-copy"),
                             ..Button::new("Copy")
-                        }.render(), " data-tab-copy"))
+                        })
                         span data-tab-guide {}
                     }
                 }
@@ -1135,13 +1169,14 @@ fn add_tab_modal() -> String {
                         "Repository address"
                         (xenia_kit::explain_dot!("Repository address", "The web address of the tab's repository on your HomeServer.", Does, "Your assistant shows it to you when it makes the tab."))
                     }
-                    (with_attrs(Input {
+                    (Input {
+                        id: Some("tab-repo".into()),
                         name: Some("repo".into()),
                         kind: Some("text".into()),
                         required: true,
                         placeholder: Some("https://git.home.arpa/you/cartridge-weather".into()),
                         ..Input::default()
-                    }.render(), " id=\"tab-repo\""))
+                    })
                 }
                 div data-tab-refusals aria-live="polite" {}
                 (actions)
@@ -1160,26 +1195,29 @@ fn add_tab_modal() -> String {
                         "Name"
                         (xenia_kit::explain_dot!("Name", "What the tab is called in the tab bar.", Limit, "It can be up to 80 characters."))
                     }
-                    (with_attrs(Input {
+                    (Input {
+                        id: Some("tab-title".into()),
                         name: Some("title".into()),
                         kind: Some("text".into()),
                         required: true,
+                        maxlength: Some(80),
                         placeholder: Some("Media Server".into()),
                         ..Input::default()
-                    }.render(), " id=\"tab-title\" maxlength=\"80\""))
+                    })
                 }
                 div class="form-group" {
                     label for="tab-url" {
                         "Address"
                         (xenia_kit::explain_dot!("Address", "The full web address you open it with, like http://home.arpa:8096/web/.", Limit, "It has to start with http:// or https://, and include the port if it has one."))
                     }
-                    (with_attrs(Input {
+                    (Input {
+                        id: Some("tab-url".into()),
                         name: Some("url".into()),
                         kind: Some("url".into()),
                         required: true,
                         placeholder: Some("http://home.arpa:8096/web/".into()),
                         ..Input::default()
-                    }.render(), " id=\"tab-url\""))
+                    })
                 }
                 div class="add-tab-connect-actions" { (add) }
             }))
