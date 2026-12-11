@@ -837,9 +837,10 @@ const SHELL_DOCUMENT_4_TAIL: &str = r####"    // modal open/close/backdrop click
         const inline = field('[data-keyman-replace-inline]');
         if (create && strategy.value === 'replace_primary') {
           keymanLines(field('[data-keyman-strategy-line]'), []);
-          warningShown = keymanExplainCards(inline, keymanReplaceLines(target.value));
+          warningShown = keymanExplainCards(field('[data-keyman-replace-lines]'), keymanReplaceLines(target.value));
+          inline.hidden = !warningShown;
         } else {
-          if (inline) { inline.replaceChildren(); inline.hidden = true; }
+          if (inline) { field('[data-keyman-replace-lines]').replaceChildren(); inline.hidden = true; }
           if (choice) warningShown = keymanExplain(field('[data-keyman-strategy-line]'), 'line', ...choice);
         }
         validate();
@@ -924,9 +925,11 @@ const SHELL_DOCUMENT_4_TAIL: &str = r####"    // modal open/close/backdrop click
           const question = keymanExplain(field('[data-keyman-approval-target]'), 'line', `Are you sure you want to set a new encryption key for ${chosen}?`);
           const permanent = keymanExplain(field('[data-keyman-permanent]'), 'line', 'This action is permanent with no backups available.');
           const replaceWarning = field('[data-keyman-replace-warning]');
+          const replaceWarningWrap = field('[data-keyman-replace-warning-wrap]');
           const replace = strategy.value === 'replace_primary';
           if (!replace) keymanLines(replaceWarning, []);
           const risk = !replace || keymanExplain(replaceWarning, 'card', `WARNING: This permanent change means the device sticker password will no longer unlock ${chosen}. Extra recovery keys will be removed, and forgotten passwords cannot be recovered.`);
+          replaceWarningWrap.hidden = !replace || !risk;
           keymanLines(state, []);
           showApproval({ target: target.value, strategy: strategy.value, readable: question && permanent && risk });
           validate();

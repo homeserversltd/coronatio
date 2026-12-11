@@ -518,6 +518,7 @@ fn render_edit_note_dialog() -> maud::Markup {
 fn render_manager_dialogs() -> maud::Markup {
     use maud::{html, Markup};
     use xenia_kit::fragment::DataSeat;
+    use xenia_kit::composite::BubbleCard;
     use xenia_kit::ux::{ActionRow, Button, ButtonTone, Checkbox, Dialog, DialogId, DialogSeats, DialogSize, Input, Select, SelectOption, Size};
 
     let manager = |kind: &str, title: &str, size, body: Markup, action: &str| {
@@ -560,7 +561,9 @@ fn render_manager_dialogs() -> maud::Markup {
                 div {
                     (select("Key Operation:", "data-manager-strategy", &[("replace_primary", "Replace Primary Key"), ("safe_rotation", "Safe Key Rotation"), ("flexible_addition", "Add New Key")], "safe_rotation"))
                     p data-keyman-strategy-line hidden {}
-                    section class="warning-section" data-keyman-replace-inline hidden {}
+                    section class="warning-section" data-keyman-replace-inline hidden {
+                        (BubbleCard { title: "WARNING".into(), body: html! { div data-keyman-replace-lines {} }, ..BubbleCard::default() })
+                    }
                 }
                 div data-keyman-current-vault hidden { (password("Current Vault Password:", "data-manager-old-vault-password", "current-password", Some("Enter current vault password"))) }
                 div data-keyman-current-devices hidden {}
@@ -574,7 +577,9 @@ fn render_manager_dialogs() -> maud::Markup {
             section data-keyman-approval hidden {
                 p data-keyman-approval-target {}
                 p data-keyman-permanent {}
-                p class="warning-section" data-keyman-replace-warning hidden {}
+                div data-keyman-replace-warning-wrap hidden {
+                    (BubbleCard { title: "WARNING".into(), body: html! { p class="warning-section" data-keyman-replace-warning hidden {} }, ..BubbleCard::default() })
+                }
                 div data-keyman-replace-ack-wrap hidden {
                     (Checkbox { label: "I understand the device sticker password will no longer unlock the selected target(s) and this cannot be undone.".into(), seats: shell_dialog_seats(&["data-keyman-replace-ack"]), ..Checkbox::default() })
                 }
