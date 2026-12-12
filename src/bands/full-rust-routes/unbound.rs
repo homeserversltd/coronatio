@@ -44,12 +44,12 @@ fn dns_response(path: &str, readback: CaduceusHttpReadback) -> Response {
 
 fn dns_intent(headers: &axum::http::HeaderMap, path: &str, intent: serde_json::Value) -> Response {
     if let Some(refusal) = mutation_context_refusal(headers) {
-        return dns_refusal(path, mutation_refusal_readback("/api/v1/network/dns", refusal));
+        return dns_refusal(path, mutation_refusal_readback("/api/v1/network/unbound-dns-drop-in/set-the-unbound-drop-in-file-by-its-target-and-its-drop-in-text", refusal));
     }
     let readback = caduceus_actuate_json(
         &mutation_authority(),
         headers,
-        "/api/v1/network/dns",
+        "/api/v1/network/unbound-dns-drop-in/set-the-unbound-drop-in-file-by-its-target-and-its-drop-in-text",
         intent,
     );
     dns_response(path, readback)
@@ -79,7 +79,7 @@ async fn dns_caduceus_mutation_route(
 ) -> Response {
     let path = uri.path();
     if let Some(refusal) = mutation_context_refusal(&headers) {
-        return dns_refusal(path, mutation_refusal_readback("/api/v1/network/dns", refusal));
+        return dns_refusal(path, mutation_refusal_readback("/api/v1/network/unbound-dns-drop-in/set-the-unbound-drop-in-file-by-its-target-and-its-drop-in-text", refusal));
     }
     let timeout = match path {
         "/api/v1/network/identity/device/add" => Some(std::time::Duration::from_secs(95)),
