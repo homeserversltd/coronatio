@@ -143,12 +143,20 @@ fn shell_backblaze_client() -> &'static str {
       if (!isRecord(body) || body.ok === false || !Array.isArray(body.rows)) throw new Error(body?.reason || body?.signal || body?.firstMissingSignal || 'Ledger response is incomplete');
       return body.rows.filter(isRecord);
     }
+    function parseDate(value) {
+      if (value == null || value === '') return null;
+      const date = typeof value === 'number' ? new Date(value > 1000000000000 ? value : value * 1000) : new Date(value);
+      return Number.isNaN(date.getTime()) ? null : date;
+    }
     function formatDate(value, fallback = '—') {
-      if (value == null || value === '') return fallback;
-      let date;
-      if (typeof value === 'number') date = new Date(value > 1000000000000 ? value : value * 1000);
-      else date = new Date(value);
-      return Number.isNaN(date.getTime()) ? fallback : new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(date);
+      const date = parseDate(value);
+      return date ? new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(date) : fallback;
+    }
+    function isWithin24Hours(value) {
+      const date = parseDate(value);
+      if (!date) return false;
+      const age = Date.now() - date.getTime();
+      return age >= 0 && age <= 86_400_000;
     }
     function formatBytes(value) {
       if (value == null || value === '') return '—';
@@ -369,7 +377,7 @@ fn shell_backblaze_client() -> &'static str {
       const model = typeof drive.model === 'string' && drive.model ? drive.model : 'Model unavailable';
       const mount = typeof drive.mountpoint === 'string' && drive.mountpoint ? drive.mountpoint : 'Mount unavailable';
       const transport = typeof drive.transport === 'string' && drive.transport ? drive.transport.toUpperCase() : 'Connection unavailable';
-      const readErrors = drive.readErrors == null || !Number.isFinite(Number(drive.readErrors)) ? '—' : Number(drive.readErrors);
+
       card.dataset.driveRole = role;
       card.dataset.driveIndex = index;
       body.innerHTML = `
@@ -377,9 +385,7 @@ fn shell_backblaze_client() -> &'static str {
         <p class="backup-drive-model">${esc(model)} · ${esc(formatBytes(drive.sizeBytes))}</p>
         <div class="backup-meter" role="img" aria-label="${esc(formatBytes(drive.usedBytes))} used of ${esc(formatBytes(drive.sizeBytes))}"><span style="width:${percent.toFixed(1)}%"></span></div>
         <p class="backup-drive-capacity">${esc(formatBytes(drive.usedBytes))} used <span>${esc(formatBytes(drive.freeBytes))} free</span></p>
-        <p>Drive health check <strong class="backup-health backup-health--${healthState}">${esc(drive.health === 'passed' ? 'Passed' : drive.health === 'failed' ? 'Failed' : 'Health check unavailable')}</strong></p>
-        <p>Read errors this boot <strong>${esc(readErrors)}</strong></p>
-        ${isBackup ? `<p>Last mirror <strong>${esc(formatDate(lastMirror?.at, '—'))}</strong></p>` : ''}
+        ${isBackup ? `<p>Last mirror <strong class="${String(lastMirror?.outcome || '').toLowerCase() === 'ok' && isWithin24Hours(lastMirror?.at) ? 'backup-date--fresh' : ''}">${esc(formatDate(lastMirror?.at, '—'))}</strong></p>` : ''}
         <p>Connected by ${esc(transport)} <span>${esc(mount)}</span></p>`;
       return card;
     }
@@ -440,11 +446,11 @@ fn shell_backblaze_client() -> &'static str {
       const [health, tone] = drive ? driveHealth(drive) : [checking ? 'Checking…' : 'Not answering right now', 'unknown'];
       const size = Number(drive?.sizeBytes), used = Number(drive?.usedBytes);
       const percent = size > 0 && Number.isFinite(used) ? Math.max(0, Math.min(100, used / size * 100)) : 0;
-      const report = pair.report_outcome === 'ok' ? `Last good copy ${formatDate(pair.report_at)}` : ['failed','refused'].includes(pair.report_outcome) ? `Missed its last copy · ${pair.report_signal || '—'} · ${formatDate(pair.report_at)}` : 'No copy yet';
+      const report = pair.report_outcome === 'ok' ? `Last good copy <strong class="${isWithin24Hours(pair.report_at) ? 'backup-date--fresh' : ''}">${esc(formatDate(pair.report_at))}</strong>` : ['failed','refused'].includes(pair.report_outcome) ? `Missed its last copy · ${esc(pair.report_signal || '—')} · <strong>${esc(formatDate(pair.report_at))}</strong>` : 'No copy yet';
       const card = cloneBackupCard(binding, `Backup drive · in ${name}`, 'backup-drive-card backup-drive-card--backup');
       if (!card) return null;
       const body = card.querySelector('.ui-bubble-card__body');
-      body.innerHTML = `<span class="backup-health backup-health--${tone}">${esc(health)}</span><p>${drive ? esc(drive.model || 'Model unavailable') + ' · ' + esc(formatBytes(drive.sizeBytes)) : esc(health)}</p>${drive ? `<div class="backup-meter" role="img" aria-label="${esc(formatBytes(drive.usedBytes))} used of ${esc(formatBytes(drive.sizeBytes))}"><span style="width:${percent.toFixed(1)}%"></span></div><p>${esc(formatBytes(drive.usedBytes))} used · ${esc(formatBytes(drive.freeBytes))} free</p><p>Read errors this boot <strong>${esc(drive.readErrors ?? '—')}</strong></p>` : ''}<p class="${['failed','refused'].includes(pair.report_outcome) ? 'backup-result--paused' : ''}">${esc(report)}</p>`;
+      body.innerHTML = `<span class="backup-health backup-health--${tone}">${esc(health)}</span><p>${drive ? esc(drive.model || 'Model unavailable') + ' · ' + esc(formatBytes(drive.sizeBytes)) : esc(health)}</p>${drive ? `<div class="backup-meter" role="img" aria-label="${esc(formatBytes(drive.usedBytes))} used of ${esc(formatBytes(drive.sizeBytes))}"><span style="width:${percent.toFixed(1)}%"></span></div><p>${esc(formatBytes(drive.usedBytes))} used · ${esc(formatBytes(drive.freeBytes))} free</p>` : ''}<p class="${['failed','refused'].includes(pair.report_outcome) ? 'backup-result--paused' : ''}">${report}</p>`;
       body.append(cloneBackupButton(binding, 'secondary', 'Copy now', { 'data-pair-copy': pair.mac }), ' ', cloneBackupButton(binding, 'secondary', 'Remove…', { 'data-pair-remove': pair.mac }));
       return card;
     }
@@ -539,10 +545,12 @@ fn shell_backblaze_client() -> &'static str {
             <label class="backup-check-row"><input type="checkbox" aria-label="Folders from your drive included" ${items.length ? 'checked' : ''} disabled><span><strong>Folders from your drive</strong><small>Pick the folders worth keeping off-site, like photos and documents.</small></span></label><button type="button" class="ui-button ui-button--link ui-button--small backup-subaction" data-open-folders="${esc(bucket.bucket)}" ${editable ? '' : 'disabled'}>Choose folders</button>
           </div>
         `;
+        const lastRunStat = cloneBackupStat(binding, 'Last run', formatDate(localRun?.at, '—'), `took ${formatDuration(localRun?.duration_ms)}`);
+        if (localRun && isWithin24Hours(localRun.at)) lastRunStat.querySelector('.ui-stat-tile__reading')?.classList.add('backup-date--fresh');
         body.querySelector('.backup-figures').append(
           cloneBackupStat(binding, 'Size of your copy', size, 'as of the last run'),
           cloneBackupStat(binding, 'Added last run', added, 'only what changed'),
-          cloneBackupStat(binding, 'Last run', formatDate(localRun?.at, '—'), `took ${formatDuration(localRun?.duration_ms)}`)
+          lastRunStat
         );
         const menu = card.querySelector('.backup-settings-menu');
         menu.before(cloneBackupButton(binding, 'secondary', 'Settings ▾', {
