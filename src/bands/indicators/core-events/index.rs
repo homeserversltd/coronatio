@@ -310,6 +310,46 @@ pub(crate) fn subscribe_core_stream(
             let event = if changed { entry.topic_id } else { "core.keepalive" };
             return Some(((event.to_owned(), format!("{}:{}", state.stream_id, state.index), "{}".to_owned()), Some(state)));
         }
+        if entry.topic_id == "internet.status" {
+            // The shared stats collector owns reads; internet only reflects its cache.
+            let Some(current) = peek_caduceus_stats_sample() else {
+                return Some((("core.keepalive".to_owned(), format!("{}:{}", state.stream_id, state.index), "{}".to_owned()), Some(state)));
+            };
+            let admin = if let Some(context) = live.admin.as_ref() {
+                let Ok(cache) = context.stats_cache.state.try_lock() else {
+                    return Some((("core.keepalive".to_owned(), format!("{}:{}", state.stream_id, state.index), "{}".to_owned()), Some(state)));
+                };
+                cache.value.as_ref().map(|(_, value)| value.clone())
+            } else {
+                None
+            };
+            let admin_signal = admin.as_ref().filter(|readback| !readback.ok)
+                .map(|readback| readback.first_missing_signal.clone());
+            let sample = collect_stats_indicator_topic_from_readbacks(
+                entry.topic_id, live.session, current, admin, admin_signal, live.fallback_signal.clone(),
+            );
+            let mut envelope = serde_json::json!({
+                "schema":"coronatio.core.topic.v1",
+                "topicId":entry.topic_id,
+                "status":if sample.unavailable_signal.is_some() { "unavailable" } else { "snapshot" },
+                "snapshot":sample.snapshot
+            });
+            if let Some(signal) = sample.unavailable_signal {
+                envelope["firstMissingSignal"] = serde_json::Value::String(signal);
+            }
+            let payload = envelope.to_string();
+            if !core_live_projection(&state.stream_id).is_some_and(|current| current.generation == live.generation) {
+                state.last_payload.clear();
+                state.pulse_batch = None;
+                return Some((("core.keepalive".to_owned(), format!("{}:{}", state.stream_id, state.index), "{}".to_owned()), Some(state)));
+            }
+            let changed = state.last_payload.get(entry.topic_id) != Some(&payload);
+            if changed {
+                state.last_payload.insert(entry.topic_id, payload.clone());
+            }
+            let event = if changed { entry.topic_id } else { "core.keepalive" };
+            return Some(((event.to_owned(), format!("{}:{}", state.stream_id, state.index), if changed { payload } else { "{}".to_owned() }), Some(state)));
+        }
         let now = Instant::now();
         let refresh_due = state
             .last_collected
@@ -466,7 +506,6 @@ fn reconcile_core_stream_state(state: &mut CoreStreamState, live: &CoreLiveProje
 fn minimum_refresh_interval(topic_id: &str) -> Duration {
     match topic_id {
         "tailscale.status" | "vpn.status" | "services.status" => Duration::from_secs(5),
-        "internet.status" => Duration::from_secs(7),
         _ => Duration::from_secs(1),
     }
 }
@@ -897,7 +936,8 @@ fn collect_stats_indicator_topic_from_readbacks(
         let signal = stats_signal(current.body.get(block_name), "caduceus-stats-block-missing");
         return unavailable_topic_sample(topic_id, signal);
     };
-    if block_name != "vpn" {
+    // VPN and gateway internet are kernel-event-fed; ts is not a freshness horizon.
+    if !matches!(block_name, "vpn" | "internet") {
         if let Some(signal) = stale_block_signal(block, stats_block_stale_after(block_name), block_name) {
             return unavailable_topic_sample(topic_id, signal);
         }
@@ -1007,6 +1047,8 @@ pub(crate) fn completed_current_indicator_projections(current: CaduceusStatsRead
         } else if let Some(block) = current.body.get(block_name).and_then(serde_json::Value::as_object) {
             if block_name == "vpn" {
                 project_vpn_guest(block)
+            } else if block_name == "internet" {
+                project_internet_guest(block)
             } else if let Some(signal) = stale_block_signal(block, stats_block_stale_after(block_name), block_name) {
                 unavailable_topic_sample(topic_id, signal)
             } else {
