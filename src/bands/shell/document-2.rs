@@ -78,7 +78,7 @@ fn backups_button_templates() -> maud::Markup {
 
 fn backups_pane(change_times: &str, ledger: &str, schedule: &str, pair_picker: &str, add_offsite: &str) -> maud::Markup {
     use maud::{html, PreEscaped, Render};
-    use xenia_kit::{composite::{BubbleCard, PaneFrame, PaneTone, StatTile}, fragment::DataSeat};
+    use xenia_kit::{composite::{BubbleCard, DriveChiplet, DriveChipletSeats, MarkTone, PaneFrame, PaneTone, StatTile, StatusMark}, fragment::DataSeat};
     let seat = |name, value: Option<&str>| DataSeat::new(name, value.map(str::to_owned)).expect("valid Backups seat");
     let frame = |tone, title: &str, actions, place, body| PaneFrame {
         tone, title: Some(title.into()), head_actions: Some(actions), body,
@@ -118,6 +118,18 @@ fn backups_pane(change_times: &str, ledger: &str, schedule: &str, pair_picker: &
         (backups_button_templates())
         template data-backup-bubble-card-template { (BubbleCard { title: String::new(), body: html! {}, ..BubbleCard::default() }) }
         template data-backup-stat-tile-template { (StatTile { label: String::new(), reading: String::new(), detail: Some(String::new()), ..StatTile::default() }) }
+        template data-backup-box-chiplet-template {
+            (DriveChiplet {
+                clickable: true, subtitle: Some(String::new()), status: Some(StatusMark::new(MarkTone::Idle, "Checking…")), meta: Some(String::new()),
+                seats: DriveChipletSeats {
+                    root: vec![seat("data-box-chiplet", None)], title: vec![seat("data-box-title", None)],
+                    subtitle: vec![seat("data-box-subtitle", None)], status: vec![seat("data-box-status", None)],
+                    meter: vec![seat("data-box-meter", None)], usage_text: vec![seat("data-box-usage", None)],
+                    meta: vec![seat("data-box-meta", None)], actions: vec![seat("data-box-actions", None)],
+                    ..DriveChipletSeats::default()
+                }, ..DriveChiplet::default()
+            })
+        }
     }
 }
 
@@ -698,7 +710,8 @@ fn render_key_manager_guide() -> maud::Markup {
 fn render_backups_dialogs() -> String {
     use maud::{html, Render};
     use xenia_kit::fragment::DataSeat;
-    use xenia_kit::ux::{ActionRow, Button, ButtonTone, Checkbox, Dialog, DialogId, DialogSeats, DialogSize, Input, Select, SelectOption, Size};
+    use xenia_kit::ux::{ActionRow, Button, ButtonTone, Checkbox, Dialog, DialogId, DialogSeats, DialogSize, Form, Input, Select, SelectOption, Size};
+    use xenia_kit::composite::{DriveChiplet, DriveChipletSeats, StepItem, StepState, StepStrip, StepStripSeats};
 
     let dialog = |name: &str, title: &str, size, body| {
         Dialog::new(
@@ -750,6 +763,7 @@ fn render_backups_dialogs() -> String {
     };
 
     let pair_ask = dialog("pair-ask", "Add a drive in another room", DialogSize::Medium, html! {
+        (StepStrip { items: [("pick", 1, "Pick drive"), ("pin", 2, "Box PIN"), ("wait", 3, "Waiting for Yes"), ("done", 4, "In the pool")].into_iter().enumerate().map(|(index, (id, number, label))| StepItem { id, number, label: label.into(), state: if index == 0 { StepState::Active } else { StepState::Pending } }).collect(), seats: StepStripSeats { root: Some("data-pair-steps") } })
         div data-pair-picker-step {
             p { "A second copy on a drive in another room helps keep your files if one room is lost. Plug a drive into the other device, then choose it below." }
             (button("Refresh", "data-pair-refresh-picker"))
@@ -757,17 +771,46 @@ fn render_backups_dialogs() -> String {
         }
         div data-pair-pin-step hidden {
             p data-pair-ask-drive {}
-            label {
-                span data-pair-ask-label {} " "
-                (Input {
-                    kind: Some("password".into()), autocomplete: Some("off".into()),
-                    seats: shell_dialog_seats(&["data-pair-ask-pin"]), ..Input::default()
-                })
-            }
+            (Form { seats: shell_dialog_seats(&["data-pair-pin-form"]), body: html! {
+                label {
+                    span data-pair-ask-label {} " "
+                    (Input { kind: Some("password".into()), autocomplete: Some("off".into()), seats: shell_dialog_seats(&["data-pair-ask-pin"]), ..Input::default() })
+                }
+                (Button { tone: Some(ButtonTone::Primary), seats: shell_dialog_seats(&["data-pair-ask-submit"]), ..Button::new("Ask") })
+            }, ..Form::default() })
             (button("Back", "data-pair-ask-back"))
         }
+        div data-pair-wait-step hidden {
+            p data-pair-wait-message {}
+            (button("Check now", "data-pair-check-now"))
+            (button("Cancel ask", "data-pair-cancel-ask"))
+        }
+        div data-pair-done-step hidden {
+            p data-pair-done-message {}
+            (button("Copy now", "data-pair-done-copy"))
+            (dismiss("Done", "data-backups-close"))
+        }
         p data-backup-local-result role="status" {}
-    }).with_action_row(actions("data-backups-close", "data-pair-ask-submit", "Ask"));
+    });
+    let pair_manage = dialog("pair-manage", "Drive details", DialogSize::Medium, html! {
+        p data-pair-manage-name {}
+        p data-pair-manage-status role="status" {}
+        p data-pair-manage-capacity {}
+        (DriveChiplet { title: "Drive usage".into(), seats: DriveChipletSeats {
+            meter: shell_dialog_seats(&["data-pair-manage-meter"]), ..DriveChipletSeats::default()
+        }, ..DriveChiplet::default() })
+        p data-pair-manage-last {}
+        ul data-pair-manage-checks {}
+        p data-backup-local-result role="status" {}
+        (button("Copy now", "data-pair-manage-copy"))
+        (button("Eject safely", "data-pair-manage-eject"))
+        div data-pair-eject-confirm-row hidden {
+            p { "Eject this drive safely? Copies will pause until it is re-attached." }
+            (ActionRow::new(button("Cancel", "data-pair-eject-cancel"), button("Eject safely", "data-pair-eject-confirm")))
+        }
+        (button("Re-attach", "data-pair-manage-unlock"))
+        (button("Remove…", "data-pair-manage-remove"))
+    });
     let pair_remove = dialog("pair-remove", "Remove backup box", DialogSize::Small, html! {
         p data-pair-remove-question {}
     }).with_action_row(actions("data-backups-close", "data-pair-remove-submit", "Remove"));
@@ -866,7 +909,7 @@ fn render_backups_dialogs() -> String {
         p { "This asks Backblaze and may cost you money. List stored copies now?" }
     }).with_action_row(actions("data-snapshots-cancel", "data-snapshots-yes", "Yes, ask Backblaze"));
 
-    html! { (pair_ask) (pair_remove) (add) (skip) (folders) (schedule) (ledger) (confirm) }.into_string()
+    html! { (pair_ask) (pair_manage) (pair_remove) (add) (skip) (folders) (schedule) (ledger) (confirm) }.into_string()
 }
 
 fn shell_dialog_seats(names: &[&str]) -> Vec<xenia_kit::fragment::DataSeat> {

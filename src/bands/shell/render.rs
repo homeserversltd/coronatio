@@ -80,6 +80,8 @@ static SHELL_UX_CONTENTS: std::sync::LazyLock<Vec<&'static str>> = std::sync::La
     shared_sheet!("library/_stat-tile.css"),
     shared_sheet!("library/_status-tile.css"),
     shared_sheet!("library/_device-tile.css"),
+    shared_sheet!("library/_step-strip.css"),
+    shared_sheet!("library/_drive-chiplet.css"),
     shared_sheet!("library/_utility-rows.css"),
     shared_sheet!("library/_sub-tabs.css"),
     shared_sheet!("library/_switch.css"),

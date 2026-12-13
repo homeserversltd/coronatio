@@ -46,6 +46,7 @@ fn shell_backblaze_client() -> &'static str {
     };
     const actions = new Set();
     let pairScan = null;
+    let pairPoll = null, pairEpoch = 0, pairChecking = null, managedMac = null, managedVerify = null;
     const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
     const isRecord = value => Boolean(value && typeof value === 'object' && !Array.isArray(value));
     const validSkip = value => typeof value === 'string' && /^[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)?$/.test(value);
@@ -420,38 +421,48 @@ fn shell_backblaze_client() -> &'static str {
         const accepted = new Set(state.pairs.filter(isAcceptedDrivePair).map(pair => pair.mac));
         state.boxDrives = new Map([...state.boxDrives].filter(([mac]) => accepted.has(mac)));
         renderPairWaiting(binding); renderDriveCards(binding);
+        if ([...accepted].some(mac => !state.boxDrives.has(mac))) void loadBoxDrives(binding);
       } catch (error) {
         if (!controller.signal.aborted && current(binding)) { state.pairsReady = false; renderPairWaiting(binding); }
         throw error;
       } finally { if (!scan) actions.delete(controller); }
     }
-    async function loadBoxDrives(binding = state.binding) {
-      if (!state.pairs.some(isAcceptedDrivePair)) return;
+    async function loadBoxDrives(binding = state.binding, force = false) {
+      if (!force && !state.pairs.some(isAcceptedDrivePair)) return;
       const controller = actionController(binding);
       try {
         const body = await getJson('/api/backups/box-drives', { method: 'POST', signal: controller.signal }, binding);
-        if (!current(binding)) return;
+        if (!current(binding)) return false;
+        if (body?.ok === false || !Array.isArray(body?.answers)) throw new Error('Drive cards unavailable');
         const accepted = new Set(state.pairs.filter(isAcceptedDrivePair).map(pair => pair.mac));
         state.boxDrives = new Map((Array.isArray(body?.answers) ? body.answers : []).filter(row => accepted.has(row.mac)).map(row => [row.mac, row]));
         for (const mac of accepted) if (!state.boxDrives.has(mac)) state.boxDrives.set(mac, { signal: 'unavailable', answer: null });
         renderDriveCards(binding);
+        return true;
       } catch (_) {
         if (current(binding)) { for (const pair of state.pairs.filter(isAcceptedDrivePair)) state.boxDrives.set(pair.mac, {signal:'unavailable', answer:null}); renderDriveCards(binding); }
+        return false;
       } finally { actions.delete(controller); }
     }
     function boxCard(pair, binding) {
       const name = pair.hostname || 'Box', road = state.boxDrives.get(pair.mac);
       const checking = !road, unavailable = road && (road.signal || !road.answer);
       const drive = !checking && !unavailable ? road.answer : null;
-      const [health, tone] = drive ? driveHealth(drive) : [checking ? 'Checking…' : 'Not answering right now', 'unknown'];
+      const [health] = drive ? (drive.hasRoleLabel === true && drive.present === false ? ['Locked'] : driveHealth(drive)) : [checking ? 'Checking…' : 'Not answering right now'];
       const size = Number(drive?.sizeBytes), used = Number(drive?.usedBytes);
-      const percent = size > 0 && Number.isFinite(used) ? Math.max(0, Math.min(100, used / size * 100)) : 0;
-      const report = pair.report_outcome === 'ok' ? `Last good copy <strong class="${isWithin24Hours(pair.report_at) ? 'backup-date--fresh' : ''}">${esc(formatDate(pair.report_at))}</strong>` : ['failed','refused'].includes(pair.report_outcome) ? `Missed its last copy · ${esc(pair.report_signal || '—')} · <strong>${esc(formatDate(pair.report_at))}</strong>` : 'No copy yet';
-      const card = cloneBackupCard(binding, `Backup drive · in ${name}`, 'backup-drive-card backup-drive-card--backup');
+      const card = el('template[data-backup-box-chiplet-template]', binding)?.content.firstElementChild?.cloneNode(true);
       if (!card) return null;
-      const body = card.querySelector('.ui-bubble-card__body');
-      body.innerHTML = `<span class="backup-health backup-health--${tone}">${esc(health)}</span><p>${drive ? esc(drive.model || 'Model unavailable') + ' · ' + esc(formatBytes(drive.sizeBytes)) : esc(health)}</p>${drive ? `<div class="backup-meter" role="img" aria-label="${esc(formatBytes(drive.usedBytes))} used of ${esc(formatBytes(drive.sizeBytes))}"><span style="width:${percent.toFixed(1)}%"></span></div><p>${esc(formatBytes(drive.usedBytes))} used · ${esc(formatBytes(drive.freeBytes))} free</p>` : ''}<p class="${['failed','refused'].includes(pair.report_outcome) ? 'backup-result--paused' : ''}">${report}</p>`;
-      body.append(cloneBackupButton(binding, 'secondary', 'Copy now', { 'data-pair-copy': pair.mac }), ' ', cloneBackupButton(binding, 'secondary', 'Remove…', { 'data-pair-remove': pair.mac }));
+      card.querySelector('[data-box-title]').textContent = `Backup drive · in ${name}`;
+      card.querySelector('[data-box-subtitle]').textContent = drive?.model || health;
+      card.querySelector('[data-box-status] .ui-status-mark__word').textContent = health;
+      card.querySelector('[data-box-status] .ui-status-mark').dataset.tone = drive?.health === 'passed' ? 'good' : drive?.health === 'failed' ? 'stopped' : 'idle';
+      card.querySelector('[data-box-meta]').textContent = pair.report_outcome ? `Last copy ${pair.report_outcome} · ${formatDate(pair.report_at)}` : 'No copy yet';
+      const meter = card.querySelector('[data-box-meter]');
+      meter.hidden = !(size > 0 && drive?.usedBytes != null && Number.isFinite(used));
+      if (!meter.hidden) { meter.max = size; meter.value = Math.max(0, Math.min(size, used)); }
+      card.querySelector('[data-box-usage]').textContent = meter.hidden ? 'Capacity unavailable' : `${formatBytes(used)} used of ${formatBytes(size)}`;
+      card.querySelector('.ui-drive-chiplet__face').dataset.pairManage = pair.mac;
+      card.querySelector('[data-box-actions]').append(cloneBackupButton(binding, 'secondary', 'Manage…', {'data-pair-manage': pair.mac}));
       return card;
     }
     function folderOnlySummary(pairs, open, binding) {
@@ -736,6 +747,7 @@ fn shell_backblaze_client() -> &'static str {
       });
     }
     function clearPairAsk(binding) {
+      pairEpoch++; if (pairPoll !== null) clearInterval(pairPoll); pairPoll = null;
       pairScan?.abort();
       const pin = el('[data-pair-ask-pin]', binding);
       if (pin) pin.value = '';
@@ -1392,14 +1404,55 @@ fn shell_backblaze_client() -> &'static str {
       };
       return messages[signal] || 'Request unavailable.';
     }
+    function pairStep(step, binding) {
+      if (pairPoll !== null) clearInterval(pairPoll); pairPoll = null;
+      const names = ['pick', 'pin', 'wait', 'done'];
+      const selectors = ['[data-pair-picker-step]', '[data-pair-pin-step]', '[data-pair-wait-step]', '[data-pair-done-step]'];
+      selectors.forEach((selector, index) => { const node = el(selector, binding); if (node) node.hidden = names[index] !== step; });
+      root(binding)?.querySelectorAll('[data-pair-steps] [data-step-id]').forEach(node => {
+        const index = names.indexOf(node.dataset.stepId), active = names.indexOf(step);
+        node.dataset.stepState = index < active ? 'done' : index === active ? 'active' : 'pending';
+      });
+    }
+    async function checkPairAcceptance(binding, epoch) {
+      const pair = state.selectedPair, modal = backupModal('pair-ask', binding);
+      if (!pair || !modal?.open || epoch !== pairEpoch || !current(binding) || pairChecking === epoch) return;
+      pairChecking = epoch;
+      try {
+        await refreshPairs(binding);
+        if (!modal.open || epoch !== pairEpoch || !current(binding)) return;
+        const accepted = state.pairs.find(row => String(row.mac || '').toLowerCase() === String(pair.mac).toLowerCase() && row.state === 'accepted');
+        if (accepted) {
+          state.selectedPair = accepted; pairStep('done', binding);
+          setText('[data-pair-done-message]', `${accepted.hostname || pair.hostname || pair.mac} is now in your backup pool.`, binding);
+          void loadBoxDrives(binding);
+        }
+      } catch (_) { if (modal.open && epoch === pairEpoch && current(binding)) modalResult('pair-ask', 'Could not check the request. Try Check now.', binding); }
+      finally { if (pairChecking === epoch) pairChecking = null; }
+    }
+    function waitForPair(pair, binding, epoch) {
+      pairStep('wait', binding);
+      setText('[data-pair-wait-message]', `Switch to ${pair.hostname || pair.mac} and press Yes.`, binding);
+      pairPoll = setInterval(() => void checkPairAcceptance(binding, epoch), 2500);
+      void checkPairAcceptance(binding, epoch);
+    }
+    async function reconcilePairAsk(pair, binding, epoch, message) {
+      const reads = await Promise.allSettled([loadBoxDrives(binding, true), getJson('/api/backups/box-drives-verify', {method:'POST'}, binding), refreshPairs(binding)]);
+      if (!current(binding) || epoch !== pairEpoch || !backupModal('pair-ask', binding)?.open) return;
+      const observed = reads[2].status === 'fulfilled' && state.pairs.find(row => String(row.mac || '').toLowerCase() === String(pair.mac).toLowerCase());
+      if (observed?.state === 'accepted') {
+        state.selectedPair = observed; pairStep('done', binding);
+        setText('[data-pair-done-message]', `${observed.hostname || pair.hostname || pair.mac} is now in your backup pool.`, binding);
+        void loadBoxDrives(binding);
+      } else if (observed?.state === 'asked') waitForPair(pair, binding, epoch);
+      else modalResult('pair-ask', reads.some(read => read.status === 'rejected') || reads[0].value !== true || reads[1].value?.ok === false ? 'Could not confirm the request. Check again before retrying.' : message, binding);
+    }
     function showPairPicker(binding) {
       state.selectedPair = null;
       el('[data-pair-ask-pin]', binding).value = '';
       setText('[data-pair-ask-drive]', '', binding);
       modalResult('pair-ask', '', binding);
-      el('[data-pair-picker-step]', binding).hidden = false;
-      el('[data-pair-pin-step]', binding).hidden = true;
-      el('[data-pair-ask-submit]', binding).hidden = true;
+      pairStep('pick', binding);
     }
     function openPairPicker(button, binding) {
       if (!current(binding) || !roleAuthorized() || state.pairActing) return;
@@ -1492,9 +1545,7 @@ fn shell_backblaze_client() -> &'static str {
       state.selectedPair = box;
       const name = box.hostname || box.mac;
       setText('[data-pair-ask-drive]', `${name} · ${box.model} · ${box.size}`, binding);
-      el('[data-pair-picker-step]', binding).hidden = true;
-      el('[data-pair-pin-step]', binding).hidden = false;
-      el('[data-pair-ask-submit]', binding).hidden = false;
+      pairStep('pin', binding);
       setText('[data-pair-ask-label]', `Type ${name}'s PIN`, binding);
       setText('[data-pair-ask-submit]', `Ask ${name}`, binding);
       el('[data-pair-ask-pin]', binding)?.focus();
@@ -1508,14 +1559,19 @@ fn shell_backblaze_client() -> &'static str {
       state.pairActing = true;
       const submit = el('[data-pair-ask-submit]', binding); if (submit) submit.disabled = true;
       const controller = actionController(binding);
+      const epoch = pairEpoch;
       try {
         const body = await getJson('/api/backups/pairs/ask', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({mac:pair.mac, boxPin}), signal:controller.signal}, binding);
         boxPin = ''; field.value = '';
-        if (!current(binding)) return;
-        if (body?.ok === true) { closeModal('pair-ask', binding); setMainResult(`Asked ${name}. Press Yes on ${name}.`, binding); }
-        else modalResult('pair-ask', pairMessage(body?.signal ?? body?.firstMissingSignal, name), binding);
-        try { await refreshPairs(binding); } catch (_) { /* The ask already has its own outcome. */ }
-      } catch (_) { if (current(binding)) modalResult('pair-ask', 'Request unavailable.', binding); }
+        if (!current(binding) || epoch !== pairEpoch || !backupModal('pair-ask', binding)?.open) return;
+        if (body?.ok === true) {
+          waitForPair(pair, binding, epoch);
+        } else {
+          await reconcilePairAsk(pair, binding, epoch, pairMessage(body?.signal ?? body?.firstMissingSignal, name));
+        }
+      } catch (_) {
+        await reconcilePairAsk(pair, binding, epoch, 'Request unavailable.');
+      }
       finally { boxPin = ''; field.value = ''; state.pairActing = false; if (submit) submit.disabled = false; actions.delete(controller); }
     }
     function openPair(kind, button, binding) {
@@ -1545,6 +1601,72 @@ fn shell_backblaze_client() -> &'static str {
       } catch (_) { if (current(binding)) { if (kind === 'copy-now') setMainResult('Request unavailable.', binding); else modalResult('pair-remove', 'Request unavailable.', binding); } }
       finally { state.pairActing = false; actions.delete(controller); }
     }
+    function renderManagedDrive(binding) {
+      const pair = state.pairs.find(row => row.mac === managedMac && isAcceptedDrivePair(row));
+      if (!pair || !backupModal('pair-manage', binding)?.open) return;
+      const drive = state.boxDrives.get(managedMac)?.answer, verify = managedVerify;
+      const checks = verify?.checks, name = pair.hostname || pair.mac;
+      setText('[data-pair-manage-name]', `Backup drive · in ${name}`, binding);
+      setText('[data-pair-manage-status]', verify?.ok === true ? (verify.legit === true ? 'Ready' : verify.firstMissingSignal === 'backup-drive-locked' ? 'Locked' : 'Not ready') : 'Verification unavailable', binding);
+      setText('[data-pair-manage-capacity]', drive ? `${formatBytes(drive.usedBytes)} used of ${formatBytes(drive.sizeBytes)} · ${formatBytes(drive.freeBytes)} free` : 'Capacity unavailable', binding);
+      setText('[data-pair-manage-last]', pair.report_outcome ? `Last copy ${pair.report_outcome} · ${formatDate(pair.report_at)}` : 'No copy yet', binding);
+      const meter = el('[data-pair-manage-meter]', binding), size = Number(drive?.sizeBytes), used = Number(drive?.usedBytes);
+      if (meter) { meter.hidden = !(size > 0 && drive?.usedBytes != null && Number.isFinite(used)); if (!meter.hidden) { meter.max = size; meter.value = Math.max(0, Math.min(size, used)); } }
+      const list = el('[data-pair-manage-checks]', binding);
+      if (list) list.replaceChildren(...[['partlabel','Partition label'],['luks2','LUKS2'],['unlocked','Unlocked'],['xfs','XFS'],['mountedRw','Mounted read-write']].map(([key, label]) => {
+        const item = document.createElement('li'); item.textContent = `${label}: ${checks?.[key] === true ? 'Yes' : checks?.[key] === false ? 'No' : 'Unavailable'}`; return item;
+      }));
+      const eject = el('[data-pair-manage-eject]', binding), unlock = el('[data-pair-manage-unlock]', binding);
+      if (eject) eject.hidden = verify?.legit !== true;
+      if (unlock) unlock.hidden = !(verify?.ok === true && checks?.unlocked === false);
+    }
+    async function readManagedDrive(binding, mac) {
+      const controller = actionController(binding);
+      try {
+        const results = await Promise.allSettled([
+          loadBoxDrives(binding),
+          getJson('/api/backups/box-drives-verify', {method:'POST', signal:controller.signal}, binding)
+        ]);
+        if (!current(binding) || managedMac !== mac) return null;
+        const body = results[1].status === 'fulfilled' ? results[1].value : null;
+        const row = body?.ok !== false && Array.isArray(body?.answers) ? body.answers.find(item => String(item.mac || '').toLowerCase() === mac.toLowerCase()) : null;
+        managedVerify = row && !row.signal && isRecord(row.answer) ? row.answer : null;
+        renderManagedDrive(binding);
+        return results[0].status === 'fulfilled' && results[0].value === true ? managedVerify : null;
+      } finally { actions.delete(controller); }
+    }
+    function openManagedDrive(mac, trigger, binding) {
+      const pair = state.pairs.find(row => row.mac === mac && isAcceptedDrivePair(row));
+      if (!pair || !current(binding) || !roleAuthorized()) return;
+      managedMac = mac; managedVerify = null;
+      openModal('pair-manage', trigger, binding); renderManagedDrive(binding);
+      void readManagedDrive(binding, mac);
+    }
+    async function changeManagedDrive(kind, binding) {
+      const mac = managedMac, pair = state.pairs.find(row => row.mac === mac && isAcceptedDrivePair(row));
+      if (!pair || !current(binding) || !roleAuthorized() || state.pairActing) return;
+      state.pairActing = true; const controller = actionController(binding);
+      let body = null;
+      try { body = await getJson(`/api/backups/box-drives/${kind}`, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({mac}), signal:controller.signal}, binding); }
+      catch (_) { body = null; }
+      const verify = await readManagedDrive(binding, mac).catch(() => null);
+      if (current(binding) && managedMac === mac && backupModal('pair-manage', binding)?.open) {
+        const achieved = verify?.ok === true && (kind === 'unlock' ? verify.legit === true : verify.checks?.partlabel === true && verify.checks?.unlocked === false && verify.checks?.mountedRw === false);
+        const signal = body?.answer?.firstMissingSignal || body?.firstMissingSignal || body?.signal || '';
+        const name = pair.hostname || pair.mac;
+        modalResult('pair-manage', achieved ? (kind === 'unlock' ? 'Drive re-attached.' : 'Drive ejected safely.') : signal === 'backup-drive-passphrase-required' ? `Unlock on ${name}'s Backups screen once to save its password` : 'Could not confirm the drive state. Try again.', binding);
+        const confirm = el('[data-pair-eject-confirm-row]', binding); if (confirm) confirm.hidden = true;
+      }
+      state.pairActing = false; actions.delete(controller);
+    }
+    document.body.addEventListener('submit', event => {
+      const form = event.target;
+      if (!(form instanceof Element) || !form.matches('[data-pair-pin-form]') || !state.binding || !root(state.binding)?.contains(form)) return;
+      event.preventDefault(); void askPair(state.binding);
+    });
+    document.body.addEventListener('close', event => {
+      if (event.target instanceof HTMLDialogElement && event.target.matches('dialog[data-backups-modal="pair-ask"]') && !event.target.open) clearPairAsk(state.binding);
+    }, true);
     document.body.addEventListener('click', event => {
       const target = event.target instanceof Element ? event.target : null;
       const binding = state.binding;
@@ -1561,7 +1683,17 @@ fn shell_backblaze_client() -> &'static str {
         }
         return;
       }
-      if (target.closest('[data-pair-ask-submit]')) { void askPair(binding); return; }
+      if (target.closest('[data-pair-check-now]')) { void checkPairAcceptance(binding, pairEpoch); return; }
+      if (target.closest('[data-pair-cancel-ask]')) { const pair = state.selectedPair; if (pair) { closeModal('pair-ask', binding); void pairAct('revoke', {...pair, state:'asked'}, binding); } return; }
+      if (target.closest('[data-pair-done-copy]')) { void pairAct('copy-now', state.selectedPair, binding); return; }
+      const manage = target.closest('[data-pair-manage]');
+      if (manage) { openManagedDrive(manage.dataset.pairManage, manage, binding); return; }
+      if (target.closest('[data-pair-manage-copy]')) { void pairAct('copy-now', state.pairs.find(row => row.mac === managedMac), binding); return; }
+      if (target.closest('[data-pair-manage-eject]')) { el('[data-pair-eject-confirm-row]', binding).hidden = false; return; }
+      if (target.closest('[data-pair-eject-cancel]')) { el('[data-pair-eject-confirm-row]', binding).hidden = true; return; }
+      if (target.closest('[data-pair-eject-confirm]')) { void changeManagedDrive('eject', binding); return; }
+      if (target.closest('[data-pair-manage-unlock]')) { void changeManagedDrive('unlock', binding); return; }
+      if (target.closest('[data-pair-manage-remove]')) { const mac = managedMac; closeModal('pair-manage', binding); openPair('pair-remove', {dataset:{pairRemove:mac}}, binding); return; }
       if (target.closest('[data-pair-cancel]')) { openPair('pair-remove', target.closest('[data-pair-cancel]'), binding); return; }
       if (target.closest('[data-pair-remove]')) { openPair('pair-remove', target.closest('[data-pair-remove]'), binding); return; }
       if (target.closest('[data-pair-remove-submit]')) { void pairAct('revoke', state.selectedPair, binding); return; }

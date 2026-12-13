@@ -90,6 +90,12 @@ async fn backups_pair_copy_route(headers: axum::http::HeaderMap, Json(body): Jso
     let request = serde_json::json!({"mac":body.get("mac")});
     backups_pair_forward(headers, "/api/v1/storage/backup/pair/copy-now", request, 45, true).await
 }
+async fn backups_box_drives_eject_route(headers: axum::http::HeaderMap, Json(body): Json<serde_json::Value>) -> Response {
+    backups_pair_forward(headers, "/api/v1/network/ruyi-road-relay/eject-the-backup-drive-of-one-ruyi-seat-by-its-mac", serde_json::json!({"mac":body.get("mac")}), 60, true).await
+}
+async fn backups_box_drives_unlock_route(headers: axum::http::HeaderMap, Json(body): Json<serde_json::Value>) -> Response {
+    backups_pair_forward(headers, "/api/v1/network/ruyi-road-relay/unlock-the-backup-drive-of-one-ruyi-seat-by-its-mac", serde_json::json!({"mac":body.get("mac")}), 60, true).await
+}
 async fn backups_box_drives_route() -> Response {
     const PATH: &str = "/api/v1/network/ruyi-road-relay/read-the-backup-drive-card-of-one-ruyi-seat-or-of-every-seat-by-its-mac-or-every";
     let reply = tokio::task::spawn_blocking(|| caduceus_http_json_with_attendance_and_document_timeout(
