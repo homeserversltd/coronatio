@@ -266,11 +266,14 @@ Holding-pen drain: system/key/disk/admin-tablet selectors are owned here; sessio
   .ssh-controls {
     flex: 0 1 auto;
     width: 100%;
+    min-width: 0;
   }
 
   .ssh-control, .samba-control {
     flex: 0 0 auto;
-    min-width: 100%; /* Full width on mobile */
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
   }
 } 
 .system-controls-btn.ui-button,
