@@ -1213,7 +1213,6 @@ fn render_admin_user_keys(entries: Option<&[serde_json::Value]>, presence: (Opti
     let status_error = status_message.is_some_and(|message| !matches!(message, "Key saved." | "Key deleted." | "PIA VPN credentials updated." | "Transmission credentials updated."));
     YourKeysBody {
         blurb: "These are your appliance service credentials and personal vault keys. Values are never shown back to you.".into(),
-        cli_hint: Some("cli.py keyman secret get <name> --raw".into()),
         status_message: status_message.map(str::to_owned), status_error, entries: keys, add_entry: Some(add), ..YourKeysBody::default()
     }.render().into_string()
 }
