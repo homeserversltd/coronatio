@@ -456,9 +456,9 @@ fn update_manager_seats(name: &str) -> Vec<xenia_kit::fragment::DataSeat> {
 fn update_manager_control_templates() -> maud::Markup {
     use maud::html;
     use xenia_kit::{
-        composite::{Switch, UpdateCard, UpdateCardSeats, UpdateCards},
+        composite::{BubbleCard, Switch, UpdateCard, UpdateCardSeats, UpdateCards},
         fragment::DataSeat,
-        ux::{ActionRow, ActionRowSeats, Button, ButtonTone, DialogId, Select, SelectOption, Size},
+        ux::{ActionRow, ActionRowSeats, Badge, Button, ButtonTone, DialogId, Select, SelectOption, Size, Tone},
     };
 
     let small = |label, tone, disabled, loading| Button {
@@ -541,15 +541,41 @@ fn update_manager_control_templates() -> maud::Markup {
                 })
             }
         }
-        template data-update-schedule-change-template {
-            (Button {
-                tone: Some(ButtonTone::Secondary),
-                size: Some(Size::Small),
-                button_type: true,
-                schedule_modal_open: Some(DialogId::new("update-schedule-modal").expect("static dialog id")),
-                seats: update_manager_seats("data-update-schedule-button"),
-                ..Button::new("Change schedule")
-            })
+        template data-update-schedule-stack-template {
+            div class="ui-bubble-stack" {
+                (BubbleCard {
+                    title: "Automatic updates".into(),
+                    seats: update_manager_seats("data-update-schedule-auto-card"),
+                    body: html! {
+                        div data-update-schedule-switch-slot {}
+                        p data-update-schedule-unavailable hidden { "Automatic updates status unavailable" }
+                    },
+                    ..BubbleCard::default()
+                })
+                (BubbleCard {
+                    title: "Schedule".into(),
+                    seats: update_manager_seats("data-update-schedule-cadence-card"),
+                    body: html! {
+                        div class="update-schedule-row" {
+                            p data-update-schedule-cadence {}
+                            (Button {
+                                tone: Some(ButtonTone::Secondary),
+                                size: Some(Size::Small),
+                                button_type: true,
+                                schedule_modal_open: Some(DialogId::new("update-schedule-modal").expect("static dialog id")),
+                                seats: update_manager_seats("data-update-schedule-button"),
+                                ..Button::new("Change schedule")
+                            })
+                        }
+                    },
+                    ..BubbleCard::default()
+                })
+            }
+        }
+        @for (key, text, tone) in [("active", "Active", Tone::Success), ("inactive", "Inactive", Tone::Secondary), ("unavailable", "Unavailable", Tone::Warning)] {
+            template data-update-schedule-badge-template=(key) {
+                (Badge { text: text.into(), tone: Some(tone), pill: true, size: Some(Size::Small), outline: true, ..Badge::default() })
+            }
         }
         template data-update-history-filter-template { (history_filter) }
         template data-update-cards-template { (cards) }

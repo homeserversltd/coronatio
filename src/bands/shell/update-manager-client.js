@@ -393,21 +393,22 @@
         } else if (selected === 'Schedule') {
           const enabled = typeof service?.enabledBool === 'boolean' ? service.enabledBool : typeof service?.enabled === 'boolean' ? service.enabled : null;
           const known = typeof enabled === 'boolean';
-          const timerStatus = typeof service?.active === 'boolean' ? `Timer ${service.active ? 'active' : 'inactive'}` : 'Timer status unavailable';
           const value = scheduleState?.calendar ?? scheduleState?.payload?.calendar;
           const calendar = typeof value === 'string' && value ? value : null;
           confirmedCalendar = calendar ?? '';
           if (scheduleDialog instanceof HTMLDialogElement) scheduleDialog.dataset.value = confirmedCalendar;
           const schedule = switchSpecimen(!known).cloneNode(true);
           schedule.querySelector('[data-update-schedule]').checked = enabled === true;
-          content.replaceChildren(schedule);
-          if (!known) content.append(textElement('p', 'Automatic updates status unavailable'));
-          content.append(textElement('p', timerStatus));
-          if (calendar) {
-            const button = cloneTemplate('template[data-update-schedule-change-template]');
-            button.disabled = scheduleSaving;
-            content.append(textElement('p', window.CrownScheduleModal?.format?.(calendar) || calendar), button);
-          } else content.append(textElement('p', 'Update schedule unavailable'));
+          const stack = cloneTemplate('template[data-update-schedule-stack-template]');
+          content.replaceChildren(stack);
+          const badge = service?.active === true ? 'active' : service?.active === false ? 'inactive' : 'unavailable';
+          content.querySelector('[data-update-schedule-auto-card] .ui-bubble-card__head').append(cloneTemplate(`template[data-update-schedule-badge-template="${badge}"]`));
+          content.querySelector('[data-update-schedule-switch-slot]').replaceChildren(schedule);
+          content.querySelector('[data-update-schedule-unavailable]').hidden = known;
+          content.querySelector('[data-update-schedule-cadence]').textContent = calendar ? (window.CrownScheduleModal?.format?.(calendar) || calendar) : 'Update schedule unavailable';
+          const button = content.querySelector('[data-update-schedule-button]');
+          button.hidden = !calendar;
+          button.disabled = scheduleSaving;
         } else if (selected === 'Interactables') {
           if (!(Array.isArray(interactables) || Array.isArray(interactables?.interactables))) {
             content.replaceChildren(textElement('p', 'Updates unavailable'));

@@ -659,6 +659,15 @@ Holding-pen drain: system/key/disk/admin-tablet selectors are owned here; sessio
   display: none;
 }
 
+.update-schedule-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--theme-spacing-sm);
+}
+.update-schedule-row p { margin: 0; }
+
 /* Update Manager mode comparison body. */
 .update-mode-delta-grid {
   display: grid;
