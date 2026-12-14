@@ -240,14 +240,8 @@ fn shell_document_3() -> &'static str {
       const old = infoBackdrop.querySelector('[data-info-modal-save]');
       if (!old) return;
       const save = old.cloneNode(false);
-      save.removeAttribute('data-power-factor-save');
       save.disabled = true;
       save.hidden = true;
-      if (headerState.isAdmin && kind === 'power-meter') {
-        save.setAttribute('data-power-factor-save', '');
-        save.textContent = 'Save now / retry';
-        save.hidden = false;
-      }
       old.replaceWith(save);
     }
     function clearTransmissionSecrets(root = infoBody) {
@@ -266,7 +260,9 @@ fn shell_document_3() -> &'static str {
     }
     function invalidateAdminIndicatorModal() {
       infoModalGeneration += 1;
-      cancelPowerCalibrationEditing();
+      const powerModal = infoBody.querySelector('[data-modal-kind-body="power-meter"]');
+      if (powerModal) setPowerModalView(powerModal);
+      else cancelPowerCalibrationEditing();
       clearTransmissionSecrets();
       resetInfoSave('');
     }
@@ -461,11 +457,7 @@ fn shell_document_3() -> &'static str {
       return ok ? 'Internet status: ' + String(data.status || 'unavailable') + missing : (signal || 'Internet status unavailable');
     }
     const powerState = { usage: null, calibrationFactor: 1, defaultFactor: null, processor: '', known: false, overridden: false, minimum: null, maximum: null, calibrationReadbackConfirmed: false, previewFactor: null, previewInvalid: false, usageSignal: '', historySignal: '', calibrationSignal: '' };
-    const powerChartState = { chart: null };
-    let powerPreviewFrame = null;
     let powerCalibrationRevision = 0;
-    let powerCalibrationSaveTimer = null;
-    const POWER_CALIBRATION_SAVE_DEBOUNCE_MS = 400;
     let powerSaveQueuedFactor = null;
     let powerSaveRunner = null;
     let powerSaveController = null;
@@ -481,7 +473,7 @@ fn shell_document_3() -> &'static str {
       return powerRangeKnown() ? `Enter a finite factor from ${String(powerState.minimum)} to ${String(powerState.maximum)}.` : 'Enter a finite factor.';
     }
     function currentPowerFactor() {
-      const factor = powerState.previewFactor ?? powerState.calibrationFactor;
+      const factor = powerState.calibrationFactor;
       return validPowerFactor(factor) ? factor : 1;
     }
     function powerFactorSuffix(factor = currentPowerFactor()) { return Math.abs(factor - 1) < 1e-9 ? '' : ` ×${factor.toFixed(2)}`; }
@@ -541,63 +533,33 @@ fn shell_document_3() -> &'static str {
       const modal = infoBody.querySelector('[data-modal-kind-body="power-meter"]');
       if (!modal) return;
       const factor = currentPowerFactor();
-      const suffix = powerFactorSuffix(factor);
-      const current = calibratedPowerValue(powerState.usage?.current);
-      const latestNode = modal.querySelector('.power-value-number');
-      if (latestNode) latestNode.textContent = current === null ? '—' : current.toFixed(1);
-      const factorNode = modal.querySelector('[data-power-modal-factor]');
-      if (factorNode) { factorNode.textContent = suffix; factorNode.hidden = !suffix; }
-      const powerValue = modal.querySelector('.power-value');
-      if (powerValue) powerValue.style.color = current === null ? 'var(--statusUnknown)' : powerStatusColor(current);
-      [5, 30, 60].forEach(seconds => {
-        const node = modal.querySelector(`[data-power-average="${seconds}"]`);
-        const rawAverage = powerState.usage?.averages?.[`${seconds}s`];
-        const average = typeof rawAverage === 'number' && Number.isFinite(rawAverage) ? rawAverage * factor : null;
-        if (node) {
-          node.textContent = average === null ? '—W' : `${average.toFixed(1)}W${suffix}`;
-          node.style.color = average === null ? 'var(--statusUnknown)' : powerStatusColor(average);
-        }
-      });
-      const signalNode = modal.querySelector('[data-power-reading-signal]');
-      const signals = [];
-      const currentValid = typeof powerState.usage?.current === 'number' && Number.isFinite(powerState.usage.current);
-      if (powerState.usageSignal) {
-        const label = !currentValid ? 'Current' : (powerState.usageSignal.toLowerCase().includes('calibration') ? 'Calibration' : 'Read');
-        signals.push(label + ': ' + powerState.usageSignal);
+      for (const key of ['current', '5', '30', '60']) {
+        const raw = key === 'current' ? powerState.usage?.current : powerState.usage?.averages?.[`${key}s`];
+        const node = modal.querySelector(`[data-power-reading="${key}"]`);
+        if (node) node.textContent = typeof raw === 'number' && Number.isFinite(raw) ? (raw * factor).toFixed(1) : '—';
       }
-      if (powerState.historySignal && powerState.historySignal !== powerState.usageSignal) signals.push('History: ' + powerState.historySignal);
-      if (!currentValid && !powerState.usageSignal) signals.push('Current: unavailable');
-      if (powerState.calibrationSignal && powerState.calibrationSignal !== powerState.usageSignal) signals.push('Calibration: ' + powerState.calibrationSignal);
-      if (signalNode) { signalNode.textContent = signals.join(' · '); signalNode.hidden = signals.length === 0; }
-      const timestampNode = modal.querySelector('[data-power-timestamp]');
-      if (timestampNode) timestampNode.textContent = powerTimestamp() ? 'Latest sample: ' + powerTimestamp() : 'Latest sample time unavailable';
-      const canvas = modal.querySelector('[data-power-chart]');
-      if (!canvas || !window.Chart) return;
-      if (powerChartState.chart && powerChartState.chart.canvas !== canvas) { powerChartState.chart.destroy(); powerChartState.chart = null; }
-      const chart = powerChartState.chart || createPowerChart(canvas);
-      const rawHistory = Array.isArray(powerState.usage?.historical) ? powerState.usage.historical.filter(value => typeof value === 'number' && Number.isFinite(value)) : [];
-      const labels = rawHistory.map((_, index) => index === rawHistory.length - 1 ? powerTimestamp() : '');
-      chart.data.labels = labels;
-      chart.data.datasets[0].data = rawHistory.map(value => value * factor);
-      chart.data.datasets[0].label = 'Power' + suffix;
-      chart.update();
+      const summary = modal.querySelector('[data-power-settings-summary]');
+      if (summary) summary.textContent = `CPU ×${factor.toFixed(2)}`;
+      const source = modal.querySelector('[data-power-source]');
+      if (source) source.textContent = 'Source: ' + powerCalibrationSource({ factor: powerState.calibrationFactor, default: powerState.defaultFactor, overridden: powerState.overridden });
+      syncPowerCalibrationMeta(modal);
+      const chart = modal.querySelector('[data-power-chart]');
+      const history = Array.isArray(powerState.usage?.historical) ? powerState.usage.historical : [];
+      const scaledHistorical = history.filter(value => typeof value === 'number' && Number.isFinite(value)).map(value => value * factor);
+      window.CrownLineChart?.render(chart, scaledHistorical, { xStart: '-60s', xMid: '-30s', xEnd: 'now' });
     }
-    function createPowerChart(canvas) {
-      powerChartState.chart = new Chart(canvas, {
-        type: 'line',
-        data: { labels: [], datasets: [lineDataset('Power', [], themeCssColor('--accent', '#90cff3'), 'y')] },
-        options: Object.assign(chartCommonOptions(), {
-          plugins: { legend: { display: false }, tooltip: chartTooltip(context => {
-            const value = Number(context.parsed.y);
-            return Number.isFinite(value) ? `${value.toFixed(1)}W${powerFactorSuffix()}` : 'unavailable';
-          }) },
-          scales: {
-            x: { ticks: chartTicks('--hiddenTabText', value => powerChartState.chart?.data.labels[value] || ''), grid: { display: false } },
-            y: { beginAtZero: true, ticks: chartTicks('--hiddenTabText', value => Number(value).toFixed(0) + 'W' + powerFactorSuffix()), grid: chartGrid() }
-          }
-        })
-      });
-      return powerChartState.chart;
+    function setPowerModalView(modal, view = 'overview') {
+      if (!modal) return null;
+      const sections = [...modal.querySelectorAll('[data-power-view]')];
+      const next = headerState.isAdmin ? view : 'overview';
+      const active = sections.find(section => section.dataset.powerView === next) || sections[0];
+      sections.forEach(section => { section.hidden = section !== active; });
+      if (next === 'overview') {
+        cancelPowerCalibrationEditing();
+        syncPowerCalibrationControls(modal, powerState.calibrationFactor);
+        setPowerCalibrationStatus(modal, '');
+      }
+      return active;
     }
     function powerModalIsCurrent(generation, modal, expectedAdmin = headerState.isAdmin) {
       return headerState.isAdmin === expectedAdmin && modalResponseIsCurrent(generation, modal, expectedAdmin) && modal.dataset.modalKindBody === 'power-meter';
@@ -637,79 +599,36 @@ fn shell_document_3() -> &'static str {
       }
     }
     function syncPowerCalibrationControls(modal, factor = currentPowerFactor(), updateValue = true) {
-      const slider = modal?.querySelector('[data-power-factor-slider]');
       const number = modal?.querySelector('[data-power-factor-number]');
-      for (const control of [slider, number]) {
-        if (!control) continue;
-        control.disabled = powerResetPending;
-        if (powerRangeKnown()) {
-          control.setAttribute('min', String(powerState.minimum));
-          control.setAttribute('max', String(powerState.maximum));
-        } else {
-          control.removeAttribute('min');
-          control.removeAttribute('max');
-        }
+      if (number) {
+        number.disabled = powerResetPending;
+        number.min = String(powerRangeKnown() ? powerState.minimum : 0.1);
+        number.max = String(powerRangeKnown() ? powerState.maximum : 10.0);
+        if (updateValue) number.value = String(factor);
       }
-      if (updateValue && slider) slider.value = String(factor);
-      if (updateValue && number) number.value = String(factor);
-      const save = infoSaveFor(modal, '[data-power-factor-save]');
+      const save = modal?.querySelector('[data-power-save-cpu]');
       if (save) save.disabled = !headerState.isAdmin || powerResetPending || powerState.previewInvalid;
-    }
-    function updatePowerPreview(modal, input, generation, isRange) {
-      if (!headerState.isAdmin || powerResetPending || !powerModalIsCurrent(generation, modal)) return;
-      if (powerCalibrationSaveTimer !== null) window.clearTimeout(powerCalibrationSaveTimer);
-      powerCalibrationSaveTimer = null;
-      powerCalibrationRevision += 1;
-      powerSaveQueuedFactor = null;
-      const revision = powerCalibrationRevision;
-      const factor = input.valueAsNumber;
-      if (!validPowerFactor(factor)) {
-        powerState.previewInvalid = true;
-        const save = infoSaveFor(modal, '[data-power-factor-save]');
-        if (save) save.disabled = true;
-        setPowerCalibrationStatus(modal, powerFactorInvalidMessage() + ' Automatic save cancelled.', 'invalid');
-        return;
-      }
-      powerState.previewInvalid = false;
-      powerState.previewFactor = factor;
-      const slider = modal.querySelector('[data-power-factor-slider]');
-      const number = modal.querySelector('[data-power-factor-number]');
-      if (isRange && number) number.value = input.value;
-      if (!isRange && slider) slider.value = input.value;
-      const save = infoSaveFor(modal, '[data-power-factor-save]');
-      if (save) save.disabled = false;
-      setPowerCalibrationStatus(modal, `Preview factor ×${factor.toFixed(2)}; saving automatically…`, 'preview');
-      if (powerPreviewFrame !== null) cancelAnimationFrame(powerPreviewFrame);
-      powerPreviewFrame = requestAnimationFrame(() => {
-        powerPreviewFrame = null;
-        if (!powerModalIsCurrent(generation, modal)) return;
-        hydratePowerIndicator();
-        renderPowerModal();
-      });
-      powerCalibrationSaveTimer = window.setTimeout(() => {
-        powerCalibrationSaveTimer = null;
-        if (revision !== powerCalibrationRevision || powerState.previewInvalid || powerState.previewFactor !== factor || !powerModalIsCurrent(generation, modal)) return;
-        enqueuePowerCalibrationSave(factor, generation, modal);
-      }, POWER_CALIBRATION_SAVE_DEBOUNCE_MS);
     }
     function wirePowerCalibrationControls(generation, modal) {
       if (!headerState.isAdmin || !modal) return;
-      const slider = modal.querySelector('[data-power-factor-slider]');
       const number = modal.querySelector('[data-power-factor-number]');
       const reset = modal.querySelector('[data-power-factor-reset]');
-      const save = infoSaveFor(modal, '[data-power-factor-save]');
-      syncPowerCalibrationControls(modal, powerState.previewFactor ?? powerState.calibrationFactor);
-      if (powerResetPending) setPowerCalibrationStatus(modal, 'Resetting calibration…', 'pending');
-      slider?.addEventListener('input', () => updatePowerPreview(modal, slider, generation, true));
-      number?.addEventListener('input', () => updatePowerPreview(modal, number, generation, false));
+      const save = modal.querySelector('[data-power-save-cpu]');
+      syncPowerCalibrationControls(modal, powerState.calibrationFactor);
+      number?.addEventListener('input', () => {
+        if (!powerModalIsCurrent(generation, modal, true)) return;
+        const factor = number.valueAsNumber;
+        powerState.previewInvalid = !validPowerFactor(factor) || factor < 0.1 || factor > 10.0;
+        powerState.previewFactor = powerState.previewInvalid ? null : factor;
+        syncPowerCalibrationControls(modal, factor, false);
+        setPowerCalibrationStatus(modal, powerState.previewInvalid ? powerFactorInvalidMessage() : '', powerState.previewInvalid ? 'invalid' : '');
+      });
       reset?.addEventListener('click', () => void resetPowerCalibration(generation, modal));
       save?.addEventListener('click', () => {
         if (!powerModalIsCurrent(generation, modal, true) || powerResetPending || powerState.previewInvalid) return;
-        const requested = powerState.previewFactor ?? powerState.calibrationFactor;
-        if (!validPowerFactor(requested)) {
-          setPowerCalibrationStatus(modal, powerFactorInvalidMessage(), 'invalid');
-          return;
-        }
+        const requested = number?.valueAsNumber;
+        if (!validPowerFactor(requested) || requested < 0.1 || requested > 10.0) { setPowerCalibrationStatus(modal, powerFactorInvalidMessage(), 'invalid'); return; }
+        powerState.previewFactor = requested;
         enqueuePowerCalibrationSave(requested, generation, modal);
       });
     }
@@ -723,8 +642,8 @@ fn shell_document_3() -> &'static str {
       const isCurrent = () => powerModalIsCurrent(generation, modal, true) && revision === powerCalibrationRevision;
       const hasPreview = () => powerState.previewFactor !== null || powerState.previewInvalid;
       const preservePreviewStatus = message => {
-        if (powerState.previewInvalid) setPowerCalibrationStatus(modal, powerFactorInvalidMessage() + ' Automatic save cancelled. ' + message, 'invalid');
-        else if (powerState.previewFactor !== null) setPowerCalibrationStatus(modal, `Preview factor ×${powerState.previewFactor.toFixed(2)}; saving automatically… ${message}`, 'preview');
+        if (powerState.previewInvalid) setPowerCalibrationStatus(modal, powerFactorInvalidMessage() + ' ' + message, 'invalid');
+        else if (powerState.previewFactor !== null) setPowerCalibrationStatus(modal, `Unsaved factor ×${powerState.previewFactor.toFixed(2)}. ${message}`, 'preview');
       };
       try {
         const response = await fetch('/api/status/power/calibration', { cache: 'no-store' });
@@ -878,8 +797,6 @@ fn shell_document_3() -> &'static str {
     function enqueuePowerCalibrationSave(factor, generation, modal) {
       if (!powerModalIsCurrent(generation, modal, true) || powerResetPending || powerState.previewInvalid) return;
       if (!validPowerFactor(factor)) return;
-      if (powerCalibrationSaveTimer !== null) window.clearTimeout(powerCalibrationSaveTimer);
-      powerCalibrationSaveTimer = null;
       const revision = ++powerCalibrationRevision;
       powerSaveQueuedFactor = { factor, revision };
       if (powerSaveRunner) return;
@@ -897,14 +814,10 @@ fn shell_document_3() -> &'static str {
     function cancelPowerCalibrationEditing() {
       powerSaveEpoch += 1;
       powerCalibrationRevision += 1;
-      if (powerCalibrationSaveTimer !== null) window.clearTimeout(powerCalibrationSaveTimer);
-      powerCalibrationSaveTimer = null;
       powerSaveQueuedFactor = null;
       powerSaveRunner = null;
       powerSaveController?.abort();
       powerSaveController = null;
-      if (powerPreviewFrame !== null) cancelAnimationFrame(powerPreviewFrame);
-      powerPreviewFrame = null;
       powerState.previewFactor = null;
       powerState.previewInvalid = false;
       hydratePowerIndicator();
@@ -1526,6 +1439,7 @@ fn shell_document_3() -> &'static str {
       if (kind === 'power-meter') {
         const generation = infoModalGeneration;
         const modal = infoBody.querySelector('[data-modal-kind-body="power-meter"]');
+        setPowerModalView(modal);
         wirePowerCalibrationControls(generation, modal);
         void loadPowerUsage(generation, modal, headerState.isAdmin);
         if (headerState.isAdmin) void loadPowerCalibration(generation, modal);
@@ -1539,7 +1453,8 @@ fn shell_document_3() -> &'static str {
     infoBackdrop.addEventListener('close', () => {
       // A queued close event must not reset a dialog reopened in the meantime.
       if (isInfoModalOpen()) return;
-      if (infoBody.querySelector('[data-modal-kind-body="power-meter"]')) cancelPowerCalibrationEditing();
+      const powerModal = infoBody.querySelector('[data-modal-kind-body="power-meter"]');
+      if (powerModal) setPowerModalView(powerModal);
       infoModalGeneration += 1;
       const vpnModal = infoBody.querySelector('[data-modal-kind-body="openvpn"]');
       const tailscaleModal = infoBody.querySelector('[data-modal-kind-body="tailscale"]');
@@ -1550,6 +1465,16 @@ fn shell_document_3() -> &'static str {
       if (!document.querySelector('dialog.crown-dialog:modal')) document.body.classList.remove('crown-dialog-open');
     });
 
+    infoBody.addEventListener('click', event => {
+      if (!headerState.isAdmin || !isInfoModalOpen() || !(event.target instanceof Element)) return;
+      const button = event.target.closest('[data-power-open-view], [data-power-back]');
+      const modal = button?.closest('[data-modal-kind-body="power-meter"]');
+      const from = button?.closest('[data-power-view]');
+      if (!modal || !from || from.hidden) return;
+      const back = button.hasAttribute('data-power-back');
+      const active = setPowerModalView(modal, back ? 'overview' : button.dataset.powerOpenView);
+      active?.querySelector(back ? '[data-power-open-view="settings"]' : '[data-power-back]')?.focus();
+    });
     infoBody.addEventListener('click', event => {
       if (!headerState.isAdmin || !isInfoModalOpen() || !(event.target instanceof Element)) return;
       const button = event.target.closest('[data-tailscale-open-view="tailnet"], [data-tailscale-back]');
@@ -1578,7 +1503,6 @@ fn shell_document_3() -> &'static str {
       renderThemeChoices();
       const currentThemeLine = infoBody.querySelector('.theme-modal p');
       if (currentThemeLine) currentThemeLine.textContent = `Current theme: ${window.CrownTheme?.current() || 'unavailable'}.`;
-      if (isInfoModalOpen() && infoBody.querySelector('[data-modal-kind-body="power-meter"]') && powerChartState.chart) renderPowerModal();
     });
     renderThemeChoices();
     adminButton?.addEventListener('click', async event => {

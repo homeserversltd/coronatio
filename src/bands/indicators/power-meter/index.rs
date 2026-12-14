@@ -24,72 +24,70 @@ fn render_power_meter_indicator(_ctx: IndicatorRenderContext) -> String {
 }
 
 fn render_power_meter_modal(_ctx: IndicatorRenderContext) -> String {
-    use maud::{html, PreEscaped};
-    use xenia_kit::ux::{Button, ButtonTone, Input};
+    use maud::{html, Render};
+    use xenia_kit::composite::{BubbleCard, DrillDown, DrillDownSeats, DrillDownView, DrillDownViewSeats, LineChart, LineChartSeats, ManagedRow, ManagedRowSeats, ManagedRows, StatTile, StatTileSeats, StatTiles};
+    use xenia_kit::ux::{Button, ButtonTone, Input, Size};
 
-    let calibration = indicator_template_string(html! {
-        div class="power-calibration-controls" data-power-calibration-controls {
-            div class="power-calibration-meta" data-power-calibration-meta {
-                div data-power-processor { "Processor: Reading…" }
-                div data-power-default { "Known default: —" }
-            }
-            (Input {
-                label: Some("Calibration factor".into()),
-                kind: Some("range".into()),
-                step: Some("0.01".into()),
-                value: Some("1".into()),
-                seats: vec![indicator_seat("data-power-factor-slider", None)],
-                ..Input::default()
+    let seat = indicator_seat;
+    let overview = || html! {
+        (StatTiles {
+            label: "Power consumption".into(), row: true,
+            tiles: [("Current", "current"), ("5s avg", "5"), ("30s avg", "30"), ("60s avg", "60")]
+                .into_iter().map(|(label, key)| StatTile {
+                    label: label.into(), reading: "—".into(), unit: Some("W".into()), raised: true,
+                    seats: StatTileSeats { reading: vec![seat("data-power-reading", Some(key))], ..Default::default() },
+                    ..Default::default()
+                }).collect(),
+        })
+        (LineChart {
+            title: "Power history".into(), subtitle: Some("Last 60s".into()),
+            unit: "W".into(), label: "Power consumption over the last 60 seconds".into(),
+            seats: LineChartSeats { root: vec![seat("data-power-chart", None)], ..Default::default() },
+            ..Default::default()
+        })
+    };
+    let root = || DrillDownSeats {
+        root: vec![seat("data-modal-kind-body", Some("power-meter"))],
+        overview: vec![seat("data-power-view", Some("overview"))],
+    };
+    let guest = DrillDown {
+        overview: html! { div class="ui-stacked-cards" { (overview()) } },
+        seats: root(), ..Default::default()
+    }.render();
+    let admin = DrillDown {
+        overview: html! { div class="ui-stacked-cards" {
+            (overview())
+            (ManagedRows {
+                label: "Power settings".into(),
+                rows: vec![ManagedRow {
+                    name: "Settings".into(), source: Some("CPU ×1.00".into()),
+                    action: Button { tone: Some(ButtonTone::Secondary), size: Some(Size::Small), button_type: true, ..Button::new("Open ›") },
+                    seats: ManagedRowSeats {
+                        source: vec![seat("data-power-settings-summary", None)],
+                        action: vec![seat("data-power-open-view", Some("settings"))], ..Default::default()
+                    },
+                }], ..Default::default()
             })
-            (Input {
-                label: Some("Factor".into()),
-                kind: Some("number".into()),
-                step: Some("0.01".into()),
-                value: Some("1".into()),
-                seats: vec![indicator_seat("data-power-factor-number", None)],
-                ..Input::default()
-            })
-            (Button {
-                tone: Some(ButtonTone::Secondary),
-                button_type: true,
-                disabled: true,
-                seats: vec![indicator_seat("data-power-factor-reset", None)],
-                ..Button::new("Reset to default")
-            })
-            div class="power-calibration-status" data-power-calibration-status role="status" aria-live="polite" {
-                "Reading current calibration…"
-            }
-        }
-    });
-    let admin = PreEscaped(format!("${{indicatorAdminSection({calibration})}}"));
-    html! {
-        div class="power-meter-modal" data-modal-kind-body="power-meter" {
-            div class="power-usage-display" {
-                div class="power-value" {
-                    span class="power-value-number" { "Loading power…" }
-                    span class="power-value-unit" { "Watts" }
-                    span class="power-calibration-label" data-power-modal-factor hidden {}
-                }
-                div class="power-reading-signal" data-power-reading-signal hidden {}
-                div class="power-reading-timestamp" data-power-timestamp {}
-            }
-            div class="power-history-section" {
-                div class="power-averages" {
-                    @for seconds in [5, 30, 60] {
-                        div class="power-average-row" {
-                            div class="power-average-label" { (seconds) "s average:" }
-                            div class="power-average-value" data-power-average=(seconds) { "—W" }
-                        }
-                    }
-                }
-                div class="power-graph-container" {
-                    (admin)
-                    div class="chart-container power-chart-container" {
-                        canvas data-power-chart class="coronatio-chart-canvas" aria-label="Power usage over time" {}
-                    }
-                }
-            }
-        }
-    }.into_string()
+        } },
+        views: vec![DrillDownView {
+            title: "Settings".into(), title_id: Some("power-settings-heading".into()), back_label: "← Back".into(),
+            seats: DrillDownViewSeats { section: vec![seat("data-power-view", Some("settings"))], back: vec![seat("data-power-back", Some("overview"))] },
+            body: html! { div class="ui-stacked-cards" { (BubbleCard {
+                title: "CPU Calibration".into(),
+                body: html! {
+                    div data-power-processor { "Processor: Reading…" }
+                    div data-power-default { "Known default: —" }
+                    div data-power-source { "Source: Reading…" }
+                    (Input { label: Some("Calibration factor".into()), kind: Some("number".into()), min: Some("0.1".into()), max: Some("10.0".into()), step: Some("0.01".into()), value: Some("1".into()), seats: vec![seat("data-power-factor-number", None)], ..Default::default() })
+                    (Button { tone: Some(ButtonTone::Primary), size: Some(Size::Small), button_type: true, seats: vec![seat("data-power-save-cpu", None)], ..Button::new("Save CPU") })
+                    (Button { tone: Some(ButtonTone::Secondary), size: Some(Size::Small), button_type: true, disabled: true, seats: vec![seat("data-power-factor-reset", None)], ..Button::new("Reset to default") })
+                    div data-power-calibration-status role="status" aria-live="polite" {}
+                }, ..Default::default()
+            }) } },
+            ..Default::default()
+        }],
+        seats: root(), ..Default::default()
+    }.render();
+    indicator_drilldown_by_role(guest, admin).into_string()
 }
 fn power_meter_collector(session: Session) -> Result<serde_json::Value, String> { collect_indicator_topic("power.status", session) }
