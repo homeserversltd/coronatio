@@ -2095,7 +2095,6 @@ fn shell_document_4() -> &'static str {
       event.preventDefault();
       if (crownDialogOwnerClosers.has(dialog)) dismissCoronatioModal(dialog);
     }, true);
-    const coronatioModalConfirmControls = '[data-pin-confirm-button], [data-upload-pin-confirm], [data-note-confirm], [data-manager-confirm]';
     function openCoronatioModal() {
       const selector = 'dialog.crown-dialog:modal';
       return document.elementFromPoint(0, 0)?.closest(selector) || document.activeElement?.closest(selector);
@@ -2151,9 +2150,6 @@ fn shell_document_4() -> &'static str {
         event.preventDefault(); dismissCoronatioModal(modal);
         return;
       }
-      if (event.key !== 'Enter' || !target || target.closest('textarea, button, a')) return;
-      const confirm = modal.querySelector(coronatioModalConfirmControls);
-      if (confirm && !confirm.disabled) { event.preventDefault(); confirm.click(); }
     });
     function openUxModalDemo(kind, opener) {
       const backdrop = document.querySelector('[data-ux-modal-demo-backdrop]');

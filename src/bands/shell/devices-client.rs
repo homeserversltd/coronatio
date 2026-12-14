@@ -587,7 +587,7 @@ fn shell_devices_client() -> &'static str {
       const binding = identityState.binding, dialog = binding?.root.querySelector('[data-devices-confirm]');
       if (!dialog?.open || dialog.dataset.mode !== 'note' || !identityHas(binding, ['roster']) || binding.guest !== 'devices' || deviceNotesBinding !== binding || identityState.writeBusy) return;
       const row = deviceRow(dialog.dataset.mac), note = dialog.querySelector('input[name="note"]').value;
-      if (!row || note === dialog.dataset.saved || deviceNote(row) !== dialog.dataset.saved) return;
+      if (!row || !note.trim() || note === dialog.dataset.saved || deviceNote(row) !== dialog.dataset.saved) return;
       identityState.writeBusy = true; identitySetControls(binding);
       try {
         const receipt = await identityWrite(binding, 'device-note', '/api/network/notes', {method:'PUT', body:JSON.stringify({mac:row.mac, note})}, ['roster']);
@@ -678,7 +678,7 @@ fn shell_devices_client() -> &'static str {
     document.addEventListener('input', event => {
       const input = event.target.closest?.('[data-devices-confirm] input'); if (!input) return;
       const dialog = input.closest('[data-devices-confirm]');
-      if (dialog.dataset.mode === 'note' && input.name === 'note') dialog.querySelector('[data-devices-confirm-save]').disabled = input.value === dialog.dataset.saved;
+      if (dialog.dataset.mode === 'note' && input.name === 'note') dialog.querySelector('[data-devices-confirm-save]').disabled = !input.value.trim() || input.value === dialog.dataset.saved;
       else if (dialog.dataset.mode === 'edit' && input.name === 'ip') dialog.querySelector('[data-devices-confirm-save]').disabled = !input.value.trim() || input.value.trim() === dialog.dataset.saved;
       else if (dialog.dataset.mode === 'name-add' && input.name === 'name') dialog.querySelector('[data-devices-confirm-save]').disabled = !input.value.trim();
     }, true);
