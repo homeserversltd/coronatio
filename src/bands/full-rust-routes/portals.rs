@@ -33,7 +33,7 @@ async fn portals_factory_route() -> impl IntoResponse {
 
 fn read_portals_config() -> Result<PortalConfigResponse, String> {
     let (source, value) = load_homeserver_json_sync().map_err(|error| {
-        if error.starts_with("homeserver.json unreadable at ") {
+        if error.starts_with("appliance config unreadable at ") {
             format!("homeserver-config-missing:{}", APPLIANCE_CONFIG_JSON)
         } else {
             error

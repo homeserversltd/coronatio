@@ -274,7 +274,7 @@ fn registry_transaction_readback() -> RegistryTransactionReadback {
             complete_tab_removal: "under tabs, patch-owned tab keys are removed as whole tab entries during revert".to_string(),
             mismatch_policy: "if current value differs from the patch value, do not remove it; report mismatch rather than deleting user state".to_string(),
         },
-        first_missing_live_signal: "Caduceus registry transaction actuator is not wired; Coronatio does not write homeserver.json, run factoryFallback.sh, chown, chmod, or move temp configs".to_string(),
+        first_missing_live_signal: "Caduceus registry transaction actuator is not wired; Coronatio does not write /etc/appliance/config.json, run factoryFallback.sh, chown, chmod, or move temp configs".to_string(),
     }
 }
 
@@ -283,7 +283,7 @@ fn registry_transaction_phases() -> Vec<RegistryTransactionPhase> {
         registry_transaction_phase(1, "backup-current", "create_backup copies current config to /tmp/<name>.installer_backup.<timestamp>", "record backup policy and receipt fields before mutation", "Caduceus later"),
         registry_transaction_phase(2, "load-current-or-factory", "read config.json, else /etc/appliance/config.factory, else minimal valid structure", "classify live config, factory config, or minimal recovery candidate", "read-only Coronatio contract now; Caduceus later"),
         registry_transaction_phase(3, "deep-merge-patch", "deep_merge recursively merges objects and replaces scalars; tabs.starred is popped and restored", "merge patch into candidate while preserving default route law", "pure typed transaction primitive later"),
-        registry_transaction_phase(4, "write-temp-candidate", "json.dump candidate to homeserver.json.temp", "candidate lives outside live path until validation succeeds", "Caduceus later"),
+        registry_transaction_phase(4, "write-temp-candidate", "json.dump candidate to /etc/appliance/config.json.temp", "candidate lives outside live path until validation succeeds", "Caduceus later"),
         registry_transaction_phase(5, "validate-candidate", "validate_config_with_factory_fallback(temp_config) rejects factory fallback output", "candidate must pass syntax and factory fallback validation before promotion", "Caduceus later"),
         registry_transaction_phase(6, "atomic-promote", "shutil.move(temp_config, homeserver_config_path)", "promote only the validated candidate into the live registry path", "Caduceus later"),
         registry_transaction_phase(7, "restore-owner-mode", "chown www-data:www-data and chmod 664", "permission restoration is part of the transaction receipt, not an afterthought", "Caduceus only"),

@@ -184,7 +184,7 @@ fn shell_document_2() -> &'static str {
       <section class="pane" id="pane-portals" data-pane-panel="portals" data-view-panel="portals" role="tabpanel" aria-label="Portals">
         <div class="portals-tablet" data-portals-viewport data-react-quarry="PortalsTablet" data-identity-standard="one-to-one">
           <div class="portals-grid" data-portals-grid data-portals-source="/api/portals/elements" data-portals-fragment="/api/portals/elements">
-            <article class="portal-card portal-loading" data-portals-loading><div><h2>Admitted services</h2><p>Reading homeserver.json portal entries.</p></div></article>
+            <article class="portal-card portal-loading" data-portals-loading><div><h2>Admitted services</h2><p>Loading portal entries.</p></div></article>
           </div>
         </div>
       </section>

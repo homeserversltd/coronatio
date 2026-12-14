@@ -272,13 +272,13 @@ fn render_portals_elements_fragment_from_facts(session: Session, host: &str, fac
                 .collect::<Vec<_>>()
                 .join("\n");
             if html.is_empty() {
-                html.push_str(r#"<article class="portal-card portal-empty"><h2>No portals configured</h2><p>homeserver.json has no visible portal entries.</p></article>"#);
+                html.push_str(r#"<article class="portal-card portal-empty"><h2>No portals configured</h2><p>No visible portals are configured yet.</p></article>"#);
             }
             if session == Session::Admin { html.push_str(&render_add_portal_card_fragment()); }
             html
         }
         Err(_) => {
-            let mut html = r#"<article class="portal-card error portal-error"><h2>Portals unavailable</h2><p>homeserver.json could not be read.</p></article>"#.to_string();
+            let mut html = r#"<article class="portal-card error portal-error"><h2>Portals unavailable</h2><p>The appliance configuration could not be read. Check that the system service is running and refresh the page.</p></article>"#.to_string();
             if session == Session::Admin { html.push_str(&render_add_portal_card_fragment()); }
             html
         }

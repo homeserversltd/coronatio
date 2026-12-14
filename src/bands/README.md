@@ -17,7 +17,7 @@ Coronatio reads active settings from `/etc/appliance/config.json`, including the
 
 ## Favorites and first load
 
-In `homeserver.json`, `tabs.starred` stores the appliance's default tab, and `tabs.<tab>.config` and `tabs.<tab>.visibility` define tab access and visibility. A regular tab is eligible as the appliance default only if it is visible, enabled, and available outside admin mode. `/api/favorites` and `/api/get_starred_tab` read that configuration, not a separate favorites file. In admin mode, the eye control hides or shows a tab without removing it, disabling it, or changing its health.
+In `/etc/appliance/config.json`, `tabs.starred` stores the appliance's default tab, and `tabs.<tab>.config` and `tabs.<tab>.visibility` define tab access and visibility. A regular tab is eligible as the appliance default only if it is visible, enabled, and available outside admin mode. `/api/favorites` and `/api/get_starred_tab` read that configuration, not a separate favorites file. In admin mode, the eye control hides or shows a tab without removing it, disabling it, or changing its health.
 
 ## Adding a crown pane
 

@@ -189,7 +189,7 @@ fn shell_document_3() -> &'static str {
     function modalTemplate(kind) {
       const indicator = indicatorModalTemplate(kind);
       if (indicator) return indicator;
-      if (kind === 'theme') return `<div class="theme-modal"><p>Current theme: ${window.CrownTheme?.current() || 'unavailable'}.</p><p>Theme selection comes from homeserver.json global.theme.name.</p></div>`;
+      if (kind === 'theme') return `<div class="theme-modal"><p>Current theme: ${window.CrownTheme?.current() || 'unavailable'}.</p><p>Theme selection comes from your appliance settings.</p></div>`;
       return '';
     }
     function internetStatusModalText() {

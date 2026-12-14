@@ -400,7 +400,7 @@ async fn favorites_route() -> impl IntoResponse {
                 "schema": "coronatio.favorite-manifest.error.v1",
                 "ok": false,
                 "error": error,
-                "expected": "homeserver.json tabs.starred",
+                "expected": "/etc/appliance/config.json tabs.starred",
             })),
         )
             .into_response(),
@@ -797,21 +797,21 @@ pub(crate) fn load_homeserver_json_sync() -> Result<(String, serde_json::Value),
     );
     if !readback.ok {
         if readback.first_missing_signal == "caduceus-household-config-missing" {
-            return Err(format!("homeserver.json unreadable at {}: {}", APPLIANCE_CONFIG_JSON, std::io::Error::from_raw_os_error(2)));
+            return Err(format!("appliance config unreadable at {}: {}", APPLIANCE_CONFIG_JSON, std::io::Error::from_raw_os_error(2)));
         }
-        return Err(format!("homeserver.json unreadable: {}", readback.first_missing_signal));
+        return Err(format!("/etc/appliance/config.json unreadable: {}", readback.first_missing_signal));
     }
     let path = readback.body.get("path").and_then(serde_json::Value::as_str)
-        .ok_or_else(|| "homeserver.json invalid: missing path".to_string())?;
+        .ok_or_else(|| "/etc/appliance/config.json invalid: missing path".to_string())?;
     let document = readback.body.get("document").cloned()
-        .ok_or_else(|| "homeserver.json invalid: missing document".to_string())?;
+        .ok_or_else(|| "/etc/appliance/config.json invalid: missing document".to_string())?;
     Ok((path.to_string(), document))
 }
 
 async fn load_homeserver_json() -> Result<(String, serde_json::Value), String> {
     tokio::task::spawn_blocking(load_homeserver_json_sync)
         .await
-        .map_err(|error| format!("homeserver.json unreadable: {error}"))?
+        .map_err(|error| format!("/etc/appliance/config.json unreadable: {error}"))?
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1005,7 +1005,7 @@ fn favorite_manifest_from_homeserver(source: String, value: &serde_json::Value) 
     let tabs_obj = value
         .get("tabs")
         .and_then(serde_json::Value::as_object)
-        .ok_or_else(|| "homeserver.json missing tabs object".to_string())?;
+        .ok_or_else(|| "/etc/appliance/config.json missing tabs object".to_string())?;
     let starred_tab = tabs_obj
         .get("starred")
         .and_then(serde_json::Value::as_str)
@@ -1047,7 +1047,7 @@ fn favorite_manifest_from_homeserver(source: String, value: &serde_json::Value) 
     let manifest = FavoriteManifest {
         schema: "coronatio.favorite-manifest.v1".to_string(),
         starred_tab,
-        source_quarry: vec![source, "homeserver.json tabs.{config,visibility,starred}".to_string()],
+        source_quarry: vec![source, "/etc/appliance/config.json tabs.{config,visibility,starred}".to_string()],
         tabs,
     };
     validate_favorite_manifest(&manifest)?;
@@ -1115,7 +1115,7 @@ async fn themes_route() -> impl IntoResponse {
                 "schema": "coronatio.theme-catalog.error.v1",
                 "ok": false,
                 "error": error,
-                "expected": "homeserver.json global.theme.name",
+                "expected": "/etc/appliance/config.json global.theme.name",
             })),
         )
             .into_response(),

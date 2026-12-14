@@ -4,7 +4,7 @@ fn boundary_readback() -> BoundaryReadback {
         api_unknown_path_policy: "/api/* misses return JSON 404 with coronatio.api.error.v1, never shell HTML".to_string(),
         static_shell_policy: "non-API unknown GET paths return the Coronatio shell for client-side routing".to_string(),
         cartridge_static_policy: "/tabs/<tab-id>/... is served from the configured tab root through safe tab ids and manifest validation".to_string(),
-        cors_source: "homeserver.json global.cors.allowed_origins is appliance hostname data; Coronatio never reads it as an access gate, the PIN is the only gate".to_string(),
+        cors_source: "/etc/appliance/config.json global.cors.allowed_origins is appliance hostname data; Coronatio never reads it as an access gate, the PIN is the only gate".to_string(),
         flask_quarry_blueprint_replacement: "dynamic Flask blueprint injection is replaced by dynamic-cartridge, source-injection-recompile, or first-party-native lanes".to_string(),
     }
 }
@@ -62,7 +62,7 @@ fn installer_install_phases() -> Vec<InstallerPhase> {
         installer_phase(3, "permissions-files", "files.permissions copied to /etc/sudoers.d in the old installer", "permissions require privileged Caduceus policy and receipt before any live write", "Caduceus only"),
         installer_phase(4, "root-files", "root config/readme/license and other files copied under the old tablet root", "non-code payloads become manifest/docs/license artifacts inside the installed cartridge", "Caduceus later"),
         installer_phase(5, "package-installations", "backend/requirements.txt, frontend/package.patch.json, system/dependencies.json", "dependency mutation is declared but not executed by Coronatio contract route", "Caduceus only"),
-        installer_phase(6, "config-patches", "homeserver.patch.json applied to homeserver.json", "later registry transaction law owns deep merge, validation, atomic write, and permissions", "Caduceus later"),
+        installer_phase(6, "config-patches", "homeserver.patch.json applied to /etc/appliance/config.json", "later registry transaction law owns deep merge, validation, atomic write, and permissions", "Caduceus later"),
         installer_phase(7, "tab-hooks", "tab-specific hooks such as backupTab venv note", "hooks must become typed per-tab Caduceus actions, never ad-hoc Python side effects", "Caduceus only"),
         installer_phase(8, "frontend-rebuild", "BuildManager.rebuild_frontend unless batch mode defers it", "source-injection-recompile lane requires build/test/admission before restart", "Caduceus plus this house's internal review pipeline for repo-backed source"),
         installer_phase(9, "service-restart", "ServiceManager.restart_homeserver_services unless batch mode defers it", "restart is an explicit post-build live-body proof, not part of this readback route", "Caduceus only"),
