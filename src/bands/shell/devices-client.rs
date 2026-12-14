@@ -358,7 +358,7 @@ fn shell_devices_client() -> &'static str {
     }, true);
     function numberFields(row) {
       const reservation = identityReservation(row), lease = row.observed_lease;
-      if (reservation) return { address: reservation.ip, suffix: ' · pinned' + (lease ? '' : ' · not here'), sub: 'Always gets this number.', actions: [['Change number…', 'secondary', 'deviceChange'], ['Unpin', 'danger', 'deviceUnpin']] };
+      if (reservation) return { address: reservation.ip, suffix: ' · pinned' + (lease ? '' : ' · not here'), sub: lease ? 'Always gets this number.' : deviceFields(row).names.length ? 'Kept here because its number and name are saved. Remove its name and unpin to clear it.' : 'Kept here because its number is saved. Unpin to remove it from this list.', actions: [['Change number…', 'secondary', 'deviceChange'], ['Unpin', 'danger', 'deviceUnpin']] };
       if (lease) return { address: lease.ip, suffix: ' · on a lease', sub: 'Takes any free number each time it connects.', actions: [['Pin it', 'primary', 'dhcpPin']] };
       return { actions: [] };
     }
@@ -479,7 +479,7 @@ fn shell_devices_client() -> &'static str {
       const dialog = binding.root.querySelector('[data-devices-confirm]'); if (!dialog) return;
       dialog.dataset.mac = mac; dialog.dataset.mode = mode; dialog.dataset.saved = mode === 'note' ? deviceNote(row) : reservation?.ip || '';
       dialog.querySelector('#devices-confirm-title').textContent = mode === 'name-add' ? 'Add a name' : mode === 'name-remove' ? 'Remove a name' : mode === 'name-adopt' ? 'Adopt a name' : mode === 'note' ? 'Device note' : mode === 'edit' ? 'Change saved number' : 'Unpin device';
-      dialog.querySelector('[data-devices-confirm-words]').textContent = mode === 'name-adopt' ? 'An earlier version of the HomeServer wrote this name. Adopt it so it is managed here like the names you add.' : mode === 'name-add' && !reservation && row.observed_lease ? 'This device is on a lease, so adding a name pins it to the next free number and names it, in one step.' : mode === 'remove' ? 'Unpin this device? It takes any free number each time it connects.' : '';
+      dialog.querySelector('[data-devices-confirm-words]').textContent = mode === 'name-adopt' ? 'An earlier version of the HomeServer wrote this name. Adopt it so it is managed here like the names you add.' : mode === 'name-add' && !reservation && row.observed_lease ? 'This device is on a lease, so adding a name pins it to the next free number and names it, in one step.' : mode === 'remove' ? (row.observed_lease ? 'Unpin this device? It takes any free number each time it connects.' : deviceFields(row).names.length ? 'Unpin this device? Its saved number is freed. Remove its name too if you want it off this list.' : 'Unpin this device? Its saved number is freed and it leaves this list until it connects again.') : '';
       const input = dialog.querySelector('input[name="ip"]'); input.value = reservation?.ip || ''; input.closest('label').hidden = mode !== 'edit';
       const noteInput = dialog.querySelector('input[name="note"]'); noteInput.value = mode === 'note' ? deviceNote(row) : ''; noteInput.closest('label').hidden = mode !== 'note';
       const nameInput = dialog.querySelector('input[name="name"]'); nameInput.value = ''; nameInput.closest('label').hidden = mode !== 'name-add';
