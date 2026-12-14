@@ -1025,25 +1025,32 @@ fn shell_document_3() -> &'static str {
           item.setAttribute('aria-label', serviceName + (serviceDescription ? ', ' + serviceDescription : '') + ': ' + serviceStatus);
           const content = document.createElement('div');
           content.className = 'service-item-content';
+          const info = document.createElement('div');
+          info.className = 'service-item-info';
           if (serviceDescription) {
             const description = document.createElement('span');
             description.className = 'service-description';
             description.textContent = serviceDescription;
-            content.appendChild(description);
+            info.appendChild(description);
           }
+          content.appendChild(info);
+          const anchor = document.createElement('div');
+          anchor.className = 'service-item-anchor';
           const name = document.createElement('span');
           name.className = 'service-name';
           name.textContent = serviceName;
-          content.appendChild(name);
+          anchor.appendChild(name);
           if (headerState.isAdmin) {
             const enabled = typeof service?.enabled === 'boolean' ? service.enabled : service?.isEnabled;
             if (typeof enabled === 'boolean') {
               const enabledStatus = document.createElement('span');
               enabledStatus.className = 'service-enabled-status';
+              enabledStatus.dataset.enabled = enabled ? 'true' : 'false';
               enabledStatus.textContent = enabled ? 'enabled' : 'disabled';
-              content.appendChild(enabledStatus);
+              anchor.appendChild(enabledStatus);
             }
           }
+          content.appendChild(anchor);
           item.appendChild(content);
           list.appendChild(item);
         });
@@ -1407,6 +1414,7 @@ fn shell_document_3() -> &'static str {
       infoModalGeneration += 1;
       clearTransmissionSecrets();
       infoTitle.textContent = title;
+      infoBackdrop.dataset.size = kind === 'services' ? 'large' : 'medium';
       resetInfoSave(kind);
       infoBody.innerHTML = modalTemplate(kind);
       const tailscaleModal = kind === 'tailscale' && infoBody.querySelector('[data-modal-kind-body="tailscale"]');
@@ -1453,6 +1461,7 @@ fn shell_document_3() -> &'static str {
     infoBackdrop.addEventListener('close', () => {
       // A queued close event must not reset a dialog reopened in the meantime.
       if (isInfoModalOpen()) return;
+      infoBackdrop.dataset.size = 'medium';
       const powerModal = infoBody.querySelector('[data-modal-kind-body="power-meter"]');
       if (powerModal) setPowerModalView(powerModal);
       infoModalGeneration += 1;
