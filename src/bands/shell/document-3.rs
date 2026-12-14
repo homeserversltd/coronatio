@@ -162,10 +162,12 @@ fn shell_document_3() -> &'static str {
       if (!(modalBackdrop instanceof HTMLDialogElement) || modalBackdrop.open) return;
       modalMode = mode;
       modalTitle.textContent = mode === 'change' ? 'Change Admin PIN' : 'Enter Admin Mode';
-      currentPinInput.hidden = mode === 'change';
-      changeCurrentPinInput.hidden = mode !== 'change';
-      newPinInput.hidden = mode !== 'change';
-      confirmPinInput.hidden = mode !== 'change';
+      modalBackdrop.querySelector('[data-pin-enter-panel]').hidden = mode === 'change';
+      modalBackdrop.querySelector('[data-pin-change-panel]').hidden = mode !== 'change';
+      const enterForm = modalBackdrop.querySelector('[data-pin-enter-form]');
+      const changeForm = modalBackdrop.querySelector('[data-pin-change-form]');
+      enterForm.querySelectorAll('input').forEach(input => { input.disabled = mode === 'change'; });
+      changeForm.querySelectorAll('input').forEach(input => { input.disabled = mode !== 'change'; });
       modalMessage.textContent = '';
       [currentPinInput, changeCurrentPinInput, newPinInput, confirmPinInput].forEach(input => { input.value = ''; });
       openOwnedCrownDialog(modalBackdrop, closePinModal, opener);

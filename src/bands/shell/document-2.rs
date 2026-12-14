@@ -939,33 +939,45 @@ fn render_shell_dialog(
 fn shell_dialog_pin(seat: &str, label: &str, autocomplete: &str) -> xenia_kit::ux::Input {
     xenia_kit::ux::Input {
         kind: Some("password".into()), placeholder: Some(label.into()), aria_label: Some(label.into()),
-        autocomplete: Some(autocomplete.into()), seats: shell_dialog_seats(&[seat]),
+        autocomplete: Some(autocomplete.into()), allow_password_manager: true, seats: shell_dialog_seats(&[seat]),
         ..Default::default()
     }
 }
 
 fn render_admin_pin_dialog() -> String {
-    use maud::{html, Render};
+    use maud::html;
     use xenia_kit::ux::{Button, DialogSize, Form, Input, Size};
     let username = Input {
         kind: Some("text".into()), autocomplete: Some("username".into()),
-        value: Some("admin".into()), readonly: true, ..Input::default()
+        value: Some("admin".into()), readonly: true, allow_password_manager: true, ..Input::default()
     };
-    let fields = Form {
-        seats: shell_dialog_seats(&["data-pin-modal-form"]),
+    let enter_form = Form {
+        seats: shell_dialog_seats(&["data-pin-modal-form", "data-pin-enter-form"]),
         body: html! {
             div data-dialog-form-fields {
                 div hidden { (username) }
                 (shell_dialog_pin("data-pin-current", "Enter PIN", "current-password"))
-                (shell_dialog_pin("data-pin-change-current", "Current PIN", "current-password"))
-                (shell_dialog_pin("data-pin-new", "New PIN", "new-password"))
-                (shell_dialog_pin("data-pin-confirm", "Confirm new PIN", "new-password"))
-                div class="toast-slot" data-pin-modal-message role="status" {}
             }
         },
         ..Form::default()
     };
-    render_shell_dialog("pin-modal", "Enter Admin Mode", DialogSize::Small, fields.render(),
+    let change_form = Form {
+        seats: shell_dialog_seats(&["data-pin-change-form"]),
+        body: html! {
+            div data-dialog-form-fields {
+                (Input { disabled: true, ..shell_dialog_pin("data-pin-change-current", "Current PIN", "current-password") })
+                (Input { disabled: true, ..shell_dialog_pin("data-pin-new", "New PIN", "new-password") })
+                (Input { disabled: true, ..shell_dialog_pin("data-pin-confirm", "Confirm new PIN", "new-password") })
+            }
+        },
+        ..Form::default()
+    };
+    let body = html! {
+        div data-pin-enter-panel { (enter_form) }
+        div data-pin-change-panel hidden { (change_form) }
+        div class="toast-slot" data-pin-modal-message role="status" {}
+    };
+    render_shell_dialog("pin-modal", "Enter Admin Mode", DialogSize::Small, body,
         &["data-pin-modal-backdrop"], "data-pin-cancel", "Cancel",
         Button { button_type: true, size: Some(Size::Medium), seats: shell_dialog_seats(&["data-pin-confirm-button"]), ..Button::new("Confirm") })
 }
@@ -1037,8 +1049,8 @@ fn render_upload_pin_dialog() -> String {
         body: html! {
             div data-dialog-form-fields {
                 p { "Please enter the admin PIN to proceed with the upload." }
-                div hidden { (Input { kind: Some("text".into()), name: Some("username".into()), autocomplete: Some("username".into()), ..Input::default() }) }
-                (shell_dialog_pin("data-upload-pin-input", "Admin PIN", "new-password"))
+                div hidden { (Input { kind: Some("text".into()), name: Some("username".into()), autocomplete: Some("username".into()), allow_password_manager: true, ..Input::default() }) }
+                (shell_dialog_pin("data-upload-pin-input", "Admin PIN", "current-password"))
                 p data-upload-pin-message role="alert" aria-live="polite" {}
             }
         },
