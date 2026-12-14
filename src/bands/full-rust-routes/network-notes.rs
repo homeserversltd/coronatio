@@ -94,6 +94,9 @@ async fn network_notes_write_route(headers: axum::http::HeaderMap, body: Bytes) 
                 note == Some(&requested["note"])
                     || (requested["note"] == "" && note.is_none())
             });
+    if completed {
+        invalidate_stats_identity_roster_cache();
+    }
     network_note_write_response(readback, completed)
 }
 

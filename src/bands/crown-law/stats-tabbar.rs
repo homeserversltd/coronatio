@@ -448,6 +448,14 @@ struct StatsIdentityRosterCache {
 }
 static STATS_IDENTITY_ROSTER_CACHE: OnceLock<(Mutex<StatsIdentityRosterCache>, std::sync::Condvar)> = OnceLock::new();
 
+pub(crate) fn invalidate_stats_identity_roster_cache() {
+    if let Some((lock, _)) = STATS_IDENTITY_ROSTER_CACHE.get() {
+        let mut cache = lock.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        cache.observation = None;
+        cache.generation = cache.generation.wrapping_add(1);
+    }
+}
+
 fn stats_identity_roster_failure(signal: &str) -> (StatsKeaLeases, String) {
     let signal = signal.trim();
     let signal = if signal.is_empty() || signal.eq_ignore_ascii_case("none") { "caduceus-lease-door-unavailable" } else { signal };
