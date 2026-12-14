@@ -2,6 +2,7 @@ const HESTIA_BUNDLE_HEADER_LIMIT: usize = 32 * 1024;
 const HESTIA_BUNDLE_BODY_LIMIT: usize = 1024 * 1024;
 const HESTIA_STATUS_PATH: &str = "/api/v1/network/house-ca/status-the-house-ca-root-and-leaf-certificates-and-their-validity";
 const HESTIA_ROTATE_PATH: &str = "/api/v1/network/house-ca/rotate-the-house-ca-root-key-and-certificate";
+const HESTIA_ROTATE_UPSTREAM_TIMEOUT: Duration = Duration::from_secs(60);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum HestiaPlatform {
@@ -285,11 +286,12 @@ async fn hestia_certificate_status_route() -> impl IntoResponse {
 
 async fn hestia_refresh_root_route(headers: axum::http::HeaderMap) -> impl IntoResponse {
     let readback = load_trace::spawn_blocking_with_trace(move || {
-        caduceus_actuate_json(
+        caduceus_actuate_json_with_timeout(
             &mutation_authority(),
             &headers,
             HESTIA_ROTATE_PATH,
             serde_json::json!({"i-understand-clients-reinstall": true}),
+            HESTIA_ROTATE_UPSTREAM_TIMEOUT,
         )
     }).await.unwrap_or_else(|_| mutation_task_failure_readback(HESTIA_ROTATE_PATH));
 
