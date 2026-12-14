@@ -79,6 +79,7 @@ fn explain_violation_sink(violation: &xenia_kit::explain::Violation) {
 
 #[tokio::main]
 async fn main() {
+    std::hint::black_box(env!("CORONATIO_LIVENESS_MARKER"));
     let _ = xenia_kit::explain::set_sink(explain_violation_sink);
     let filter = tracing_subscriber::EnvFilter::builder()
         .with_default_directive(tracing_subscriber::filter::LevelFilter::INFO.into())
