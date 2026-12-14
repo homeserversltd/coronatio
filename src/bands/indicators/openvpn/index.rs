@@ -20,14 +20,14 @@ fn render_openvpn_indicator(_ctx: IndicatorRenderContext) -> String {
 fn render_openvpn_modal(ctx: IndicatorRenderContext) -> String {
     use maud::{html, Render};
     use xenia_kit::composite::{
-        DrillDown, DrillDownSeats, DrillDownView, DrillDownViewSeats,
+        BubbleCard, DrillDown, DrillDownSeats, DrillDownView, DrillDownViewSeats, Guide, GuideLine,
         ManagedRow, ManagedRowSeats, ManagedRows,
         SecretTile, SecretTileField, SecretTileFieldKind, SecretTileSeats, SettingField, SettingForm,
         StatTile, StatTileSeats, StatTiles,
     };
     use xenia_kit::layout::{ServiceAction, ServiceActions};
     use xenia_kit::review::{ResultLine, ResultLineSeats};
-    use xenia_kit::ux::{Button, ButtonTone, Card, CardBody, Form, Select, SelectOption, Size};
+    use xenia_kit::ux::{Button, ButtonTone, Card, CardBody, Form, LinkButton, Select, SelectOption, Size};
 
     let _ = ctx.session;
     let seat = indicator_seat;
@@ -212,6 +212,34 @@ fn render_openvpn_modal(ctx: IndicatorRenderContext) -> String {
                             ..Default::default()
                         })
                         (secret_card("pia", "PIA VPN", "Update PIA Key"))
+                        (BubbleCard {
+                            title: "About VPN Providers".into(),
+                            body: html! {
+                                (Guide {
+                                    lines: vec![
+                                        GuideLine {
+                                            text: "Private Internet Access (PIA) is the first VPN provider wired in out of the box. Your HomeServer is built so other VPN providers can be slotted in as support grows — you are never locked to one service.".into(),
+                                            ..Default::default()
+                                        },
+                                        GuideLine {
+                                            text: "HomeServer is not affiliated with Private Internet Access. Private Internet Access is a trademark of Private Internet Access, Inc.".into(),
+                                            ..Default::default()
+                                        },
+                                    ],
+                                })
+                                div {
+                                    (LinkButton {
+                                        tone: Some(ButtonTone::Secondary),
+                                        size: Some(Size::Small),
+                                        target: Some("_blank".into()),
+                                        rel: Some("noopener noreferrer".into()),
+                                        aria_label: Some("Visit Private Internet Access website (opens in a new tab)".into()),
+                                        ..LinkButton::new("https://www.privateinternetaccess.com/", "Visit Private Internet Access ↗")
+                                    })
+                                }
+                            },
+                            ..Default::default()
+                        })
                     }
                     (feedback())
                 },
