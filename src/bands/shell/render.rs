@@ -1153,7 +1153,7 @@ fn add_tab_modal() -> String {
                         id: Some("tab-request".into()),
                         kind: Some("text".into()),
                         readonly: true,
-                        value: Some("Make me a HomeServer tab that shows ________. Follow the HomeServer guide \"Your own tab\" and tell me when its first Release is ready.".into()),
+                        value: Some("Make me a HomeServer tab that shows ________. Use your household-tabs-and-cicd skill (or search the manual with GET /api/v1/docs/search?q=your+own+tab and read services/your-own-tab.md), and tell me when its first Release is ready.".into()),
                         seats: seat("data-tab-request"),
                         ..Input::default()
                     })
