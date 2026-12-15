@@ -1020,7 +1020,7 @@ fn render_upload_blacklist_dialog() -> String {
                     ..Input::default()
                 })
                 (Button {
-                    button_type: true, tone: Some(ButtonTone::Secondary), size: Some(Size::Small),
+                    tone: Some(ButtonTone::Secondary), size: Some(Size::Small),
                     seats: shell_dialog_seats(&["data-upload-blacklist-add"]), ..Button::new("New")
                 })
             }
