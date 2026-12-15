@@ -1006,11 +1006,11 @@ fn favorite_manifest_from_homeserver(source: String, value: &serde_json::Value) 
         .get("tabs")
         .and_then(serde_json::Value::as_object)
         .ok_or_else(|| "/etc/appliance/config.json missing tabs object".to_string())?;
-    let starred_tab = tabs_obj
-        .get("starred")
-        .and_then(serde_json::Value::as_str)
-        .unwrap_or("stats")
-        .to_string();
+    let facts = iris_facts_from_homeserver_value(value);
+    let starred_tab = match iris::plan(&facts, Session::Guest).starred {
+        StarTarget::Tab(id) => id,
+        StarTarget::Fallback => "fallback".to_string(),
+    };
     let mut tabs = Vec::new();
     for (id, tab) in tabs_obj {
         if id == "starred" || !is_safe_tab_id(id) {
@@ -1018,7 +1018,7 @@ fn favorite_manifest_from_homeserver(source: String, value: &serde_json::Value) 
         }
         let config = tab.get("config").and_then(serde_json::Value::as_object);
         let visibility = tab.get("visibility").and_then(serde_json::Value::as_object);
-        let visible = visibility
+        let configured_visible = visibility
             .and_then(|v| v.get("tab"))
             .and_then(serde_json::Value::as_bool)
             .unwrap_or(true);
@@ -1039,7 +1039,9 @@ fn favorite_manifest_from_homeserver(source: String, value: &serde_json::Value) 
             id: id.to_string(),
             display_name,
             starred: id == &starred_tab,
-            visible: visible && enabled,
+            visible: facts.tabs.iter().find(|fact| fact.id == *id)
+                .map(|fact| fact.is_enabled && iris::effective_tab_visible(fact))
+                .unwrap_or(configured_visible && enabled),
             admin_only,
         });
     }

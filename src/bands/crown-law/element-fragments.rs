@@ -53,6 +53,12 @@ async fn element_visibility_route(headers: axum::http::HeaderMap, Json(request):
         let status = mutation_response_status(&persisted);
         return (status, Html(format!(r#"<div data-element-visibility-refusal="persist-failed" data-first-missing-signal="{}">{}</div>"#, html_escape(&persisted.first_missing_signal), html_escape(&persisted.first_missing_signal)))).into_response();
     }
+    if next.starred != facts.starred {
+        let starred = caduceus_config_set(&headers, "tabs.starred", serde_json::Value::String(next.starred.clone()));
+        if !starred.ok {
+            return caduceus_config_failure_response(starred);
+        }
+    }
     pulse::poke(pulse::PokeTopic::TabsChanged);
     pulse::poke(pulse::PokeTopic::ElementsChanged);
     element_fragment_response_from_facts(Session::Admin, &tab, &next)
@@ -156,11 +162,21 @@ fn render_stats_elements_fragment(session: Session) -> String {
 }
 
 fn render_stats_elements_fragment_from_facts(session: Session, facts: &IrisFacts) -> String {
-    stat_element_templates()
+    let rendered = stat_element_templates()
         .into_iter()
         .filter_map(|(id, html)| render_stat_element_from_grant(session, facts, id, html))
         .collect::<Vec<_>>()
-        .join("\n")
+        .join("\n");
+    if session == Session::Guest && rendered.is_empty() {
+        use xenia_kit::{fragment::DataSeat, ux::{Card, CardBody}, Render};
+        return Card {
+            header: Some("All stats are hidden".into()),
+            body: CardBody::Text("Enter Admin Mode to view or restore them.".into()),
+            seats: vec![DataSeat::new("data-stats-empty", None).expect("valid stats empty seat")],
+            ..Card::default()
+        }.render().into_string();
+    }
+    rendered
 }
 
 fn stat_element_templates() -> Vec<(&'static str, &'static str)> {
@@ -193,8 +209,7 @@ fn stat_element_templates() -> Vec<(&'static str, &'static str)> {
             <div class="stat-content"><div class="process-usage-list" data-process-usage-list><p>Loading process usage...</p></div></div>
           </div>
 "####;
-    const IDS: [&str; 7] = ["cpu-chart", "network-chart", "io-section", "memory-usage", "disk-usage", "kea-leases", "process-usage"];
-    IDS.iter()
+    STATS_ELEMENT_IDS.iter()
         .filter_map(|id| extract_stat_element_template(RAW, id).map(|html| (*id, html)))
         .collect()
 }

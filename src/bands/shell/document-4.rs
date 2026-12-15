@@ -1077,6 +1077,7 @@ fn shell_document_4() -> &'static str {
     async function hydrateStats() {
       const binding = scaffoldRegistry.capture('stats');
       if (!binding) return Promise.resolve(false);
+      if (!binding.root.querySelector('[data-stat-element-id]')) return false;
       watchStatsPaneBinding(binding);
       startStatsHistory(binding);
       return scaffoldRegistry.read('stats', { readKey: 'stats-snapshot' });

@@ -665,7 +665,7 @@ fn shell_pane_structure_owner_client() -> &'static str {
       admin: { root: '[data-admin-viewport="admin"]', required: ['[data-admin-action-strip]', '[data-admin-service-controls]'], held: true },
       portals: { root: '[data-portals-viewport]', required: ['[data-portals-grid]'] },
       upload: { root: '[data-upload-viewport]', required: ['[data-upload-tree]'], held: true },
-      stats: { root: '[data-stats-viewport]', required: ['[data-stat-element-id]'], held: true },
+      stats: { root: '[data-stats-viewport]', required: [':is([data-stat-element-id], [data-stats-empty])'], held: true },
       backblaze: { root: '[data-backblaze-tablet]', required: ['[data-backblaze-ribbon]', '[data-backblaze-panel]'], held: true },
       linker: {
         root: '#linker-fragment[data-linker-state][data-linker-path]',

@@ -1,3 +1,5 @@
+const STATS_ELEMENT_IDS: [&str; 7] = ["cpu-chart", "network-chart", "io-section", "memory-usage", "disk-usage", "kea-leases", "process-usage"];
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Session {
     Guest,
@@ -24,6 +26,7 @@ struct IrisTabFact {
     admin_only: bool,
     is_enabled: bool,
     visibility_tab: Option<bool>,
+    element_roster: Vec<String>,
     elements: Vec<IrisElementFact>,
 }
 
@@ -175,7 +178,7 @@ mod iris {
         if !candidate.is_enabled {
             return Err(StarRefusal::Disabled);
         }
-        if !tab_visibility(candidate) {
+        if !effective_tab_visible(candidate) {
             return Err(StarRefusal::Hidden);
         }
         let mut next = facts.clone();
@@ -216,6 +219,17 @@ mod iris {
                     admin_only: tab.admin_only,
                     is_enabled: tab.enabled,
                     visibility_tab: Some(tab.visibility.tab),
+                    element_roster: match tab.id.as_str() {
+                        "stats" => STATS_ELEMENT_IDS.iter().map(|id| (*id).to_string()).collect(),
+                        "portals" => tab.data.as_ref()
+                            .and_then(|data| data.get("portals"))
+                            .and_then(serde_json::Value::as_array)
+                            .into_iter().flatten()
+                            .filter_map(|portal| portal.get("name").and_then(serde_json::Value::as_str))
+                            .filter(|name| !name.is_empty())
+                            .map(str::to_owned).collect(),
+                        _ => Vec::new(),
+                    },
                     elements: tab
                         .visibility
                         .elements
@@ -279,7 +293,7 @@ mod iris {
     }
 
     fn tab_state(tab: &IrisTabFact, session: Session) -> RenderState {
-        let visible = tab_visibility(tab);
+        let visible = effective_tab_visible(tab);
         match session {
             Session::Guest if guest_visible(tab) => RenderState::Visible,
             Session::Guest => RenderState::Absent,
@@ -302,11 +316,22 @@ mod iris {
     }
 
     fn guest_visible(tab: &IrisTabFact) -> bool {
-        !tab.admin_only && tab.is_enabled && tab_visibility(tab)
+        !tab.admin_only && tab.is_enabled && effective_tab_visible(tab)
     }
 
     fn star_eligible(tab: &IrisTabFact) -> bool {
-        !tab.admin_only && tab.is_enabled && tab_visibility(tab)
+        !tab.admin_only && tab.is_enabled && effective_tab_visible(tab)
+    }
+
+    fn all_elements_hidden(tab: &IrisTabFact) -> bool {
+        !tab.element_roster.is_empty() && tab.element_roster.iter().all(|id| {
+            !tab.elements.iter().find(|element| &element.id == id)
+                .map(element_visibility).unwrap_or(true)
+        })
+    }
+
+    pub(super) fn effective_tab_visible(tab: &IrisTabFact) -> bool {
+        tab_visibility(tab) && !all_elements_hidden(tab)
     }
 
     /// E3 pending schema ruling: table section E3 fixes tab visibility absence/malformed as hidden while element entry absence remains visible at the plan layer.

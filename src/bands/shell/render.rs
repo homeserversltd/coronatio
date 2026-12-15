@@ -1455,17 +1455,14 @@ fn take_admin_panes(shell: &mut String) -> Vec<String> {
         .collect()
 }
 
-fn render_admin_role_skeleton_templates(shell: &str, session: Session) -> String {
-    let guest_stats = render_stats_elements_fragment(session);
-    let admin_stats = render_stats_elements_fragment(Session::Admin);
-    let admin_role_shell = shell.replacen(&guest_stats, &admin_stats, 1);
+fn render_admin_role_skeleton_templates(shell: &str, _session: Session) -> String {
+    let stats_shell = shell_document_2().replace("__STATS_ELEMENTS_FRAGMENT__", &render_stats_elements_fragment(Session::Admin));
     ["upload", "stats"]
         .into_iter()
         .filter_map(|id| {
-            let (_, _, open_end) = pane_fragment_range(&admin_role_shell, id)?;
-            let (_, end, _) = pane_fragment_range(&admin_role_shell, id)?;
-            let fragment_start = pane_fragment_range(&admin_role_shell, id)?.0;
-            let inner = &admin_role_shell[open_end..end - "</section>".len()];
+            let source = if id == "stats" { stats_shell.as_str() } else { shell };
+            let (fragment_start, end, open_end) = pane_fragment_range(source, id)?;
+            let inner = &source[open_end..end - "</section>".len()];
             Some(format!("<template data-admin-document-patch-owned=\"true\" data-native-role-skeleton=\"{id}\" data-role=\"admin\">{inner}</template>"))
                 .filter(|_| end > fragment_start)
         })
