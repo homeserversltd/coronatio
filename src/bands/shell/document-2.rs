@@ -711,7 +711,7 @@ fn render_backups_dialogs() -> String {
     use maud::{html, Render};
     use xenia_kit::fragment::DataSeat;
     use xenia_kit::ux::{ActionRow, Button, ButtonTone, Checkbox, Dialog, DialogId, DialogSeats, DialogSize, Form, Input, Select, SelectOption, Size};
-    use xenia_kit::composite::{DriveChiplet, DriveChipletSeats, StepItem, StepState, StepStrip, StepStripSeats};
+    use xenia_kit::composite::{DriveStatusSummary, DriveStatusSummarySeats, StepItem, StepState, StepStrip, StepStripSeats};
 
     let dialog = |name: &str, title: &str, size, body| {
         Dialog::new(
@@ -793,14 +793,22 @@ fn render_backups_dialogs() -> String {
         p data-backup-local-result role="status" {}
     });
     let pair_manage = dialog("pair-manage", "Drive details", DialogSize::Medium, html! {
-        p data-pair-manage-name {}
-        p data-pair-manage-status role="status" {}
-        p data-pair-manage-capacity {}
-        (DriveChiplet { title: "Drive usage".into(), seats: DriveChipletSeats {
-            meter: shell_dialog_seats(&["data-pair-manage-meter"]), ..DriveChipletSeats::default()
-        }, ..DriveChiplet::default() })
-        p data-pair-manage-last {}
-        ul data-pair-manage-checks {}
+        (DriveStatusSummary {
+            identity: "Backup drive".into(),
+            technical_details: Some(html! { ul data-pair-manage-checks {} }),
+            seats: DriveStatusSummarySeats {
+                identity: shell_dialog_seats(&["data-pair-manage-name"]),
+                status: shell_dialog_seats(&["data-pair-manage-status"]),
+                connection: shell_dialog_seats(&["data-pair-manage-connection"]),
+                last_sync: shell_dialog_seats(&["data-pair-manage-last"]),
+                health: shell_dialog_seats(&["data-pair-manage-health"]),
+                space: shell_dialog_seats(&["data-pair-manage-capacity"]),
+                meter: shell_dialog_seats(&["data-pair-manage-meter"]),
+                technical_details: shell_dialog_seats(&["data-pair-manage-technical"]),
+                ..DriveStatusSummarySeats::default()
+            },
+            ..DriveStatusSummary::default()
+        })
         p data-backup-local-result role="status" {}
         (button("Copy now", "data-pair-manage-copy"))
         (button("Eject safely", "data-pair-manage-eject"))

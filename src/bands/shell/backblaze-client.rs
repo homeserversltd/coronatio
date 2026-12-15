@@ -1607,11 +1607,19 @@ fn shell_backblaze_client() -> &'static str {
       const drive = state.boxDrives.get(managedMac)?.answer, verify = managedVerify;
       const checks = verify?.checks, name = pair.hostname || pair.mac;
       setText('[data-pair-manage-name]', `Backup drive · in ${name}`, binding);
-      setText('[data-pair-manage-status]', verify?.ok === true ? (verify.legit === true ? 'Ready' : verify.firstMissingSignal === 'backup-drive-locked' ? 'Locked' : 'Not ready') : 'Verification unavailable', binding);
-      setText('[data-pair-manage-capacity]', drive ? `${formatBytes(drive.usedBytes)} used of ${formatBytes(drive.sizeBytes)} · ${formatBytes(drive.freeBytes)} free` : 'Capacity unavailable', binding);
-      setText('[data-pair-manage-last]', pair.report_outcome ? `Last copy ${pair.report_outcome} · ${formatDate(pair.report_at)}` : 'No copy yet', binding);
+      const synced = verify?.ok === true && verify?.legit === true && pair.report_outcome === 'ok';
+      const status = synced ? (drive?.health === 'failed' ? 'Synced — drive health warning' : 'Synced — operating normally')
+        : verify?.ok === true && verify?.legit === true ? (pair.report_outcome ? 'Last sync did not finish' : 'Connected — waiting for first sync')
+        : verify?.ok === true && verify?.firstMissingSignal === 'backup-drive-locked' ? 'Locked — re-attach to resume copies'
+        : verify?.ok === true ? 'Not ready' : 'Verification unavailable';
+      setText('[data-pair-manage-status]', status, binding);
+      setText('[data-pair-manage-connection]', verify?.legit === true ? 'Connected (ready for copies)' : checks?.unlocked === false ? 'Locked / Ejected' : 'Unavailable', binding);
+      setText('[data-pair-manage-last]', pair.report_outcome ? `${formatDate(pair.report_at)} · ${pair.report_outcome === 'ok' ? 'Completed' : 'Did not finish'}` : 'No sync yet', binding);
+      setText('[data-pair-manage-health]', drive?.health === 'passed' ? 'Healthy' : drive?.health === 'failed' ? 'Failing — replace soon' : 'Not reported', binding);
       const meter = el('[data-pair-manage-meter]', binding), size = Number(drive?.sizeBytes), used = Number(drive?.usedBytes);
-      if (meter) { meter.hidden = !(size > 0 && drive?.usedBytes != null && Number.isFinite(used)); if (!meter.hidden) { meter.max = size; meter.value = Math.max(0, Math.min(size, used)); } }
+      const capacityKnown = Number.isFinite(size) && size > 0 && drive?.usedBytes != null && Number.isFinite(used);
+      setText('[data-pair-manage-capacity]', capacityKnown ? `${formatBytes(used)} used of ${formatBytes(size)} · ${formatBytes(drive?.freeBytes)} free` : 'Capacity unavailable', binding);
+      if (meter) { meter.hidden = !capacityKnown; if (!meter.hidden) { meter.max = size; meter.value = Math.max(0, Math.min(size, used)); } }
       const list = el('[data-pair-manage-checks]', binding);
       if (list) list.replaceChildren(...[['partlabel','Partition label'],['luks2','LUKS2'],['unlocked','Unlocked'],['xfs','XFS'],['mountedRw','Mounted read-write']].map(([key, label]) => {
         const item = document.createElement('li'); item.textContent = `${label}: ${checks?.[key] === true ? 'Yes' : checks?.[key] === false ? 'No' : 'Unavailable'}`; return item;
