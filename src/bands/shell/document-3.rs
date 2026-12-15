@@ -478,7 +478,6 @@ fn shell_document_3() -> &'static str {
       const factor = powerState.calibrationFactor;
       return validPowerFactor(factor) ? factor : 1;
     }
-    function powerFactorSuffix(factor = currentPowerFactor()) { return Math.abs(factor - 1) < 1e-9 ? '' : ` ×${factor.toFixed(2)}`; }
     function formatPowerWatts(rawWatts, factor = currentPowerFactor()) {
       return typeof rawWatts === 'number' && Number.isFinite(rawWatts) ? (rawWatts * factor).toFixed(1) : 'unavailable';
     }
@@ -512,10 +511,7 @@ fn shell_document_3() -> &'static str {
       if (!button || !number) return;
       const current = powerState.usage?.current;
       const display = calibratedPowerValue(current);
-      const label = button.querySelector('[data-power-factor-label]');
-      const suffix = powerFactorSuffix();
       number.textContent = display === null ? '—' : display.toFixed(1);
-      if (label) { label.textContent = suffix; label.hidden = !suffix; }
       button.classList.remove('ok', 'warn', 'error', 'loading');
       const state = powerIndicatorState(display);
       button.classList.add(state);
@@ -524,8 +520,8 @@ fn shell_document_3() -> &'static str {
       button.querySelector('.indicator-icon')?.style.setProperty('color', color);
       button.querySelector('.power-value-small')?.style.setProperty('color', color);
       const signal = readSignal(powerState.usage, 'firstMissingSignal');
-      button.title = display === null ? `Power readback unavailable${signal ? ': ' + signal : ''}` : `Power: ${display.toFixed(1)}W${suffix}`;
-      button.setAttribute('aria-label', display === null ? 'Power readback unavailable' : `Power Usage ${display.toFixed(1)} Watts${suffix}`);
+      button.title = display === null ? `Power readback unavailable${signal ? ': ' + signal : ''}` : `Power: ${display.toFixed(1)}W`;
+      button.setAttribute('aria-label', display === null ? 'Power readback unavailable' : `Power Usage ${display.toFixed(1)} Watts`);
     }
     function powerTimestamp(data = powerState.usage) {
       const value = data?.timestamp ?? data?.ts;

@@ -15,7 +15,6 @@ fn render_power_meter_indicator(_ctx: IndicatorRenderContext) -> String {
             span class="power-value-small" data-power-indicator-value {
                 span class="power-value-small-number" { "—" }
                 span class="power-value-small-unit" { "W" }
-                span class="power-calibration-label" data-power-factor-label hidden {}
             }
         }),
         seats: indicator_chip_seats("power-meter", "Power Consumption"),
