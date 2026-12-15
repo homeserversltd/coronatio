@@ -1923,7 +1923,7 @@ __NATIVE_HTMX_OWNER__
       if (active === 'portals') {
         const grid = pane.querySelector('[data-portals-grid]');
         const loading = grid?.querySelector('[data-portals-loading] p');
-        if (grid && loading && (/^Reading/i.test(loading.textContent.trim()) || /^portals is still loading/i.test(loading.textContent.trim()))) {
+        if (grid && loading && (/^Loading/i.test(loading.textContent.trim()) || /^portals is still loading/i.test(loading.textContent.trim()))) {
           window.htmx.process(grid); window.htmx.trigger(grid, 'portals-admitted');
         }
       }
