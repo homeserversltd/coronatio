@@ -1802,7 +1802,7 @@ fn shell_document_3() -> &'static str {
     function canStarTab(id) { return eligibleRegularTabs().some(tab => tab.dataset.pane === id); }
     function sessionLawfulTab(id) {
       const tab = tabs.find(candidate => candidate.dataset.pane === id);
-      return Boolean(tab && tab.dataset.visibility !== 'hidden' && (tab.dataset.adminOnly !== 'true' || headerState.isAdmin));
+      return Boolean(tab && (headerState.isAdmin || (tab.dataset.visibility !== 'hidden' && tab.dataset.adminOnly !== 'true')));
     }
     function lawfulPaneCandidate(id) {
       if (coronatioAttendanceRuntime.inactivityHeadless) return 'headless';
