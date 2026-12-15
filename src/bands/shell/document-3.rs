@@ -539,7 +539,7 @@ fn shell_document_3() -> &'static str {
       const summary = modal.querySelector('[data-power-settings-summary]');
       if (summary) summary.textContent = `CPU ×${factor.toFixed(2)}`;
       const source = modal.querySelector('[data-power-source]');
-      if (source) source.textContent = 'Source: ' + powerCalibrationSource({ factor: powerState.calibrationFactor, default: powerState.defaultFactor, overridden: powerState.overridden });
+      if (source) source.textContent = powerCalibrationSource({ factor: powerState.calibrationFactor, default: powerState.defaultFactor, overridden: powerState.overridden });
       syncPowerCalibrationMeta(modal);
       const chart = modal.querySelector('[data-power-chart]');
       const history = Array.isArray(powerState.usage?.historical) ? powerState.usage.historical : [];
@@ -581,18 +581,18 @@ fn shell_document_3() -> &'static str {
       return data?.overridden === false && validPowerFactor(data.factor) && data.factor === data.default;
     }
     function powerCalibrationSource(data) {
-      if (data?.overridden === true) return 'custom override';
-      return confirmsProcessorPowerDefault(data) ? 'processor default' : 'calibration source unconfirmed';
+      if (data?.overridden === true) return 'Custom override';
+      return confirmsProcessorPowerDefault(data) ? 'Processor default' : 'Unconfirmed';
     }
     function syncPowerCalibrationMeta(modal) {
       const processor = modal.querySelector('[data-power-processor]');
       const knownDefault = modal.querySelector('[data-power-default]');
       const reset = modal.querySelector('[data-power-factor-reset]');
       const defaultLabel = Number.isFinite(powerState.defaultFactor) ? `×${powerState.defaultFactor.toFixed(2)}` : '';
-      if (processor) processor.textContent = `Processor: ${powerState.processor || 'Unavailable'}`;
-      if (knownDefault) knownDefault.textContent = defaultLabel ? `Known default: ${defaultLabel}${powerState.known === false ? ' (no table entry)' : ''}` : 'Known default: —';
+      if (processor) processor.textContent = powerState.processor || 'Unavailable';
+      if (knownDefault) knownDefault.textContent = defaultLabel ? `Default ${defaultLabel}${powerState.known === false ? ' (no table entry)' : ''}` : 'Default —';
       if (reset) {
-        reset.textContent = defaultLabel ? `Reset to default (${defaultLabel})` : 'Reset to default';
+        reset.textContent = defaultLabel ? `Reset (${defaultLabel})` : 'Reset';
         reset.disabled = !headerState.isAdmin || !defaultLabel || powerResetPending;
       }
     }

@@ -24,8 +24,8 @@ fn render_power_meter_indicator(_ctx: IndicatorRenderContext) -> String {
 
 fn render_power_meter_modal(_ctx: IndicatorRenderContext) -> String {
     use maud::{html, Render};
-    use xenia_kit::composite::{BubbleCard, DrillDown, DrillDownSeats, DrillDownView, DrillDownViewSeats, LineChart, LineChartSeats, ManagedRow, ManagedRowSeats, ManagedRows, StatTile, StatTileSeats, StatTiles};
-    use xenia_kit::ux::{Button, ButtonTone, Input, Size};
+    use xenia_kit::composite::{BubbleCard, DrillDown, DrillDownSeats, DrillDownView, DrillDownViewSeats, InlineControlRow, LineChart, LineChartSeats, ManagedRow, ManagedRowSeats, ManagedRows, StatTile, StatTileSeats, StatTiles};
+    use xenia_kit::ux::{ActionRow, Button, ButtonTone, Input, Size};
 
     let seat = indicator_seat;
     let overview = || html! {
@@ -73,13 +73,19 @@ fn render_power_meter_modal(_ctx: IndicatorRenderContext) -> String {
             seats: DrillDownViewSeats { section: vec![seat("data-power-view", Some("settings"))], back: vec![seat("data-power-back", Some("overview"))] },
             body: html! { div class="ui-stacked-cards" { (BubbleCard {
                 title: "CPU Calibration".into(),
+                badge: Some("Reading…".into()),
+                badge_seats: vec![seat("data-power-source", None)],
                 body: html! {
-                    div data-power-processor { "Processor: Reading…" }
-                    div data-power-default { "Known default: —" }
-                    div data-power-source { "Source: Reading…" }
-                    (Input { label: Some("Calibration factor".into()), kind: Some("number".into()), min: Some("0.1".into()), max: Some("10.0".into()), step: Some("0.01".into()), value: Some("1".into()), seats: vec![seat("data-power-factor-number", None)], ..Default::default() })
-                    (Button { tone: Some(ButtonTone::Primary), size: Some(Size::Small), button_type: true, seats: vec![seat("data-power-save-cpu", None)], ..Button::new("Save CPU") })
-                    (Button { tone: Some(ButtonTone::Secondary), size: Some(Size::Small), button_type: true, disabled: true, seats: vec![seat("data-power-factor-reset", None)], ..Button::new("Reset to default") })
+                    p class="ui-bubble-card__meta" { span data-power-processor { "Reading…" } " · " span data-power-default { "Default —" } }
+                    (InlineControlRow {
+                        items: html! {
+                            (Input { label: Some("Factor".into()), kind: Some("number".into()), min: Some("0.1".into()), max: Some("10.0".into()), step: Some("0.01".into()), value: Some("1".into()), compact: true, size: Some(Size::Small), seats: vec![seat("data-power-factor-number", None)], ..Default::default() })
+                            (ActionRow::new(
+                                Button { tone: Some(ButtonTone::Secondary), size: Some(Size::Small), button_type: true, disabled: true, seats: vec![seat("data-power-factor-reset", None)], ..Button::new("Reset") },
+                                Button { tone: Some(ButtonTone::Primary), size: Some(Size::Small), button_type: true, seats: vec![seat("data-power-save-cpu", None)], ..Button::new("Save CPU") },
+                            ))
+                        }, ..Default::default()
+                    })
                     div data-power-calibration-status role="status" aria-live="polite" {}
                 }, ..Default::default()
             }) } },
