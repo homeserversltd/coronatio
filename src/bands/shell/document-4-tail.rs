@@ -92,17 +92,13 @@ const SHELL_DOCUMENT_4_TAIL: &str = r####"    // modal open/close/backdrop click
         }
         return;
       }
-      const icons = { info: 'ℹ️', success: '✅', warning: '⚠️', error: '❌' };
-      const toast = document.createElement('div');
-      toast.className = `toast ${resolvedVariant}`;
-      toast.dataset.coronatioToast = '';
+      const toast = document.querySelector(`template[data-coronatio-toast-template="${resolvedVariant}"]`)?.content.firstElementChild?.cloneNode(true);
+      if (!toast) return;
       toast.dataset.toastMessage = rawMessage;
       toast.dataset.toastVariant = resolvedVariant;
       if (persistent) toast.dataset.toastPersistent = '';
-      toast.setAttribute('role', 'alert');
-      const icon = document.createElement('span'); icon.className = 'toast-icon'; icon.setAttribute('aria-hidden', 'true'); icon.textContent = icons[resolvedVariant];
-      const text = document.createElement('span'); text.className = 'toast-message'; text.textContent = rawMessage;
-      toast.append(icon, text); stack.appendChild(toast); startCoronatioToastTimer(toast, duration);
+      toast.querySelector('.toast-message').textContent = rawMessage;
+      stack.appendChild(toast); startCoronatioToastTimer(toast, duration);
     }
     // UX-MIGRATION-SLICE-09A: delegated so these bindings survive Caduceus HTMX card swaps.
     const adminActionButtonSelector = '[data-admin-action-id]:not([data-admin-action-id="view-logs"])';

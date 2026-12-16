@@ -690,16 +690,31 @@ fn render_plan_tab_grant_with_admission_budget(
     admission_timeout_ms: Option<u64>,
 ) -> String {
     let id = &grant.tab_id;
-    let title = html_escape(&names.get(id).cloned().unwrap_or_else(|| id.to_string()));
+    let raw_title = names.get(id).map(String::as_str).unwrap_or(id);
+    let title = html_escape(raw_title);
     let admission_attribute = admission_timeout_ms
         .map(|timeout_ms| format!(" data-admission-timeout-ms=\"{timeout_ms}\""))
         .unwrap_or_default();
     let visibility = match grant.state { RenderState::DimmedHidden => "hidden", _ => "visible" };
     let visible_bool = grant.state != RenderState::DimmedHidden;
-    let eye = if visible_bool { "fa-eye" } else { "fa-eye-slash" };
     let verb = if visible_bool { "Hide" } else { "Show" };
     let visibility_button = if grant.eye {
-        format!(r##"<div class="tab-visibility-column"><button type="button" class="visibility-toggle ui-visibility-toggle" data-admin-only="true" data-tab-visibility-toggle="{id}" data-visible="{visible_bool}" aria-pressed="{visible_bool}" aria-label="{verb} {title} tab" title="{verb} {title} tab"><i class="fas {eye}" aria-hidden="true"></i></button></div>"##)
+        use maud::Render;
+        use xenia_kit::{fragment::DataSeat, ux::VisibilityToggle};
+        let label = format!("{verb} {raw_title} tab");
+        let toggle = VisibilityToggle {
+            visible: visible_bool,
+            size: None,
+            label: label.clone(),
+            title: Some(label),
+            tab_column: true,
+            seats: vec![
+                DataSeat::new("data-admin-only", Some("true".into())).expect("valid admin seat"),
+                DataSeat::new("data-tab-visibility-toggle", Some(id.clone())).expect("valid tab visibility seat"),
+            ],
+            ..VisibilityToggle::default()
+        }.render().into_string();
+        format!(r##"<div class="tab-visibility-column">{toggle}</div>"##)
     } else {
         r##"<div class="tab-visibility-column" aria-hidden="true"></div>"##.to_string()
     };

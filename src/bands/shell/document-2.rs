@@ -86,6 +86,22 @@ fn backups_button_templates() -> maud::Markup {
     }
 }
 
+fn chrome_templates() -> maud::Markup {
+    use maud::{html, Render};
+    use xenia_kit::ux::{Button, ButtonTone, Size, ToastKind, VisibleToast};
+
+    html! {
+        template data-theme-choice-template {
+            (Button { tone: Some(ButtonTone::Secondary), size: Some(Size::Small), button_type: true, ..Button::new("") }.render())
+        }
+        @for (name, kind) in [("info", ToastKind::Info), ("success", ToastKind::Success), ("warning", ToastKind::Warning), ("error", ToastKind::Error)] {
+            template data-coronatio-toast-template=(name) {
+                (VisibleToast { kind, message: String::new() }.render())
+            }
+        }
+    }
+}
+
 fn backups_pane(change_times: &str, ledger: &str, schedule: &str, pair_picker: &str, add_offsite: &str) -> maud::Markup {
     use maud::{html, PreEscaped, Render};
     use xenia_kit::{composite::{BubbleCard, DriveChiplet, DriveChipletSeats, MarkTone, PaneFrame, PaneTone, StatTile, StatusMark}, fragment::DataSeat};
@@ -241,6 +257,7 @@ fn shell_document_2() -> &'static str {
   __ADD_PORTAL_DIALOG__
   __PORTAL_SERVICE_STATUS_DIALOG__
   __ADD_TAB_MODAL__
+  __CHROME_TEMPLATES__
   <div class="toast-container coronatio-toast-stack" data-coronatio-toast-stack aria-live="polite" aria-atomic="false"></div>
   <script>
     var coronatioAttendanceRuntimeKey = Symbol.for('coronatio.attendance.runtime.v1');
@@ -477,9 +494,9 @@ fn shell_document_2() -> &'static str {
       if (!themeChoiceRow) return;
       themeChoiceRow.innerHTML = '';
       (window.CrownTheme?.names() || []).forEach(name => {
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.className = 'theme-choice';
+        const button = document.querySelector('template[data-theme-choice-template]')?.content.firstElementChild?.cloneNode(true);
+        if (!button) return;
+        button.classList.add('theme-choice');
 "####;
     use maud::Render;
     use xenia_kit::fragment::DataSeat;
@@ -554,6 +571,7 @@ fn shell_document_2() -> &'static str {
         seats: vec![],
     }.render().into_string();
     let shell = render_backups_explainers(&template
+        .replace("__CHROME_TEMPLATES__", &chrome_templates().into_string())
         .replace("__UPLOAD_DIRECTORY_LOADING_SPINNER__", &upload_directory_spinner)
         .replace("__UPLOAD_TOOLBAR_BUTTONS__", &upload_toolbar_buttons().into_string())
         .replace("__UPLOAD_SUBMIT_BUTTON__", &upload_submit)
