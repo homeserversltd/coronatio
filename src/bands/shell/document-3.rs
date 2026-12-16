@@ -178,6 +178,23 @@ fn shell_document_3() -> &'static str {
       modalMessage.textContent = '';
       closeCrownDialog(modalBackdrop, options);
     }
+    function handleExpiredAttendance(expiredToken = null) {
+      if (expiredToken && coronatioAttendanceRuntime.currentAttendance && expiredToken !== coronatioAttendanceRuntime.currentAttendance) return;
+      if (!headerState.isAdmin && !coronatioAttendanceRuntime.currentAttendance) return;
+      coronatioAttendanceRuntime.currentAttendance = null;
+      removeAdminDocumentPatch();
+      void setAdminMode(false).catch(() => {}).then(() => {
+        if (window.immortalFloor?.state === 'BareFloor' && !headerState.isAdmin) void runFavoriteLadder({ startAt: 1 });
+      });
+      showCoronatioToast('Admin session expired — re-enter PIN', 'error');
+      if (modalBackdrop.open && modalMode !== 'enter') closePinModal();
+      openPinModal('enter');
+    }
+    coronatioAttendanceRuntime.onExpiredAttendance = handleExpiredAttendance;
+    if (!coronatioAttendanceRuntime.expiredAttendanceListener) {
+      coronatioAttendanceRuntime.expiredAttendanceListener = event => coronatioAttendanceRuntime.onExpiredAttendance?.(coronatioAttendanceRuntime.htmxExpiryRequests?.get(event.target)?.token || null);
+      document.body.addEventListener('coronatio:attendance-expired', coronatioAttendanceRuntime.expiredAttendanceListener);
+    }
     function indicatorAdminSection(inner) {
       return headerState.isAdmin ? `<div data-admin-only data-admin-surface="indicator-modal" data-admin-enhanced="true">${inner}</div>` : '';
     }

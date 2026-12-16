@@ -258,10 +258,17 @@ fn shell_document_2() -> &'static str {
         activityCensusInstallCount: 0,
       };
       const decoratedFetch = (input, init = {}) => {
-        const headers = new Headers(init.headers || {});
+        const headers = new Headers(init.headers || (input instanceof Request ? input.headers : {}));
         headers.set('X-Caduceus-Document', coronatioAttendanceRuntime.documentIncarnation);
         if (coronatioAttendanceRuntime.currentAttendance) headers.set('X-Caduceus-Attendance', coronatioAttendanceRuntime.currentAttendance);
-        return nativeFetch(input, { ...init, headers, credentials: 'same-origin' });
+        const sentAttendance = headers.get('X-Caduceus-Attendance');
+        const pathname = new URL(input instanceof Request ? input.url : input, location.href).pathname;
+        return nativeFetch(input, { ...init, headers, credentials: 'same-origin' }).then(response => {
+          if (sentAttendance && response.status === 401 && pathname !== '/api/v1/attendance/open' && pathname !== '/api/v1/attendance/change-pin') {
+            coronatioAttendanceRuntime.onExpiredAttendance?.(sentAttendance);
+          }
+          return response;
+        });
       };
       Object.defineProperty(decoratedFetch, '__coronatioAttendanceDecoratorDepth', { value: 1 });
       coronatioAttendanceRuntime.decoratedFetch = decoratedFetch;
@@ -275,6 +282,18 @@ fn shell_document_2() -> &'static str {
       };
       document.addEventListener('htmx:configRequest', coronatioAttendanceRuntime.htmxConfigRequestHandler);
       coronatioAttendanceRuntime.htmxHandlerInstallCount++;
+    }
+    if (!coronatioAttendanceRuntime.htmxExpiryRequests) {
+      coronatioAttendanceRuntime.htmxExpiryRequests = new WeakMap();
+      document.addEventListener('htmx:beforeOnLoad', event => {
+        const xhr = event.detail?.xhr;
+        if (Number(xhr?.status || 0) !== 401 || !String(xhr.getResponseHeader('HX-Trigger') || '').includes('coronatio:attendance-expired')) return;
+        const record = { token: event.detail?.requestConfig?.headers?.['X-Caduceus-Attendance'] || null };
+        coronatioAttendanceRuntime.htmxExpiryRequests.set(event.target, record);
+        queueMicrotask(() => {
+          if (coronatioAttendanceRuntime.htmxExpiryRequests.get(event.target) === record) coronatioAttendanceRuntime.htmxExpiryRequests.delete(event.target);
+        });
+      });
     }
     const appRoot = document.querySelector('[data-product="Coronatio"]');
     const tabBar = document.querySelector('[role="tablist"]');

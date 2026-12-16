@@ -733,6 +733,27 @@ async fn admit_xenos(tab: CoronatioTabContract) -> Response {
     }
 }
 
+fn expired_attendance_fragment_response() -> Response {
+    (StatusCode::UNAUTHORIZED, [("hx-trigger", "coronatio:attendance-expired"), ("cache-control", "no-store")]).into_response()
+}
+
+fn hidden_admission_response(headers: &axum::http::HeaderMap, session: Session, tab_id: &str) -> Response {
+    if session == Session::Guest && crate::caduceus_access::attendance_from_headers(headers).is_some() {
+        expired_attendance_fragment_response()
+    } else {
+        fragment_fault(StatusCode::NOT_FOUND, tab_id, CartridgeFaultKind::TabNotFound)
+    }
+}
+
+async fn admin_admission_refusal(headers: &axum::http::HeaderMap) -> Option<Response> {
+    if session_projection_from_headers(headers).await != Session::Guest { return None; }
+    Some(if crate::caduceus_access::attendance_from_headers(headers).is_some() {
+        expired_attendance_fragment_response()
+    } else {
+        StatusCode::NOT_FOUND.into_response()
+    })
+}
+
 async fn admit_tab_route(headers: axum::http::HeaderMap, Path(tab_id): Path<String>) -> impl IntoResponse {
     let session = session_projection_from_headers(&headers).await;
     let mut response = if !is_safe_tab_id(&tab_id) {
@@ -741,21 +762,21 @@ async fn admit_tab_route(headers: axum::http::HeaderMap, Path(tab_id): Path<Stri
         let facts = load_iris_facts_sync();
         let visible = iris::plan(&facts, session).tabs.into_iter().any(|grant| grant.tab_id == tab_id && grant.state == RenderState::Visible);
         if visible { linker_fragment_route(headers.clone(), Query(LinkerQuery::default())).await }
-        else { fragment_fault(StatusCode::NOT_FOUND, &tab_id, CartridgeFaultKind::TabNotFound) }
+        else { hidden_admission_response(&headers, session, &tab_id) }
     } else if let Some(cartridge) = appliance_cartridge(&tab_id) {
         let facts = load_iris_facts_sync();
         let visible = iris::plan(&facts, session).tabs.into_iter().any(|grant| grant.tab_id == tab_id && grant.state == RenderState::Visible);
-        if !visible { fragment_fault(StatusCode::NOT_FOUND, &tab_id, CartridgeFaultKind::TabNotFound) }
+        if !visible { hidden_admission_response(&headers, session, &tab_id) }
         else { Html(render_cartridge_iframe_fragment(&cartridge)).into_response() }
     } else if let Some(pane) = native_crown_panes().into_iter().find(|pane| pane.id == tab_id) {
         let facts = load_iris_facts_sync();
         let visible = iris::plan(&facts, session).tabs.into_iter().any(|grant| grant.tab_id == pane.id && grant.state == RenderState::Visible);
         if visible { Html(render_og_pane_fragment(&tab_id, session)).into_response() }
-        else { fragment_fault(StatusCode::NOT_FOUND, &tab_id, CartridgeFaultKind::TabNotFound) }
+        else { hidden_admission_response(&headers, session, &tab_id) }
     } else if let Some(xenos) = paired_xenos(&tab_id).await {
         let facts = load_iris_facts_sync();
         let visible = iris::plan(&facts, session).tabs.into_iter().any(|grant| grant.tab_id == tab_id && grant.state == RenderState::Visible);
-        if visible { admit_xenos(xenos).await } else { fragment_fault(StatusCode::NOT_FOUND, &tab_id, CartridgeFaultKind::TabNotFound) }
+        if visible { admit_xenos(xenos).await } else { hidden_admission_response(&headers, session, &tab_id) }
     } else {
         fragment_fault(StatusCode::NOT_FOUND, &tab_id, CartridgeFaultKind::TabNotFound)
     };
@@ -778,7 +799,7 @@ async fn xenia_proxy_response(tab_id: String, path: String, method: Method, uri:
     let session = session_projection_from_headers(&headers).await;
     let facts = load_iris_facts_sync();
     if !iris::plan(&facts, session).tabs.into_iter().any(|grant| grant.tab_id == tab_id && grant.state == RenderState::Visible) {
-        return fragment_fault(StatusCode::NOT_FOUND, &tab_id, CartridgeFaultKind::TabNotFound);
+        return hidden_admission_response(&headers, session, &tab_id);
     }
     if xenia_kind(&tab).as_deref() != Some("cartridge-process") {
         return fragment_fault(StatusCode::NOT_FOUND, &tab_id, CartridgeFaultKind::TabNotFound);

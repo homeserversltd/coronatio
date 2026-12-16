@@ -843,6 +843,12 @@ fn shell_native_htmx_owner_client() -> &'static str {
     const DEFAULT_NATIVE_READ_TIMEOUT_MS = 8000;
     const DEFAULT_NATIVE_SLOW_READ_MS = 750;
 
+    function isExpiredAttendanceResponse(xhr) {
+      if (Number(xhr?.status || 0) !== 401) return false;
+      return Boolean(headerState.isAdmin || coronatioAttendanceRuntime.currentAttendance
+        || String(xhr.getResponseHeader('HX-Trigger') || '').includes('coronatio:attendance-expired'));
+    }
+
     function guestSlotResponseFailure(owner, html) {
       const status = Number(owner.xhr?.status || 0);
       if (status < 200 || status >= 300) return `Read failed (HTTP ${status || 'unavailable'})`;
@@ -1028,6 +1034,12 @@ fn shell_native_htmx_owner_client() -> &'static str {
         return;
       }
       const status = Number(owner.xhr?.status || 0);
+      if (isExpiredAttendanceResponse(owner.xhr)) {
+        event.detail.shouldSwap = false;
+        retireNativeHtmxOwner(owner, 'Admin attendance expired', { abort: false });
+        coronatioAttendanceRuntime.onExpiredAttendance?.(event.detail?.requestConfig?.headers?.['X-Caduceus-Attendance'] || null);
+        return;
+      }
       if (owner.logsClear && (status < 200 || status >= 300)) {
         event.detail.shouldSwap = false;
         const reply = document.createElement('template');
@@ -1061,6 +1073,12 @@ fn shell_native_htmx_owner_client() -> &'static str {
       if (!guestSlotOwnerCurrent(owner) || event.detail?.target !== owner.slot) {
         event.detail.shouldSwap = false;
         retireGuestSlotOwner(owner, 'Guest slot owner retired', { abort: true });
+        return;
+      }
+      if (isExpiredAttendanceResponse(owner.xhr)) {
+        event.detail.shouldSwap = false;
+        retireGuestSlotOwner(owner, 'Admin attendance expired', { abort: false });
+        coronatioAttendanceRuntime.onExpiredAttendance?.(event.detail?.requestConfig?.headers?.['X-Caduceus-Attendance'] || null);
         return;
       }
       const response = String(event.detail?.serverResponse || owner.xhr?.responseText || '');

@@ -366,7 +366,13 @@ async fn linker_fragment_route(h: axum::http::HeaderMap, Query(q): Query<LinkerQ
     let session = session_projection_from_headers(&h).await;
     let facts = load_iris_facts_sync();
     let visible = iris::plan(&facts, session).tabs.into_iter().any(|grant| grant.tab_id == "linker" && grant.state == RenderState::Visible);
-    if !visible { return (StatusCode::NOT_FOUND, Html(String::new())).into_response(); }
+    if !visible {
+        return if session == Session::Guest && crate::caduceus_access::attendance_from_headers(&h).is_some() {
+            expired_attendance_fragment_response()
+        } else {
+            (StatusCode::NOT_FOUND, Html(String::new())).into_response()
+        };
+    }
     if q.path.is_none() && q.filter.is_none() {
         let mut skeleton = LinkerState::default();
         skeleton.feedback = "Directory data loads after this view is admitted.".into();
@@ -427,6 +433,7 @@ fn linker_local_refusal(s: &mut LinkerState, message: &str) -> Response {
     linker_response(s, None, StatusCode::OK)
 }
 async fn linker_transition_route(h: axum::http::HeaderMap, Path(action): Path<String>, Form(f): Form<LinkerForm>) -> Response {
+    if let Some(response) = admin_admission_refusal(&h).await { return response; }
     let k = linker_key(&h);
     let mut all = linker_states().lock().expect("linker states lock");
     let s = all.entry(k).or_default();

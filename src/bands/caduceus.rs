@@ -965,6 +965,7 @@ async fn admin_user_keys_attendance_gate(
     mut request: axum::extract::Request,
     next: axum::middleware::Next,
 ) -> Response {
+    if let Some(response) = admin_admission_refusal(request.headers()).await { return response; }
     let context = MutationRequestContext::attended_document_from_headers(request.headers());
     if context.document.is_none() || context.attendance.is_none() {
         return StatusCode::NOT_FOUND.into_response();
@@ -974,6 +975,7 @@ async fn admin_user_keys_attendance_gate(
             request.extensions_mut().insert(attendance);
             next.run(request).await
         }
+        Ok(Err(refusal)) if refusal.status == 401 => expired_attendance_fragment_response(),
         _ => StatusCode::NOT_FOUND.into_response(),
     }
 }
@@ -1095,7 +1097,7 @@ enum AdminUserKeysAction {
 }
 
 impl AdminUserKeysAction {
-    fn status(self, attendance: &MutationAttendance) -> &'static str {
+    fn status(self, attendance: &MutationAttendance) -> Result<&'static str, ()> {
         use serde_json::Value;
         // Allow the declared Caduceus deadlines to finish. Mutation replies are
         // never rendered, even when upstream returns diagnostic text.
@@ -1117,31 +1119,33 @@ impl AdminUserKeysAction {
             Self::AutoUnlock { enabled, passphrase } => {
                 match vault_auto_unlock_gate() {
                     Some((Some(true), Some(_))) => {},
-                    Some((Some(false), _)) => return "The vault must be mounted first.",
-                    _ => return "The vault auto-unlock status is unavailable.",
+                    Some((Some(false), _)) => return Ok("The vault must be mounted first."),
+                    _ => return Ok("The vault auto-unlock status is unavailable."),
                 }
                 let payload = if enabled { serde_json::json!({"enabled": true}) }
                     else if let Some(passphrase) = passphrase { serde_json::json!({"enabled": false, "passphrase": passphrase}) }
                     else { serde_json::json!({"enabled": false}) };
                 let result = admin_user_keys_call(attendance, VAULT_AUTO_UNLOCK_POSTURE, payload, 120);
+                if result.status == 401 { return Err(()); }
                 if result.ok && (200..300).contains(&result.status)
                     && result.body.get("ok").and_then(Value::as_bool) == Some(true)
                     && result.body.get("success").and_then(Value::as_bool) == Some(true) {
-                    return if enabled { "Vault auto-unlock enabled." } else { "Vault auto-unlock disabled." };
+                    return Ok(if enabled { "Vault auto-unlock enabled." } else { "Vault auto-unlock disabled." });
                 }
-                return match result.body.get("firstMissingSignal").and_then(Value::as_str) {
+                return Ok(match result.body.get("firstMissingSignal").and_then(Value::as_str) {
                     Some("vault-auto-decrypt-passphrase-required") => "Enter your current vault password to disable auto-unlock.",
                     Some("vault-auto-decrypt-passphrase-invalid") => "The current vault password was not accepted.",
                     Some("vault-must-be-mounted") => "The vault must be mounted first.",
                     _ => "The vault did not confirm the auto-unlock change.",
-                };
+                });
             }
         };
-        if readback.ok && (200..300).contains(&readback.status) && readback.body.get("ok").and_then(|ok| ok.as_bool()) == Some(true) {
+        if readback.status == 401 { return Err(()); }
+        Ok(if readback.ok && (200..300).contains(&readback.status) && readback.body.get("ok").and_then(|ok| ok.as_bool()) == Some(true) {
             success
         } else {
             unconfirmed
-        }
+        })
     }
 }
 
@@ -1167,10 +1171,11 @@ async fn refresh_admin_user_keys(
     // Keep upstream reply fields out of load traces on this sensitive surface.
     let markup = tokio::task::spawn_blocking(move || {
         let status = match action {
-            Ok(action) => action.map(|action| action.status(&attendance)),
+            Ok(action) => action.map(|action| action.status(&attendance)).transpose()?,
             Err(message) => Some(message),
         };
         let readback = admin_user_keys_call(&attendance, KEYMAN_USER_KEYS_LIST, serde_json::json!({}), 32);
+        if readback.status == 401 { return Err(()); }
         let entries = (readback.ok && (200..300).contains(&readback.status))
             .then(|| readback.body.get("entries").and_then(serde_json::Value::as_array))
             .flatten();
@@ -1180,8 +1185,9 @@ async fn refresh_admin_user_keys(
         } else {
             (None, None)
         };
-        render_admin_user_keys(entries.map(Vec::as_slice), presence, status, vault_auto_unlock_gate())
-    }).await.unwrap_or_else(|_| render_admin_user_keys(None, (None, None), Some("Keys could not be refreshed."), None));
+        Ok(render_admin_user_keys(entries.map(Vec::as_slice), presence, status, vault_auto_unlock_gate()))
+    }).await.unwrap_or_else(|_| Ok(render_admin_user_keys(None, (None, None), Some("Keys could not be refreshed."), None)));
+    let markup = match markup { Ok(markup) => markup, Err(()) => return expired_attendance_fragment_response() };
     admin_html_fragment_response(StatusCode::OK, markup)
 }
 
@@ -1421,6 +1427,7 @@ fn admin_logs_page_fragment(readback: &CaduceusHttpReadback, level: Option<u64>,
 }
 
 async fn admin_logs_fragment_route(headers: axum::http::HeaderMap, uri: Uri) -> Response {
+    if let Some(response) = admin_admission_refusal(&headers).await { return response; }
     let (offset, limit) = admin_log_pagination(&uri);
     let path = "/api/v1/appliance/hyalos-appliance-log/list-one-page-of-the-appliance-log-by-its-offset-and-limit";
     let context = MutationRequestContext::attended_document_from_headers(&headers);
@@ -1442,11 +1449,13 @@ async fn admin_logs_fragment_route(headers: axum::http::HeaderMap, uri: Uri) -> 
             .filter(|level| (1..=5).contains(level));
         (readback, level)
     }).await.unwrap_or_else(|_| (caduceus_failure_readback(path, "caduceus-log-read-task-failed"), None));
+    if readback.status == 401 { return expired_attendance_fragment_response(); }
     log_admin_action_admission(&headers, "/admit/admin/action/view-logs", &readback, StatusCode::OK);
     admin_html_fragment_response(StatusCode::OK, admin_logs_page_fragment(&readback, level, offset, limit))
 }
 
 async fn admin_logs_clear_fragment_route(headers: axum::http::HeaderMap) -> Response {
+    if let Some(response) = admin_admission_refusal(&headers).await { return response; }
     const PATH: &str = "/api/v1/log/clear";
     let attended_headers = headers.clone();
     let mut readback = load_trace::spawn_blocking_with_trace(move || {
@@ -1467,6 +1476,7 @@ async fn admin_logs_clear_fragment_route(headers: axum::http::HeaderMap) -> Resp
             .filter(|status| status.is_client_error() || status.is_server_error())
             .unwrap_or(StatusCode::BAD_GATEWAY)
     };
+    if status == StatusCode::UNAUTHORIZED { return expired_attendance_fragment_response(); }
     log_admin_action_admission(&headers, "/admit/admin/action/view-logs-clear", &readback, status);
     if cleared {
         // Start the new page at the beginning of what is now in the log.
@@ -1534,10 +1544,12 @@ fn admin_restart_row(row: &serde_json::Value) -> Option<String> {
 }
 
 async fn admin_restart_list_fragment_route(headers: axum::http::HeaderMap) -> Response {
+    if let Some(response) = admin_admission_refusal(&headers).await { return response; }
     const PATH: &str = "/api/v1/appliance/restartable";
     let readback = load_trace::spawn_blocking_with_trace(move || {
         admin_fragment_caduceus_request(&headers, "GET", PATH)
     }).await.unwrap_or_else(|_| caduceus_failure_readback(PATH, "caduceus-restartable-task-failed"));
+    if readback.status == 401 { return expired_attendance_fragment_response(); }
     let rows = readback.body.get("restartable").and_then(serde_json::Value::as_array)
         .filter(|_| admin_control_confirmed(&readback))
         .and_then(|rows| rows.iter().map(admin_restart_row).collect::<Option<Vec<_>>>());
@@ -1555,12 +1567,14 @@ async fn admin_restart_list_fragment_route(headers: axum::http::HeaderMap) -> Re
 }
 
 async fn admin_restart_service_fragment_route(headers: axum::http::HeaderMap, Path(name): Path<String>) -> Response {
+    if let Some(response) = admin_admission_refusal(&headers).await { return response; }
     const PATH: &str = "/api/v1/appliance/restartable-services/restart-one-listed-face-or-guest-service-by-its-restartable-name";
     let readback = load_trace::spawn_blocking_with_trace(move || {
         caduceus_actuate_json_with_timeout(
             &mutation_authority(), &headers, PATH, serde_json::json!({"name": name}), ADMIN_SERVICE_ACTION_TIMEOUT,
         )
     }).await.unwrap_or_else(|_| mutation_task_failure_readback(PATH));
+    if readback.status == 401 { return expired_attendance_fragment_response(); }
     let ok = admin_control_confirmed(&readback);
     let (status, signal) = if ok {
         (StatusCode::OK, readback.first_missing_signal)
@@ -1608,6 +1622,7 @@ async fn admin_ssh_service_toggle_fragment(headers: axum::http::HeaderMap) -> Re
         let signal = readback.first_missing_signal.clone();
         (readback, false, "SSH Service could not be changed.", signal)
     });
+    if status_readback.status == 401 { return expired_attendance_fragment_response(); }
     let result = AdminMutationResult {
         action: "ssh-service".to_string(),
         title: "SSH Service".to_string(),
@@ -1622,6 +1637,9 @@ async fn admin_ssh_service_toggle_fragment(headers: axum::http::HeaderMap) -> Re
 }
 
 async fn admin_toggle_fragment_route(headers: axum::http::HeaderMap, Path(toggle_id): Path<String>) -> impl IntoResponse {
+    if admin_service_status_target(&toggle_id).is_some() {
+        if let Some(response) = admin_admission_refusal(&headers).await { return response; }
+    }
     if let Some(refusal) = admin_fragment_context_refusal(&headers) {
         let readback = mutation_refusal_readback("/api/v1/appliance/report", refusal);
         return admin_html_fragment_response(
@@ -1684,6 +1702,7 @@ async fn admin_toggle_fragment_route(headers: axum::http::HeaderMap, Path(toggle
         let signal = readback.first_missing_signal.clone();
         (readback, false, format!("{label} could not be changed."), signal)
     });
+    if status_readback.status == 401 { return expired_attendance_fragment_response(); }
     let result = AdminMutationResult {
         action: toggle_id.clone(),
         title: label.to_string(),
@@ -1695,6 +1714,9 @@ async fn admin_toggle_fragment_route(headers: axum::http::HeaderMap, Path(toggle
 }
 
 async fn admin_service_card_fragment_route(headers: axum::http::HeaderMap, Path(toggle_id): Path<String>) -> impl IntoResponse {
+    if admin_service_status_target(&toggle_id).is_some() {
+        if let Some(response) = admin_admission_refusal(&headers).await { return response; }
+    }
     if let Some(refusal) = admin_fragment_context_refusal(&headers) {
         let readback = mutation_refusal_readback("/api/v1/appliance/report", refusal);
         return admin_html_fragment_response(
@@ -1717,6 +1739,7 @@ async fn admin_service_card_fragment_route(headers: axum::http::HeaderMap, Path(
     } else {
         admin_fragment_caduceus_json_request(&headers, "POST", path, serde_json::json!({}))
     };
+    if readback.status == 401 { return expired_attendance_fragment_response(); }
     admin_html_fragment_response(StatusCode::OK, render_admin_service_card_result_html(&toggle_id, Some(&readback), None))
 }
 
@@ -1737,6 +1760,9 @@ async fn admin_action_fragment_route(headers: axum::http::HeaderMap, Path(action
     // This shared fragment route also accepts GET; a read must never send a power action.
     if power && request_method != Method::POST {
         return (StatusCode::METHOD_NOT_ALLOWED, [(header::ALLOW, "POST")]).into_response();
+    }
+    if admin_action_target(&action_id).is_some() {
+        if let Some(response) = admin_admission_refusal(&headers).await { return response; }
     }
     let route = format!("/admit/admin/action/{action_id}");
     if let Some(refusal) = admin_fragment_context_refusal(&headers) {
@@ -1774,6 +1800,7 @@ async fn admin_action_fragment_route(headers: axum::http::HeaderMap, Path(action
     } else {
         admin_fragment_caduceus_request(&headers, method, path)
     };
+    if readback.status == 401 { return expired_attendance_fragment_response(); }
     let status = if mutation { mutation_response_status(&readback) } else { StatusCode::OK };
     log_admin_action_admission(&headers, &route, &readback, status);
     let class = if readback.ok { "success" } else { "error" };

@@ -175,6 +175,12 @@ fn shell_immortal_floor_owner_client() -> &'static str {
           event.detail.shouldSwap = false;
           return;
         }
+        if (isExpiredAttendanceResponse(owner.xhr)) {
+          event.detail.shouldSwap = false;
+          retireAdmissionRequest(owner, 'Admin attendance expired');
+          coronatioAttendanceRuntime.onExpiredAttendance?.(event.detail?.requestConfig?.headers?.['X-Caduceus-Attendance'] || null);
+          return;
+        }
         const html = String(event.detail.serverResponse || '');
         const payload = inspectAdmissionPayload(owner.pane, owner.id, html);
         if (!payload.ok) {
