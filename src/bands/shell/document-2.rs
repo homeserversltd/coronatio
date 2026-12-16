@@ -947,7 +947,7 @@ fn render_shell_dialog(
 fn shell_dialog_pin(seat: &str, label: &str, autocomplete: &str) -> xenia_kit::ux::Input {
     xenia_kit::ux::Input {
         kind: Some("password".into()), placeholder: Some(label.into()), aria_label: Some(label.into()),
-        autocomplete: Some(autocomplete.into()), allow_password_manager: true, seats: shell_dialog_seats(&[seat]),
+        autocomplete: Some(autocomplete.into()), seats: shell_dialog_seats(&[seat]),
         ..Default::default()
     }
 }
@@ -957,7 +957,7 @@ fn render_admin_pin_dialog() -> String {
     use xenia_kit::ux::{Button, DialogSize, Form, Input, Size};
     let username = Input {
         kind: Some("text".into()), autocomplete: Some("username".into()),
-        value: Some("admin".into()), readonly: true, allow_password_manager: true, ..Input::default()
+        value: Some("admin".into()), readonly: true, ..Input::default()
     };
     let enter_form = Form {
         seats: shell_dialog_seats(&["data-pin-modal-form", "data-pin-enter-form"]),
@@ -1057,7 +1057,7 @@ fn render_upload_pin_dialog() -> String {
         body: html! {
             div data-dialog-form-fields {
                 p { "Please enter the admin PIN to proceed with the upload." }
-                div hidden { (Input { kind: Some("text".into()), name: Some("username".into()), autocomplete: Some("username".into()), allow_password_manager: true, ..Input::default() }) }
+                div hidden { (Input { kind: Some("text".into()), name: Some("username".into()), autocomplete: Some("username".into()), ..Input::default() }) }
                 (shell_dialog_pin("data-upload-pin-input", "Admin PIN", "current-password"))
                 p data-upload-pin-message role="alert" aria-live="polite" {}
             }
