@@ -276,8 +276,7 @@ Holding-pen drain: system/key/disk/admin-tablet selectors are owned here; sessio
     max-width: 100%;
   }
 } 
-.system-controls-btn.ui-button,
-.system-controls [data-hestia-certificate-open] {
+.system-controls .ui-button {
   min-width: 180px;
   width: 180px;
 }
@@ -290,8 +289,7 @@ Holding-pen drain: system/key/disk/admin-tablet selectors are owned here; sessio
     padding: 0;
   }
 
-  .admin-tablet .system-controls .system-controls-btn.ui-button,
-  .admin-tablet .system-controls [data-hestia-certificate-open] {
+  .admin-tablet .system-controls .ui-button {
     width: 100%;
     min-width: 0;
     min-height: 44px;

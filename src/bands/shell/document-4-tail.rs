@@ -1145,11 +1145,9 @@ const SHELL_DOCUMENT_4_TAIL: &str = r####"    // modal open/close/backdrop click
       status.textContent = message;
       status.dataset.state = state;
       if (allowRefresh) {
-        const refresh = document.createElement('button');
-        refresh.type = 'button';
-        refresh.className = 'ui-button ui-button--secondary ui-button--small';
-        refresh.dataset.nasCensusRefresh = '';
-        refresh.textContent = 'Read disk status again';
+        const template = owner.host.closest('[data-pane-panel="admin"]')?.querySelector('template[data-nas-census-refresh-template]');
+        const refresh = template?.content.firstElementChild?.cloneNode(true);
+        if (!refresh) throw new Error('Disk status refresh template unavailable.');
         status.append(document.createTextNode(' '), refresh);
       }
     }
@@ -1655,9 +1653,9 @@ const SHELL_DOCUMENT_4_TAIL: &str = r####"    // modal open/close/backdrop click
         text.textContent = address;
         line.appendChild(text);
         if (typeof value === 'string' && value) {
-          const copy = document.createElement('button');
-          copy.className = 'ui-button ui-button--secondary ui-button--small';
-          copy.type = 'button'; copy.dataset.driveCopy = ''; copy.textContent = 'Copy';
+          const template = document.querySelector('template[data-drive-copy-template]');
+          const copy = template?.content.firstElementChild?.cloneNode(true);
+          if (!copy) throw new Error('Drive copy template unavailable.');
           copy.addEventListener('click', async () => { try { await navigator.clipboard.writeText(address); } catch (_) {} });
           line.append(document.createTextNode(' '), copy);
         }

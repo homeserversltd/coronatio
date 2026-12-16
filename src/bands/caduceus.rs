@@ -1318,9 +1318,9 @@ fn admin_log_pagination(uri: &Uri) -> (usize, usize) {
 }
 
 fn admin_logs_page_fragment(readback: &CaduceusHttpReadback, level: Option<u64>, offset: usize, limit: usize) -> String {
-    use maud::Render;
+    use maud::{html, Render};
     use xenia_kit::fragment::DataSeat;
-    use xenia_kit::ux::{Button, ButtonTone, Hx, Swap};
+    use xenia_kit::ux::{Badge, Button, ButtonTone, Cell, Hx, Size, Swap, Table, Tone};
 
     let rows = readback.body.get("rows").and_then(serde_json::Value::as_array);
     let total = readback.body.get("total_lines").and_then(serde_json::Value::as_u64).unwrap_or(0) as usize;
@@ -1335,35 +1335,29 @@ fn admin_logs_page_fragment(readback: &CaduceusHttpReadback, level: Option<u64>,
             let entries = rows.iter().map(|row| {
                 let text = |key| row.get(key).and_then(serde_json::Value::as_str).unwrap_or_default();
                 let at = text("at");
-                let when = if at.is_empty() {
-                    String::new()
-                } else {
-                    let utc = at.strip_suffix('Z').or_else(|| at.strip_suffix("+00:00")).unwrap_or(at);
-                    format!(r#"<time datetime="{}">{} UTC</time>"#, html_escape(at), html_escape(&utc.replacen('T', " ", 1)))
-                };
-                let mut result = html_escape(text("outcome"));
-                if row.get("trouble").and_then(serde_json::Value::as_bool) == Some(true) {
-                    if !result.is_empty() { result.push_str(" · "); }
-                    result.push_str(r#"<span class="ui-badge ui-badge--danger ui-badge--small">Trouble</span>"#);
-                    let signal = text("signal");
-                    if !signal.is_empty() {
-                        result.push_str(" · ");
-                        result.push_str(&html_escape(signal));
+                let utc = at.strip_suffix('Z').or_else(|| at.strip_suffix("+00:00")).unwrap_or(at).replacen('T', " ", 1);
+                let when = html! { @if !at.is_empty() { time datetime=(at) { (utc) " UTC" } } };
+                let outcome = text("outcome");
+                let signal = text("signal");
+                let trouble = row.get("trouble").and_then(serde_json::Value::as_bool) == Some(true);
+                let result = html! {
+                    span {
+                        (outcome)
+                        @if trouble {
+                            @if !outcome.is_empty() { " · " }
+                            (Badge { text: "Trouble".into(), tone: Some(Tone::Danger), size: Some(Size::Small), ..Badge::default() })
+                            @if !signal.is_empty() { " · " (signal) }
+                        }
                     }
-                }
-                format!(
-                    r#"    <tr><td data-label="When">{when}</td><td data-label="Who">{}</td><td data-label="What">{}</td><td data-label="Target">{}</td><td data-label="Outcome"><span>{result}</span></td></tr>"#,
-                    html_escape(text("organ")), html_escape(text("verb")), html_escape(text("target")),
-                )
-            }).collect::<Vec<_>>().join("\n");
-            format!(r#"<div class="ui-table ui-table--ruled ui-table--stack-list" style="overflow-x: auto; border-inline-end: 2px solid var(--border)" role="region" aria-label="Appliance log entries" tabindex="0">
-  <table>
-    <thead><tr><th scope="col">When</th><th scope="col">Who</th><th scope="col">What</th><th scope="col">Target</th><th scope="col">Outcome</th></tr></thead>
-    <tbody>
-{entries}
-    </tbody>
-  </table>
-</div>"#)
+                };
+                vec![Cell::Markup(when), Cell::Text(text("organ").into()), Cell::Text(text("verb").into()), Cell::Text(text("target").into()), Cell::Markup(result)]
+            }).collect();
+            Table {
+                headers: ["When", "Who", "What", "Target", "Outcome"].into_iter().map(String::from).collect(),
+                rows: entries, ruled: true, stack_list: true,
+                region_label: Some("Appliance log entries".into()), unsortable_columns: vec![0, 1, 2, 3, 4],
+                ..Table::default()
+            }.render().into_string()
         };
         format!(r#"<p aria-live="polite">Newest first · {returned} shown of {total}{recording}</p>
   {content}"#)

@@ -261,6 +261,7 @@ fn render_stat_element_from_grant(session: Session, facts: &IrisFacts, element_i
         visible,
         size: None,
         label: format!("{verb} {title}"),
+        title: None,
         tab_column: false,
         hx: Hx::default(),
         seats: vec![
