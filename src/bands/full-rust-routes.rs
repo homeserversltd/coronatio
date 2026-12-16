@@ -98,6 +98,7 @@ fn full_rust_route_table() -> Router<AppState> {
         .route("/api/upload/blacklist/list", get(upload_blacklist_admin_route))
         .route("/api/upload/blacklist/update", put(admin_class_generic_mutation_route))
         .route("/api/upload/pin-required-status", get(upload_pin_required_route).post(admin_class_generic_mutation_route))
+        .route("/api/upload/clobber-status", get(upload_clobber_route).post(admin_class_generic_mutation_route))
         .route("/api/portals", get(portals_config_route).post(portal_add_mutation_route))
         .route(
             "/api/portals/:portal_name",
@@ -728,6 +729,7 @@ async fn admin_class_generic_mutation_route(headers: axum::http::HeaderMap, meth
     let payload = serde_json::from_slice(&body).unwrap_or_else(|_| serde_json::json!({}));
     if uri.path() == "/api/upload/blacklist/update" { return upload_blacklist_update(&headers, payload); }
     if uri.path() == "/api/upload/pin-required-status" { return upload_pin_required_update(&headers, payload); }
+    if uri.path() == "/api/upload/clobber-status" { return upload_clobber_update(&headers, payload); }
     homeserver_mutation_response(&headers, method.as_str(), uri.path())
 }
 
@@ -957,6 +959,7 @@ fn full_rust_route_inventory() -> &'static [(&'static str, &'static [&'static st
         ("/api/upload/blacklist/list", &["get"]),
         ("/api/upload/blacklist/update", &["put"]),
         ("/api/upload/pin-required-status", &["get", "post"]),
+        ("/api/upload/clobber-status", &["get", "post"]),
         ("/api/portals", &["get", "post"]),
         ("/api/portals/:portal_name", &["put", "delete"]),
         ("/api/portals/factory", &["get"]),

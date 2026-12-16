@@ -6,7 +6,7 @@ fn shell_document_4() -> &'static str {
         catch (_) { el.textContent = text; }
       } catch (error) { el.textContent = 'fetch failed: ' + error; }
     }
-    document.querySelectorAll('[data-fetch]').forEach(button => button.addEventListener('click', () => fetchInto(button.dataset.fetch, button.dataset.target, button.dataset.method || 'GET'))); const uploadState = { currentPath: '/mnt/nas', selectedFiles: [], activeUploads: new Map(), pinRequired: false, policyReady: false, policyStale: false, binding: null, uploading: false, blacklist: [], blacklistReady: false, blacklistStale: false, history: [], historyReady: false, historyStale: false };
+    document.querySelectorAll('[data-fetch]').forEach(button => button.addEventListener('click', () => fetchInto(button.dataset.fetch, button.dataset.target, button.dataset.method || 'GET'))); const uploadState = { currentPath: '/mnt/nas', selectedFiles: [], activeUploads: new Map(), pinRequired: false, clobber: false, clobberRevision: 0, clobberSaving: false, policyReady: false, policyStale: false, binding: null, uploading: false, blacklist: [], blacklistReady: false, blacklistStale: false, history: [], historyReady: false, historyStale: false };
     const uploadFileInput = () => document.querySelector('[data-upload-file]'); const uploadSubmit = () => document.querySelector('[data-upload-submit]');
     const uploadProgressList = () => document.querySelector('[data-upload-progress-list]'); const uploadBreadcrumbs = () => document.querySelector('[data-upload-breadcrumbs]');
     const uploadReadout = () => document.getElementById('upload-readout'); function uploadFormatSize(bytes) {
@@ -19,14 +19,14 @@ fn shell_document_4() -> &'static str {
       if (!binding) return null;
       if (uploadState.binding !== binding) {
         uploadState.binding = binding; uploadState.policyReady = false; uploadState.policyStale = false; uploadState.historyReady = false; uploadState.historyStale = false; uploadState.blacklistReady = false; uploadState.blacklistStale = false;
-        binding.root.querySelectorAll('[data-upload-submit], [data-upload-pin-toggle]').forEach(node => { node.disabled = true; });
+        binding.root.querySelectorAll('[data-upload-submit], [data-upload-pin-toggle], [data-upload-clobber-toggle] input[type="checkbox"]').forEach(node => { node.disabled = true; });
         scaffoldRegistry.onRetire(binding, () => {
           if (uploadState.binding !== binding) return;
           if (uploadState.batch) uploadState.batch.pin = null;
           uploadState.batch = null; uploadState.resumeIndex = 0; uploadState.batchTally = null;
           uploadState.binding = null; uploadState.policyReady = false; uploadState.policyStale = true;
           uploadState.history = []; uploadState.historyReady = false; uploadState.historyStale = true; uploadState.blacklist = []; uploadState.blacklistReady = false; uploadState.blacklistStale = true;
-          const root = binding.root; root?.querySelectorAll('[data-upload-submit], [data-upload-pin-toggle]').forEach(node => { node.disabled = true; });
+          const root = binding.root; root?.querySelectorAll('[data-upload-submit], [data-upload-pin-toggle], [data-upload-clobber-toggle] input[type="checkbox"]').forEach(node => { node.disabled = true; });
           root?.querySelectorAll('[data-upload-history-backdrop], [data-upload-blacklist-backdrop], [data-upload-pin-backdrop]')
             .forEach(dialog => closeUploadModal(dialog, { restoreFocus: false }));
           root?.querySelectorAll('[data-upload-history-list], [data-upload-blacklist-entries]').forEach(node => node.replaceChildren());
@@ -42,7 +42,7 @@ fn shell_document_4() -> &'static str {
       uploadState.batch = null; uploadState.resumeIndex = 0; uploadState.batchTally = null;
       uploadState.activeUploads.forEach(upload => { upload.removed = true; upload.xhr?.abort(); });
       uploadState.activeUploads.clear(); uploadState.currentPath = '/mnt/nas'; uploadState.selectedFiles = []; uploadState.uploading = false;
-      uploadState.pinRequired = false; uploadState.policyReady = false; uploadState.policyStale = false; uploadState.binding = null;
+      uploadState.pinRequired = false; uploadState.clobber = false; uploadState.clobberRevision += 1; uploadState.policyReady = false; uploadState.policyStale = false; uploadState.binding = null;
       uploadState.blacklist = []; uploadState.blacklistReady = false; uploadState.blacklistStale = false;
       uploadState.history = []; uploadState.historyReady = false; uploadState.historyStale = false;
     });
@@ -63,11 +63,15 @@ fn shell_document_4() -> &'static str {
       if (!progressList) return;
       const uploads = Array.from(uploadState.activeUploads.values());
       progressList.hidden = uploads.length === 0;
-      progressList.innerHTML = uploads.map(upload => `
-        <div class="upload-progress ${upload.status}" data-upload-progress="${upload.filename}">
-          <div class="upload-header"><span class="status-icon">${uploadStatusIcon(upload.status)}</span><span class="filename">${upload.filename}</span><button type="button" class="ui-icon-button ui-icon-button--small ui-icon-button--circle ui-icon-button--ghost ui-icon-button--danger" data-upload-remove="${upload.filename}" aria-label="Remove upload">×</button></div>
-          <div class="progress-section"><div class="progress-bar-container" role="progressbar" aria-label="${upload.filename}: ${upload.status}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${upload.progress.toFixed(1)}"><div class="progress-bar" style="width:${upload.progress}%"><span class="progress-text">${upload.progress.toFixed(1)}%</span></div></div><div class="upload-stats"><span class="size">${uploadFormatSize(upload.uploaded)} / ${uploadFormatSize(upload.total)}</span><span class="speed">${upload.speed ? uploadFormatSize(upload.speed) + '/s' : upload.status}</span></div>${upload.error ? `<div class="error-message" role="alert">${upload.error}</div>` : ''}</div>
-        </div>`).join('');
+      progressList.innerHTML = uploads.map(upload => {
+        const filename = escapeHtml(upload.filename);
+        const displayName = upload.status === 'completed' && upload.renamed && upload.landedFilename ? `${filename} → ${escapeHtml(upload.landedFilename)}` : upload.status === 'completed' && upload.replaced ? `${filename} (replaced)` : filename;
+        return `
+        <div class="upload-progress ${upload.status}" data-upload-progress="${filename}">
+          <div class="upload-header"><span class="status-icon">${uploadStatusIcon(upload.status)}</span><span class="filename">${displayName}</span><button type="button" class="ui-icon-button ui-icon-button--small ui-icon-button--circle ui-icon-button--ghost ui-icon-button--danger" data-upload-remove="${filename}" aria-label="Remove upload">×</button></div>
+          <div class="progress-section"><div class="progress-bar-container" role="progressbar" aria-label="${filename}: ${upload.status}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${upload.progress.toFixed(1)}"><div class="progress-bar" style="width:${upload.progress}%"><span class="progress-text">${upload.progress.toFixed(1)}%</span></div></div><div class="upload-stats"><span class="size">${uploadFormatSize(upload.uploaded)} / ${uploadFormatSize(upload.total)}</span><span class="speed">${upload.speed ? uploadFormatSize(upload.speed) + '/s' : upload.status}</span></div>${upload.error ? `<div class="error-message" role="alert">${escapeHtml(upload.error)}</div>` : ''}</div>
+        </div>`;
+      }).join('');
     }
     function setUpload(filename, update, binding = uploadState.binding) {
       if (!uploadCurrent(binding)) return;
@@ -146,7 +150,7 @@ fn shell_document_4() -> &'static str {
     async function uploadOneFile(file, batch = null, binding = uploadState.binding) {
       if (!uploadCurrent(binding) || !uploadState.policyReady || uploadState.policyStale) throw new Error('Upload view is not current');
       const CHUNK_SIZE = 4194304;
-      setUpload(file.name, { filename: file.name, progress: 0, speed: 0, uploaded: 0, total: file.size, status: 'pending', uploadId: null, xhr: null, removed: false }, binding);
+      setUpload(file.name, { filename: file.name, progress: 0, speed: 0, uploaded: 0, total: file.size, status: 'pending', uploadId: null, xhr: null, removed: false, error: '', landedFilename: null, renamed: false, replaced: false }, binding);
       const uploadHeaders = () => {
         const headers = { 'X-Caduceus-Document': coronatioAttendanceRuntime.documentIncarnation };
         if (coronatioAttendanceRuntime.currentAttendance) headers['X-Caduceus-Attendance'] = coronatioAttendanceRuntime.currentAttendance;
@@ -213,7 +217,12 @@ fn shell_document_4() -> &'static str {
       if (removed()) throw Object.assign(new Error('Upload removed'), { uploadRemoved: true });
       if (!complete.ok) throw uploadFailure(complete.status, completeText);
       if (removed()) throw Object.assign(new Error('Upload removed'), { uploadRemoved: true });
-      setUpload(file.name, { progress: 100, uploaded: file.size, total: file.size, speed: file.size / Math.max(1, Date.now() - startedAt) * 1000, status: 'completed', uploadId: startUpload, xhr: null }, binding);
+      let payload = {}; try { payload = JSON.parse(completeText || '{}') || {}; } catch (_) {}
+      const landedPath = typeof payload.path === 'string' ? payload.path : typeof payload.target === 'string' ? payload.target : '';
+      const landedFilename = typeof payload.filename === 'string' && payload.filename ? payload.filename : landedPath.split('/').pop() || null;
+      const renamed = Boolean(payload.renamed) || (Boolean(landedFilename) && landedFilename !== file.name);
+      const replaced = Boolean(payload.replaced);
+      setUpload(file.name, { progress: 100, uploaded: file.size, total: file.size, speed: file.size / Math.max(1, Date.now() - startedAt) * 1000, status: 'completed', uploadId: startUpload, xhr: null, landedFilename, renamed, replaced }, binding);
       const readout = uploadCurrent(binding) ? uploadReadout() : null; if (readout) readout.textContent = completeText;
       return { removed: false };
     }
@@ -268,6 +277,21 @@ fn shell_document_4() -> &'static str {
       if (success && failed) showCoronatioToast(summary, 'warning'); else if (success) showCoronatioToast(summary, 'success'); else if (failed) showCoronatioToast(summary, 'error');
     }
     function uploadAdminHeaders(json = false) { return json ? { 'content-type': 'application/json' } : {}; }
+    async function hydrateUploadClobber(binding, fallback = false) {
+      if (!uploadCurrent(binding) || uploadState.clobberSaving) return;
+      const input = binding.root.querySelector('[data-upload-clobber-toggle] input[type="checkbox"]');
+      const revision = ++uploadState.clobberRevision;
+      if (input) input.disabled = true;
+      let clobber = fallback;
+      try {
+        const response = await fetch('/api/upload/clobber-status', { headers: uploadAdminHeaders(), cache: 'no-store', signal: AbortSignal.timeout(8000) });
+        const policy = await response.json();
+        if (response.ok && policy?.ok === true && typeof policy.clobber === 'boolean') clobber = policy.clobber;
+      } catch (_) {}
+      if (!uploadCurrent(binding) || uploadState.clobberRevision !== revision || uploadState.clobberSaving) return;
+      uploadState.clobber = clobber;
+      if (input) { input.checked = clobber; input.disabled = !headerState.isAdmin; }
+    }
     async function hydrateUploadPolicy(binding = uploadBinding()) {
       if (!binding || !uploadCurrent(binding)) return false;
       const host = binding.root.querySelector('[data-upload-viewport]') || binding.root;
@@ -280,6 +304,7 @@ fn shell_document_4() -> &'static str {
         if (toggle) { toggle.classList.toggle('active', uploadState.pinRequired); toggle.disabled = !headerState.isAdmin || uploadState.policyStale; }
         uploadReadStatus(host, 'upload-policy', '', 'ready');
         setUploadSelection();
+        void hydrateUploadClobber(binding);
         return true;
       }, {
         slots: [], timeoutMs: 8000, slowMs: 750,
@@ -442,7 +467,32 @@ fn shell_document_4() -> &'static str {
     function refreshUploadTree(path = uploadCurrentPath()) { const binding = uploadBinding(), tree = binding?.root.querySelector('[data-upload-tree][data-scaffold-slot="upload-tree"]'); if (!binding || !uploadCurrent(binding) || !tree) return false; return window.htmx?.ajax('GET', '/admit/upload/tree?path=%2Fmnt%2Fnas&depth=0&selected=' + encodeURIComponent(path), { source: tree, target: tree, swap: 'innerHTML' }); }
     async function postUploadDirectoryAction(url, successMessage) { const binding = uploadBinding(); if (!binding || !uploadCurrent(binding) || !headerState.isAdmin) return null; try { const response = await fetch(url, { method: 'POST', headers: uploadAdminHeaders(true), body: JSON.stringify({ directory: uploadState.currentPath }) }); const data = await response.json().catch(() => ({})); if (!uploadCurrent(binding)) return null; if (!response.ok || !(data.success ?? data.ok)) throw new Error(data.message || data.error || data.firstMissingSignal || `Request failed with status ${response.status}`); showCoronatioToast(successMessage, 'success'); return data; } catch (error) { if (uploadCurrent(binding)) showCoronatioToast(error?.message || 'Request failed', 'error'); return null; } }
     async function toggleUploadPin(toggle) { const binding = uploadBinding(); if (!binding || !uploadCurrent(binding) || !headerState.isAdmin || !uploadState.policyReady) return; const previous = uploadState.pinRequired, next = !previous; toggle.disabled = true; toggle.setAttribute('aria-busy', 'true'); toggle.querySelector('[data-upload-pin-spinner]')?.removeAttribute('hidden'); try { const response = await fetch('/api/upload/pin-required-status', { method: 'POST', headers: uploadAdminHeaders(true), body: JSON.stringify({ isPinRequired: next }) }); if (!uploadCurrent(binding)) return; if (!response.ok) throw new Error(`Request failed (${response.status})`); uploadState.pinRequired = next; toggle.classList.toggle('active', next); toggle.setAttribute('aria-label', `Toggle PIN requirement (currently ${next ? 'enabled' : 'disabled'})`); } catch (_) { if (uploadCurrent(binding)) { uploadState.pinRequired = previous; toggle.classList.toggle('active', previous); } } finally { if (uploadCurrent(binding)) { toggle.disabled = false; toggle.removeAttribute('aria-busy'); toggle.querySelector('[data-upload-pin-spinner]')?.setAttribute('hidden', ''); } } }
-    document.body.addEventListener('change', event => { const target = event.target instanceof Element ? event.target : null; const binding = uploadBinding(); if (target?.matches('[data-upload-file]') && binding?.root.contains(target) && uploadCurrent(binding)) setUploadSelection(true); });
+    document.body.addEventListener('change', async event => {
+      const target = event.target instanceof Element ? event.target : null; const binding = uploadBinding();
+      if (!target || !binding || !binding.root.contains(target) || !uploadCurrent(binding)) return;
+      if (target.matches('[data-upload-file]')) { setUploadSelection(true); return; }
+      if (!target.matches('input[type="checkbox"]') || !target.closest('[data-upload-clobber-toggle]')) return;
+      const previous = uploadState.clobber;
+      if (!headerState.isAdmin || uploadState.clobberSaving) { target.checked = previous; return; }
+      const next = target.checked; ++uploadState.clobberRevision; uploadState.clobberSaving = true; target.disabled = true;
+      let saved = false;
+      try {
+        const response = await fetch('/api/upload/clobber-status', { method: 'POST', headers: uploadAdminHeaders(true), body: JSON.stringify({ clobber: next }) });
+        const data = await response.json();
+        if (!response.ok || data.ok !== true || data.clobber !== next) throw new Error(data.firstMissingSignal || `Request failed (${response.status})`);
+        saved = true;
+        if (uploadCurrent(binding)) uploadState.clobber = next;
+      } catch (error) {
+        if (uploadCurrent(binding)) { target.checked = previous; showCoronatioToast(error?.message || 'Could not save overwrite setting', 'error'); }
+      } finally {
+        uploadState.clobberSaving = false;
+        const current = uploadState.binding;
+        if (current && uploadCurrent(current)) {
+          if (!saved || current !== binding) void hydrateUploadClobber(current, uploadState.clobber);
+          else target.disabled = !headerState.isAdmin;
+        }
+      }
+    });
     document.body.addEventListener('submit', event => { const target = event.target instanceof Element ? event.target : null; const binding = uploadBinding(); if (!target || !binding || !binding.root.contains(target) || !uploadCurrent(binding)) return; if (target.matches('[data-upload-pin-form]')) { event.preventDefault(); verifyUploadPin(binding); } if (target.matches('[data-upload-blacklist-form]')) { event.preventDefault(); if (!headerState.isAdmin || !uploadState.blacklistReady || uploadState.blacklistStale) return; const input = target.querySelector('[data-upload-blacklist-input]'); const next = input?.value?.trim(); if (next && !uploadState.blacklist.includes(next)) uploadState.blacklist.push(next); if (input) input.value = ''; refreshUploadBlacklistDomOnly(binding); } });
     document.body.addEventListener('click', async event => { const target = event.target instanceof Element ? event.target : null; if (!target) return;
       const retry = target.closest('[data-upload-read-retry]');

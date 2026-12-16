@@ -423,3 +423,16 @@ fn upload_pin_required_update(headers: &axum::http::HeaderMap, body: serde_json:
     let caduceus = caduceus_config_set(headers, "tabs.upload.data.isPinRequired", serde_json::json!(required));
     (if caduceus.ok { StatusCode::OK } else { mutation_response_status(&caduceus) }, Json(serde_json::json!({"ok":caduceus.ok,"isPinRequired":required,"firstMissingSignal":if caduceus.ok { "none".to_string() } else { caduceus.first_missing_signal }}))).into_response()
 }
+
+async fn upload_clobber_route() -> impl IntoResponse {
+    let value = upload_config_value();
+    let clobber = upload_data(&value).and_then(|data| data.get("clobber"))
+        .and_then(serde_json::Value::as_bool).unwrap_or(false);
+    Json(serde_json::json!({"schema":"coronatio.upload.clobber.v1","ok":true,"clobber":clobber,"firstMissingSignal":"none"}))
+}
+
+fn upload_clobber_update(headers: &axum::http::HeaderMap, body: serde_json::Value) -> Response {
+    let Some(clobber) = body.get("clobber").and_then(serde_json::Value::as_bool) else { return (StatusCode::BAD_REQUEST, "upload-clobber-missing").into_response(); };
+    let caduceus = caduceus_config_set(headers, "tabs.upload.data.clobber", serde_json::json!(clobber));
+    (if caduceus.ok { StatusCode::OK } else { mutation_response_status(&caduceus) }, Json(serde_json::json!({"ok":caduceus.ok,"clobber":clobber,"firstMissingSignal":if caduceus.ok { "none".to_string() } else { caduceus.first_missing_signal }}))).into_response()
+}

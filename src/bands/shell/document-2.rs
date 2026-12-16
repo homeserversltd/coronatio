@@ -29,7 +29,7 @@ fn upload_toolbar_buttons() -> maud::Markup {
     use maud::html;
     use xenia_kit::{
         fragment::DataSeat,
-        ux::{Button, ButtonTone, Size},
+        ux::{Button, ButtonTone, Checkbox, Size},
     };
 
     let button = |label: &str, title: &str, action: &str, admin: bool| {
@@ -57,6 +57,16 @@ fn upload_toolbar_buttons() -> maud::Markup {
         (button("📌 Default", "Set as Default Directory (Admin)", "data-upload-set-default", true))
         (button("🚫 Blacklist", "Manage Blacklist (Admin)", "data-upload-blacklist", true))
         (button("📜 History", "View Upload History (Admin)", "data-upload-history", true))
+        (Checkbox {
+            label: "Overwrite".into(),
+            disabled: true,
+            seats: vec![
+                DataSeat::new("data-admin-only", None).expect("valid admin seat"),
+                DataSeat::new("data-admin-viewport", Some("upload".into())).expect("valid Upload viewport seat"),
+                DataSeat::new("data-upload-clobber-toggle", None).expect("valid clobber seat"),
+            ],
+            ..Checkbox::default()
+        })
     }
 }
 
