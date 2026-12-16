@@ -350,23 +350,6 @@ async fn caduceus_keyman_key_status_route(headers: axum::http::HeaderMap, Json(_
     ))
 }
 
-async fn caduceus_receipts_latest_route() -> impl IntoResponse {
-    let readback = caduceus_http("POST", "/api/v1/appliance/hyalos-appliance-log/read-the-latest-appliance-receipt-body");
-    (
-        if readback.ok {
-            StatusCode::OK
-        } else {
-            StatusCode::SERVICE_UNAVAILABLE
-        },
-        Json(serde_json::json!({
-            "schema": "coronatio.caduceus.receipts.latest.v1",
-            "ok": readback.ok,
-            "readback": readback,
-            "firstMissingSignal": readback.first_missing_signal
-        })),
-    )
-}
-
 fn caduceus_mutation_readback(headers: &axum::http::HeaderMap, path: &str) -> CaduceusHttpReadback {
     caduceus_actuate(
         &mutation_authority(),

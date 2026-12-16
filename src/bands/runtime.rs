@@ -163,10 +163,6 @@ fn app(state: AppState) -> Router {
         .route("/api/caduceus/keyman/update-key", post(caduceus_keyman_update_key_route))
         .route("/api/caduceus/keyman/admin-password", post(caduceus_keyman_admin_password_route))
         .route("/api/caduceus/keyman/key-status", post(caduceus_keyman_key_status_route))
-        .route(
-            "/api/caduceus/receipts/latest",
-            get(caduceus_receipts_latest_route),
-        )
         .route("/api/topics", get(topics_route))
         .route("/api/monitor/pulse", get(monitor_pulse_route))
         .route("/api/frontend/storage", get(frontend_storage_route))

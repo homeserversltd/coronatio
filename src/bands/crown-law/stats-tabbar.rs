@@ -569,7 +569,7 @@ fn stats_services() -> Vec<StatsService> {
     [
         ("Coronatio", "/health"),
         ("Caduceus", "/api/caduceus/status"),
-        ("Harmonia", "/api/caduceus/receipts/latest"),
+        ("Harmonia", "/api/caduceus/update/status"),
         ("HomeServer", "/api/status/services"),
     ]
     .into_iter()
