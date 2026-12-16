@@ -2087,6 +2087,44 @@ fn shell_document_4() -> &'static str {
       notice.textContent = message;
       slot.replaceChildren(notice);
     }
+    document.addEventListener('submit', async event => {
+      const form = event.target;
+      if (!(form instanceof HTMLFormElement) || !form.matches('form[data-vault-auto-unlock-enable], form[data-vault-auto-unlock-disable]')) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const input = form.querySelector('input[name="passphrase"]');
+      const passphrase = input?.value;
+      if (input) input.value = '';
+      const enabled = form.hasAttribute('data-vault-auto-unlock-enable');
+      const dialog = form.closest('dialog#admin-user-keys:modal');
+      const slot = dialog?.querySelector(`#${adminUserKeysSlotId}`);
+      const attendance = coronatioAttendanceRuntime.currentAttendance;
+      if (!slot || !slot.contains(form) || !headerState.isAdmin || !attendance || adminUserKeysRequests.has(slot)) return;
+      const controller = new AbortController();
+      adminUserKeysRequests.set(slot, controller);
+      slot.setAttribute('aria-busy', 'true');
+      try {
+        const response = await fetch(`${adminUserKeysPath}/vault-auto-unlock`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, cache: 'no-store',
+          body: JSON.stringify(enabled ? { enabled: true } : { enabled: false, passphrase }), signal: controller.signal,
+        });
+        const markup = await response.text();
+        if (adminUserKeysRequests.get(slot) !== controller || !dialog.open || !slot.isConnected
+            || !headerState.isAdmin || attendance !== coronatioAttendanceRuntime.currentAttendance) return;
+        if (!response.ok) throw new Error('auto-unlock-request-failed');
+        slot.innerHTML = markup;
+        window.htmx.process(slot);
+      } catch (_) {
+        if (adminUserKeysRequests.get(slot) === controller && dialog.open && slot.isConnected && headerState.isAdmin) {
+          showAdminUserKeysNotice(slot, 'Your keys could not be refreshed. Close and reopen to try again.');
+        }
+      } finally {
+        if (adminUserKeysRequests.get(slot) === controller) {
+          adminUserKeysRequests.delete(slot);
+          slot.removeAttribute('aria-busy');
+        }
+      }
+    }, true);
     document.body.addEventListener('htmx:beforeRequest', event => {
       const { elt: source, target, xhr, requestConfig, pathInfo } = event.detail || {};
       const path = requestConfig?.path;
