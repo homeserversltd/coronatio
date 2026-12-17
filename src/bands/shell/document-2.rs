@@ -83,6 +83,18 @@ fn backups_button_templates() -> maud::Markup {
     html! {
         template data-backups-secondary-button-template { (button(ButtonTone::Secondary)) }
         template data-backups-danger-button-template { (button(ButtonTone::Danger)) }
+        template data-backups-action-dot-template="run" {
+            (xenia_kit::explain_dot!("Run now", "Starts an off-site copy to this bucket right away.", Does, "Only new or changed files are sent, and your box stays usable while it runs.").align_end())
+        }
+        template data-backups-action-dot-template="verify" {
+            (xenia_kit::explain_dot!("Check connection", "Tests whether this HomeServer can sign in to this Backblaze bucket.", Limit, "Checks your saved key only and does not upload or change any files.").align_end())
+        }
+        template data-backups-action-dot-template="credentials" {
+            (xenia_kit::explain_dot!("Update credentials", "Replaces the saved Backblaze key ID and application key for this bucket.", Does, "Use this after rotating keys in Backblaze so future copies keep working.").align_end())
+        }
+        template data-backups-action-dot-template="remove" {
+            (xenia_kit::explain_dot!("Remove this copy", "Disconnects this bucket from your HomeServer and clears its folder list here.", Limit, "Your bucket and backup files in Backblaze are not deleted.").align_end())
+        }
     }
 }
 

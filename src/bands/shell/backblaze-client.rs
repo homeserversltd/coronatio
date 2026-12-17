@@ -64,6 +64,10 @@ fn shell_backblaze_client() -> &'static str {
       for (const [name, value] of Object.entries(attrs)) button.setAttribute(name, value ?? '');
       return button;
     }
+    function cloneBackupActionDot(binding, kind) {
+      const source = el(`template[data-backups-action-dot-template="${kind}"]`, binding)?.content.querySelector('button');
+      return source ? source.cloneNode(true) : document.createDocumentFragment();
+    }
     function cloneBackupCard(binding, title, extraClass = '') {
       const source = el('template[data-backup-bubble-card-template]', binding)?.content.firstElementChild;
       if (!source) return null;
@@ -567,9 +571,14 @@ fn shell_backblaze_client() -> &'static str {
         menu.before(cloneBackupButton(binding, 'secondary', 'Settings ▾', {
           'data-settings-toggle': bucket.bucket, 'aria-expanded': menuOpen, 'aria-haspopup': 'true'
         }));
-        const action = (tone, label, kind, disabled) => cloneBackupButton(binding, tone, label, {
-          'data-bucket-action': kind, 'data-bucket': bucket.bucket
-        }, disabled);
+        const action = (tone, label, kind, disabled) => {
+          const row = document.createElement('div');
+          row.className = 'backup-settings-row';
+          row.append(cloneBackupButton(binding, tone, label, {
+            'data-bucket-action': kind, 'data-bucket': bucket.bucket
+          }, disabled), cloneBackupActionDot(binding, kind));
+          return row;
+        };
         menu.append(
           action('secondary', 'Run now', 'run', !usable),
           action('secondary', 'Check connection', 'verify', !usable),
