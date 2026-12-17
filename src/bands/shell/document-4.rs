@@ -19,14 +19,14 @@ fn shell_document_4() -> &'static str {
       if (!binding) return null;
       if (uploadState.binding !== binding) {
         uploadState.binding = binding; uploadState.policyReady = false; uploadState.policyStale = false; uploadState.historyReady = false; uploadState.historyStale = false; uploadState.blacklistReady = false; uploadState.blacklistStale = false;
-        binding.root.querySelectorAll('[data-upload-submit], [data-upload-pin-toggle], [data-upload-clobber-toggle] input[type="checkbox"]').forEach(node => { node.disabled = true; });
+        binding.root.querySelectorAll('[data-upload-submit], [data-upload-pin-toggle] input[type="checkbox"], [data-upload-clobber-toggle] input[type="checkbox"]').forEach(node => { node.disabled = true; });
         scaffoldRegistry.onRetire(binding, () => {
           if (uploadState.binding !== binding) return;
           if (uploadState.batch) uploadState.batch.pin = null;
           uploadState.batch = null; uploadState.resumeIndex = 0; uploadState.batchTally = null;
           uploadState.binding = null; uploadState.policyReady = false; uploadState.policyStale = true;
           uploadState.history = []; uploadState.historyReady = false; uploadState.historyStale = true; uploadState.blacklist = []; uploadState.blacklistReady = false; uploadState.blacklistStale = true;
-          const root = binding.root; root?.querySelectorAll('[data-upload-submit], [data-upload-pin-toggle], [data-upload-clobber-toggle] input[type="checkbox"]').forEach(node => { node.disabled = true; });
+          const root = binding.root; root?.querySelectorAll('[data-upload-submit], [data-upload-pin-toggle] input[type="checkbox"], [data-upload-clobber-toggle] input[type="checkbox"]').forEach(node => { node.disabled = true; });
           root?.querySelectorAll('[data-upload-history-backdrop], [data-upload-blacklist-backdrop], [data-upload-pin-backdrop]')
             .forEach(dialog => closeUploadModal(dialog, { restoreFocus: false }));
           root?.querySelectorAll('[data-upload-history-list], [data-upload-blacklist-entries]').forEach(node => node.replaceChildren());
@@ -300,8 +300,8 @@ fn shell_document_4() -> &'static str {
         if (!context.current() || !uploadCurrent(binding)) return false;
         if (!data || typeof data !== 'object' || Array.isArray(data) || data.ok === false || typeof data.isPinRequired !== 'boolean') throw new Error('Upload policy response is incomplete');
         uploadState.pinRequired = data.isPinRequired; uploadState.policyReady = true; uploadState.policyStale = false;
-        const toggle = binding.root.querySelector('[data-upload-pin-toggle]');
-        if (toggle) { toggle.classList.toggle('active', uploadState.pinRequired); toggle.disabled = !headerState.isAdmin || uploadState.policyStale; }
+        const input = binding.root.querySelector('[data-upload-pin-toggle] input[type="checkbox"]');
+        if (input) { input.checked = uploadState.pinRequired; input.disabled = !headerState.isAdmin || uploadState.policyStale; input.setAttribute('aria-label', `Toggle PIN requirement (currently ${uploadState.pinRequired ? 'enabled' : 'disabled'})`); }
         uploadReadStatus(host, 'upload-policy', '', 'ready');
         setUploadSelection();
         void hydrateUploadClobber(binding);
@@ -311,7 +311,7 @@ fn shell_document_4() -> &'static str {
         onFailure: ({ current, reason }) => {
           if (!current() || !uploadCurrent(binding)) return;
           uploadState.policyStale = true;
-          binding.root.querySelector('[data-upload-pin-toggle]')?.setAttribute('disabled', '');
+          binding.root.querySelector('[data-upload-pin-toggle] input[type="checkbox"]')?.setAttribute('disabled', '');
           uploadReadStatus(host, 'upload-policy', `Upload policy unavailable: ${reason || 'Read failed'}. ${uploadState.policyReady ? 'Showing last known policy.' : 'Uploads remain disabled.'}`, 'stale', true);
           setUploadSelection();
         }
@@ -466,11 +466,29 @@ fn shell_document_4() -> &'static str {
     }
     function refreshUploadTree(path = uploadCurrentPath()) { const binding = uploadBinding(), tree = binding?.root.querySelector('[data-upload-tree][data-scaffold-slot="upload-tree"]'); if (!binding || !uploadCurrent(binding) || !tree) return false; return window.htmx?.ajax('GET', '/admit/upload/tree?path=%2Fmnt%2Fnas&depth=0&selected=' + encodeURIComponent(path), { source: tree, target: tree, swap: 'innerHTML' }); }
     async function postUploadDirectoryAction(url, successMessage) { const binding = uploadBinding(); if (!binding || !uploadCurrent(binding) || !headerState.isAdmin) return null; try { const response = await fetch(url, { method: 'POST', headers: uploadAdminHeaders(true), body: JSON.stringify({ directory: uploadState.currentPath }) }); const data = await response.json().catch(() => ({})); if (!uploadCurrent(binding)) return null; if (!response.ok || !(data.success ?? data.ok)) throw new Error(data.message || data.error || data.firstMissingSignal || `Request failed with status ${response.status}`); showCoronatioToast(successMessage, 'success'); return data; } catch (error) { if (uploadCurrent(binding)) showCoronatioToast(error?.message || 'Request failed', 'error'); return null; } }
-    async function toggleUploadPin(toggle) { const binding = uploadBinding(); if (!binding || !uploadCurrent(binding) || !headerState.isAdmin || !uploadState.policyReady) return; const previous = uploadState.pinRequired, next = !previous; toggle.disabled = true; toggle.setAttribute('aria-busy', 'true'); toggle.querySelector('[data-upload-pin-spinner]')?.removeAttribute('hidden'); try { const response = await fetch('/api/upload/pin-required-status', { method: 'POST', headers: uploadAdminHeaders(true), body: JSON.stringify({ isPinRequired: next }) }); if (!uploadCurrent(binding)) return; if (!response.ok) throw new Error(`Request failed (${response.status})`); uploadState.pinRequired = next; toggle.classList.toggle('active', next); toggle.setAttribute('aria-label', `Toggle PIN requirement (currently ${next ? 'enabled' : 'disabled'})`); } catch (_) { if (uploadCurrent(binding)) { uploadState.pinRequired = previous; toggle.classList.toggle('active', previous); } } finally { if (uploadCurrent(binding)) { toggle.disabled = false; toggle.removeAttribute('aria-busy'); toggle.querySelector('[data-upload-pin-spinner]')?.setAttribute('hidden', ''); } } }
+    async function toggleUploadPin(input) {
+      const binding = uploadBinding(), previous = uploadState.pinRequired;
+      if (!binding || !uploadCurrent(binding) || !headerState.isAdmin || !uploadState.policyReady || uploadState.policyStale) { input.checked = previous; return; }
+      const next = input.checked, wrapper = input.closest('[data-upload-pin-toggle]'), spinner = wrapper?.querySelector('[data-upload-pin-spinner]');
+      input.disabled = true; wrapper?.setAttribute('aria-busy', 'true'); if (spinner) spinner.hidden = false;
+      try {
+        const response = await fetch('/api/upload/pin-required-status', { method: 'POST', headers: uploadAdminHeaders(true), body: JSON.stringify({ isPinRequired: next }) });
+        if (!uploadCurrent(binding)) return;
+        if (!response.ok) throw new Error(`Request failed (${response.status})`);
+        uploadState.pinRequired = next;
+        input.setAttribute('aria-label', `Toggle PIN requirement (currently ${next ? 'enabled' : 'disabled'})`);
+      } catch (_) {
+        if (uploadCurrent(binding)) { uploadState.pinRequired = previous; input.checked = previous; }
+      } finally {
+        wrapper?.removeAttribute('aria-busy'); if (spinner) spinner.hidden = true;
+        if (uploadCurrent(binding)) input.disabled = !headerState.isAdmin || uploadState.policyStale;
+      }
+    }
     document.body.addEventListener('change', async event => {
       const target = event.target instanceof Element ? event.target : null; const binding = uploadBinding();
       if (!target || !binding || !binding.root.contains(target) || !uploadCurrent(binding)) return;
       if (target.matches('[data-upload-file]')) { setUploadSelection(true); return; }
+      if (target.matches('input[type="checkbox"]') && target.closest('[data-upload-pin-toggle]')) { await toggleUploadPin(target); return; }
       if (!target.matches('input[type="checkbox"]') || !target.closest('[data-upload-clobber-toggle]')) return;
       const previous = uploadState.clobber;
       if (!headerState.isAdmin || uploadState.clobberSaving) { target.checked = previous; return; }
@@ -498,7 +516,7 @@ fn shell_document_4() -> &'static str {
       const retry = target.closest('[data-upload-read-retry]');
       if (retry) { const binding = uploadBinding(); if (!binding || !uploadCurrent(binding) || !headerState.isAdmin) return; event.preventDefault(); retry.disabled = true; scaffoldRegistry.retry(binding, retry.dataset.uploadReadRetry).finally(() => { if (retry.isConnected) retry.disabled = false; }); return; }
 
-      const control = target.closest('[data-upload-remove], [data-blacklist-remove], [data-upload-breadcrumb-path], [data-upload-modal-close], [data-upload-pin-cancel], [data-upload-submit], [data-upload-pin-confirm], [data-upload-refresh], [data-upload-set-default], [data-upload-history], [data-upload-blacklist], [data-upload-blacklist-submit], [data-upload-clear-history], [data-upload-pin-toggle]'); if (!control) return;
+      const control = target.closest('[data-upload-remove], [data-blacklist-remove], [data-upload-breadcrumb-path], [data-upload-modal-close], [data-upload-pin-cancel], [data-upload-submit], [data-upload-pin-confirm], [data-upload-refresh], [data-upload-set-default], [data-upload-history], [data-upload-blacklist], [data-upload-blacklist-submit], [data-upload-clear-history]'); if (!control) return;
       if (control.matches('[data-upload-modal-close], [data-upload-pin-cancel]')) {
         closeUploadModal(control.closest('[data-upload-history-backdrop], [data-upload-blacklist-backdrop], [data-upload-pin-backdrop]'));
         return;
@@ -533,7 +551,7 @@ fn shell_document_4() -> &'static str {
 
       if (control.matches('[data-upload-blacklist-submit]')) { if (!headerState.isAdmin || !uploadState.blacklistReady || uploadState.blacklistStale) return; const response = await fetch('/api/upload/blacklist/update', { method: 'PUT', headers: uploadAdminHeaders(true), body: JSON.stringify({ blacklist: uploadState.blacklist }) }); if (uploadCurrent(binding) && response.ok) refreshUploadTree(); return; }
       if (control.matches('[data-upload-clear-history]')) { await clearUploadHistory(binding, control); return; }
-      if (control.matches('[data-upload-pin-toggle]')) await toggleUploadPin(control); });
+    });
     syncUploadTreeSelection();
     let uptimeBaseSeconds = null; let uptimeBaseStamp = 0; function secondsFromUptimeText(text) {
       const raw = String(text || '');

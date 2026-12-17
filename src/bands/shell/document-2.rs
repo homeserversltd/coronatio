@@ -28,8 +28,9 @@ fn update_outcome_templates() -> maud::Markup {
 fn upload_toolbar_buttons() -> maud::Markup {
     use maud::html;
     use xenia_kit::{
+        composite::{InformedBoolean, ScaleTone},
         fragment::DataSeat,
-        ux::{Button, ButtonTone, Checkbox, Size},
+        ux::{Button, ButtonTone, Size},
     };
 
     let button = |label: &str, title: &str, action: &str, admin: bool| {
@@ -57,15 +58,28 @@ fn upload_toolbar_buttons() -> maud::Markup {
         (button("📌 Default", "Set as Default Directory (Admin)", "data-upload-set-default", true))
         (button("🚫 Blacklist", "Manage Blacklist (Admin)", "data-upload-blacklist", true))
         (button("📜 History", "View Upload History (Admin)", "data-upload-history", true))
-        (Checkbox {
-            label: "Overwrite".into(),
+        (InformedBoolean {
+            active_tone: ScaleTone::Warning,
             disabled: true,
             seats: vec![
                 DataSeat::new("data-admin-only", None).expect("valid admin seat"),
                 DataSeat::new("data-admin-viewport", Some("upload".into())).expect("valid Upload viewport seat"),
                 DataSeat::new("data-upload-clobber-toggle", None).expect("valid clobber seat"),
             ],
-            ..Checkbox::default()
+            ..InformedBoolean::new("Overwrite", xenia_kit::explain_dot!("Overwrite", "Replaces existing files that have the same name in the selected folder.", Does, "When off, new uploads are renamed automatically so existing files stay intact."))
+        })
+        (InformedBoolean {
+            icon: Some("🔒".into()),
+            active_tone: ScaleTone::Success,
+            disabled: true,
+            aria_label: Some("Toggle PIN requirement (currently disabled)".into()),
+            seats: vec![
+                DataSeat::new("data-admin-only", None).expect("valid admin seat"),
+                DataSeat::new("data-admin-viewport", Some("upload".into())).expect("valid Upload viewport seat"),
+                DataSeat::new("data-upload-pin-toggle", None).expect("valid PIN seat"),
+            ],
+            spinner_seats: vec![DataSeat::new("data-upload-pin-spinner", None).expect("valid PIN spinner seat")],
+            ..InformedBoolean::new("PIN Required", xenia_kit::explain_dot!("PIN Required", "Asks for the household PIN before starting an upload.", Does, "When off, anyone on your home network can upload to allowed folders."))
         })
     }
 }
@@ -233,7 +247,6 @@ fn shell_document_2() -> &'static str {
             <div class="directory-browser" data-upload-regular="directory-browser" data-directory-browser>
               <div class="directory-browser-header">
                 __UPLOAD_TOOLBAR_BUTTONS__
-                <button type="button" class="toggle-pin-button" data-admin-only data-admin-viewport="upload" data-upload-pin-toggle title="Enable PIN requirement for uploads (Currently Off)" aria-label="Toggle PIN requirement (currently disabled)"><span class="loading-spinner" data-upload-pin-spinner hidden role="progressbar" aria-label="Saving PIN requirement"></span></button>
               </div>
               <div class="directory-breadcrumb-container">
                 <div class="breadcrumb-navigation" data-upload-breadcrumbs><button type="button" class="breadcrumb-item current" data-upload-breadcrumb-path="/mnt/nas" aria-current="page">nas</button></div>
