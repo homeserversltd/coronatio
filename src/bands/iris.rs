@@ -323,7 +323,7 @@ mod iris {
         !tab.admin_only && tab.is_enabled && effective_tab_visible(tab)
     }
 
-    fn all_elements_hidden(tab: &IrisTabFact) -> bool {
+    pub(super) fn all_elements_hidden(tab: &IrisTabFact) -> bool {
         !tab.element_roster.is_empty() && tab.element_roster.iter().all(|id| {
             !tab.elements.iter().find(|element| &element.id == id)
                 .map(element_visibility).unwrap_or(true)

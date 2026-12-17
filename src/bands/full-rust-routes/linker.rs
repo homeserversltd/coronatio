@@ -365,7 +365,7 @@ fn linker_delete_check(h: &axum::http::HeaderMap, target: &str) -> Result<Option
 async fn linker_fragment_route(h: axum::http::HeaderMap, Query(q): Query<LinkerQuery>) -> Response {
     let session = session_projection_from_headers(&h).await;
     let facts = load_iris_facts_sync();
-    let visible = iris::plan(&facts, session).tabs.into_iter().any(|grant| grant.tab_id == "linker" && grant.state == RenderState::Visible);
+    let visible = iris::plan(&facts, session).tabs.into_iter().any(|grant| grant.tab_id == "linker" && grant.state != RenderState::Absent);
     if !visible {
         return if session == Session::Guest && crate::caduceus_access::attendance_from_headers(&h).is_some() {
             expired_attendance_fragment_response()

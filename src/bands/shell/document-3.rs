@@ -1884,8 +1884,12 @@ fn shell_document_3() -> &'static str {
         pane.setAttribute('role', 'tabpanel'); pane.setAttribute('aria-label', tab.querySelector('.tab-name')?.textContent?.trim() || id); pane.setAttribute('aria-hidden', 'true'); immortalFloorGuestSlot.appendChild(pane); }
       panes = [...document.querySelectorAll('[data-pane-panel]')]; }
     function replaceTabBar(html) { if (!tabBar) return;
+      const previouslyActive = currentActiveTabId();
       tabBar.innerHTML = html;
       tabs = [...document.querySelectorAll('[data-pane]')];
+      if (sessionLawfulTab(previouslyActive)) {
+        tabs.forEach(tab => { const active = tab.dataset.pane === previouslyActive; tab.setAttribute('aria-selected', String(active)); tab.classList.toggle('active', active); });
+      }
       reconcileAdmittedPaneHosts();
       if (window.htmx) window.htmx.process(tabBar);
       bindTabControls();
@@ -2104,7 +2108,7 @@ __IMMORTAL_FLOOR_OWNER__
         tab.addEventListener('click', event => {
           if (event.target.closest('button')) return;
           event.preventDefault();
-          if (tab.dataset.visibility !== 'hidden') showPane(tab.dataset.pane);
+          if (sessionLawfulTab(tab.dataset.pane)) showPane(tab.dataset.pane);
         });
         tab.addEventListener('keydown', event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); showPane(tab.dataset.pane); } });
       });
@@ -2121,7 +2125,7 @@ __IMMORTAL_FLOOR_OWNER__
           if (response.ok && tabBar) replaceTabBar(await response.text());
         } catch (_) {}
         const active = tabs.find(tab => tab.getAttribute('aria-selected') === 'true');
-        if (!active || active.dataset.visibility === 'hidden') showPane(firstVisibleTab());
+        if (!active || !sessionLawfulTab(active.dataset.pane)) showPane(firstVisibleTab());
       }));
     }
     reconcileAdmittedPaneHosts();

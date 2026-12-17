@@ -483,11 +483,36 @@ async fn tab_visibility_route(headers: axum::http::HeaderMap, Json(request): Jso
         Ok(value) => value,
         Err(error) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"success": false, "error": error}))).into_response(),
     };
-    let next = iris::apply_tab_visibility(&facts, &tab, visible);
+    let mut restore_elements = Vec::new();
+    if visible {
+        if let Some(target) = facts.tabs.iter().find(|candidate| candidate.id == tab) {
+            if iris::all_elements_hidden(target) {
+                restore_elements = target.element_roster.iter().filter(|id| {
+                    target.elements.iter().find(|element| &element.id == *id)
+                        .and_then(|element| element.visibility) == Some(false)
+                }).cloned().collect();
+                if restore_elements.iter().any(|id| id.is_empty() || id != id.trim() || id.contains(['.', '/', '\\'])) {
+                    return (StatusCode::BAD_REQUEST, Json(serde_json::json!({
+                        "success": false,
+                        "error": "invalid-element-request",
+                    }))).into_response();
+                }
+            }
+        }
+    }
+    let mut next = iris::apply_tab_visibility(&facts, &tab, visible);
     let visibility_path = format!("tabs.{tab}.visibility.tab");
     let persisted = caduceus_config_set(&headers, &visibility_path, serde_json::Value::Bool(visible));
     if !persisted.ok {
         return caduceus_config_failure_response(persisted);
+    }
+    for element in &restore_elements {
+        let path = format!("tabs.{tab}.visibility.elements.{element}");
+        let persisted = caduceus_config_set(&headers, &path, serde_json::Value::Bool(true));
+        if !persisted.ok {
+            return caduceus_config_failure_response(persisted);
+        }
+        next = iris::apply_element_visibility(&next, &tab, element, true);
     }
     if next.starred != facts.starred {
         let starred = caduceus_config_set(&headers, "tabs.starred", serde_json::Value::String(next.starred.clone()));

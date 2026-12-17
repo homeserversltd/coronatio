@@ -760,22 +760,22 @@ async fn admit_tab_route(headers: axum::http::HeaderMap, Path(tab_id): Path<Stri
         fragment_fault(StatusCode::BAD_REQUEST, &tab_id, CartridgeFaultKind::UpstreamError)
     } else if tab_id == "linker" {
         let facts = load_iris_facts_sync();
-        let visible = iris::plan(&facts, session).tabs.into_iter().any(|grant| grant.tab_id == tab_id && grant.state == RenderState::Visible);
+        let visible = iris::plan(&facts, session).tabs.into_iter().any(|grant| grant.tab_id == tab_id && grant.state != RenderState::Absent);
         if visible { linker_fragment_route(headers.clone(), Query(LinkerQuery::default())).await }
         else { hidden_admission_response(&headers, session, &tab_id) }
     } else if let Some(cartridge) = appliance_cartridge(&tab_id) {
         let facts = load_iris_facts_sync();
-        let visible = iris::plan(&facts, session).tabs.into_iter().any(|grant| grant.tab_id == tab_id && grant.state == RenderState::Visible);
+        let visible = iris::plan(&facts, session).tabs.into_iter().any(|grant| grant.tab_id == tab_id && grant.state != RenderState::Absent);
         if !visible { hidden_admission_response(&headers, session, &tab_id) }
         else { Html(render_cartridge_iframe_fragment(&cartridge)).into_response() }
     } else if let Some(pane) = native_crown_panes().into_iter().find(|pane| pane.id == tab_id) {
         let facts = load_iris_facts_sync();
-        let visible = iris::plan(&facts, session).tabs.into_iter().any(|grant| grant.tab_id == pane.id && grant.state == RenderState::Visible);
+        let visible = iris::plan(&facts, session).tabs.into_iter().any(|grant| grant.tab_id == pane.id && grant.state != RenderState::Absent);
         if visible { Html(render_og_pane_fragment(&tab_id, session)).into_response() }
         else { hidden_admission_response(&headers, session, &tab_id) }
     } else if let Some(xenos) = paired_xenos(&tab_id).await {
         let facts = load_iris_facts_sync();
-        let visible = iris::plan(&facts, session).tabs.into_iter().any(|grant| grant.tab_id == tab_id && grant.state == RenderState::Visible);
+        let visible = iris::plan(&facts, session).tabs.into_iter().any(|grant| grant.tab_id == tab_id && grant.state != RenderState::Absent);
         if visible { admit_xenos(xenos).await } else { hidden_admission_response(&headers, session, &tab_id) }
     } else {
         fragment_fault(StatusCode::NOT_FOUND, &tab_id, CartridgeFaultKind::TabNotFound)
@@ -798,7 +798,7 @@ async fn xenia_proxy_response(tab_id: String, path: String, method: Method, uri:
     };
     let session = session_projection_from_headers(&headers).await;
     let facts = load_iris_facts_sync();
-    if !iris::plan(&facts, session).tabs.into_iter().any(|grant| grant.tab_id == tab_id && grant.state == RenderState::Visible) {
+    if !iris::plan(&facts, session).tabs.into_iter().any(|grant| grant.tab_id == tab_id && grant.state != RenderState::Absent) {
         return hidden_admission_response(&headers, session, &tab_id);
     }
     if xenia_kind(&tab).as_deref() != Some("cartridge-process") {
