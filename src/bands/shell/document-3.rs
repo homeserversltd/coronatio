@@ -2122,8 +2122,26 @@ __IMMORTAL_FLOOR_OWNER__
         const visible = button.dataset.visible !== 'true';
         try {
           const response = await fetch('/api/tabs/visibility', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tab: id, visible }) });
-          if (response.ok && tabBar) replaceTabBar(await response.text());
-        } catch (_) {}
+          const body = await response.text();
+          if (!response.ok) {
+            let message = body.trim() || `Failed to toggle visibility for ${id}`;
+            let signals = [message];
+            try {
+              const error = JSON.parse(body);
+              signals = [error.firstMissingSignal, error.error, error.message].filter(value => typeof value === 'string' && value && value !== 'none');
+              message = signals[0] || `Failed to toggle visibility for ${id}`;
+            } catch (_) {
+              const parsed = new DOMParser().parseFromString(body, 'text/html');
+              const signal = parsed.querySelector('[data-first-missing-signal]')?.dataset.firstMissingSignal;
+              message = signal || parsed.body.textContent.trim() || message;
+              signals = [signal, message];
+            }
+            if (signals.includes('admin-session-required')) { showCoronatioToast('Admin session expired — re-enter PIN', 'error'); setAdminMode(false); openPinModal('enter'); return; }
+            showCoronatioToast(message, 'error'); return;
+          }
+          if (tabBar) replaceTabBar(body);
+          await refreshElementFragment(id);
+        } catch (_) { showCoronatioToast(`Failed to toggle visibility for ${id}`, 'error'); return; }
         const active = tabs.find(tab => tab.getAttribute('aria-selected') === 'true');
         if (!active || !sessionLawfulTab(active.dataset.pane)) showPane(firstVisibleTab());
       }));

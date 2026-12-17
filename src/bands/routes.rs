@@ -521,6 +521,9 @@ async fn tab_visibility_route(headers: axum::http::HeaderMap, Json(request): Jso
         }
     }
     pulse::poke(pulse::PokeTopic::TabsChanged);
+    if matches!(tab.as_str(), "stats" | "portals") {
+        pulse::poke(pulse::PokeTopic::ElementsChanged);
+    }
     tab_bar_html_response_from_facts(Session::Admin, &next)
 }
 

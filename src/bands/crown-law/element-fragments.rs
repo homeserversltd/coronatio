@@ -46,7 +46,19 @@ async fn element_visibility_route(headers: axum::http::HeaderMap, Json(request):
         Ok(value) => value,
         Err(error) => return (StatusCode::INTERNAL_SERVER_ERROR, Html(format!(r#"<div data-element-visibility-refusal="load-failed">{}</div>"#, html_escape(&error)))).into_response(),
     };
-    let next = iris::apply_element_visibility(&facts, &tab, &element, visible);
+    let mut next = facts.clone();
+    if visible && matches!(tab.as_str(), "stats" | "portals")
+        && facts.tabs.iter().any(|target| target.id == tab && target.visibility_tab == Some(false))
+    {
+        let tab_path = format!("tabs.{tab}.visibility.tab");
+        let persisted = caduceus_config_set(&headers, &tab_path, serde_json::Value::Bool(true));
+        if !persisted.ok {
+            let status = mutation_response_status(&persisted);
+            return (status, Html(format!(r#"<div data-element-visibility-refusal="persist-failed" data-first-missing-signal="{}">{}</div>"#, html_escape(&persisted.first_missing_signal), html_escape(&persisted.first_missing_signal)))).into_response();
+        }
+        next = iris::apply_tab_visibility(&facts, &tab, true);
+    }
+    let next = iris::apply_element_visibility(&next, &tab, &element, visible);
     let path = format!("tabs.{tab}.visibility.elements.{element}");
     let persisted = caduceus_config_set(&headers, &path, serde_json::Value::Bool(visible));
     if !persisted.ok {
