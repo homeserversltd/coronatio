@@ -279,7 +279,7 @@ const SHELL_DOCUMENT_4_TAIL: &str = r####"    // modal open/close/backdrop click
         spinner.className = 'loading-spinner small';
         spinner.dataset.adminToggleSpinner = '';
         spinner.setAttribute('role', 'progressbar');
-        spinner.setAttribute('aria-label', `Updating ${card.querySelector('h3')?.textContent || 'service'}`);
+        spinner.setAttribute('aria-label', `Updating ${card.querySelector('.ui-informed-boolean__label, h3')?.textContent || 'service'}`);
         control.after(spinner);
         return;
       }
@@ -317,7 +317,7 @@ const SHELL_DOCUMENT_4_TAIL: &str = r####"    // modal open/close/backdrop click
       const serviceCard = target.matches('[data-service-card]') ? target : target.closest('[data-service-card]');
       const mutation = serviceCard?.querySelector('[data-admin-mutation-result]');
       if (mutation) {
-        const label = serviceCard.querySelector('h3')?.textContent || 'Service';
+        const label = serviceCard.querySelector('.ui-informed-boolean__label, h3')?.textContent || 'Service';
         const success = mutation.classList.contains('success');
         const action = mutation.dataset.adminMutationResult;
         const failure = success ? '' : mutation.querySelector('span')?.textContent;

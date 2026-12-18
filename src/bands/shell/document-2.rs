@@ -396,33 +396,44 @@ fn shell_document_2() -> &'static str {
       const card = serviceCardFromHtmxEvent(event);
       if (!(card instanceof HTMLElement)) return false;
       const id = card.dataset.serviceCard || '';
-      const samba = id === 'samba-file-sharing';
-      const status = document.createElement('div');
-      status.className = samba ? 'samba-status' : 'ssh-status';
+      const existing = card.querySelector('[data-admin-toggle-card]');
+      if (!(existing instanceof HTMLElement)) return false;
+      // Clone the kit-rendered pill so even transport failures keep its builder-owned markup.
+      const status = existing.cloneNode(true);
       status.dataset.adminToggleCard = id || 'service';
       status.dataset.serviceCardFaultKind = String(kind || 'service-card-unavailable');
-      const heading = document.createElement('h3');
-      heading.textContent = id === 'ssh-password-authentication'
-        ? 'SSH Password Authentication'
-        : id === 'ssh-service'
-          ? 'SSH Service'
-          : samba
-            ? 'Samba File Sharing'
-            : 'Service';
-      const controls = document.createElement('div');
-      controls.className = samba ? 'samba-toggle' : 'ssh-toggle';
+      status.dataset.realState = 'Unavailable';
+      delete status.dataset.realStateSource;
+      status.querySelector('[data-admin-toggle-spinner]')?.remove();
+      const control = status.querySelector('.ui-toggle');
+      if (control instanceof HTMLElement) control.hidden = false;
+      const input = status.querySelector('input[type="checkbox"]');
+      if (input instanceof HTMLInputElement) {
+        input.checked = false;
+        input.disabled = true;
+        ['hx-post', 'hx-target', 'hx-swap', 'hx-disabled-elt', 'data-state-source'].forEach(name => input.removeAttribute(name));
+      }
       const label = document.createElement('span');
-      label.className = 'toggle-label';
+      label.className = 'admin-service-unavailable';
       label.textContent = 'Unavailable';
-      controls.append(label);
-      status.append(heading, controls);
-      card.replaceChildren(status);
+      // The native read owner owns its retry node; keep it across fault projection.
+      const readStatus = card.querySelector('[data-native-read-status]');
+      card.replaceChildren(status, label, ...(readStatus ? [readStatus] : []));
+      card.removeAttribute('aria-busy');
       card.dataset.serviceCardFaultKind = String(kind || 'service-card-unavailable');
       return true;
     }
-    document.body.addEventListener('htmx:timeout', event => presentCartridgeFault('timeout', event));
-    document.body.addEventListener('htmx:responseError', event => presentCartridgeFault(faultKindFromResponse(event, 'upstream-error'), event));
-    document.body.addEventListener('htmx:sendError', event => presentCartridgeFault('proxy-unreachable', event));
+    function presentHtmxFault(kind, event) {
+      if (serviceCardFromHtmxEvent(event)) {
+        // Other listeners still need the original input for mutation feedback.
+        queueMicrotask(() => presentServiceCardFault(kind, event));
+      } else {
+        presentCartridgeFault(kind, event);
+      }
+    }
+    document.body.addEventListener('htmx:timeout', event => presentHtmxFault('timeout', event));
+    document.body.addEventListener('htmx:responseError', event => presentHtmxFault(faultKindFromResponse(event, 'upstream-error'), event));
+    document.body.addEventListener('htmx:sendError', event => presentHtmxFault('proxy-unreachable', event));
     const xeniaColdRetries = new Map();
     const xeniaRetryDelays = [5000, 15000, 30000];
     let xeniaRetryIntent = null;

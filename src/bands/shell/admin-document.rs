@@ -3,7 +3,7 @@
 fn shell_admin_document_patch() -> String {
     use maud::{html, PreEscaped, Render};
     use xenia_kit::{
-        composite::{PaneFrame, PaneTone},
+        composite::{InformedBoolean, PaneFrame, PaneTone, ScaleTone},
         fragment::DataSeat,
         ux::{Button, ButtonTone, Card, CardBody, DialogId, Hx, Size, Swap},
     };
@@ -59,10 +59,8 @@ fn shell_admin_document_patch() -> String {
                 __HESTIA_CERTIFICATE_OPENER__
               </div>
               <div class="system-service-controls" data-admin-service-controls>
-                <div class="ssh-controls">
-                  __SSH_PASSWORD__
-                  __SSH_SERVICE__
-                </div>
+                __SSH_PASSWORD__
+                __SSH_SERVICE__
                 __SAMBA__
               </div>
               <div class="update-status-container" data-admin-action-result data-og-affordance="toast-mapped-to-result-strip" aria-live="polite"></div>
@@ -143,18 +141,26 @@ fn shell_admin_document_patch() -> String {
           </section>
         </div>
 "####);
-    let service = |id: &str, title: &str, layout: &str, status: &str, toggle: &str| {
-        let card = Card {
-            hx: Hx { get: Some(format!("/admit/admin/service/{id}")), trigger: Some("admin-ready".into()), target: Some("this".into()), swap: Some(Swap::InnerHtml), ..Hx::default() },
-            seats: vec![DataSeat::new("data-service-card", Some(id.into())).expect("valid seat")],
-            body: CardBody::Markup(html! { div class=(status) data-admin-toggle-card=(id) { h3 { (title) } div class=(toggle) { span class="toggle-label" { "Loading…" } } } }),
-            ..Card::default()
-        };
-        html! { div class=(layout) { (card) } }.into_string()
+    let service = |id: &str, mut pill: InformedBoolean| {
+        pill.disabled = true;
+        pill.seats = vec![DataSeat::new("data-admin-toggle-card", Some(id.into())).expect("valid seat")];
+        html! {
+            div class="admin-service-pill-host" data-service-card=(id)
+                hx-get=(format!("/admit/admin/service/{id}")) hx-trigger="admin-ready" hx-target="this" hx-swap="innerHTML" {
+                (pill)
+            }
+        }.into_string()
     };
-    pane = pane.replace("__SSH_PASSWORD__", &service("ssh-password-authentication", "SSH Password Authentication", "ssh-control", "ssh-status", "ssh-toggle"))
-        .replace("__SSH_SERVICE__", &service("ssh-service", "SSH Service", "ssh-control", "ssh-status", "ssh-toggle"))
-        .replace("__SAMBA__", &service("samba-file-sharing", "Samba File Sharing", "samba-control", "samba-status", "samba-toggle"));
+    pane = pane.replace("__SSH_PASSWORD__", &service("ssh-password-authentication", InformedBoolean {
+        icon: Some("🔒".into()), active_tone: ScaleTone::Warning,
+        ..InformedBoolean::new("SSH Password Auth", xenia_kit::explain_dot!("SSH Password Auth", "Lets you sign in over SSH with a password instead of a key.", Does, "Turn off when SSH keys are set up."))
+    })).replace("__SSH_SERVICE__", &service("ssh-service", InformedBoolean {
+        active_tone: ScaleTone::Success,
+        ..InformedBoolean::new("SSH Service", xenia_kit::explain_dot!("SSH Service", "Turns remote terminal access (SSH) on or off for this HomeServer.", Does, "Existing settings are kept when stopped."))
+    })).replace("__SAMBA__", &service("samba-file-sharing", InformedBoolean {
+        active_tone: ScaleTone::Success,
+        ..InformedBoolean::new("Samba File Sharing", xenia_kit::explain_dot!("Samba File Sharing", "Shares your NAS folders over your local network (SMB).", Does, "Devices on the LAN will lose share access when off."))
+    }));
     let vault = Card {
         body: CardBody::Markup(html! { div class="status-item" { span class="status-icon secure" { "🛡" } div class="status-details" { p { "This is the key to your vault. When you boot your HOMESERVER and visit home.arpa, this is what unlocks your encrypted storage system - just like unlocking your smartphone. Your /vault partition contains the sensitive keys stored on the device. Unlock the vault and everything HOMESERVER specifically stores is accessible. This is the device's master key." } } } }),
         footer: vec![guide], ..Card::default()

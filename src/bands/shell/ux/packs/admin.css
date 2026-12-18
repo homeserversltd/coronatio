@@ -77,73 +77,17 @@ Holding-pen drain: system/key/disk/admin-tablet selectors are owned here; sessio
 
 
 
-/* Service Controls Container */
+/* Compact service pills below the system action row. */
 .system-service-controls {
   display: flex;
-  gap: 16px;
   flex-wrap: wrap;
-}
-
-.ssh-control, .samba-control {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  flex: 1;
-  min-width: 250px;
-  min-height: 68px;
-  box-sizing: border-box;
-}
-
-/* SSH Controls Styles */
-.ssh-controls {
-  display: flex;
-  flex: 2 1 520px;
-  gap: 15px;
-  flex-wrap: wrap;
-}
-
-.ssh-status, .samba-status {
-  display: flex;
-  justify-content: space-between;
+  justify-content: center;
   align-items: center;
-  gap: 16px;
-  width: 100%;
+  gap: 0.75rem;
 }
 
-.ssh-status h3, .samba-status h3 {
-  margin: 0;
-  font-size: 16px;
-  font-weight: 500;
-  min-width: 0;
-  flex: 1 1 auto;
-}
-
-.ssh-toggle, .samba-toggle {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 120px;
-  justify-content: flex-end;
-}
-
-/* Loading spinner in toggle buttons */
-.ssh-toggle .loading-spinner {
-  margin: 0 auto;
-}
-
-.admin-tablet .toggle-label {
-  font-size: 14px;
-  min-width: 60px;
-  text-align: left;
-  white-space: nowrap; /* Prevent text from wrapping */
-  overflow: hidden; /* Hide overflow */
-  text-overflow: ellipsis; /* Add ellipsis for truncated text */
-}
-
-.ssh-icon {
-  font-size: 16px;
-}
-
+.admin-service-pill-host { display: inline-flex; align-items: center; }
+.admin-service-unavailable { color: var(--text-secondary); margin-left: 0.4rem; }
 
 .update-status-container[data-admin-action-result]:empty {
   display: none;
@@ -171,20 +115,6 @@ Holding-pen drain: system/key/disk/admin-tablet selectors are owned here; sessio
   border-block-start: 1px solid var(--border);
 }
 
-.ssh-icon.enabled {
-  color: var(--success);
-}
-
-.ssh-icon.disabled {
-  color: var(--warning);
-}
-
-
-
-
-
-
-
 /* Update Progress Modal Styles */
 
 
@@ -194,88 +124,6 @@ Holding-pen drain: system/key/disk/admin-tablet selectors are owned here; sessio
 
 
 
-/* Media queries for responsive layout */
-@media (min-width: 768px) {
-  .ssh-controls {
-    flex-direction: row;
-    flex-wrap: wrap;
-  }
-  
-  .ssh-control {
-    flex: 1;
-    min-width: 300px;
-  }
-}
-
-.samba-status {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-
-.samba-status h3 {
-  margin: 0;
-  font-size: 1rem;
-  font-weight: 500;
-  max-width: 120px;
-
-}
-
-.samba-toggle {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.samba-toggle .loading-spinner {
-  margin-right: 10px;
-}
-
-.samba-icon {
-  font-size: 1.1rem;
-  margin-left: 5px;
-}
-
-.samba-icon.enabled {
-  color: var(--success);
-}
-
-.samba-icon.disabled {
-  color: var(--error);
-}
-
-/* Media query for desktop view */
-@media (min-width: 768px) {
-  .system-service-controls {
-    flex-direction: row;
-    flex-wrap: wrap;
-  }
-  
-  .ssh-control, .samba-control {
-    flex: 1;
-    min-width: 300px;
-  }
-}
-
-/* Mobile responsiveness */
-@media (max-width: 768px) {
-  .system-service-controls {
-    flex-direction: column; /* Stack the controls vertically on mobile */
-  }
-
-  .ssh-controls {
-    flex: 0 1 auto;
-    width: 100%;
-    min-width: 0;
-  }
-
-  .ssh-control, .samba-control {
-    flex: 0 0 auto;
-    width: 100%;
-    min-width: 0;
-    max-width: 100%;
-  }
-} 
 .system-controls .ui-button {
   min-width: 180px;
   width: 180px;
@@ -494,9 +342,6 @@ Holding-pen drain: system/key/disk/admin-tablet selectors are owned here; sessio
 }
 
 .admin-tablet .drive-card-content { display: flex; align-items: flex-start; }
-.admin-tablet .ssh-control > [data-service-card], .admin-tablet .samba-control > [data-service-card] { flex: 1; }
-.admin-tablet .ssh-control > [data-service-card] > .ssh-status,
-.admin-tablet .samba-control > [data-service-card] > .samba-status,
 .admin-tablet .disk-item > .drive-card-content { padding: 0; }
 
 .disk-icon {

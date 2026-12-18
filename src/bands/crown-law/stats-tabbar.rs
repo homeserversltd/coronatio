@@ -211,67 +211,71 @@ fn caduceus_admin_service_state(id: &str, readback: &CaduceusHttpReadback) -> Ad
 }
 
 fn render_admin_service_card_html(id: &str, readback: Option<&CaduceusHttpReadback>) -> String {
-    use maud::Render;
+    use maud::{html, Render};
     use xenia_kit::{
+        composite::{InformedBoolean, ScaleTone},
         fragment::DataSeat,
-        ux::{Hx, Size, Swap, Toggle},
+        ux::{Button, Hx, Size, Swap},
     };
 
-    let service = readback.map(|readback| caduceus_admin_service_state(id, readback));
-    let Some(service) = service else {
-        return "<div class=\"ssh-status\" data-service-card-fault-kind=\"admin-service-state-unavailable\"><h3>Service</h3><div class=\"ssh-toggle\"><span class=\"toggle-label\">Unavailable</span></div></div>".to_string();
+    let mut pill = match id {
+        "ssh-password-authentication" => InformedBoolean {
+            icon: Some("🔒".into()), active_tone: ScaleTone::Warning,
+            ..InformedBoolean::new("SSH Password Auth", xenia_kit::explain_dot!("SSH Password Auth", "Lets you sign in over SSH with a password instead of a key.", Does, "Turn off when SSH keys are set up."))
+        },
+        "ssh-service" => InformedBoolean {
+            active_tone: ScaleTone::Success,
+            ..InformedBoolean::new("SSH Service", xenia_kit::explain_dot!("SSH Service", "Turns remote terminal access (SSH) on or off for this HomeServer.", Does, "Existing settings are kept when stopped."))
+        },
+        "samba-file-sharing" => InformedBoolean {
+            active_tone: ScaleTone::Success,
+            ..InformedBoolean::new("Samba File Sharing", xenia_kit::explain_dot!("Samba File Sharing", "Shares your NAS folders over your local network (SMB).", Does, "Devices on the LAN will lose share access when off."))
+        },
+        _ => {
+            let fault = readback.filter(|value| !value.ok).map(|value| value.first_missing_signal.as_str())
+                .unwrap_or("admin-service-state-unavailable");
+            let pill = Button {
+                disabled: true, button_type: true, size: Some(Size::Small),
+                seats: vec![
+                    DataSeat::new("data-admin-toggle-card", Some(id.into())).expect("valid seat"),
+                    DataSeat::new("data-service-card-fault-kind", Some(fault.into())).expect("valid seat"),
+                    DataSeat::new("data-real-state", Some("Unavailable".into())).expect("valid seat"),
+                ],
+                ..Button::new("Service")
+            };
+            return html! { (pill) span class="admin-service-unavailable" { "Unavailable" } }.into_string();
+        },
     };
-    let state_known = !matches!(service.state.as_str(), "Unavailable" | "Unknown")
-        && !service.state.starts_with("Unavailable (");
+    let service = readback.map(|readback| caduceus_admin_service_state(id, readback));
+    let state_known = service.as_ref().is_some_and(|service| !matches!(service.state.as_str(), "Unavailable" | "Unknown")
+        && !service.state.starts_with("Unavailable ("));
     let fault_kind = readback
         .filter(|readback| !readback.ok)
         .map(|readback| readback.first_missing_signal.clone())
         .or_else(|| (!state_known).then(|| "admin-service-state-unavailable".to_string()));
+    pill.seats.push(DataSeat::new("data-admin-toggle-card", Some(id.into())).expect("valid seat"));
     if let Some(fault_kind) = fault_kind {
-        let outer_class = if id == "samba-file-sharing" { "samba-status" } else { "ssh-status" };
-        let toggle_class = if id == "samba-file-sharing" { "samba-toggle" } else { "ssh-toggle" };
-        return format!(
-            "<div class=\"{outer_class}\" data-admin-toggle-card=\"{}\" data-service-card-fault-kind=\"{}\" data-real-state=\"Unavailable\" data-real-state-source=\"{}\"><h3>{}</h3><div class=\"{toggle_class}\"><span class=\"toggle-label\">Unavailable</span></div></div>",
-            html_escape(id),
-            html_escape(&fault_kind),
-            html_escape(&service.source),
-            html_escape(&service.label),
-        );
+        pill.disabled = true;
+        pill.seats.push(DataSeat::new("data-service-card-fault-kind", Some(fault_kind)).expect("valid seat"));
+        pill.seats.push(DataSeat::new("data-real-state", Some("Unavailable".into())).expect("valid seat"));
+        if let Some(service) = &service {
+            pill.seats.push(DataSeat::new("data-real-state-source", Some(service.source.clone())).expect("valid seat"));
+        }
+        return html! { (pill) span class="admin-service-unavailable" { "Unavailable" } }.into_string();
     }
-    let toggle = Toggle {
-        size: Some(Size::Medium),
-        checked: service.enabled,
-        input_seats: vec![DataSeat::new("data-state-source", Some(service.source.clone())).expect("valid seat")],
-        hx: Hx {
+    let service = service.expect("known state has readback");
+    pill.checked = service.enabled;
+    pill.seats.push(DataSeat::new("data-real-state", Some(service.state.clone())).expect("valid seat"));
+    pill.seats.push(DataSeat::new("data-real-state-source", Some(service.source.clone())).expect("valid seat"));
+    pill.input_seats = vec![DataSeat::new("data-state-source", Some(service.source.clone())).expect("valid seat")];
+    pill.hx = Hx {
             post: Some(format!("/admit/admin/toggle/{id}")),
             target: Some("closest [data-service-card]".into()),
             swap: Some(Swap::InnerHtml),
             disabled_elt: Some("this".into()),
             ..Hx::default()
-        },
-        ..Toggle::default()
-    }
-    .render()
-    .into_string();
-    let icon_class = if service.enabled { "enabled" } else { "disabled" };
-    let icon = match id {
-        "ssh-password-authentication" if service.enabled => "🔓",
-        "ssh-password-authentication" => "🔒",
-        "samba-file-sharing" => "↗",
-        _ if service.enabled => "▶",
-        _ => "■",
     };
-    let outer_class = if id == "samba-file-sharing" { "samba-status" } else { "ssh-status" };
-    let toggle_class = if id == "samba-file-sharing" { "samba-toggle" } else { "ssh-toggle" };
-    let icon_span_class = if id == "samba-file-sharing" { "samba-icon" } else { "ssh-icon" };
-    format!(
-        "<div class=\"{outer_class}\" data-admin-toggle-card=\"{}\" data-real-state=\"{}\" data-real-state-source=\"{}\"><h3>{}</h3><div class=\"{toggle_class}\">{toggle}<span class=\"toggle-label\">{}</span><span class=\"{icon_span_class} {icon_class}\">{icon}</span></div></div>",
-        html_escape(id),
-        html_escape(&service.state),
-        html_escape(&service.source),
-        html_escape(&service.label),
-        html_escape(&service.state),
-    )
+    pill.render().into_string()
 }
 
 fn render_admin_service_card_result_html(id: &str, readback: Option<&CaduceusHttpReadback>, result: Option<&AdminMutationResult>) -> String {
