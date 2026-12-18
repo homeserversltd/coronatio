@@ -4,13 +4,13 @@ Coronatio is a Rust process that presents a self-hosted appliance through one we
 
 ## Native tabs
 
-Native tabs are compiled into Coronatio. The current set is Admin, Portals, Upload, Stats, backBlaze, Test, Linker, and Devices. Admin, Linker, and Devices require admin mode. The Devices tab lists every device once; a device's window holds its name, number, internet access, Wake, note and, for a body that reports them, its health readings.
+Native tabs are compiled into Coronatio. The current set is Admin, Portals, Upload, Stats, Backups, Linker, and Devices. Admin, Backups, Linker, and Devices require admin mode. The Devices tab lists every device once; a device's window holds its name, number, internet access, Wake, note and, for a body that reports them, its health readings.
 
 Each native tab has an explicit route and state source. Native tabs are the right place for features that need direct integration with Coronatio's rendering, session filtering, or typed routes.
 
 ## Runtime cartridges
 
-Runtime cartridges add tabs without recompiling Coronatio. Their registry is `/etc/appliance/cartridges.json`, using schema `appliance.cartridges.v1`. Each row contains `id`, `title`, `url`, `guest_class: "iframe"`, and `admin_only`.
+Runtime cartridges add guest tabs without recompiling Coronatio. Coronatio discovers the cartridge registry through Caduceus; Xenia guest status is composed separately with appliance tab configuration.
 
 Coronatio reads valid, unique rows into the tab list. Opening a cartridge tab requests `/admit/<id>`, which returns a sandboxed iframe for the configured URL. The iframe permits scripts, same-origin access within the framed service, and forms. It does not grant popups, downloads, or top-level navigation.
 
@@ -20,7 +20,7 @@ See [Loadable cartridges](cartridges.md) for the registry format, validation rul
 
 ## Configuration
 
-On the appliance, `/etc/appliance/config.json` stores shared choices such as the selected theme, favorite and visible tabs, portal settings, and upload defaults. Development runs can select another file with `CORONATIO_HOMESERVER_JSON`. Factory portal readback uses `/etc/appliance/config.factory`.
+On the appliance, `/etc/appliance/config.json` stores shared choices such as the selected theme, favorite and visible tabs, portal settings, and upload defaults. Coronatio reads appliance configuration through Caduceus. Factory portal readback uses `/etc/appliance/config.factory`.
 
 The browser may retain short-lived presentation state, but persistent appliance settings come from server-side configuration.
 

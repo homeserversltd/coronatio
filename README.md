@@ -15,7 +15,7 @@ Coronatio is the web crown for [HOMESERVER LLC](https://arpaservers.com) **HomeS
 - **Collect:** Reads live appliance state and service status from [Caduceus](https://github.com/homeserversltd/caduceus) into one typed projection.
 - **Render:** Server-renders clean HTML with Maud and themed styles from [xenia-kit](https://github.com/homeserversltd/xenia-kit).
 - **Push:** Sends short SSE state pokes so the browser pulls fresh data only when something changes.
-- **Extend:** Discovers and mounts loadable **Xenia** cartridges as native tabs without rebuilding the crown.
+- **Extend:** Discovers loadable **Xenia** cartridge guests without rebuilding the crown, alongside its compiled native panes.
 
 See [docs/architecture.md](docs/architecture.md) and [docs/cartridges.md](docs/cartridges.md) for the cartridge registry and projection design.
 
@@ -27,13 +27,7 @@ See [docs/architecture.md](docs/architecture.md) and [docs/cartridges.md](docs/c
 cargo run
 ```
 
-Open `http://127.0.0.1:8090` (override with `CORONATIO_PORT`). For local development outside an appliance, point read-only config and cartridge discovery at local files:
-
-```bash
-CORONATIO_HOMESERVER_JSON=/path/to/config.json \
-CORONATIO_CARTRIDGES_JSON=/path/to/cartridges.json \
-cargo run
-```
+Open `http://127.0.0.1:8090` (override with `CORONATIO_PORT`). Appliance configuration and cartridge discovery are read through Caduceus; local runs need access to that service for those reads.
 
 ---
 
