@@ -1939,7 +1939,8 @@ const SHELL_DOCUMENT_4_TAIL: &str = r####"    // modal open/close/backdrop click
       const isAttachedNas = (kind === 'nas-primary' && attachedAt(row, 'primary')) || (kind === 'nas-backup' && attachedAt(row, 'backup'));
       modal.querySelector('[data-drive-location]').textContent = `Plugged into this HomeServer${driveConnectionWord(row) ? ' · ' + driveConnectionWord(row) : ''}`;
       const mark = modal.querySelector('[data-drive-health] .ui-status-mark');
-      const health = details.health || row.lastHealth;
+      const rawHealth = details.health || row.lastHealth;
+      const health = typeof rawHealth === 'string' ? rawHealth : rawHealth?.status;
       mark.dataset.tone = health === 'passed' ? 'good' : health === 'failed' ? 'stopped' : 'idle';
       mark.querySelector('.ui-status-mark__word').textContent = health === 'passed' ? 'Healthy' : health === 'failed' ? 'Failing — replace soon' : 'Not checked yet';
       modal.querySelector('[data-drive-meta]').textContent = kind === 'nas-backup' && details.lastSynced ? `Last synced: ${details.lastSynced}` : [row.model, driveSizeText(row)].filter(part => typeof part === 'string' && part && part !== '—').join(' · ');
@@ -1960,6 +1961,7 @@ const SHELL_DOCUMENT_4_TAIL: &str = r####"    // modal open/close/backdrop click
       Object.entries(facts).forEach(([key, value]) => { modal.querySelector(`[data-drive-fact="${key}"]`).textContent = value; });
       modal.querySelector('[data-manager-close]').addEventListener('click', dismiss);
       const options = modal.querySelector('[data-drive-options]');
+      const optionsSection = options.closest('.ui-explained-actions') || options;
       const danger = modal.querySelector('[data-drive-danger]');
       const prefireNote = modal.querySelector('[data-drive-prefire]');
       const dangerOptions = modal.querySelector('[data-drive-danger-options]');
@@ -1968,7 +1970,7 @@ const SHELL_DOCUMENT_4_TAIL: &str = r####"    // modal open/close/backdrop click
         if (key === 'driveResult') { node.setAttribute('role', 'status'); node.setAttribute('aria-live', 'polite'); }
         danger.before(node);
       }
-      options.hidden = true;
+      optionsSection.hidden = true;
       danger.hidden = true;
       const labels = { 'copy-now': 'Copy now', 'open': 'Open', 'copy-nas': 'Copy into NAS', 'unlock-foreign': 'Unlock with the old password', 'restore-forge': 'Restore my Forgejo from this drive', 'eject-drive': 'Eject safely', 'eject-nas': 'Eject safely', 'try-again': 'Attach', 'make-nas': 'Make this my NAS', 'make-backup': 'Use as backup drive', 'flash-backup': 'Flash it', 'drive-health': 'Drive health', 'swap-nas': 'Swap Primary & Backup', 'unassign-nas': 'Unassign NAS role', 'wipe-drive': 'Wipe drive' };
       const education = {
@@ -2018,7 +2020,7 @@ const SHELL_DOCUMENT_4_TAIL: &str = r####"    // modal open/close/backdrop click
             options.appendChild(action);
           }
         }
-        options.hidden = options.childElementCount === 0;
+        optionsSection.hidden = options.childElementCount === 0;
         danger.hidden = false;
       };
       modal.addEventListener('close', () => { if (modal.isConnected && !modal.open) dismiss(); });
@@ -2052,8 +2054,10 @@ const SHELL_DOCUMENT_4_TAIL: &str = r####"    // modal open/close/backdrop click
       backupDriveOwner = owner;
       if (!driveSnapshotCurrent(owner)) return false;
       try {
-        const {response, body} = await drivePost('/api/v1/storage/disk/census', {});
-        if (!driveSnapshotCurrent(owner) || !response.ok || body?.stale === true) return false;
+        const response = await fetch('/api/v1/storage/disk/census', { method: 'GET', cache: 'no-store' });
+        if (!driveSnapshotCurrent(owner) || !response.ok) return false;
+        const body = await response.json();
+        if (!driveSnapshotCurrent(owner) || body?.stale === true) return false;
         if (body?.schema !== 'caduceus.disk.census.v1' && !caduceusReceiptMatchesPath(body, '/api/v1/storage/disk-census/read-the-filtered-block-device-census-of-this-body-with-its-space-usage')) return false;
         const devices = diskCensusDevices(body);
         await probeForeignDrives(devices);
