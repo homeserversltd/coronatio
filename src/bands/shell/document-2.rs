@@ -411,6 +411,7 @@ fn shell_document_2() -> &'static str {
       if (input instanceof HTMLInputElement) {
         input.checked = false;
         input.disabled = true;
+        input.setAttribute('aria-label', `${status.querySelector('.ui-informed-boolean__label')?.textContent || 'Service'} — state unavailable`);
         ['hx-post', 'hx-target', 'hx-swap', 'hx-disabled-elt', 'data-state-source'].forEach(name => input.removeAttribute(name));
       }
       const label = document.createElement('span');

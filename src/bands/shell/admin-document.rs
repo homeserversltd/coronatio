@@ -143,11 +143,13 @@ fn shell_admin_document_patch() -> String {
 "####);
     let service = |id: &str, mut pill: InformedBoolean| {
         pill.disabled = true;
+        pill.aria_label = Some(format!("{} — state loading", pill.label));
         pill.seats = vec![DataSeat::new("data-admin-toggle-card", Some(id.into())).expect("valid seat")];
         html! {
             div class="admin-service-pill-host" data-service-card=(id)
                 hx-get=(format!("/admit/admin/service/{id}")) hx-trigger="admin-ready" hx-target="this" hx-swap="innerHTML" {
                 (pill)
+                span data-native-read-status=(id) { span class="toggle-label" aria-live="polite" { "Loading…" } }
             }
         }.into_string()
     };

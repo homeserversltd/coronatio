@@ -256,6 +256,7 @@ fn render_admin_service_card_html(id: &str, readback: Option<&CaduceusHttpReadba
     pill.seats.push(DataSeat::new("data-admin-toggle-card", Some(id.into())).expect("valid seat"));
     if let Some(fault_kind) = fault_kind {
         pill.disabled = true;
+        pill.aria_label = Some(format!("{} — state unavailable", pill.label));
         pill.seats.push(DataSeat::new("data-service-card-fault-kind", Some(fault_kind)).expect("valid seat"));
         pill.seats.push(DataSeat::new("data-real-state", Some("Unavailable".into())).expect("valid seat"));
         if let Some(service) = &service {
