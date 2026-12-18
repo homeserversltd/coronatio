@@ -1,6 +1,6 @@
 fn shell_document_4_tail() -> &'static str {
     static TAIL: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
-        SHELL_DOCUMENT_4_TAIL.replace("__DRIVE_LIFECYCLE_TEMPLATES__", &drive_lifecycle_templates())
+        SHELL_DOCUMENT_4_TAIL.replace("__DRIVE_LIFECYCLE_TEMPLATES__", &(drive_lifecycle_templates() + &drive_sheet_template()))
     });
     TAIL.as_str()
 }
@@ -591,10 +591,10 @@ const SHELL_DOCUMENT_4_TAIL: &str = r####"    // modal open/close/backdrop click
       if (!(dialog instanceof HTMLDialogElement) || document.getElementById(dialog.id)) return null;
       dialog.dataset.managerClone = '';
       const drive = opener?.closest('dialog[data-drive-modal]:modal');
-      const owner = drive ? adminDiskSnapshotOwner : null;
+      const owner = drive ? drive._driveOwner : null;
       const devices = owner?.devices;
       const close = options => {
-        if (drive?.open && (!adminDiskSnapshotCurrent(owner) || !owner.dataReady || owner.stale || owner.devices !== devices)) {
+        if (drive?.open && (!driveSnapshotCurrent(owner) || !owner.dataReady || owner.stale || owner.devices !== devices)) {
           closeDriveModal(drive);
           closeManagerModal(dialog, { restoreFocus: false });
         } else closeManagerModal(dialog, options);
@@ -1181,6 +1181,12 @@ const SHELL_DOCUMENT_4_TAIL: &str = r####"    // modal open/close/backdrop click
     function adminDiskSnapshotCurrent(owner, context = null) {
       return Boolean(owner && adminDiskSnapshotOwner === owner && owner.binding && (!context || context.current()) && scaffoldRegistry.current(owner.binding) && owner.binding.root?.contains(owner.host) && owner.host.isConnected && admittedAdminDiskHost() === owner.host && owner.attendance === coronatioAttendanceRuntime.currentAttendance);
     }
+    function driveSnapshotCurrent(owner) {
+      if (!owner?.backupOwner) return adminDiskSnapshotCurrent(owner);
+      const pane = owner.binding?.root;
+      return Boolean(backupDriveOwner === owner && !adminDiskPageHidden && headerState.isAdmin && owner.attendance && owner.attendance === coronatioAttendanceRuntime.currentAttendance && viewportFamilyAdmitted('backblaze') && scaffoldRegistry.current(owner.binding) && pane?.isConnected && pane.contains(owner.host) && owner.host.isConnected);
+    }
+    let backupDriveOwner = null;
     function refreshAdminKeyDriveChoices() {
       document.querySelectorAll('[data-manager-modal="update-key"]').forEach(modal => modal.dispatchEvent(new Event('coronatio:admin-disk-census')));
     }
@@ -1189,7 +1195,7 @@ const SHELL_DOCUMENT_4_TAIL: &str = r####"    // modal open/close/backdrop click
       owner.reaskTimer = null;
     }
     function retireAdminDiskSnapshot() {
-      closeDriveModal();
+      if (!document.querySelector('[data-drive-modal]')?._driveOwner?.backupOwner) closeDriveModal();
       const owner = adminDiskSnapshotOwner;
       adminDiskSnapshotOwner = null; // Revoke write ownership before any old response can settle.
       if (!headerState.isAdmin || !coronatioAttendanceRuntime.currentAttendance || (adminDiskSnapshotLastGood && adminDiskSnapshotLastGood.attendance !== coronatioAttendanceRuntime.currentAttendance)) adminDiskSnapshotLastGood = null;
@@ -1441,6 +1447,7 @@ const SHELL_DOCUMENT_4_TAIL: &str = r####"    // modal open/close/backdrop click
       return hydrateDiskCensus();
     }
     const adminDiskHostObserver = new MutationObserver(records => {
+      if (backupDriveOwner && !driveSnapshotCurrent(backupDriveOwner)) { closeDriveModal(); backupDriveOwner = null; }
       const owner = adminDiskSnapshotOwner;
       if (owner && records.some(record => [...record.removedNodes].some(node => node === owner.host || node.contains?.(owner.host)))) retireAdminDiskSnapshot();
       reconcileAdminDiskSnapshot();
@@ -1528,7 +1535,7 @@ const SHELL_DOCUMENT_4_TAIL: &str = r####"    // modal open/close/backdrop click
     }
 
     function openNasSetupConfirmation(owner, name, requestedRole = null, flash = false) {
-      if (!adminDiskSnapshotCurrent(owner) || !owner.dataReady || owner.stale || adminNasSetupInFlight || adminNasSetupRequests.has(diskIdentity(name))) return;
+      if (!driveSnapshotCurrent(owner) || !owner.dataReady || owner.stale || adminNasSetupInFlight || adminNasSetupRequests.has(diskIdentity(name))) return;
       const device = owner.devices.find(item => diskCensusDeviceName(item) === name);
       if (!device || !owner.dataReady || owner.stale || owner.nasSetupStateUnknown || owner.protectedParents.has(diskIdentity(name)) || !diskNameCanNormalize(name)) return;
       const role = requestedRole || (owner.primaryNasExists ? 'backup' : 'primary');
@@ -1546,7 +1553,7 @@ const SHELL_DOCUMENT_4_TAIL: &str = r####"    // modal open/close/backdrop click
       const validate = () => { confirm.disabled = input.value !== name || !owner.dataReady || owner.stale || owner.nasSetupStateUnknown || adminNasSetupInFlight || adminNasSetupRequests.has(diskIdentity(name)); };
       input.addEventListener('input', validate);
       confirm.addEventListener('click', () => {
-        if (modal.dataset.setupStarted === 'true' || input.value !== name || !adminDiskSnapshotCurrent(owner) || !owner.dataReady || owner.stale || owner.nasSetupStateUnknown || adminNasSetupInFlight || adminNasSetupRequests.has(diskIdentity(name))) return;
+        if (modal.dataset.setupStarted === 'true' || input.value !== name || !driveSnapshotCurrent(owner) || !owner.dataReady || owner.stale || owner.nasSetupStateUnknown || adminNasSetupInFlight || adminNasSetupRequests.has(diskIdentity(name))) return;
         const pinModal = managerModal('nas-setup-pin', confirm);
         if (!pinModal) return;
         const pin = pinModal.querySelector('[data-nas-setup-pin]');
@@ -1555,14 +1562,14 @@ const SHELL_DOCUMENT_4_TAIL: &str = r####"    // modal open/close/backdrop click
         const pinState = pinModal.querySelector('[data-manager-route-state]');
         pin.addEventListener('input', () => { pinButton.disabled = !pin.value; });
         pinButton.addEventListener('click', async () => {
-          if (!pin.value || !adminDiskSnapshotCurrent(owner) || !owner.dataReady || owner.stale || owner.nasSetupStateUnknown || adminNasSetupInFlight || input.value !== name) return;
+          if (!pin.value || !driveSnapshotCurrent(owner) || !owner.dataReady || owner.stale || owner.nasSetupStateUnknown || adminNasSetupInFlight || input.value !== name) return;
           pinButton.disabled = true;
           try {
             const verifyResponse = await fetch('/api/v1/exousia/verify', {method:'POST', headers:{'Content-Type':'application/json'}, body:(() => { const json = JSON.stringify({pin:pin.value}); pin.value = ''; return json; })()});
             const verified = await verifyResponse.json();
             if (verified?.unavailable || !verifyResponse.ok) { pinState.textContent = "The PIN check isn't available right now."; return; }
             if (verified?.verified !== true) { pinState.textContent = "That PIN isn't right."; return; }
-            if (!pinModal.isConnected || !modal.isConnected || !adminDiskSnapshotCurrent(owner) || !owner.dataReady || owner.stale || owner.nasSetupStateUnknown || adminNasSetupInFlight || input.value !== name) return;
+            if (!pinModal.isConnected || !modal.isConnected || !driveSnapshotCurrent(owner) || !owner.dataReady || owner.stale || owner.nasSetupStateUnknown || adminNasSetupInFlight || input.value !== name) return;
             closeManagerModal(pinModal);
             await sendSetup();
           } catch (_) { pinState.textContent = "The PIN check isn't available right now."; }
@@ -1727,7 +1734,7 @@ const SHELL_DOCUMENT_4_TAIL: &str = r####"    // modal open/close/backdrop click
       const validate = () => { confirm.disabled = !password.value || !role.value || taken(role.value) || driveRequestInFlight; };
       password.addEventListener('input', validate); role.addEventListener('change', validate); validate();
       confirm.addEventListener('click', async () => {
-        if (!adminDiskSnapshotCurrent(owner) || !owner.dataReady || owner.stale || !password.value || !role.value || taken(role.value) || driveRequestInFlight) return;
+        if (!driveSnapshotCurrent(owner) || !owner.dataReady || owner.stale || !password.value || !role.value || taken(role.value) || driveRequestInFlight) return;
         const chosen = role.value, steps = modal.querySelector('[data-foreign-steps]');
         const status = modal.querySelector('[data-manager-route-state]');
         driveKeyProbes.delete(driveProbeKey(row)); driveRequestInFlight = true; confirm.disabled = true;
@@ -1762,7 +1769,7 @@ const SHELL_DOCUMENT_4_TAIL: &str = r####"    // modal open/close/backdrop click
       const button = modal.querySelector('[data-manager-confirm]'), content = modal.querySelector('[data-manager-content]'), state = modal.querySelector('[data-manager-route-state]');
       button.disabled = false;
       button.addEventListener('click', async () => {
-        if (!adminDiskSnapshotCurrent(owner) || !owner.dataReady || owner.stale || !attachedAt(row, 'primary') || driveRequestInFlight) return;
+        if (!driveSnapshotCurrent(owner) || !owner.dataReady || owner.stale || !attachedAt(row, 'primary') || driveRequestInFlight) return;
         if (!modal.querySelector('[data-restore-pin]')) {
           const template = document.querySelector('template[data-forge-restore-pin-template]');
           content.replaceChildren(template.content.cloneNode(true));
@@ -1776,7 +1783,7 @@ const SHELL_DOCUMENT_4_TAIL: &str = r####"    // modal open/close/backdrop click
           const verified = await verifyResponse.json();
           if (verified?.unavailable || !verifyResponse.ok) { state.textContent = "The PIN check isn't available right now."; return; }
           if (verified?.verified !== true) { state.textContent = "That PIN isn't right."; return; }
-          const current = () => modal.open && modal.isConnected && adminDiskSnapshotCurrent(owner) && owner.dataReady && !owner.stale;
+          const current = () => modal.open && modal.isConnected && driveSnapshotCurrent(owner) && owner.dataReady && !owner.stale;
           if (!current()) return;
           const baseline = await newestForgeRestore();
           if (!current()) return;
@@ -1881,12 +1888,13 @@ const SHELL_DOCUMENT_4_TAIL: &str = r####"    // modal open/close/backdrop click
         'eject-drive': ['/api/v1/storage/drive/remove', { device: '/dev/' + name }],
         'eject-nas': ['/api/v1/storage/nas/detach', { role }],
         'try-again': ['/api/v1/storage/nas/attach', { role }],
+        'copy-now': ['/api/backblaze/run', { schedule_id: 'nas-sync' }],
         'drive-health': ['/api/v1/storage/disk/health', { device: '/dev/' + bareDiskName(name) }]
       };
       const action = actions[key];
       if (!action) return;
       const health = key === 'drive-health';
-      if (!health) driveKeyProbes.delete(driveProbeKey(row));
+      if (!health && key !== 'copy-now') driveKeyProbes.delete(driveProbeKey(row));
       driveRequestInFlight = true;
       const result = modal.querySelector('[data-drive-result]');
       result.textContent = health ? 'Reading drive health…' : 'Working…';
@@ -1908,38 +1916,43 @@ const SHELL_DOCUMENT_4_TAIL: &str = r####"    // modal open/close/backdrop click
       } catch (_) { result.textContent = health ? 'Drive health is unavailable right now.' : driveReceiptLine(0, null); }
       finally { driveRequestInFlight = false; }
     }
-    function openDriveModal(owner, name) {
+    function openDriveModal(owner, name, details = {}) {
       const row = owner?.devices?.find(item => diskCensusDeviceName(item) === name);
       if (!row) return;
       closeDriveModal();
-      const template = document.querySelector('[data-pane-panel="admin"] template[data-drive-sheet]');
+      const template = document.querySelector('template[data-drive-sheet]');
       const modal = template?.content.cloneNode(true).querySelector('dialog[data-drive-modal]');
       if (!(modal instanceof HTMLDialogElement)) return;
-      const opener = owner.host?.querySelector(`[data-drive-card][data-drive-device="${CSS.escape(name)}"]`);
+      modal._driveOwner = owner;
+      const opener = details.opener || owner.host?.querySelector(`[data-drive-card][data-drive-device="${CSS.escape(name)}"]`);
       const dismiss = () => {
         closeDriveModal(modal);
         if (opener?.isConnected && opener.getClientRects().length && !document.querySelector('dialog.crown-dialog:modal')) opener.focus();
       };
       modal.dataset.driveDevice = name;
-      modal.querySelector('[data-drive-dialog-title]').textContent = row.label || name;
-      const sheetName = modal.querySelector('[data-drive-sheet-name]');
-      sheetName.textContent = row.label || name;
-      sheetName.hidden = true; // Keep the sheet seat without showing the heading twice.
-      modal.querySelector('[data-drive-sheet-subtitle]').textContent = [row.model, driveConnectionWord(row), driveSizeText(row)].filter(part => typeof part === 'string' && part && part !== '—').join(' · ');
       const kind = driveKindOf(row);
+      const title = kind === 'nas-primary' ? 'Main drive' : kind === 'nas-backup' ? 'Backup drive' : row.label || name;
+      modal.querySelector('[data-drive-dialog-title]').textContent = title;
+      const sheetName = modal.querySelector('[data-drive-sheet-name]');
+      sheetName.textContent = title;
+      sheetName.hidden = true; // Keep the sheet seat without showing the heading twice.
       const isAttachedNas = (kind === 'nas-primary' && attachedAt(row, 'primary')) || (kind === 'nas-backup' && attachedAt(row, 'backup'));
-      const role = modal.querySelector('[data-drive-sheet-role]');
-      role.dataset.tone = isAttachedNas ? 'good' : 'idle';
-      role.querySelector('.ui-status-mark__word').textContent = { 'nas-primary': 'Your NAS', 'nas-backup': 'Your backup', 'nas-foreign': 'From another HomeServer', data: 'Data drive', blank: 'Blank drive', 'locked-foreign': 'Locked drive' }[kind];
+      modal.querySelector('[data-drive-location]').textContent = `Plugged into this HomeServer${driveConnectionWord(row) ? ' · ' + driveConnectionWord(row) : ''}`;
+      const mark = modal.querySelector('[data-drive-health] .ui-status-mark');
+      const health = details.health || row.lastHealth;
+      mark.dataset.tone = health === 'passed' ? 'good' : health === 'failed' ? 'stopped' : 'idle';
+      mark.querySelector('.ui-status-mark__word').textContent = health === 'passed' ? 'Healthy' : health === 'failed' ? 'Failing — replace soon' : 'Not checked yet';
+      modal.querySelector('[data-drive-meta]').textContent = kind === 'nas-backup' && details.lastSynced ? `Last synced: ${details.lastSynced}` : [row.model, driveSizeText(row)].filter(part => typeof part === 'string' && part && part !== '—').join(' · ');
       const space = row.space;
-      const meter = modal.querySelector('[data-drive-sheet-meter]');
+      const meter = modal.querySelector('[data-drive-meter]');
       if (Number.isFinite(space?.sizeBytes) && space.sizeBytes > 0 && Number.isFinite(space.availableBytes)) {
-        const reading = diskSpaceDisplayValue(space);
-        modal.querySelector('[data-drive-sheet-reading]').textContent = reading;
+        const used = Math.max(0, space.sizeBytes - space.availableBytes);
+        const reading = `${diskFormatBytes(used)} used · ${diskFormatBytes(space.availableBytes)} free of ${diskFormatBytes(space.sizeBytes)}`;
+        modal.querySelector('[data-drive-space]').textContent = reading;
+        meter.hidden = false;
         meter.setAttribute('aria-label', reading); meter.max = space.sizeBytes; meter.value = space.sizeBytes - space.availableBytes;
-        modal.querySelector('[data-drive-sheet-detail]').textContent = `${Math.round(100 * (space.sizeBytes - space.availableBytes) / space.sizeBytes)}% used`;
       } else {
-        meter.closest('.ui-detail-sheet__usage').hidden = true;
+        meter.hidden = true; modal.querySelector('[data-drive-space]').textContent = 'Capacity unavailable';
       }
       const facts = { device: name, partition: diskDisplayValue(row.partition), serial: diskDisplayValue(row.serial),
         filesystem: typeof row.foreign === 'string' && row.foreign ? `${row.foreign} (will be erased)` : diskDisplayValue(row.fstype),
@@ -1957,16 +1970,26 @@ const SHELL_DOCUMENT_4_TAIL: &str = r####"    // modal open/close/backdrop click
       }
       options.hidden = true;
       danger.hidden = true;
-      const labels = { 'open': 'Open', 'copy-nas': 'Copy into NAS', 'unlock-foreign': 'Unlock with the old password', 'restore-forge': 'Restore my Forgejo from this drive', 'eject-drive': 'Eject safely', 'eject-nas': 'Eject safely', 'try-again': 'Attach', 'make-nas': 'Make this my NAS', 'make-backup': 'Use as backup drive', 'flash-backup': 'Flash it', 'drive-health': 'Drive health', 'swap-nas': 'Swap Primary & Backup', 'unassign-nas': 'Unassign NAS role', 'wipe-drive': 'Wipe drive' };
+      const labels = { 'copy-now': 'Copy now', 'open': 'Open', 'copy-nas': 'Copy into NAS', 'unlock-foreign': 'Unlock with the old password', 'restore-forge': 'Restore my Forgejo from this drive', 'eject-drive': 'Eject safely', 'eject-nas': 'Eject safely', 'try-again': 'Attach', 'make-nas': 'Make this my NAS', 'make-backup': 'Use as backup drive', 'flash-backup': 'Flash it', 'drive-health': 'Drive health', 'swap-nas': 'Swap Primary & Backup', 'unassign-nas': 'Unassign NAS role', 'wipe-drive': 'Wipe drive' };
+      const education = {
+        'copy-now': ['Send a fresh copy now', 'Copies new and changed files to this drive right now instead of waiting for the next schedule.'],
+        'open': ['Browse files on this drive', 'Makes the files on this drive available to open and copy.'],
+        'copy-nas': ['Import files into your HomeServer', 'Copies everything from this drive into your main HomeServer drive.'],
+        'eject-drive': ['Unplug without losing files', 'Finishes saving and disconnects this drive cleanly so you can pull the cable without corrupting files.'],
+        'eject-nas': ['Unplug without losing files', 'Finishes saving and disconnects this drive cleanly so you can pull the cable without corrupting files.'],
+        'try-again': ['Connect this drive again', 'Reconnects this drive so your HomeServer can read and save files to it again.']
+      };
       const secondaryButton = document.querySelector('template[data-drive-option-template]')?.content.firstElementChild;
       const dangerButton = document.querySelector('template[data-drive-danger-option-template]')?.content.firstElementChild;
       const snapshot = owner.devices;
       const prefireRole = driveRoleHeld(snapshot, 'primary') ? 'backup' : 'primary';
-      const current = () => modal.isConnected && modal.open && adminDiskSnapshotCurrent(owner) && owner.dataReady && !owner.stale && owner.devices === snapshot;
+      const current = () => modal.isConnected && modal.open && driveSnapshotCurrent(owner) && owner.dataReady && !owner.stale && owner.devices === snapshot;
       const renderOptions = prefire => {
         options.replaceChildren();
         dangerOptions.replaceChildren();
-        for (const key of driveOptionsFor(row, snapshot, prefire)) {
+        const available = driveOptionsFor(row, snapshot, prefire);
+        if (kind === 'nas-backup' && isAttachedNas && primaryAttached(snapshot)) available.unshift('copy-now');
+        for (const key of available) {
           const requiresConfirmation = Object.hasOwn(driveLifecycleConfirmations, key);
           const destructive = requiresConfirmation || key === 'restore-forge' || key === 'flash-backup';
           const advanced = destructive || key === 'drive-health' || key === 'make-nas' || key === 'make-backup' || key === 'unlock-foreign';
@@ -1985,11 +2008,18 @@ const SHELL_DOCUMENT_4_TAIL: &str = r####"    // modal open/close/backdrop click
             if (key === 'make-nas' || key === 'make-backup' || key === 'flash-backup') { openNasSetupConfirmation(owner, name, key === 'make-nas' ? 'primary' : key === 'make-backup' ? 'backup' : prefireRole, key === 'flash-backup'); return; }
             driveSubmit(modal, key, name, row);
           });
-          const slot = advanced ? dangerOptions : options;
-          slot.appendChild(button);
+          if (advanced) dangerOptions.appendChild(button);
+          else {
+            const action = document.querySelector('template[data-drive-action-row-template]')?.content.firstElementChild?.cloneNode(true);
+            if (!action || !education[key]) continue;
+            action.querySelector('[data-drive-action-title]').textContent = education[key][0];
+            action.querySelector('[data-drive-action-description]').textContent = education[key][1];
+            action.querySelector('[data-drive-action-control]').appendChild(button);
+            options.appendChild(action);
+          }
         }
         options.hidden = options.childElementCount === 0;
-        danger.hidden = dangerOptions.childElementCount === 0 && !prefireNote.textContent.trim();
+        danger.hidden = false;
       };
       modal.addEventListener('close', () => { if (modal.isConnected && !modal.open) dismiss(); });
       document.body.appendChild(modal);
@@ -2013,6 +2043,29 @@ const SHELL_DOCUMENT_4_TAIL: &str = r####"    // modal open/close/backdrop click
         }).catch(() => { if (current()) prefireNote.textContent = driveSignalWords('nas-prefire-unavailable'); });
       }
     }
+    window.CrownOpenLocalDriveModal = async details => {
+      if (!details || !['primary', 'backup'].includes(details.role)) return false;
+      const binding = scaffoldRegistry.capture('backblaze');
+      const host = details.opener || binding?.root;
+      if (!(host instanceof Element) || !binding?.root?.contains(host)) return false;
+      const owner = { backupOwner: true, binding, host, attendance: coronatioAttendanceRuntime.currentAttendance, devices: [], protectedParents: new Set(), primaryNasExists: false, dataReady: false, stale: true, nasSetupStateUnknown: false };
+      backupDriveOwner = owner;
+      if (!driveSnapshotCurrent(owner)) return false;
+      try {
+        const {response, body} = await drivePost('/api/v1/storage/disk/census', {});
+        if (!driveSnapshotCurrent(owner) || !response.ok || body?.stale === true) return false;
+        if (body?.schema !== 'caduceus.disk.census.v1' && !caduceusReceiptMatchesPath(body, '/api/v1/storage/disk-census/read-the-filtered-block-device-census-of-this-body-with-its-space-usage')) return false;
+        const devices = diskCensusDevices(body);
+        await probeForeignDrives(devices);
+        if (!driveSnapshotCurrent(owner)) return false;
+        const matches = devices.filter(row => row.label === `homeserver-${details.role}-nas` || attachedAt(row, details.role));
+        if (matches.length !== 1) return false;
+        owner.devices = devices; owner.protectedParents = protectedDiskParents(devices);
+        owner.primaryNasExists = censusHasPrimaryNas(devices); owner.dataReady = true; owner.stale = false;
+        openDriveModal(owner, diskCensusDeviceName(matches[0]), details);
+        return true;
+      } catch (_) { return false; }
+    };
     document.body.addEventListener('click', event => {
       const target = event.target instanceof Element ? event.target : null;
       const card = target?.closest('[data-drive-card]');

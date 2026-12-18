@@ -385,6 +385,8 @@ fn shell_backblaze_client() -> &'static str {
 
       card.dataset.driveRole = role;
       card.dataset.driveIndex = index;
+      card.dataset.localDriveManage = isBackup ? 'backup' : 'primary';
+      card.setAttribute('role', 'button'); card.setAttribute('tabindex', '0'); card.setAttribute('aria-haspopup', 'dialog');
       body.innerHTML = `
         <span class="backup-health backup-health--${healthState}">${esc(health)}</span>
         <p class="backup-drive-model">${esc(model)} · ${esc(formatBytes(drive.sizeBytes))}</p>
@@ -1615,26 +1617,20 @@ fn shell_backblaze_client() -> &'static str {
       if (!pair || !backupModal('pair-manage', binding)?.open) return;
       const drive = state.boxDrives.get(managedMac)?.answer, verify = managedVerify;
       const checks = verify?.checks, name = pair.hostname || pair.mac;
-      setText('[data-pair-manage-name]', `Backup drive · in ${name}`, binding);
-      const synced = verify?.ok === true && verify?.legit === true && pair.report_outcome === 'ok';
-      const status = synced ? (drive?.health === 'failed' ? 'Synced — drive health warning' : 'Synced — operating normally')
-        : verify?.ok === true && verify?.legit === true ? (pair.report_outcome ? 'Last sync did not finish' : 'Connected — waiting for first sync')
-        : verify?.ok === true && verify?.firstMissingSignal === 'backup-drive-locked' ? 'Locked — re-attach to resume copies'
-        : verify?.ok === true ? 'Not ready' : 'Verification unavailable';
-      setText('[data-pair-manage-status]', status, binding);
-      setText('[data-pair-manage-connection]', verify?.legit === true ? 'Connected (ready for copies)' : checks?.unlocked === false ? 'Locked / Ejected' : 'Unavailable', binding);
-      setText('[data-pair-manage-last]', pair.report_outcome ? `${formatDate(pair.report_at)} · ${pair.report_outcome === 'ok' ? 'Completed' : 'Did not finish'}` : 'No sync yet', binding);
-      setText('[data-pair-manage-health]', drive?.health === 'passed' ? 'Healthy' : drive?.health === 'failed' ? 'Failing — replace soon' : 'Not reported', binding);
+      setText('[data-pair-manage-name]', 'Backup drive', binding);
+      setText('[data-pair-manage-location]', `In another room · on ${name}`, binding);
+      setText('[data-pair-manage-meta]', `Last synced: ${pair.report_outcome ? formatDate(pair.report_at) : 'Not yet'}`, binding);
+      const health = el('[data-pair-manage-health] .ui-status-mark', binding);
+      if (health) { health.dataset.tone = drive?.health === 'passed' ? 'good' : drive?.health === 'failed' ? 'stopped' : 'idle'; health.querySelector('.ui-status-mark__word').textContent = drive?.health === 'passed' ? 'Healthy' : drive?.health === 'failed' ? 'Failing — replace soon' : 'Not checked yet'; }
       const meter = el('[data-pair-manage-meter]', binding), size = Number(drive?.sizeBytes), used = Number(drive?.usedBytes);
       const capacityKnown = Number.isFinite(size) && size > 0 && drive?.usedBytes != null && Number.isFinite(used);
-      setText('[data-pair-manage-capacity]', capacityKnown ? `${formatBytes(used)} used of ${formatBytes(size)} · ${formatBytes(drive?.freeBytes)} free` : 'Capacity unavailable', binding);
+      setText('[data-pair-manage-space]', capacityKnown ? `${formatBytes(used)} used · ${formatBytes(Math.max(0, size - used))} free of ${formatBytes(size)}` : 'Capacity unavailable', binding);
       if (meter) { meter.hidden = !capacityKnown; if (!meter.hidden) { meter.max = size; meter.value = Math.max(0, Math.min(size, used)); } }
-      const list = el('[data-pair-manage-checks]', binding);
-      if (list) list.replaceChildren(...[['partlabel','Partition label'],['luks2','LUKS2'],['unlocked','Unlocked'],['xfs','XFS'],['mountedRw','Mounted read-write']].map(([key, label]) => {
-        const item = document.createElement('li'); item.textContent = `${label}: ${checks?.[key] === true ? 'Yes' : checks?.[key] === false ? 'No' : 'Unavailable'}`; return item;
-      }));
-      const eject = el('[data-pair-manage-eject]', binding), unlock = el('[data-pair-manage-unlock]', binding);
+      setText('[data-pair-eject-description]', `Finishes saving on ${name} so you can safely unplug the USB cable without corrupting files.`, binding);
+      setText('[data-pair-remove-description]', `Takes ${name} off your backup list. Files already on that drive stay untouched.`, binding);
+      const eject = el('[data-pair-eject-row]', binding), unlock = el('[data-pair-unlock-row]', binding), copy = el('[data-pair-copy-row]', binding);
       if (eject) eject.hidden = verify?.legit !== true;
+      if (copy) copy.hidden = verify?.legit !== true;
       if (unlock) unlock.hidden = !(verify?.ok === true && checks?.unlocked === false);
     }
     async function readManagedDrive(binding, mac) {
@@ -1656,6 +1652,7 @@ fn shell_backblaze_client() -> &'static str {
       const pair = state.pairs.find(row => row.mac === mac && isAcceptedDrivePair(row));
       if (!pair || !current(binding) || !roleAuthorized()) return;
       managedMac = mac; managedVerify = null;
+      const confirm = el('[data-pair-eject-confirm-row]', binding); if (confirm) confirm.hidden = true;
       openModal('pair-manage', trigger, binding); renderManagedDrive(binding);
       void readManagedDrive(binding, mac);
     }
@@ -1676,6 +1673,16 @@ fn shell_backblaze_client() -> &'static str {
       }
       state.pairActing = false; actions.delete(controller);
     }
+    async function openLocalDrive(card, binding) {
+      if (!current(binding) || !roleAuthorized() || !state.drivesReady || state.drivesStale) return;
+      const role = card.dataset.localDriveManage;
+      const drives = state.drives.filter(drive => drive.role === (role === 'primary' ? 'main' : 'backup') && drive.present === true);
+      const drive = drives[Number(card.dataset.driveIndex)];
+      if (!drive || typeof window.CrownOpenLocalDriveModal !== 'function') return;
+      const last = newestNasSync(state.summaryRows);
+      const opened = await window.CrownOpenLocalDriveModal({role, opener: card, health: drive.health, lastSynced: role === 'backup' ? formatDate(last?.at, 'Not yet') : undefined});
+      if (!opened && current(binding)) setMainResult('Drive details are unavailable. Refresh and try again.', binding);
+    }
     document.body.addEventListener('submit', event => {
       const form = event.target;
       if (!(form instanceof Element) || !form.matches('[data-pair-pin-form]') || !state.binding || !root(state.binding)?.contains(form)) return;
@@ -1688,6 +1695,8 @@ fn shell_backblaze_client() -> &'static str {
       const target = event.target instanceof Element ? event.target : null;
       const binding = state.binding;
       if (!target || !binding || !root(binding)?.contains(target)) return;
+      const localDrive = target.closest('[data-local-drive-manage]');
+      if (localDrive) { event.preventDefault(); void openLocalDrive(localDrive, binding); return; }
       const picker = target.closest('[data-pair-open-picker]');
       if (picker) { openPairPicker(picker, binding); return; }
       const refreshPicker = target.closest('[data-pair-refresh-picker]');
@@ -1775,6 +1784,7 @@ fn shell_backblaze_client() -> &'static str {
       const binding = state.binding;
       if (!target || !binding || !root(binding)?.contains(target)) return;
 
+      if (target.matches('[data-local-drive-manage]') && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); void openLocalDrive(target, binding); return; }
       if (event.key === 'Enter' && target.matches('[data-skip-input]')) { event.preventDefault(); void saveSkipNames(binding); }
     });
 

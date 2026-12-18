@@ -794,8 +794,8 @@ fn render_key_manager_guide() -> maud::Markup {
 fn render_backups_dialogs() -> String {
     use maud::{html, Render};
     use xenia_kit::fragment::DataSeat;
-    use xenia_kit::ux::{ActionRow, Button, ButtonTone, Checkbox, Dialog, DialogId, DialogSeats, DialogSize, Form, Input, Select, SelectOption, Size};
-    use xenia_kit::composite::{DriveStatusSummary, DriveStatusSummarySeats, StepItem, StepState, StepStrip, StepStripSeats};
+    use xenia_kit::ux::{ActionRow, Badge, Button, ButtonTone, Checkbox, Dialog, DialogId, DialogSeats, DialogSize, Form, Input, Select, SelectOption, Size};
+    use xenia_kit::composite::{DetailSheet, DetailSheetSeats, DriveOverviewCard, DriveOverviewCardSeats, ExplainedActionList, ExplainedActionRow, ExplainedActionRowSeats, MarkTone, StatusMark, StepItem, StepState, StepStrip, StepStripSeats};
 
     let dialog = |name: &str, title: &str, size, body| {
         Dialog::new(
@@ -876,32 +876,26 @@ fn render_backups_dialogs() -> String {
         }
         p data-backup-local-result role="status" {}
     });
+    let explained = |title: &str, description: &str, label: &str, button_seat: &str, row_seat: &str, description_seat: &str, confirm| ExplainedActionRow {
+        title: title.into(), description: description.into(), control: Some(button(label, button_seat).render()), confirm,
+        seats: ExplainedActionRowSeats { row: shell_dialog_seats(&[row_seat]), description: shell_dialog_seats(&[description_seat]), ..Default::default() }, ..Default::default()
+    };
     let pair_manage = dialog("pair-manage", "Drive details", DialogSize::Medium, html! {
-        (DriveStatusSummary {
-            identity: "Backup drive".into(),
-            technical_details: Some(html! { ul data-pair-manage-checks {} }),
-            seats: DriveStatusSummarySeats {
-                identity: shell_dialog_seats(&["data-pair-manage-name"]),
-                status: shell_dialog_seats(&["data-pair-manage-status"]),
-                connection: shell_dialog_seats(&["data-pair-manage-connection"]),
-                last_sync: shell_dialog_seats(&["data-pair-manage-last"]),
-                health: shell_dialog_seats(&["data-pair-manage-health"]),
-                space: shell_dialog_seats(&["data-pair-manage-capacity"]),
-                meter: shell_dialog_seats(&["data-pair-manage-meter"]),
-                technical_details: shell_dialog_seats(&["data-pair-manage-technical"]),
-                ..DriveStatusSummarySeats::default()
-            },
-            ..DriveStatusSummary::default()
+        (DetailSheet {
+            name: "Backup drive".into(), seats: DetailSheetSeats { name: shell_dialog_seats(&["data-pair-manage-name"]), ..Default::default() },
+            location: Some(Badge { pill: true, outline: true, seats: shell_dialog_seats(&["data-pair-manage-location"]), ..Badge::new("") }.render()),
+            overview: Some(DriveOverviewCard { health: Some(StatusMark::new(MarkTone::Idle, "Not checked yet")), seats: DriveOverviewCardSeats {
+                health: shell_dialog_seats(&["data-pair-manage-health"]), meta: shell_dialog_seats(&["data-pair-manage-meta"]),
+                meter: shell_dialog_seats(&["data-pair-manage-meter"]), space: shell_dialog_seats(&["data-pair-manage-space"]), ..Default::default()
+            }, ..Default::default() }),
+            action_list: Some(ExplainedActionList { heading: Some("What you can do".into()), rows: vec![
+                explained("Send a fresh copy now", "Copies new and changed files to this drive right now instead of waiting for the next schedule.", "Copy now", "data-pair-manage-copy", "data-pair-copy-row", "data-pair-copy-description", None),
+                explained("Unplug without losing files", "Finishes saving so you can safely unplug the USB cable without corrupting files.", "Eject safely", "data-pair-manage-eject", "data-pair-eject-row", "data-pair-eject-description", Some(html! { div data-pair-eject-confirm-row data-pair-eject-confirm-wrap hidden { p { "Eject this drive safely? Copies will pause until it is re-attached." } (ActionRow::new(button("Cancel", "data-pair-eject-cancel"), button("Eject safely", "data-pair-eject-confirm"))) } })),
+                explained("Connect this drive again", "Reconnects this drive so your HomeServer can read and save files to it again.", "Re-attach", "data-pair-manage-unlock", "data-pair-unlock-row", "data-pair-unlock-description", None),
+                explained("Stop syncing to this box", "Files already on that drive stay untouched.", "Remove from sync list…", "data-pair-manage-remove", "data-pair-remove-row", "data-pair-remove-description", None),
+            ], ..Default::default() }), ..Default::default()
         })
         p data-backup-local-result role="status" {}
-        (button("Copy now", "data-pair-manage-copy"))
-        (button("Eject safely", "data-pair-manage-eject"))
-        div data-pair-eject-confirm-row hidden {
-            p { "Eject this drive safely? Copies will pause until it is re-attached." }
-            (ActionRow::new(button("Cancel", "data-pair-eject-cancel"), button("Eject safely", "data-pair-eject-confirm")))
-        }
-        (button("Re-attach", "data-pair-manage-unlock"))
-        (button("Remove…", "data-pair-manage-remove"))
     });
     let pair_remove = dialog("pair-remove", "Remove backup box", DialogSize::Small, html! {
         p data-pair-remove-question {}

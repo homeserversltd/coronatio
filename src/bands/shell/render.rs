@@ -357,9 +357,9 @@ fn hestia_certificate_recovery_steps() -> maud::Markup {
 fn drive_sheet_template() -> String {
     use maud::{html, Render};
     use xenia_kit::{
-        composite::{DetailDanger, DetailDangerSeats, DetailFact, DetailGroup, DetailSheet, DetailSheetSeats, MarkTone, StatusMark},
+        composite::{DetailDanger, DetailDangerSeats, DetailFact, DetailGroup, DetailSheet, DetailSheetSeats, DriveOverviewCard, DriveOverviewCardSeats, ExplainedActionList, ExplainedActionListSeats, ExplainedActionRow, ExplainedActionRowSeats, MarkTone, StatusMark},
         fragment::DataSeat,
-        ux::{Dialog, DialogId, DialogSeats, DialogSize},
+        ux::{Badge, Dialog, DialogId, DialogSeats, DialogSize},
     };
     let seat = |name| vec![DataSeat::new(name, None).expect("valid drive sheet seat")];
     let group = |label: &str, facts: &[(&str, &str)]| DetailGroup {
@@ -371,14 +371,18 @@ fn drive_sheet_template() -> String {
     };
     let sheet = DetailSheet {
         glyph: Some("▣".into()), name: String::new(), name_id: Some("drive-modal-title".into()), subtitle: None,
-        role: Some(StatusMark::new(MarkTone::Idle, "Drive")), close_label: None,
-        reading: None, value: 0.0, max: 1.0, detail: None, usage: true,
-        groups: vec![group("Drive", &[("Device", "device"), ("Partition", "partition"), ("Serial", "serial")]),
-                     group("Storage", &[("Filesystem", "filesystem"), ("Encryption", "encryption"), ("Mounted at", "mount")])],
+        role: None, close_label: None,
+        location: Some(Badge { pill: true, outline: true, seats: seat("data-drive-location"), ..Badge::new("") }.render()),
+        overview: Some(DriveOverviewCard { health: Some(StatusMark::new(MarkTone::Idle, "Not checked yet")), seats: DriveOverviewCardSeats { root: seat("data-drive-overview"), health: seat("data-drive-health"), meta: seat("data-drive-meta"), meter: seat("data-drive-meter"), space: seat("data-drive-space") }, ..Default::default() }),
+        action_list: Some(ExplainedActionList { heading: Some("What you can do".into()), seats: ExplainedActionListSeats { list: seat("data-drive-options"), ..Default::default() }, ..Default::default() }),
+        reading: None, value: 0.0, max: 1.0, detail: None, usage: false,
+        groups: vec![],
         status: None,
         actions: None,
         danger: Some(DetailDanger {
             summary: "Advanced & destructive tools".into(),
+            facts: vec![group("Drive", &[("Device", "device"), ("Partition", "partition"), ("Serial", "serial")]),
+                        group("Storage", &[("Filesystem", "filesystem"), ("Encryption", "encryption"), ("Mounted at", "mount")])],
             note: None,
             actions: None,
             seats: DetailDangerSeats {
@@ -388,9 +392,7 @@ fn drive_sheet_template() -> String {
             },
         }),
         seats: DetailSheetSeats {
-            name: seat("data-drive-sheet-name"), subtitle: seat("data-drive-sheet-subtitle"), role: seat("data-drive-sheet-role"),
-            reading: seat("data-drive-sheet-reading"), meter: seat("data-drive-sheet-meter"), detail: seat("data-drive-sheet-detail"),
-            actions: seat("data-drive-options"), ..Default::default()
+            name: seat("data-drive-sheet-name"), ..Default::default()
         },
     };
     let dialog = Dialog::new(
@@ -405,7 +407,8 @@ fn drive_sheet_template() -> String {
         close: seat("data-manager-close"), // Dialog already emits data-modal-dismiss.
         ..DialogSeats::default()
     });
-    html! { template data-drive-sheet { (dialog.render()) } }.into_string()
+    let row = ExplainedActionRow { seats: ExplainedActionRowSeats { title: seat("data-drive-action-title"), description: seat("data-drive-action-description"), control: seat("data-drive-action-control"), ..Default::default() }, ..Default::default() };
+    html! { template data-drive-sheet { (dialog.render()) } template data-drive-action-row-template { (row.render()) } }.into_string()
 }
 
 fn update_manager_dialog() -> String {
@@ -695,7 +698,7 @@ fn devices_pane() -> String {
         role: Some(StatusMark::new(MarkTone::Idle, "Not here")), close_label: None,
         reading: None, value: 0.0, max: 1.0, detail: None, usage: false,
         groups: vec![DetailGroup { label: "Device".into(), seats: vec![], facts }, DetailGroup { label: "Manage".into(), seats: seat("data-device-manage"), facts: vec![] }], status: None, actions: None,
-        danger: None,
+        danger: None, location: None, overview: None, action_list: None,
         seats: DetailSheetSeats { name: seat("data-device-sheet-name"), subtitle: seat("data-device-sheet-subtitle"),
             role: seat("data-device-sheet-role"), ..Default::default() },
     };
