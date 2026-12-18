@@ -413,8 +413,8 @@ fn shell_native_htmx_owner_client() -> &'static str {
       }
       const slot = request.closest(nativeAdminLogsSlot);
       return path.startsWith(`${nativeAdminLogsPath}?`)
-        && /^offset=\d+&limit=\d+$/.test(path.slice(nativeAdminLogsPath.length + 1))
-        && request.matches('[data-admin-log-pager="previous"], [data-admin-log-pager="next"]')
+        && /^offset=\d+&limit=\d+(?:&kind=(?:change|access|state|fault|run|step))?$/.test(path.slice(nativeAdminLogsPath.length + 1))
+        && request.matches('[data-admin-log-pager="previous"], [data-admin-log-pager="next"], [data-admin-log-filter]')
         && Boolean(slot && pane.contains(slot) && slot.matches(nativeAdminLogsModalSlot));
     }
 

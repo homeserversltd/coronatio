@@ -1351,6 +1351,8 @@ fn admin_log_details(row: &serde_json::Value) -> String {
             }
             for (key, value) in fields {
                 if value.is_null() || consumed.contains(&key.as_str()) { continue; }
+                if name == "config" && key == "path"
+                    && value.as_str().is_some_and(|path| Some(path) == row.get("target").and_then(Value::as_str)) { continue; }
                 let formatted = match (name.as_str(), key.as_str()) {
                     ("backup", "added_bytes" | "total_bytes") | ("upload", "bytes") => value.as_u64().map(hyalos_upload_history_size).unwrap_or_else(|| display(value)),
                     ("harmonia", "failures") if value.is_array() => value.as_array().unwrap().len().to_string(),
@@ -1393,6 +1395,7 @@ fn admin_logs_page_fragment(readback: &CaduceusHttpReadback, level: Option<u64>,
                     get: Some(format!("/admit/admin/action/view-logs?offset=0&limit={limit}{suffix}")),
                     target: Some("#admin-log-slot".into()), swap: Some(Swap::InnerHtml), ..Hx::default()
                 },
+                seats: vec![DataSeat::new("data-admin-log-filter", Some(filter.unwrap_or("all").into())).expect("static log filter seat")],
                 ..Button::new(caption)
             }
         }).collect::<Vec<_>>();
