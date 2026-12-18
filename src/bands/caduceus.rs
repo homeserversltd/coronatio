@@ -1303,21 +1303,73 @@ fn admin_action_target(action_id: &str) -> Option<(&'static str, &'static str, &
 
 const ADMIN_LOG_PAGE_LIMIT: usize = 100;
 
-fn admin_log_pagination(uri: &Uri) -> (usize, usize) {
+fn admin_log_pagination(uri: &Uri) -> (usize, usize, Option<&'static str>) {
     let mut offset = 0;
     let mut limit = ADMIN_LOG_PAGE_LIMIT;
+    let mut kind = None;
     for pair in uri.query().unwrap_or_default().split('&') {
         let Some((key, value)) = pair.split_once('=') else { continue; };
         match key {
             "offset" => offset = value.parse::<usize>().unwrap_or(0),
             "limit" => limit = value.parse::<usize>().unwrap_or(ADMIN_LOG_PAGE_LIMIT).clamp(1, 5000),
+            "kind" => kind = match value {
+                "change" => Some("change"), "access" => Some("access"), "state" => Some("state"),
+                "fault" => Some("fault"), "run" => Some("run"), "step" => Some("step"), _ => None,
+            },
             _ => {}
         }
     }
-    (offset, limit)
+    (offset, limit, kind)
 }
 
-fn admin_logs_page_fragment(readback: &CaduceusHttpReadback, level: Option<u64>, offset: usize, limit: usize) -> String {
+// Render every recorded family, including fields unknown to this version of the crown.
+fn admin_log_details(row: &serde_json::Value) -> String {
+    use serde_json::Value;
+
+    fn display(value: &Value) -> String {
+        match value {
+            Value::String(s) => s.clone(),
+            _ => value.to_string(),
+        }
+    }
+    let mut details = Vec::new();
+    if let Some(families) = row.get("families").and_then(Value::as_object) {
+        for (name, family) in families {
+            let Some(fields) = family.as_object() else {
+                if !family.is_null() { details.push(format!("{name}={}", display(family))); }
+                continue;
+            };
+            let mut parts = Vec::new();
+            let mut consumed = Vec::new();
+            if name == "config" {
+                let from = fields.get("from").filter(|v| !v.is_null());
+                let to = fields.get("to").filter(|v| !v.is_null());
+                if let (Some(from), Some(to)) = (from, to) {
+                    parts.push(format!("{} → {}", display(from), display(to)));
+                    consumed.extend(["from", "to"]);
+                }
+            }
+            for (key, value) in fields {
+                if value.is_null() || consumed.contains(&key.as_str()) { continue; }
+                let formatted = match (name.as_str(), key.as_str()) {
+                    ("backup", "added_bytes" | "total_bytes") | ("upload", "bytes") => value.as_u64().map(hyalos_upload_history_size).unwrap_or_else(|| display(value)),
+                    ("harmonia", "failures") if value.is_array() => value.as_array().unwrap().len().to_string(),
+                    ("harmonia", "updated") if value.is_array() => value.as_array().unwrap().iter().map(display).collect::<Vec<_>>().join(", "),
+                    _ => display(value),
+                };
+                if !formatted.is_empty() { parts.push(format!("{key}={formatted}")); }
+            }
+            if parts.is_empty() { details.push(format!("{name}={{}}")); }
+            else { details.push(format!("{name}: {}", parts.join(", "))); }
+        }
+    }
+    if let Some(duration) = row.get("duration_ms").filter(|v| !v.is_null()) {
+        details.push(format!("{} ms", display(duration)));
+    }
+    details.join(" · ")
+}
+
+fn admin_logs_page_fragment(readback: &CaduceusHttpReadback, level: Option<u64>, offset: usize, limit: usize, kind: Option<&str>) -> String {
     use maud::{html, Render};
     use xenia_kit::fragment::DataSeat;
     use xenia_kit::ux::{Badge, Button, ButtonTone, Cell, Hx, Size, Swap, Table, Tone};
@@ -1328,6 +1380,23 @@ fn admin_logs_page_fragment(readback: &CaduceusHttpReadback, level: Option<u64>,
     let previous = offset.saturating_sub(limit);
     let next = offset.saturating_add(returned);
     let recording = level.map_or_else(String::new, |level| format!(" · recording level {level} of 5"));
+    let kind_query = kind.map_or_else(String::new, |kind| format!("&kind={kind}"));
+    let filters = [(None, "All"), (Some("change"), "Change"), (Some("access"), "Access"),
+        (Some("state"), "State"), (Some("fault"), "Fault"), (Some("run"), "Run"), (Some("step"), "Step")]
+        .into_iter().map(|(filter, caption)| {
+            let active = kind == filter;
+            let suffix = filter.map_or_else(String::new, |value| format!("&kind={value}"));
+            Button {
+                tone: Some(if active { ButtonTone::Primary } else { ButtonTone::Secondary }),
+                size: Some(Size::Small), button_type: true, aria_pressed: Some(active),
+                hx: Hx {
+                    get: Some(format!("/admit/admin/action/view-logs?offset=0&limit={limit}{suffix}")),
+                    target: Some("#admin-log-slot".into()), swap: Some(Swap::InnerHtml), ..Hx::default()
+                },
+                ..Button::new(caption)
+            }
+        }).collect::<Vec<_>>();
+    let filters = html! { div class="admin-log-filters" role="group" aria-label="Filter logs by kind" { @for button in filters { (button) } } }.into_string();
     let page = if let Some(rows) = rows.filter(|rows| readback.ok && rows.iter().all(serde_json::Value::is_object)) {
         let content = if rows.is_empty() {
             "<p data-admin-log-empty>No appliance logs have been recorded.</p>".to_string()
@@ -1340,22 +1409,35 @@ fn admin_logs_page_fragment(readback: &CaduceusHttpReadback, level: Option<u64>,
                 let outcome = text("outcome");
                 let signal = text("signal");
                 let trouble = row.get("trouble").and_then(serde_json::Value::as_bool) == Some(true);
+                let row_kind = text("kind");
+                let kind_tone = match row_kind {
+                    "fault" => Tone::Danger, "change" => Tone::Primary, "run" => Tone::Success,
+                    "access" => Tone::Info, "state" | "step" => Tone::Secondary, _ => Tone::Secondary,
+                };
+                let details = admin_log_details(row);
+                let target_details = html! {
+                    @if !text("target").is_empty() { div { (text("target")) } }
+                    @if !details.is_empty() { div class="admin-log-details" { (details) } }
+                };
                 let result = html! {
                     span {
                         (outcome)
                         @if trouble {
                             @if !outcome.is_empty() { " · " }
                             (Badge { text: "Trouble".into(), tone: Some(Tone::Danger), size: Some(Size::Small), ..Badge::default() })
-                            @if !signal.is_empty() { " · " (signal) }
+                        }
+                        @if !signal.is_empty() && signal != "none" {
+                            @if trouble || !outcome.is_empty() { " · " }
+                            (signal)
                         }
                     }
                 };
-                vec![Cell::Markup(when), Cell::Text(text("organ").into()), Cell::Text(text("verb").into()), Cell::Text(text("target").into()), Cell::Markup(result)]
+                vec![Cell::Markup(when), Cell::Badge(Badge { text: row_kind.into(), tone: Some(kind_tone), size: Some(Size::Small), ..Badge::default() }), Cell::Text(text("organ").into()), Cell::Text(text("verb").into()), Cell::Markup(target_details), Cell::Markup(result)]
             }).collect();
             Table {
-                headers: ["When", "Who", "What", "Target", "Outcome"].into_iter().map(String::from).collect(),
+                headers: ["When", "Kind", "Who", "What", "Target & Details", "Outcome"].into_iter().map(String::from).collect(),
                 rows: entries, ruled: true, stack_list: true,
-                region_label: Some("Appliance log entries".into()), unsortable_columns: vec![0, 1, 2, 3, 4],
+                region_label: Some("Appliance log entries".into()), unsortable_columns: vec![0, 1, 2, 3, 4, 5],
                 ..Table::default()
             }.render().into_string()
         };
@@ -1375,7 +1457,7 @@ fn admin_logs_page_fragment(readback: &CaduceusHttpReadback, level: Option<u64>,
             button_type: true,
             disabled,
             hx: Hx {
-                get: Some(format!("/admit/admin/action/view-logs?offset={page_offset}&limit={limit}")),
+                get: Some(format!("/admit/admin/action/view-logs?offset={page_offset}&limit={limit}{kind_query}")),
                 target: Some("#admin-log-slot".into()),
                 swap: Some(Swap::InnerHtml),
                 ..Hx::default()
@@ -1407,6 +1489,7 @@ fn admin_logs_page_fragment(readback: &CaduceusHttpReadback, level: Option<u64>,
     .into_string();
     format!(
         r##"<section data-dialog-form-fields data-admin-log-page tabindex="0" aria-label="Log entries">
+  {filters}
   {page}
 </section>
 <div>
@@ -1422,7 +1505,7 @@ fn admin_logs_page_fragment(readback: &CaduceusHttpReadback, level: Option<u64>,
 
 async fn admin_logs_fragment_route(headers: axum::http::HeaderMap, uri: Uri) -> Response {
     if let Some(response) = admin_admission_refusal(&headers).await { return response; }
-    let (offset, limit) = admin_log_pagination(&uri);
+    let (offset, limit, kind) = admin_log_pagination(&uri);
     let path = "/api/v1/appliance/hyalos-appliance-log/list-one-page-of-the-appliance-log-by-its-offset-and-limit";
     let context = MutationRequestContext::attended_document_from_headers(&headers);
     let (readback, level) = load_trace::spawn_blocking_with_trace(move || {
@@ -1432,7 +1515,9 @@ async fn admin_logs_fragment_route(headers: axum::http::HeaderMap, uri: Uri) -> 
         };
         let proof = Some(&attendance.proof);
         let document = Some(attendance.document.as_str());
-        let readback = caduceus_http_json_with_attendance_and_document("POST", path, serde_json::json!({"offset": offset, "limit": limit}), proof, document);
+        let mut body = serde_json::json!({"offset": offset, "limit": limit});
+        if let Some(kind) = kind { body["kind"] = kind.into(); }
+        let readback = caduceus_http_json_with_attendance_and_document("POST", path, body, proof, document);
         let level = readback.ok.then(|| {
             // The page waits for this optional level read for at most its timeout.
             caduceus_http_json_with_attendance_and_document_timeout(
@@ -1445,7 +1530,7 @@ async fn admin_logs_fragment_route(headers: axum::http::HeaderMap, uri: Uri) -> 
     }).await.unwrap_or_else(|_| (caduceus_failure_readback(path, "caduceus-log-read-task-failed"), None));
     if readback.status == 401 { return expired_attendance_fragment_response(); }
     log_admin_action_admission(&headers, "/admit/admin/action/view-logs", &readback, StatusCode::OK);
-    admin_html_fragment_response(StatusCode::OK, admin_logs_page_fragment(&readback, level, offset, limit))
+    admin_html_fragment_response(StatusCode::OK, admin_logs_page_fragment(&readback, level, offset, limit, kind))
 }
 
 async fn admin_logs_clear_fragment_route(headers: axum::http::HeaderMap) -> Response {

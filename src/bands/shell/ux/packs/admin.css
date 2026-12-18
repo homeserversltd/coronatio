@@ -281,6 +281,30 @@ Holding-pen drain: system/key/disk/admin-tablet selectors are owned here; sessio
   width: 180px;
 }
 
+.admin-log-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin-bottom: 0.75rem;
+}
+
+.admin-log-details {
+  font-size: 0.85em;
+  color: var(--secondary);
+  overflow-wrap: anywhere;
+}
+
+@media (min-width: 641px) {
+  dialog#admin-appliance-logs th:nth-child(1),
+  dialog#admin-appliance-logs td:nth-child(1),
+  dialog#admin-appliance-logs th:nth-child(2),
+  dialog#admin-appliance-logs td:nth-child(2),
+  dialog#admin-appliance-logs th:nth-child(6),
+  dialog#admin-appliance-logs td:nth-child(6) {
+    white-space: nowrap;
+  }
+}
+
 @media (max-width: 640px) {
   .admin-tablet .system-controls {
     display: grid;
