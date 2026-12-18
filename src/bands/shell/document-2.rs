@@ -195,7 +195,7 @@ fn shell_document_2() -> &'static str {
 </head>
 <body>
   <main class="app" data-product="Coronatio" data-source-material="homeserver-main-site" data-admin-mode="false">
-    <header class="top-bar header" data-flask-react-quarry="Header">
+    <header class="top-bar header">
       <div class="header-top-row">
         <div class="header-left"><span class="uptime" data-uptime-indicator title="Server uptime">connecting...</span></div>
         <div class="header-center">

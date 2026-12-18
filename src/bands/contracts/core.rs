@@ -604,30 +604,6 @@ fn default_portal_type() -> String {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
-#[allow(dead_code)]
-struct AdminRuntimeReadback {
-    mount_destinations: Vec<AdminMountDestinationReadback>,
-    services: Vec<AdminServiceStateReadback>,
-    source: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-#[allow(dead_code)]
-struct AdminMountDestinationReadback {
-    role: String,
-    path: String,
-    device: Option<String>,
-    filesystem: Option<String>,
-    total_bytes: Option<u64>,
-    used_bytes: Option<u64>,
-    free_bytes: Option<u64>,
-    usage_percent: Option<u8>,
-    in_use: bool,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
 struct AdminServiceStateReadback {
     id: String,
     label: String,

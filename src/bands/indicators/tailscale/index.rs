@@ -247,7 +247,7 @@ fn render_tailscale_modal(ctx: IndicatorRenderContext) -> String {
         }
     };
     html! {
-        div class="tailscale-status-modal" data-modal-kind-body="tailscale" data-flask-react-quarry="TailscaleIndicator" {
+        div class="tailscale-status-modal" data-modal-kind-body="tailscale" {
             (indicator_drilldown_by_role(guest, admin))
         }
     }.into_string()
