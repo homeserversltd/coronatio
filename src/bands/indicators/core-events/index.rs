@@ -729,19 +729,6 @@ pub(crate) struct IndicatorTopicSample {
     pub(crate) unavailable_signal: Option<String>,
 }
 
-pub(crate) fn collect_indicator_topic(
-    topic_id: &str,
-    session: Session,
-) -> Result<serde_json::Value, String> {
-    let admin_signal = (session == Session::Admin)
-        .then(|| "caduceus-attendance-admin-scope-required".to_owned());
-    let sample = collect_stats_indicator_topic(topic_id, session, None, admin_signal);
-    match sample.unavailable_signal {
-        Some(signal) => Err(signal),
-        None => Ok(sample.snapshot),
-    }
-}
-
 fn read_core_pulse_batch(live: &CoreLiveProjection) -> CorePulseBatch {
     let current = caduceus_stats_sample();
     let (admin, admin_signal) = if live.session == Session::Admin {
@@ -895,22 +882,6 @@ fn failed_stats_readback(signal: &str) -> CaduceusHttpReadback {
         body: serde_json::json!({"ok":false,"firstMissingSignal":signal}),
         first_missing_signal: signal.to_owned(),
     }
-}
-
-fn collect_stats_indicator_topic(
-    topic_id: &str,
-    session: Session,
-    admin_readback: Option<CaduceusStatsReadback>,
-    admin_signal: Option<String>,
-) -> IndicatorTopicSample {
-    collect_stats_indicator_topic_from_readbacks(
-        topic_id,
-        session,
-        caduceus_stats_sample(),
-        admin_readback,
-        admin_signal,
-        None,
-    )
 }
 
 fn collect_stats_indicator_topic_from_readbacks(

@@ -14,10 +14,6 @@ async fn boundary_route() -> impl IntoResponse {
     Json(boundary_readback())
 }
 
-async fn installer_route() -> impl IntoResponse {
-    Json(installer_readback())
-}
-
 async fn route_boundary_fallback(method: Method, uri: Uri) -> impl IntoResponse {
     let normalized = uri.path().to_string();
     if normalized.starts_with("/api/") {

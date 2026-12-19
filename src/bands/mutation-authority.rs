@@ -304,21 +304,6 @@ fn route_translation_debt(
     caduceus_translation_debt(authority, headers, method, path, historical_target, current_candidate)
 }
 
-fn admin_fragment_translation_debt(
-    headers: &axum::http::HeaderMap,
-    method: &str,
-    path: &str,
-) -> CaduceusHttpReadback {
-    caduceus_translation_debt(
-        &mutation_authority(),
-        headers,
-        method,
-        path,
-        None,
-        None,
-    )
-}
-
 fn authorize_portal_mutation(
     headers: &axum::http::HeaderMap,
     method: &str,

@@ -123,7 +123,6 @@ async fn api_root_route(State(state): State<AppState>) -> impl IntoResponse {
             "/api/panes".to_string(),
             "/api/panes/:pane_id".to_string(),
             "/api/registry".to_string(),
-            "/api/registry/transaction".to_string(),
             "/api/startup".to_string(),
             "/api/lanes".to_string(),
             "/api/fallback".to_string(),
@@ -150,7 +149,6 @@ async fn api_root_route(State(state): State<AppState>) -> impl IntoResponse {
             "/api/get_starred_tab".to_string(),
             "/api/set_starred_tab".to_string(),
             "/api/boundary".to_string(),
-            "/api/installer".to_string(),
             "/api/core/pulse".to_string(),
             "/api/core/pulse/renew".to_string(),
             "/api/stats/pulse".to_string(),
@@ -364,10 +362,6 @@ async fn stats_route(headers: axum::http::HeaderMap) -> Response {
 
 async fn registry_route() -> impl IntoResponse {
     Json(registry_readback())
-}
-
-async fn registry_transaction_route() -> impl IntoResponse {
-    Json(registry_transaction_readback())
 }
 
 async fn startup_route() -> impl IntoResponse {

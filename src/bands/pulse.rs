@@ -219,13 +219,11 @@ mod pulse {
         });
     }
 
-    #[allow(dead_code)]
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub(crate) enum PokeTopic {
         TabsChanged,
         ElementsChanged,
         StatsTick,
-        AdminSystem,
     }
 
     impl PokeTopic {
@@ -234,12 +232,7 @@ mod pulse {
                 PokeTopic::TabsChanged => "tabs.changed",
                 PokeTopic::ElementsChanged => "elements.changed",
                 PokeTopic::StatsTick => "stats.tick",
-                PokeTopic::AdminSystem => "admin.system",
             }
-        }
-
-        fn admin_only(self) -> bool {
-            matches!(self, PokeTopic::AdminSystem)
         }
     }
 
@@ -282,11 +275,7 @@ mod pulse {
             super::xenia_discovery::invalidate();
         }
         let bus = bus();
-        if topic.admin_only() {
-            let _ = bus.admin_tx.send(topic);
-        } else {
-            let _ = bus.public_tx.send(topic);
-        }
+        let _ = bus.public_tx.send(topic);
     }
 
     pub(crate) fn ensure_stats_ticker_started() {

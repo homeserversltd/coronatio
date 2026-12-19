@@ -1,5 +1,5 @@
 pub(crate) fn services_manifest() -> IndicatorManifest {
-    IndicatorManifest { id: "services", topic_id: "services.status", order: 40, title: "Services Status", icon_id: "server", initial_state: "loading", admin_interactive: true, render_indicator: render_services_indicator, render_modal: render_services_modal, collector: Some(services_collector) }
+    IndicatorManifest { id: "services", topic_id: "services.status", order: 40, render_indicator: render_services_indicator, render_modal: render_services_modal }
 }
 
 fn render_services_indicator(_ctx: IndicatorRenderContext) -> String {
@@ -17,4 +17,3 @@ fn render_services_indicator(_ctx: IndicatorRenderContext) -> String {
     }.render().into_string()
 }
 fn render_services_modal(ctx: IndicatorRenderContext) -> String { let _ = ctx.session; r##"<div class="services-status-modal" data-modal-kind-body="services" data-route-read="/api/status/services"><ul class="service-status-list"><li>Loading service status…</li></ul></div>"##.to_string() }
-fn services_collector(session: Session) -> Result<serde_json::Value, String> { collect_indicator_topic("services.status", session) }

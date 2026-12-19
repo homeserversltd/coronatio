@@ -96,64 +96,6 @@
     }
 
     #[tokio::test]
-    async fn installer_route_encodes_legacy_quarry_law_without_live_mutation() {
-        let temp = test_tab_root("installer-law");
-        let response = app(AppState {
-            tab_root: Arc::new(temp),
-        })
-        .oneshot(
-            Request::builder()
-                .uri("/api/installer")
-                .body(Body::empty())
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-        assert_eq!(response.status(), StatusCode::OK);
-        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
-            .await
-            .unwrap();
-        let installer: InstallerReadback = serde_json::from_slice(&bytes).unwrap();
-        assert_eq!(installer.schema, "coronatio.installer.contract.v1");
-        assert_eq!(installer.status, "contract-only");
-        assert!(installer
-            .root_manifest_schema
-            .required_fields
-            .contains(&"name".to_string()));
-        assert!(installer
-            .component_manifest_schema
-            .operation_types
-            .contains(&"append".to_string()));
-        assert!(installer
-            .validation_phases
-            .iter()
-            .any(|phase| phase.id == "version-conflict"));
-        assert!(installer
-            .install_phases
-            .iter()
-            .any(|phase| phase.id == "frontend-rebuild"));
-        assert_eq!(
-            installer.rollback_law.order,
-            [
-                "config rollback",
-                "package rollback",
-                "file operation rollback",
-                "service state rollback"
-            ]
-        );
-        assert!(installer
-            .first_missing_live_signal
-            .contains("Caduceus installer actuator"));
-        assert!(installer
-            .lane_mapping
-            .iter()
-            .any(
-                |mapping| mapping.install_mode == InstallMode::FirstPartyNative
-                    && mapping.rejected_shape.contains("legacy installer package")
-            ));
-    }
-
-    #[tokio::test]
     async fn frontend_storage_route_encodes_browser_persistence_and_migration_law() {
         let temp = test_tab_root("frontend-storage");
         let response = app(AppState {
@@ -268,71 +210,6 @@
             .first_missing_live_signal
             .contains("service collectors and monitor broadcasters are not wired"));
     }
-
-    #[tokio::test]
-    async fn registry_transaction_route_encodes_config_patch_persistence_law() {
-        let temp = test_tab_root("registry-transaction");
-        let response = app(AppState {
-            tab_root: Arc::new(temp),
-        })
-        .oneshot(
-            Request::builder()
-                .uri("/api/registry/transaction")
-                .body(Body::empty())
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-        assert_eq!(response.status(), StatusCode::OK);
-        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
-            .await
-            .unwrap();
-        let transaction: RegistryTransactionReadback = serde_json::from_slice(&bytes).unwrap();
-        assert_eq!(transaction.schema, "coronatio.registry.transaction.v1");
-        assert_eq!(transaction.status, "contract-only");
-        assert!(transaction.deep_merge_law.tab_merge.contains("starred"));
-        assert!(transaction
-            .starred_tab_law
-            .preservation_rule
-            .contains("without displacing"));
-        assert!(transaction
-            .validation_law
-            .factory_fallback_gate
-            .contains("factoryFallback"));
-        assert!(transaction
-            .persistence_law
-            .permission_restore
-            .contains("www-data:www-data"));
-        assert!(transaction
-            .rollback_law
-            .mismatch_policy
-            .contains("do not remove"));
-        assert!(transaction
-            .transaction_sequence
-            .iter()
-            .any(|phase| phase.id == "atomic-promote" && phase.source_law.contains("shutil.move")));
-        assert!(transaction
-            .first_missing_live_signal
-            .contains("Caduceus registry transaction actuator"));
-    }
-
-    #[tokio::test]
-    async fn api_root_declares_installer_contract_route() {
-        let temp = test_tab_root("installer-root-route");
-        let response = app(AppState {
-            tab_root: Arc::new(temp),
-        })
-        .oneshot(Request::builder().uri("/api").body(Body::empty()).unwrap())
-        .await
-        .unwrap();
-        assert_eq!(response.status(), StatusCode::OK);
-        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
-            .await
-            .unwrap();
-        let root: CoronatioRoot = serde_json::from_slice(&bytes).unwrap();
-        assert!(root.routes.contains(&"/api/installer".to_string()));
-    }
-
 
     #[tokio::test]
     async fn portals_route_reads_homeserver_json_portals_like_original_surface() {

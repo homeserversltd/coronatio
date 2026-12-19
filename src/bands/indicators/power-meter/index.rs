@@ -1,5 +1,5 @@
 pub(crate) fn power_meter_manifest() -> IndicatorManifest {
-    IndicatorManifest { id: "power-meter", topic_id: "power.status", order: 50, title: "Power Consumption", icon_id: "bolt", initial_state: "loading", admin_interactive: true, render_indicator: render_power_meter_indicator, render_modal: render_power_meter_modal, collector: Some(power_meter_collector) }
+    IndicatorManifest { id: "power-meter", topic_id: "power.status", order: 50, render_indicator: render_power_meter_indicator, render_modal: render_power_meter_modal }
 }
 
 fn render_power_meter_indicator(_ctx: IndicatorRenderContext) -> String {
@@ -95,4 +95,3 @@ fn render_power_meter_modal(_ctx: IndicatorRenderContext) -> String {
     }.render();
     indicator_drilldown_by_role(guest, admin).into_string()
 }
-fn power_meter_collector(session: Session) -> Result<serde_json::Value, String> { collect_indicator_topic("power.status", session) }

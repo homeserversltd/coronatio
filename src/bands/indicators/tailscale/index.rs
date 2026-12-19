@@ -1,5 +1,5 @@
 pub(crate) fn tailscale_manifest() -> IndicatorManifest {
-    IndicatorManifest { id: "tailscale", topic_id: "tailscale.status", order: 10, title: "Tailscale Configuration", icon_id: "network-wired", initial_state: "loading", admin_interactive: true, render_indicator: render_tailscale_indicator, render_modal: render_tailscale_modal, collector: Some(tailscale_collector) }
+    IndicatorManifest { id: "tailscale", topic_id: "tailscale.status", order: 10, render_indicator: render_tailscale_indicator, render_modal: render_tailscale_modal }
 }
 
 fn render_tailscale_indicator(_ctx: IndicatorRenderContext) -> String {
@@ -252,4 +252,3 @@ fn render_tailscale_modal(ctx: IndicatorRenderContext) -> String {
         }
     }.into_string()
 }
-fn tailscale_collector(session: Session) -> Result<serde_json::Value, String> { collect_indicator_topic("tailscale.status", session) }

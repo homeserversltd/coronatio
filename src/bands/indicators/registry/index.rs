@@ -4,7 +4,6 @@ pub(crate) struct IndicatorRenderContext {
 }
 
 pub(crate) type IndicatorRenderer = fn(IndicatorRenderContext) -> String;
-pub(crate) type IndicatorCollector = fn(Session) -> Result<serde_json::Value, String>;
 
 fn indicator_seat(name: &str, value: Option<&str>) -> xenia_kit::fragment::DataSeat {
     xenia_kit::fragment::DataSeat::new(name, value.map(str::to_owned)).expect("valid indicator data seat")
@@ -29,19 +28,13 @@ fn indicator_drilldown_by_role(guest: maud::Markup, admin: maud::Markup) -> maud
     maud::PreEscaped(format!("${{headerState.isAdmin ? indicatorAdminSection({admin}) : {guest}}}"))
 }
 
-#[allow(dead_code)]
 #[derive(Clone, Copy)]
 pub(crate) struct IndicatorManifest {
     pub(crate) id: &'static str,
     pub(crate) topic_id: &'static str,
     pub(crate) order: u16,
-    pub(crate) title: &'static str,
-    pub(crate) icon_id: &'static str,
-    pub(crate) initial_state: &'static str,
-    pub(crate) admin_interactive: bool,
     pub(crate) render_indicator: IndicatorRenderer,
     pub(crate) render_modal: IndicatorRenderer,
-    pub(crate) collector: Option<IndicatorCollector>,
 }
 
 const TOPIC_IDS: &[&str] = &["tailscale.status", "internet.status", "vpn.status", "services.status", "power.status", NOTIFICATIONS_TOPIC];

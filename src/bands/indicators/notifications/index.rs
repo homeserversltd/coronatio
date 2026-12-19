@@ -7,8 +7,6 @@ const NOTIFICATIONS_ICON: &str = r#"<svg class="indicator-icon" viewBox="0 0 24 
 struct NotificationView {
     id: String,
     kind: String,
-    #[allow(dead_code)]
-    state: String,
     title: String,
     hostname: String,
     names: Vec<String>,
@@ -85,7 +83,7 @@ fn notifications_view(readback: &CaduceusHttpReadback) -> NotificationsView {
         let names = row.get("names").and_then(serde_json::Value::as_array);
         if names.is_some_and(|names| names.len() > 64) { return unavailable(); }
         items.push(NotificationView {
-            id: text("id"), kind: text("kind"), state: text("state"), title: text("title"),
+            id: text("id"), kind: text("kind"), title: text("title"),
             hostname: row.pointer("/from/hostname").and_then(serde_json::Value::as_str)
                 .or_else(|| row.pointer("/from/body").and_then(serde_json::Value::as_str))
                 .or_else(|| row.pointer("/act/target/hostname").and_then(serde_json::Value::as_str)).unwrap_or("").to_owned(),
@@ -121,10 +119,8 @@ fn notifications_view(readback: &CaduceusHttpReadback) -> NotificationsView {
 
 pub(crate) fn notifications_manifest() -> IndicatorManifest {
     IndicatorManifest {
-        id: "notifications", topic_id: NOTIFICATIONS_TOPIC, order: 70, title: "Notifications",
-        icon_id: "bell", initial_state: "quiet", admin_interactive: true,
+        id: "notifications", topic_id: NOTIFICATIONS_TOPIC, order: 70,
         render_indicator: render_notifications_indicator, render_modal: render_notifications_modal,
-        collector: Some(notifications_collector),
     }
 }
 
@@ -156,11 +152,6 @@ fn notifications_badge(view: &NotificationsView) -> String {
     let count = view.items.iter().filter(|item| !item.hidden).count();
     if count == 0 { return NOTIFICATIONS_ICON.to_owned(); }
     format!(r#"{NOTIFICATIONS_ICON}<span class="notifications-count" data-notifications-count aria-label="{count} notifications" aria-live="polite">{count}</span>"#)
-}
-
-fn notifications_collector(_session: Session) -> Result<serde_json::Value, String> {
-    let (view, revision) = notifications_snapshot(false);
-    Ok(serde_json::json!({"count":view.items.iter().filter(|item| !item.hidden).count(),"available":view.available,"revision":revision}))
 }
 
 fn notification_segment(id: &str) -> String {

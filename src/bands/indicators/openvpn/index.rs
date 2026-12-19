@@ -1,5 +1,5 @@
 pub(crate) fn openvpn_manifest() -> IndicatorManifest {
-    IndicatorManifest { id: "openvpn", topic_id: "vpn.status", order: 30, title: "VPN & Transmission", icon_id: "lock", initial_state: "loading", admin_interactive: true, render_indicator: render_openvpn_indicator, render_modal: render_openvpn_modal, collector: Some(openvpn_collector) }
+    IndicatorManifest { id: "openvpn", topic_id: "vpn.status", order: 30, render_indicator: render_openvpn_indicator, render_modal: render_openvpn_modal }
 }
 
 fn render_openvpn_indicator(_ctx: IndicatorRenderContext) -> String {
@@ -259,4 +259,3 @@ fn render_openvpn_modal(ctx: IndicatorRenderContext) -> String {
     }.render();
     indicator_drilldown_by_role(guest, admin).into_string()
 }
-fn openvpn_collector(session: Session) -> Result<serde_json::Value, String> { collect_indicator_topic("vpn.status", session) }

@@ -1,5 +1,5 @@
 pub(crate) fn internet_manifest() -> IndicatorManifest {
-    IndicatorManifest { id: "internet", topic_id: "internet.status", order: 20, title: "Internet Status", icon_id: "plug", initial_state: "loading", admin_interactive: true, render_indicator: render_internet_indicator, render_modal: render_internet_modal, collector: Some(internet_collector) }
+    IndicatorManifest { id: "internet", topic_id: "internet.status", order: 20, render_indicator: render_internet_indicator, render_modal: render_internet_modal }
 }
 
 fn render_internet_indicator(_ctx: IndicatorRenderContext) -> String {
@@ -55,4 +55,3 @@ fn render_internet_modal(_ctx: IndicatorRenderContext) -> String {
         }
     }.into_string()
 }
-fn internet_collector(session: Session) -> Result<serde_json::Value, String> { collect_indicator_topic("internet.status", session) }
