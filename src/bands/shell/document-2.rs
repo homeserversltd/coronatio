@@ -229,19 +229,19 @@ fn shell_document_2() -> &'static str {
         __HEADLESS_DISCONNECT_PANE__
       </section>
       <section class="pane active" id="pane-stats" data-pane-panel="stats" data-view-panel="stats" data-scaffold-root data-guest-id="stats" data-scaffold-version="1" role="tabpanel" aria-label="Stats">
-        <div class="stats-tablet" data-stats-viewport data-react-quarry="StatsTablet" data-identity-standard="one-to-one">
+        <div class="stats-tablet" data-stats-viewport data-identity-standard="one-to-one">
           __STATS_ELEMENTS_FRAGMENT__
         </div>
       </section>
       <section class="pane" id="pane-portals" data-pane-panel="portals" data-view-panel="portals" role="tabpanel" aria-label="Portals">
-        <div class="portals-tablet" data-portals-viewport data-react-quarry="PortalsTablet" data-identity-standard="one-to-one">
+        <div class="portals-tablet" data-portals-viewport data-identity-standard="one-to-one">
           <div class="portals-grid" data-portals-grid data-portals-source="/api/portals/elements" data-portals-fragment="/api/portals/elements">
             <article class="portal-card portal-loading" data-portals-loading><div><h2>Admitted services</h2><p>Loading portal entries.</p></div></article>
           </div>
         </div>
       </section>
       <section class="pane" id="pane-upload" data-pane-panel="upload" data-view-panel="upload" data-scaffold-root data-guest-id="upload" data-scaffold-version="1" role="tabpanel" aria-label="Upload">
-        <div class="upload-tablet" data-upload-viewport data-react-quarry="UploadTablet" data-identity-standard="one-to-one">
+        <div class="upload-tablet" data-upload-viewport data-identity-standard="one-to-one">
           <div class="upload-progress-list" data-upload-progress-list hidden></div>
           <div class="upload-controls">
             <div class="directory-browser" data-upload-regular="directory-browser" data-directory-browser>

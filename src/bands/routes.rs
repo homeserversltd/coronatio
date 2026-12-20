@@ -384,7 +384,6 @@ async fn favorites_route() -> impl IntoResponse {
             schema: "coronatio.favorite-manifest.response.v1".to_string(),
             source,
             starred_tab: manifest.starred_tab,
-            source_quarry: manifest.source_quarry,
             tabs: manifest.tabs,
             first_load_law: "first load is a one-shot ladder: lawful URL hash, browser-local non-admin favorite, appliance default, then lockdown; the appliance value is reported without reassignment".to_string(),
         })
@@ -1024,7 +1023,7 @@ fn build_tab_contracts(value: &serde_json::Value, status: &serde_json::Value) ->
     tabs
 }
 
-fn favorite_manifest_from_homeserver(source: String, value: &serde_json::Value) -> Result<FavoriteManifest, String> {
+fn favorite_manifest_from_homeserver(value: &serde_json::Value) -> Result<FavoriteManifest, String> {
     let tabs_obj = value
         .get("tabs")
         .and_then(serde_json::Value::as_object)
@@ -1072,7 +1071,6 @@ fn favorite_manifest_from_homeserver(source: String, value: &serde_json::Value) 
     let manifest = FavoriteManifest {
         schema: "coronatio.favorite-manifest.v1".to_string(),
         starred_tab,
-        source_quarry: vec![source, "/etc/appliance/config.json tabs.{config,visibility,starred}".to_string()],
         tabs,
     };
     validate_favorite_manifest(&manifest)?;
@@ -1081,7 +1079,7 @@ fn favorite_manifest_from_homeserver(source: String, value: &serde_json::Value) 
 
 async fn load_favorite_manifest() -> Result<(String, FavoriteManifest), String> {
     let (source, value) = load_homeserver_json().await?;
-    let manifest = favorite_manifest_from_homeserver(source.clone(), &value)?;
+    let manifest = favorite_manifest_from_homeserver(&value)?;
     Ok((source, manifest))
 }
 

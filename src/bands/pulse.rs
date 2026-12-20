@@ -11,8 +11,6 @@ mod pulse {
     const STATS_HISTORY_ROW_LIMIT: usize = 60;
     const PULSE_KEEP_ALIVE_SECONDS: u64 = 10;
     static STATS_TICKER_STARTED: AtomicBool = AtomicBool::new(false);
-    #[cfg(test)]
-    static STATS_TICKER_TEST_ENABLED: AtomicBool = AtomicBool::new(false);
     static STATS_REFRESH_IN_FLIGHT: AtomicBool = AtomicBool::new(false);
 
     #[derive(Clone)]
@@ -279,10 +277,6 @@ mod pulse {
     }
 
     pub(crate) fn ensure_stats_ticker_started() {
-        #[cfg(test)]
-        if !STATS_TICKER_TEST_ENABLED.load(Ordering::SeqCst) {
-            return;
-        }
         if STATS_TICKER_STARTED
             .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
             .is_err()
@@ -299,27 +293,11 @@ mod pulse {
             ticker.tick().await;
             loop {
                 ticker.tick().await;
-                #[cfg(test)]
-                if !STATS_TICKER_TEST_ENABLED.load(Ordering::SeqCst) {
-                    STATS_TICKER_STARTED.store(false, Ordering::SeqCst);
-                    break;
-                }
                 let live=bus().memberships.lock().unwrap().values().any(|m|m.deadline>Instant::now());
                 if live { poke(PokeTopic::StatsTick); schedule_stats_collection(); }
             }
         });
     }
-
-    #[cfg(test)]
-    pub(crate) fn set_stats_ticker_enabled_for_test(enabled: bool) {
-        STATS_TICKER_TEST_ENABLED.store(enabled, Ordering::SeqCst);
-        if !enabled {
-            STATS_TICKER_STARTED.store(false, Ordering::SeqCst);
-        }
-    }
-
-    #[cfg(test)]
-    pub(crate) fn reset_stats_pool_for_test() { *held_stats().write().unwrap()=None; }
 
     #[derive(Debug, Clone)]
     pub(crate) struct PulseWireFrame {
@@ -337,13 +315,6 @@ mod pulse {
             event
         }
 
-        #[cfg(test)]
-        pub(crate) fn wire_text(&self) -> String {
-            match &self.id {
-                Some(id) => format!("event: {}\nid: {}\ndata: {}\n\n", self.event, id, self.data),
-                None => format!("event: {}\ndata: {}\n\n", self.event, self.data),
-            }
-        }
     }
 
     struct PulseSubscription {
@@ -485,11 +456,6 @@ mod pulse {
         } else {
             false
         }
-    }
-
-    #[cfg(test)]
-    pub(crate) fn lease_exists_for_test(stream_id: &str) -> bool {
-        bus().memberships.lock().unwrap().contains_key(stream_id)
     }
 
     pub(crate) fn upgrade_stream(stream_id: &str, document: String) -> bool {

@@ -6,7 +6,6 @@ struct BoundaryReadback {
     static_shell_policy: String,
     cartridge_static_policy: String,
     cors_source: String,
-    flask_quarry_blueprint_replacement: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -190,7 +189,6 @@ fn project_system_stats_admin(raw: &StatsSnapshot) -> SystemStatsAdminProjection
         pane_id: raw.pane_id.clone(),
         product: raw.product.clone(),
         doctrine: StatsViewportDoctrine {
-            quarry_sources: raw.doctrine.quarry_sources.clone(),
             preserved_sections: raw.doctrine.preserved_sections.clone(),
             refresh_seconds: raw.doctrine.refresh_seconds,
             authority: raw.doctrine.authority.clone(),
@@ -232,7 +230,6 @@ struct StatsTransport {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 struct StatsViewportDoctrine {
-    quarry_sources: Vec<String>,
     preserved_sections: Vec<String>,
     refresh_seconds: u64,
     authority: String,
@@ -459,7 +456,6 @@ struct FrontendStorageReadback {
     schema: String,
     status: String,
     route: String,
-    quarry_sources: Vec<String>,
     persisted_stores: Vec<PersistedStoreLaw>,
     persistence_fields: Vec<PersistedFieldLaw>,
     debounce_law: Vec<DebounceLaw>,

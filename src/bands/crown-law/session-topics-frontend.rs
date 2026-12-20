@@ -156,16 +156,6 @@ fn frontend_storage_readback() -> FrontendStorageReadback {
         schema: "coronatio.frontend-storage.contract.v1".to_string(),
         status: "contract-only".to_string(),
         route: "/api/frontend/storage".to_string(),
-        quarry_sources: vec![
-            "src/store/index.ts".to_string(),
-            "src/store/slices/themeSlice.ts".to_string(),
-            "src/store/slices/tabSlice.ts".to_string(),
-            "src/store/slices/visibilitySlice.ts".to_string(),
-            "src/store/slices/favoriteSlice.ts".to_string(),
-            "src/store/slices/startupSlice.ts".to_string(),
-            "src/App.tsx".to_string(),
-            "src/api/auth.ts".to_string(),
-        ],
         persisted_stores: vec![
             PersistedStoreLaw {
                 store_name: "main zustand store".to_string(),

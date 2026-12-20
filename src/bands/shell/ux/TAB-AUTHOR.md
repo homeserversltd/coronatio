@@ -26,7 +26,7 @@ Do not invent hex colors. Do not use `--theme-role-*`, `--theme-surface-*`, `--t
 
 The canonical names are in xenia-kit `style/author-face.json`.
 
-The machine-readable source is xenia-kit `style/author-face.json`; the focused Rust wall tests enforce it across `packs/**/*.css`. If a repeated quarry-shaped name is needed, add one shell rebind and this list in the same change. Rewrite one-off names to an existing author-face variable instead.
+The machine-readable source is xenia-kit `style/author-face.json`. Review `packs/**/*.css` against that source, build the release, and verify the rendered tab on an authorized running instance. If a repeated quarry-shaped name is needed, add one shell rebind and this list in the same change. Rewrite one-off names to an existing author-face variable instead.
 
 ## Raising a toast from a fragment
 

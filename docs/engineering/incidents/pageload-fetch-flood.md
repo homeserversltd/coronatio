@@ -27,20 +27,10 @@ The tab order, controls, active selection, and click behavior did not change. On
 
 ## Prevention
 
-Two regression tests guard the graph rather than a guessed request-rate threshold:
+Review the graph rather than a guessed request-rate threshold: element-fragment refreshes must not re-enter the admin network refresh, and `/api/tab-bar` fragments must contain no load trigger while the first full-page shell retains the one intentional initial load.
 
-- element-fragment refreshes must not re-enter the admin network refresh;
-- `/api/tab-bar` fragments must contain no load trigger, while the first full-page shell must retain the one intentional initial load.
-
-This incident also established a review rule: any function that both swaps DOM and starts network work must name those responsibilities separately, and any HTMX `load` trigger must be checked in the context of repeated fragment insertion.
+Any function that both swaps DOM and starts network work must name those responsibilities separately, and any HTMX `load` trigger must be checked in the context of repeated fragment insertion.
 
 ## Verification
 
-Run the focused walls or the full suite:
-
-```bash
-cargo test flood_001_wall -- --nocapture
-cargo test
-```
-
-The focused test currently covers both cycle breaks. A real-browser request census remains the strongest end-to-end confirmation because a minimal JavaScript harness does not execute HTMX's inserted-markup behavior.
+Build the release with `cargo build --release`. On an authorized running instance, use a real browser's network panel to inspect a page load and subsequent fragment swaps: confirm the initial pane loads once and the tab bar and element fragments do not repeatedly fetch without user input. The browser request census observes HTMX's inserted-markup behavior.

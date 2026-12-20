@@ -161,7 +161,6 @@ const REQUIRED_THEME_KEYS: &[&str] = &[
 struct FavoriteManifest {
     schema: String,
     starred_tab: String,
-    source_quarry: Vec<String>,
     tabs: Vec<FavoriteTabManifest>,
 }
 
@@ -181,7 +180,6 @@ struct FavoriteManifestResponse {
     schema: String,
     source: String,
     starred_tab: String,
-    source_quarry: Vec<String>,
     tabs: Vec<FavoriteTabManifest>,
     first_load_law: String,
 }

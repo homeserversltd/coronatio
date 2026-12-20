@@ -332,7 +332,7 @@ fn admin_session_readback() -> AdminSessionReadback {
 fn topic_catalog_readback() -> TopicCatalogReadback {
     TopicCatalogReadback {
         schema: "coronatio.topic-catalog.v1".to_string(),
-        transport: "SSE EventSource plus POST renew; Socket.IO subscribe/unsubscribe is quarry only".to_string(),
+        transport: "SSE EventSource plus POST renew".to_string(),
         stream_policy: "open a pane stream only while the pane is active and document is visible; core topics stay independent of active pane".to_string(),
         renew_policy: "client renews a stream id before the 30s lease expires; expired streams emit pulse.expired and close".to_string(),
         core_topics: core_topic_contracts(),

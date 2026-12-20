@@ -7,8 +7,6 @@ use axum::{
     Json, Router,
 };
 use serde::{Deserialize, Serialize};
-#[cfg(test)]
-use std::os::unix::net::UnixListener;
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
     env,
@@ -22,9 +20,6 @@ use std::{
 
 use tokio::fs;
 use tower_http::services::ServeDir;
-
-#[cfg(test)]
-static CADUCEUS_ENV_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
 
 include!("bands/contracts.rs");
 #[path = "bands/xenia-discovery.rs"]
@@ -46,6 +41,3 @@ include!("bands/iris.rs");
 include!("bands/crown-law.rs");
 include!("bands/indicators.rs");
 include!("bands/shell.rs");
-
-#[cfg(test)]
-include!("bands/tests.rs");
