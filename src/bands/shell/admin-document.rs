@@ -43,7 +43,7 @@ fn shell_admin_document_patch() -> String {
         Button {
             tone: Some(ButtonTone::Primary), size: Some(Size::Medium), button_type: true, left_icon: Some("↻".into()),
             crown_dialog_open: Some(DialogId::new("admin-restart").expect("valid dialog id")),
-            seats: vec![seat("data-admin-only", Some("true"))], ..Button::new("Restart Website")
+            seats: vec![seat("data-admin-only", Some("true"))], ..Button::new("Restart Services")
         },
         Button {
             tone: Some(ButtonTone::Secondary), size: Some(Size::Medium), button_type: true, left_icon: Some("▤".into()),
@@ -80,7 +80,7 @@ fn shell_admin_document_patch() -> String {
     for button in [
         Button {
             tone: Some(ButtonTone::Primary),
-            size: Some(Size::Large),
+            size: Some(Size::Medium),
             full_width: true,
             button_type: true,
             title: Some("Choose a new encryption password for the system vault, your mounted NAS drives, or both.".into()),
@@ -89,7 +89,7 @@ fn shell_admin_document_patch() -> String {
         },
         Button {
             tone: Some(ButtonTone::Primary),
-            size: Some(Size::Large),
+            size: Some(Size::Medium),
             full_width: true,
             button_type: true,
             title: Some("Copy this HomeServer's current NAS key from the vault onto an encrypted drive.".into()),
@@ -98,7 +98,7 @@ fn shell_admin_document_patch() -> String {
         },
         Button {
             tone: Some(ButtonTone::Primary),
-            size: Some(Size::Large),
+            size: Some(Size::Medium),
             full_width: true,
             button_type: true,
             title: Some("Update the system administrator password".into()),
@@ -107,7 +107,7 @@ fn shell_admin_document_patch() -> String {
         },
         Button {
             tone: Some(ButtonTone::Secondary),
-            size: Some(Size::Large),
+            size: Some(Size::Medium),
             full_width: true,
             button_type: true,
             crown_dialog_open: Some(DialogId::new("admin-user-keys").expect("valid id")),
@@ -208,7 +208,7 @@ fn shell_admin_dialogs() -> maud::Markup {
         Dialog::new(DialogId::new(id).expect("valid Admin dialog id"), title, size, body)
     };
     html! {
-        (dialog("admin-restart", "Restart", DialogSize::Large, html! { div id="admin-restart-slot" {} }))
+        (dialog("admin-restart", "Restart Services", DialogSize::Large, html! { div id="admin-restart-slot" {} }))
         // The kit's in-form layout keeps the log footer pinned inside one HTMX slot.
         // Paging and Clear are non-submit buttons; their requests still belong to HTMX.
         (dialog("admin-appliance-logs", "Appliance Logs", DialogSize::Full,

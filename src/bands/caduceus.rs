@@ -1292,7 +1292,6 @@ fn admin_service_status_target(toggle_id: &str) -> Option<&'static str> {
 
 fn admin_action_target(action_id: &str) -> Option<(&'static str, &'static str, &'static str, bool)> {
     match action_id {
-        "update" => Some(("Update", "POST", "/api/v1/appliance/harmonia-update-engine/converge-this-appliance-to-the-latest-harmonia-sources-now", true)),
         "restart" => Some(("Restart", "POST", "/api/v1/appliance/power/reboot", true)),
         "shutdown" => Some(("Shutdown", "POST", "/api/v1/appliance/power/poweroff", true)),
         "view-logs" => Some(("View Logs", "GET", "/api/admin/logs/homeserver", false)),
@@ -1601,6 +1600,11 @@ fn admin_restart_row(row: &serde_json::Value) -> Option<String> {
     let raw_name = row.get("name")?.as_str()?;
     let raw_label = row.get("label")?.as_str()?;
     let raw_kind = row.get("kind")?.as_str()?;
+    let restart_seats = |control: &str| vec![
+        DataSeat::new("data-admin-restart-name", Some(raw_name.into())).expect("static restart name seat"),
+        DataSeat::new("data-admin-restart-kind", Some(raw_kind.into())).expect("static restart kind seat"),
+        DataSeat::new("data-admin-restart-control", Some(control.into())).expect("static restart control seat"),
+    ];
     let markup = html! {
         li class="admin-restart-row" {
             div {
@@ -1608,17 +1612,33 @@ fn admin_restart_row(row: &serde_json::Value) -> Option<String> {
                 @if raw_kind == "face" { " " small { "(this website)" } }
                 div data-admin-restart-status role="status" {}
             }
-            (Button {
-                tone: Some(ButtonTone::Secondary),
-                size: Some(Size::Small),
-                button_type: true,
-                aria_label: Some(format!("Restart {raw_label}")),
-                seats: vec![
-                    DataSeat::new("data-admin-restart-name", Some(raw_name.into())).expect("static restart name seat"),
-                    DataSeat::new("data-admin-restart-kind", Some(raw_kind.into())).expect("static restart kind seat"),
-                ],
-                ..Button::new("Restart")
-            })
+            div class="admin-restart-actions" {
+                (Button {
+                    tone: Some(ButtonTone::Secondary),
+                    size: Some(Size::Small),
+                    button_type: true,
+                    aria_label: Some(format!("Restart {raw_label}")),
+                    seats: restart_seats("begin"),
+                    ..Button::new("Restart")
+                })
+                div class="admin-restart-confirm" data-admin-restart-confirmation hidden role="group" aria-label=(format!("Confirm restart of {raw_label}")) {
+                    p data-admin-restart-confirm-message {}
+                    (Button {
+                        tone: Some(ButtonTone::Secondary),
+                        size: Some(Size::Small),
+                        button_type: true,
+                        seats: vec![DataSeat::new("data-admin-restart-cancel", None).expect("static restart cancel seat")],
+                        ..Button::new("Cancel")
+                    })
+                    (Button {
+                        tone: Some(ButtonTone::Primary),
+                        size: Some(Size::Small),
+                        button_type: true,
+                        seats: restart_seats("confirm"),
+                        ..Button::new("Restart now")
+                    })
+                }
+            }
         }
     };
     Some(markup.into_string())

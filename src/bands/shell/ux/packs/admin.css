@@ -115,6 +115,40 @@ Holding-pen drain: system/key/disk/admin-tablet selectors are owned here; sessio
   border-block-start: 1px solid var(--border);
 }
 
+.admin-restart-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.admin-restart-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  max-width: 100%;
+}
+
+.admin-restart-confirm p {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.admin-restart-confirm[hidden] { display: none; }
+
+/* Disk census layout remains in use by the Admin drive cards. */
+.disk-manager-container { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.75rem; margin-bottom: 20px; }
+.disk-column { flex: 1; min-width: 0; }
+.disk-list { display: flex; flex-direction: column; gap: 10px; }
+.admin-tablet .drive-card-content { display: flex; align-items: flex-start; }
+.admin-tablet .disk-item > .drive-card-content { padding: 0; }
+.disk-icon { font-size: 1.5rem; margin-right: 15px; color: var(--text); }
+.disk-info { display: inline-block; vertical-align: top; }
+.disk-name { color: var(--text); font-weight: bold; font-size: 1.1rem; margin-bottom: 5px; display: flex; align-items: center; }
+@media (max-width: 768px) {
+  .disk-manager-container { flex-direction: column; gap: 1.5rem; }
+}
+
 /* Update Progress Modal Styles */
 
 
@@ -319,157 +353,7 @@ Holding-pen drain: system/key/disk/admin-tablet selectors are owned here; sessio
  
 /* END OG src/tablets/admin/components/KeyManager.css */
 
-/* BEGIN OG src/tablets/admin/components/DiskManager.css */
 
-
-
-.disk-manager-container {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 0.75rem;
-  margin-bottom: 20px;
-}
-
-.disk-column {
-  flex: 1;
-  min-width: 0;
-}
-
-.disk-list {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.admin-tablet .drive-card-content { display: flex; align-items: flex-start; }
-.admin-tablet .disk-item > .drive-card-content { padding: 0; }
-
-.disk-icon {
-  font-size: 1.5rem;
-  margin-right: 15px;
-  color: var(--text);
-}
-
-.disk-info {
-  display: inline-block;
-  vertical-align: top;
-}
-
-.disk-name {
-  color: var(--text);
-  font-weight: bold;
-  font-size: 1.1rem;
-  margin-bottom: 5px;
-  display: flex;
-  align-items: center;
-}
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-/* No devices message */
-
-
-
-
-/* Responsive adjustments */
-@media (max-width: 768px) {
-  .disk-manager-container {
-    flex-direction: column;
-    gap: 1.5rem;
-  }
-  
-}
-
-
-
-
-/* Add these new styles to highlight available and unavailable options */
-
-/* Highlight available devices/destinations with a subtle green glow */
-
-
-/* Dim unavailable devices/destinations */
-
-/* Highlight the relationship between a mounted drive and its destination */
-
-/* Style for locked pairs to show the relationship between device and destination */
-
-
-/* Unlocked encrypted device styling */
-
-/* Encryption status indicators */
-
-
-
-/* Unlocked icon styling */
-
-/* Mapper info styling */
-
-/* Partition info styling */
-
-/* Filesystem label styling */
-
-
-
-/* Special styling for unlocked but not mounted devices */
-
-
-/* Make selected unlocked-ready devices more obvious */
-
-
-/* Make destination available for unlocked-ready devices more obvious */
-
-
-/* Destinations that are already in use should be visually unavailable */
-
-/* More clearly distinguish available from unavailable destinations */
-
-/* Clearly mark available destinations */
-
-/* Show In Use for destinations with a device already mounted */
-
-/* Show Available only for unmounted destinations */
-
-/* Pulsing animation for available destinations */
-
-/* Service management message styling */
-
-
-
-/* Styling for items disabled due to an operation in progress */
-
-
-
-
-
-
-
-
-/* END OG src/tablets/admin/components/DiskManager.css */
 
 [data-manager-content],
 [data-keyman-fields]:not([hidden]),

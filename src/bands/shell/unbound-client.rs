@@ -18,12 +18,14 @@ fn shell_unbound_client() -> &'static str {
     function dnsRefusal(value) { for (const node of dnsEnvelopeNodes(value)) { if (node.ok === false || node.success === false) return node.firstMissingSignal || node.first_failing_boundary || node.first_missing_signal || node.error || 'dns-caduceus-refused'; } return null; }
     function dnsRequireAccepted(value) { const refusal = dnsRefusal(value); if (refusal) throw new Error(refusal); if (!dnsFindObject(value, node => node.ok === true || node.success === true || node.accepted === true)) throw new Error('dns-mutation-receipt-missing-success'); return value; }
     function dnsSetState(message) { const binding=dnsUiState.binding; if(!dnsCurrent(binding))return; binding.root.querySelectorAll('[data-dns-state]').forEach(node => { node.textContent=message; }); }
+    function dnsSetAdblockState(message) { const binding=dnsUiState.binding; if(!dnsCurrent(binding))return; binding.root.querySelectorAll('[data-dns-adblock-state]').forEach(node => { node.textContent=message; }); }
     function dnsSetResolverControls(preserveReadySlots = false) { const status=dnsUiState.resolver,binding=dnsUiState.binding,root=binding?.root;
         if(!root)return;
-        root.querySelectorAll('[data-dns-resolver-control], [data-dns-upstream-save]').forEach(node=>{if(!scaffoldReadProjectionAllowed(node,preserveReadySlots))return;let available=dnsCurrent(binding)&&dnsUiState.resolverReady;
+        root.querySelectorAll('[data-dns-resolver-control], [data-dns-upstream-save], [data-dns-upstream-cancel]').forEach(node=>{if(!scaffoldReadProjectionAllowed(node,preserveReadySlots&&!node.matches('[data-dns-upstream-save], [data-dns-upstream-cancel]')))return;let available=dnsCurrent(binding)&&dnsUiState.resolverReady;
           if(node.matches('[data-dns-adblock]'))available=available&&typeof status?.adblockEnabled==='boolean';
           else if(node.matches('[data-dns-blocklist-source-remove], [data-dns-blocklist-preset], [data-dns-blocklist-url], [data-dns-blocklist-add]'))available=available&&Array.isArray(status?.blocklistSources);
           else if(node.matches('[data-dns-dot], [data-dns-upstream-provider], [data-dns-upstream-custom-toggle], [data-dns-upstream-custom-addresses], [data-dns-upstream-save]'))available=available&&Array.isArray(status?.upstreams)&&typeof status?.dnsOverTls==='boolean';
+          if(node.matches('[data-dns-upstream-save], [data-dns-upstream-cancel]'))available=available&&dnsUiState.resolverDirty.has('upstreams');
           node.disabled=!available||dnsUiState.mutationBusy;
           });
         }
@@ -178,9 +180,11 @@ fn shell_unbound_client() -> &'static str {
     }
     function dnsBlocklistOutcome(receipt) {
       const result=dnsFindObject(receipt,node=>typeof node.outcome==='string');
-      if(result?.outcome==='held')dnsSetState(`kept the last list: ${result.firstFailingSource||'source'} unreachable`);
-      else if(result?.outcome==='unchanged')dnsSetState('already current');
-      else if(result?.outcome==='failed')dnsSetState(`DNS change unavailable: ${result.firstMissingSignal||'Blocklist update failed'}`);
+      if(result?.outcome==='held')dnsSetAdblockState(`Kept the last list: ${result.firstFailingSource||'source'} unreachable.`);
+      else if(result?.outcome==='unchanged')dnsSetAdblockState('The list is already current.');
+      else if(result?.outcome==='failed')dnsSetAdblockState(`DNS change unavailable: ${result.firstMissingSignal||'Blocklist update failed'}`);
+      else if(result?.outcome==='applied')dnsSetAdblockState('Blocklist updated.');
+      else dnsSetAdblockState('Blocklist change accepted.');
     }
     async function changeDnsBlocklistSource(action,url) {
       const binding=dnsUiState.binding,input=binding?.root?.querySelector('[data-dns-blocklist-url]');
@@ -188,8 +192,8 @@ fn shell_unbound_client() -> &'static str {
       if(action==='add') {
         let parsed;
         try { if(!/^https:\/\//i.test(url))throw new Error(); parsed=new URL(url); if(parsed.protocol!=='https:')throw new Error(); }
-        catch(_) { dnsSetState('Enter a valid HTTPS URL.'); return; }
-        if(parsed.username||parsed.password) { dnsSetState('Use a URL without a username or password.'); return; }
+        catch(_) { dnsSetAdblockState('Enter a valid HTTPS URL.'); return; }
+        if(parsed.username||parsed.password) { dnsSetAdblockState('Use a URL without a username or password.'); return; }
       }
       dnsSetMutationBusy(true);
       try {
@@ -200,7 +204,7 @@ fn shell_unbound_client() -> &'static str {
         if(action==='add'&&['applied','held','unchanged'].includes(result?.outcome)&&input&&input.value.trim()===url)input.value='';
         await dnsReadResolver(binding,{supersede:true});
         dnsBlocklistOutcome(receipt);
-      } catch(failure) { if(dnsCurrent(binding)) { await dnsReadResolver(binding,{supersede:true}); dnsSetState(`DNS change unavailable: ${failure?.message||'Blocklist change failed'}`); } }
+      } catch(failure) { if(dnsCurrent(binding)) { await dnsReadResolver(binding,{supersede:true}); dnsSetAdblockState(`DNS change unavailable: ${failure?.message||'Blocklist change failed'}`); } }
       finally { if(dnsCurrent(binding))dnsSetMutationBusy(false); }
     }
     async function updateDnsBlocklist() {
@@ -211,7 +215,7 @@ fn shell_unbound_client() -> &'static str {
           if(receipt&&dnsCurrent(binding)){
             await dnsReadResolver(binding,{supersede:true});
             dnsBlocklistOutcome(receipt);
-            }}catch(failure){if(dnsCurrent(binding)){showCoronatioToast(failure?.message||'Blocklist update failed','error');
+            }}catch(failure){if(dnsCurrent(binding)){dnsSetAdblockState(failure?.message||'Blocklist update failed');showCoronatioToast(failure?.message||'Blocklist update failed','error');
             await dnsReadResolver(binding,{supersede:true});
             }}finally{if(dnsCurrent(binding))dnsSetMutationBusy(false);
           }
@@ -222,9 +226,9 @@ fn shell_unbound_client() -> &'static str {
         dnsSetMutationBusy(true);
         try{const receipt=await dnsMutation(binding,'adblock','/api/v1/network/dns/adblock',{method:'POST',body:JSON.stringify({enabled})});
           if(receipt&&dnsCurrent(binding)){dnsUiState.resolverDirty.delete('adblock');
-            showCoronatioToast(`Ad blocking ${enabled?'enabled':'disabled'}.`,'success');
+            dnsSetAdblockState(`Ad blocking ${enabled?'enabled':'disabled'}.`); showCoronatioToast(`Ad blocking ${enabled?'enabled':'disabled'}.`,'success');
             await dnsReadResolver(binding,{supersede:true});
-            }}catch(failure){if(dnsCurrent(binding)){dnsUiState.resolverDirty.delete('adblock');showCoronatioToast(failure?.message||'Ad blocking change failed','error');
+            }}catch(failure){if(dnsCurrent(binding)){dnsUiState.resolverDirty.delete('adblock');dnsSetAdblockState(failure?.message||'Ad blocking change failed');showCoronatioToast(failure?.message||'Ad blocking change failed','error');
             await dnsReadResolver(binding,{supersede:true});
             }}finally{if(dnsCurrent(binding))dnsSetMutationBusy(false);
           }
@@ -236,7 +240,7 @@ fn shell_unbound_client() -> &'static str {
         const addresses=customToggle?.checked?[...new Set([...root.querySelectorAll('[data-dns-upstream-custom-addresses]')].flatMap(input=>input.value.split(',')).map(dnsUpstreamBase).filter(Boolean))]:[];
         if(!selected&&!customToggle?.checked){dnsSetState('Choose an upstream resolver.');return;}
         if(customToggle?.checked&&!addresses.length){dnsSetState('Enter at least one upstream address.');return;}
-        if(addresses.length>8){dnsSetState('Caduceus accepts at most eight upstream addresses.');return;}
+        if(addresses.length>8){dnsSetState('Enter at most eight resolver addresses.');return;}
         const dot=Boolean(root.querySelector('[data-dns-dot]')?.checked),payload=selected?{preset:selected.value,custom:null,dot}:{preset:null,custom:addresses,dot};
         dnsSetMutationBusy(true);
 
@@ -300,7 +304,7 @@ fn shell_unbound_client() -> &'static str {
         if(target.closest('[data-dns-blocklist-add]'))return changeDnsBlocklistSource('add',binding.root.querySelector('[data-dns-blocklist-url]')?.value.trim()||'');
         if(target.closest('[data-dns-blocklist-update]'))return updateDnsBlocklist();
         if(target.closest('[data-dns-upstream-save]'))return saveDnsUpstream();
-        if(target.closest('[data-dns-upstream-cancel]')){dnsUiState.resolverDirty.delete('upstreams');renderResolverStatus(dnsUiState.resolver);return dnsReadResolver(binding,{supersede:true});}
+        if(target.closest('[data-dns-upstream-cancel]')){dnsUiState.resolverDirty.delete('upstreams');renderResolverStatus(dnsUiState.resolver);return;}
         },true);
 
     document.addEventListener('change',event=>{const binding=dnsUiState.binding,target=event.target instanceof Element?event.target:null;
@@ -312,6 +316,7 @@ fn shell_unbound_client() -> &'static str {
           }if(target.closest('[data-dns-upstream-provider], [data-dns-upstream-custom-toggle], [data-dns-dot]')){dnsUiState.resolverDirty.add('upstreams');
           const toggle=binding.root.querySelector('[data-dns-upstream-custom-toggle]'),custom=binding.root.querySelector('[data-dns-upstream-custom]');
           if(custom&&toggle)custom.hidden=!toggle.checked;
+          dnsSetResolverControls();
 
           }},true);
 
@@ -320,6 +325,7 @@ fn shell_unbound_client() -> &'static str {
       if(!target||!dnsCurrent(binding)||!binding.root.contains(target))return;
       if(target.matches('[data-dns-upstream-custom-addresses]')){
         dnsUiState.resolverDirty.add('upstreams');
+        dnsSetResolverControls();
 
       }
     },true);

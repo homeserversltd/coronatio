@@ -679,6 +679,7 @@ fn render_manager_dialogs() -> maud::Markup {
     use xenia_kit::ux::{ActionRow, Button, ButtonTone, Checkbox, Dialog, DialogId, DialogSeats, DialogSize, Input, Select, SelectOption, Size};
 
     let manager = |kind: &str, title: &str, size, body: Markup, action: &str| {
+        let button_size = if matches!(kind, "create-key" | "update-key" | "admin-password") { Size::Medium } else { Size::Small };
         let dialog = Dialog::new(DialogId::new(format!("manager-{kind}-dialog")).expect("valid manager dialog id"), title, size, html! {
             div data-manager-content { (body) }
             p class="manager-route-state" data-manager-route-state aria-live="polite" {}
@@ -688,8 +689,8 @@ fn render_manager_dialogs() -> maud::Markup {
             close: shell_dialog_seats(&["data-manager-close"]), ..DialogSeats::default()
         })
         .with_action_row(ActionRow::new(
-            Button { tone: Some(ButtonTone::Secondary), size: Some(Size::Small), seats: shell_dialog_seats(&["data-manager-close", "data-manager-cancel"]), ..Button::dismiss("Cancel") },
-            Button { button_type: true, size: Some(Size::Small), disabled: true, seats: shell_dialog_seats(&["data-manager-confirm"]), ..Button::new(action) },
+            Button { tone: Some(ButtonTone::Secondary), size: Some(button_size), seats: shell_dialog_seats(&["data-manager-close", "data-manager-cancel"]), ..Button::dismiss("Cancel") },
+            Button { button_type: true, size: Some(button_size), disabled: true, seats: shell_dialog_seats(&["data-manager-confirm"]), ..Button::new(action) },
         ));
         html! { template data-manager-dialog-template=(kind) { (dialog) } }
     };
@@ -716,7 +717,7 @@ fn render_manager_dialogs() -> maud::Markup {
                 }
                 p data-keyman-slots aria-live="polite" hidden {}
                 div {
-                    (select("Key Operation:", "data-manager-strategy", &[("replace_primary", "Replace Primary Key"), ("safe_rotation", "Safe Key Rotation"), ("flexible_addition", "Add New Key")], "safe_rotation"))
+                    (select("Key Operation:", "data-manager-strategy", &[("replace_primary", "Replace sticker password"), ("safe_rotation", "Keep old password working too (recommended)"), ("flexible_addition", "Add another password")], "safe_rotation"))
                     p data-keyman-strategy-line hidden {}
                     section class="warning-section" data-keyman-replace-inline hidden {
                         (BubbleCard { title: "WARNING".into(), body: html! { div data-keyman-replace-lines {} }, ..BubbleCard::default() })
@@ -760,7 +761,7 @@ fn render_manager_dialogs() -> maud::Markup {
                 div data-keyman-device-password hidden { (password("Current Device Password:", "data-manager-current-password", "current-password", Some("Enter current device password"))) }
                 p data-keyman-slots aria-live="polite" hidden {}
                 div {
-                    (select("Key Management Strategy:", "data-manager-strategy", &[("replace_primary", "Replace Primary Key"), ("safe_rotation", "Safe Key Rotation"), ("flexible_addition", "Flexible Key Addition")], "safe_rotation"))
+                    (select("Key Management Strategy:", "data-manager-strategy", &[("replace_primary", "Replace sticker password"), ("safe_rotation", "Keep old password working too (recommended)"), ("flexible_addition", "Add another password")], "safe_rotation"))
                     p data-keyman-strategy-line hidden {}
                 }
             }
@@ -790,11 +791,9 @@ fn render_manager_dialogs() -> maud::Markup {
                 label: Some("Confirm device name".into()), kind: Some("text".into()), size: Some(Size::Medium),
                 autocomplete: Some("off".into()), seats: shell_dialog_seats(&["data-nas-setup-confirmation"]), ..Input::default()
             })
-            p data-nas-setup-state aria-live="polite" { "Waiting for exact confirmation." }
+            (password("Admin Mode PIN", "data-nas-setup-pin", "off", None))
+            p data-nas-setup-state aria-live="polite" { "Waiting for exact confirmation and PIN." }
         }, "Erase and set up NAS"))
-        (manager("nas-setup-pin", "Confirm your PIN", DialogSize::Small, html! {
-            (password("Enter your PIN", "data-nas-setup-pin", "off", None))
-        }, "Set up"))
         (manager("nas-foreign-unlock", "Unlock this drive", DialogSize::Medium, html! {
             (password("Old password", "data-foreign-password", "off", None))
             (keep)
@@ -803,18 +802,53 @@ fn render_manager_dialogs() -> maud::Markup {
         }, "Unlock"))
         (manager("nas-forge-restore", "Restore my Forgejo", DialogSize::Small, html! {
             p { "This replaces this HomeServer's Git server with the copy saved on this drive. If your Git server already holds your own repositories, nothing is replaced." }
-        }, "Continue"))
-        template data-forge-restore-pin-template { (password("Enter your PIN to restore", "data-restore-pin", "off", None)) }
+            (password("Admin Mode PIN", "data-restore-pin", "off", None))
+        }, "Restore"))
     }
 }
 
 fn render_key_manager_guide() -> maud::Markup {
-    use maud::{html, PreEscaped};
+    use maud::html;
     use xenia_kit::ux::{Card, CardBody, CardState};
     html! { div class="key-guide-stack" {
-        (Card { state: Some(CardState::Active), header: Some("🛡 It is Strongly Recommended to use the defaults".into()), header_markup: Some(html! { ":" }), body: CardBody::Markup(PreEscaped(r####"<p>With the default Safe Key Rotation, Set New Encryption Key adds the password you provide while keeping the primary key working for the selected targets.</p>"####.to_string())), ..Card::default() })
-        (Card { header: Some("ⓘ Understanding Key Operations".into()), header_markup: Some(html! { ":" }), body: CardBody::Markup(PreEscaped(r####"<div class="key-guide-op"><p><strong>Set New Encryption Key:</strong></p><p>Set New Encryption Key updates the System Vault unlock key and/or mounted NAS drive keys, and the saved <code>nas.key</code> in the vault when NAS drives are targeted. Replace Primary Key removes the device sticker password and any extra recovery keys from the selected targets. It leaves the root password, Admin/SSH and Samba password, web app logins, and Admin Mode PIN unchanged.</p></div><div class="key-guide-op"><p><strong>Update Admin Password:</strong></p><p>Update Admin Password manages the admin/SSH and Samba credentials and <code>service_suite.key</code>.</p></div><div class="key-guide-op"><p><strong>Sync Vault Key to Drive:</strong></p><p>Set New Encryption Key updates the selected System Vault and/or mounted NAS drives. Sync Vault Key to Drive is useful for:</p><p>Applying the current <code>nas.key</code> (from the vault) to encrypted drives that were not attached, unlocked, or managed by the system during the initial &quot;Set New Encryption Key&quot; process.</p><p>Synchronizing newly introduced encrypted drives with your system's existing NAS key.</p><p>If &quot;Set New Encryption Key&quot; (using defaults) has just successfully updated all relevant drives, this step might not be immediately necessary for those drives. However, it remains essential for managing keys on drives added or reconnected later. This function uses the <code>nas.key</code> file stored in your vault to add/update the decryption key on the selected drive, ensuring consistent access.</p></div>"####.to_string())), ..Card::default() })
-        (Card { state: Some(CardState::Error), header: Some("⚠ Critical Warning".into()), header_markup: Some(html! { ":" }), body: CardBody::Markup(html! { div class="warning-section" { (PreEscaped(r####"<p>If you change the vault's password or a primary NAS encryption passphrase without correctly updating the key slots on all associated drives, those drives may become inaccessible. This could lead to data loss or require complex manual recovery procedures. Always verify changes and ensure drive keys are updated. Home server can only unlock your drive if the keys it has stored work on your drive. If you change the keys, you must update the keys on your drive.</p>"####.to_string())) } }), ..Card::default() })
+        (Card {
+            state: Some(CardState::Active),
+            header: Some("🛡 Keep old password working too (recommended)".into()),
+            body: CardBody::Markup(html! {
+                p { "When you set a new encryption password with the recommended choice, the new password is added and the sticker password keeps working for the selected vault or drives." }
+            }),
+            ..Card::default()
+        })
+        (Card {
+            header: Some("ⓘ What each choice does".into()),
+            body: CardBody::Markup(html! {
+                div class="key-guide-op" {
+                    p { strong { "Set New Encryption Key" } }
+                    p { "Changes the password for the system vault, selected drives, or both. Choose " strong { "Keep old password working too (recommended)" } " to add your new password without removing the sticker password." }
+                    p { "Add another password keeps the sticker password working and adds one more way to open the selected targets. A drive with no room for another password is left unchanged." }
+                    p { "Replace sticker password makes the new password replace the sticker password on selected targets. Other saved unlock passwords on those targets are removed too." }
+                }
+                div class="key-guide-op" {
+                    p { strong { "Update Admin Password" } }
+                    p { "Changes the password used to sign in as the HomeServer administrator and the password used for shared folders. It does not change the passwords that unlock the vault or drives." }
+                }
+                div class="key-guide-op" {
+                    p { strong { "Sync Vault Key to Drive" } }
+                    p { "Copies the current vault password to an encrypted drive you select. Use it for a drive that was disconnected when you changed the vault password, or that you added later." }
+                }
+            }),
+            ..Card::default()
+        })
+        (Card {
+            state: Some(CardState::Error),
+            header: Some("⚠ Before changing a drive password".into()),
+            body: CardBody::Markup(html! {
+                div class="warning-section" {
+                    p { "If you replace the sticker password, it will no longer open the selected vault or drives. Check that the new password works before relying on it, and keep it somewhere safe. The recommended choice keeps the sticker password working too." }
+                }
+            }),
+            ..Card::default()
+        })
     } }
 }
 

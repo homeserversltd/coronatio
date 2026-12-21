@@ -582,7 +582,7 @@ fn update_modules_templates() -> maud::Markup {
     use maud::html;
     use xenia_kit::{
         composite::{update_other_modules, UpdateModuleBubble, UpdateSafeBreaker},
-        ux::{Dialog, DialogId, DialogSeats, DialogSize},
+        ux::Collapsible,
     };
 
     let marker = update_manager_seats;
@@ -597,32 +597,17 @@ fn update_modules_templates() -> maud::Markup {
         input_seats: marker("data-update-module"),
         ..UpdateModuleBubble::default()
     };
-    let dialog = Dialog::new(
-        DialogId::new("update-mode-delta-dialog").expect("valid update mode dialog id"),
-        "Safe mode and Developer mode",
-        DialogSize::Small,
-        html! {
-            div.update-mode-delta-grid {
-                section.update-mode-delta-card {
-                    h3 { "Safe mode" }
-                    p { "Core system follows the signed Fire Seal. Failed updates roll back automatically. External packages wait 7 days after release." }
-                }
-                section.update-mode-delta-card {
-                    h3 { "Developer mode" }
-                    p { "Modules take their newest release right away. No automatic rollback on a failed step. External packages update immediately." }
-                }
-            }
-        },
-    )
-    .with_seats(DialogSeats {
-        dialog: marker("data-update-mode-delta-dialog"),
-        ..DialogSeats::default()
-    });
+    let comparison = Collapsible {
+        summary: "Compare Safe mode and Developer mode".into(),
+        content: "Safe mode: Core system follows the signed Fire Seal. Failed updates roll back automatically. External packages wait 7 days after release. Developer mode: Modules take their newest release right away. No automatic rollback on a failed step. External packages update immediately.".into(),
+        seats: marker("data-update-mode-comparison"),
+        ..Collapsible::default()
+    };
     html! {
         template data-update-safe-breaker-template { (breaker) }
         template data-update-module-bubble-template { (bubble) }
         template data-update-other-modules-template { (update_other_modules(&[])) }
-        template data-update-mode-delta-dialog-template { (dialog) }
+        template data-update-mode-comparison-template { (comparison) }
     }
 }
 
@@ -836,6 +821,11 @@ fn devices_pane() -> String {
                 span hidden data-scaffold-slot="identity-mutation" data-scaffold-placeholder="network change" {}
                 (views.render())
             }
+            template data-device-note-field { (xenia_kit::ux::EditableField {
+                aria_label: Some("Device note".into()), seats: seat("data-device-note-inline"),
+                ..Default::default()
+            }) }
+            template data-devices-view-retry-template { (button("Retry", ButtonTone::Secondary, seat("data-devices-view-retry"))) }
             template data-device-names-table { (names_table.render()) }
             template data-device-names-empty { (names_empty.render()) }
             template data-device-tile { (tiles.render()) }
@@ -904,7 +894,6 @@ fn devices_dialogs() -> maud::Markup {
             div data-devices-confirm-body {
                 p data-devices-confirm-words {}
                 (Input { label: Some("Saved number".into()), name: Some("ip".into()), ..Input::default() })
-                (Input { label: Some("Note".into()), name: Some("note".into()), ..Input::default() })
                 (Input { label: Some("Name".into()), name: Some("name".into()), ..Input::default() })
                 p data-devices-name-error role="alert" hidden {}
                 ul data-devices-names-list hidden {}
@@ -1046,6 +1035,7 @@ fn dns_settings() -> (maud::Markup, maud::Markup) {
                 })
                 (action("Add", ButtonTone::Secondary, "data-dns-blocklist-add", None))
             }
+            p data-dns-adblock-state role="status" aria-live="polite" {}
         }
     };
 

@@ -253,7 +253,7 @@ fn shell_devices_client() -> &'static str {
       return Promise.all([startIdentityReads(binding, options), notes, readDeviceInternet(binding, options)]);
     }
     function clearDeviceConfirm(dialog) {
-      dialog?.querySelectorAll('input[name="ip"], input[name="note"], input[name="name"]').forEach(input => { input.value = ''; });
+      dialog?.querySelectorAll('input[name="ip"], input[name="name"]').forEach(input => { input.value = ''; });
       if (dialog) { delete dialog.dataset.mac; delete dialog.dataset.saved; delete dialog.dataset.mode; }
     }
     document.addEventListener('close', event => {
@@ -328,8 +328,8 @@ fn shell_devices_client() -> &'static str {
       const names = scope.querySelector('[data-devices-built-in-names]'); if (names) names.replaceChildren();
       deviceBuiltInAnswer = null; deviceBuiltInReady = null;
     }
-    function openDeviceView(binding, tab) {
-      if (!identityCurrent(binding) || !binding.root.contains(tab) || tab.classList.contains('active')) return;
+    function openDeviceView(binding, tab, retry = false) {
+      if (!identityCurrent(binding) || !binding.root.contains(tab) || (!retry && tab.classList.contains('active'))) return;
       const scope = tab.closest('[data-tab-scope="devices-views"]'); if (!scope) return;
       const id = tab.dataset.tabId, panel = scope.querySelector(`[data-tab-panel="${id}"]`), read = ++deviceViewRead;
       // A timer, not a microtask: on a real press a microtask runs before the shell's switcher has shown the panel.
@@ -338,10 +338,16 @@ fn shell_devices_client() -> &'static str {
       const error = panel?.querySelector('[data-devices-view-error]');
       if (error) { error.hidden = true; error.textContent = ''; }
       const request = id === 'numbers' ? hydrateDhcpBoundary({binding, supersede:true}) : dnsAdopt(binding) ? dnsReadResolver(binding, {supersede:true}) : Promise.resolve(false);
-      Promise.resolve(request).then(result => {
+      const showFailure = () => {
         if (read !== deviceViewRead || !identityCurrent(binding) || !error) return;
-        if (result === false || (Array.isArray(result) && result.some(value => !value))) { error.textContent = 'Could not read this view. Open it again to try again.'; error.hidden = false; }
-      });
+        error.textContent = 'Could not read this view. ';
+        const retryButton = binding.root.querySelector('template[data-devices-view-retry-template]')?.content.firstElementChild?.cloneNode(true);
+        if (retryButton) error.appendChild(retryButton);
+        error.hidden = false;
+      };
+      Promise.resolve(request).then(result => {
+        if (result === false || (Array.isArray(result) && result.some(value => !value))) showFailure();
+      }, showFailure);
     }
     document.addEventListener('coronatio:network-identity-failed', event => {
       const {binding, key} = event.detail || {};
@@ -359,7 +365,7 @@ fn shell_devices_client() -> &'static str {
     function numberFields(row) {
       const reservation = identityReservation(row), lease = row.observed_lease;
       if (reservation) return { address: reservation.ip, suffix: ' · pinned' + (lease ? '' : ' · not here'), sub: lease ? 'Always gets this number.' : deviceFields(row).names.length ? 'Kept here because its number and name are saved. Remove its name and unpin to clear it.' : 'Kept here because its number is saved. Unpin to remove it from this list.', actions: [['Change number…', 'secondary', 'deviceChange'], ['Unpin', 'danger', 'deviceUnpin']] };
-      if (lease) return { address: lease.ip, suffix: ' · on a lease', sub: 'Takes any free number each time it connects.', actions: [['Pin it', 'primary', 'dhcpPin']] };
+      if (lease) return { address: lease.ip, suffix: ' · on a lease', sub: 'Takes any free number each time it connects.', actions: [['Claim', 'primary', 'dhcpPin']] };
       return { actions: [] };
     }
     function deviceRemovableNames(row) {
@@ -420,7 +426,24 @@ fn shell_devices_client() -> &'static str {
       }
       const ip = deviceWakeIp(row);
       if (ip) add('Wake', 'Asleep or switched off?', 'Sends one wake signal to this device.', 'Some devices can be switched on from across the network. It works only if the device was set up to listen for the signal, and most need a network cable.', [['Wake', 'secondary', 'deviceWake']]);
-      if (deviceNotesBinding === identityState.binding) add('Note', deviceNote(row) || 'No note yet', '', 'A line for yourself about this device, such as whose it is or where it sits. Only you see it.', [['Edit note…', 'secondary', 'deviceNote']]);
+      if (deviceNotesBinding === identityState.binding) {
+        const item = add('Note', '', '', 'A line for yourself about this device, such as whose it is or where it sits. Only you see it.', []);
+        const field = identityState.binding.root.querySelector('template[data-device-note-field]')?.content.firstElementChild?.cloneNode(true);
+        if (field) {
+          field.dataset.mac = row.mac;
+          field.dataset.saved = deviceNote(row);
+          field.setAttribute('role', 'textbox');
+          field.setAttribute('aria-multiline', 'false');
+          paintDeviceNoteField(field, field.dataset.saved);
+          field.addEventListener('focus', () => { if (field.dataset.placeholder === 'true') { field.textContent = ''; delete field.dataset.placeholder; } });
+          field.addEventListener('keydown', event => {
+            if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); field.textContent = field.dataset.saved; field.blur(); }
+            else if (event.key === 'Enter') { event.preventDefault(); field.blur(); }
+          });
+          field.addEventListener('blur', () => { void saveDeviceWindowNote(field); });
+          item.querySelector('[data-device-row-state]').appendChild(field);
+        }
+      }
       const health = deviceHealth.bodies[firewallMac(row.mac).toLowerCase()];
       if (health?.reading) {
         const item = add('Health', healthUpdate(health.reading.update), healthPresence(health), 'What this device reports about itself. It is asked once when you open this window.', [['Ask again', 'secondary', 'deviceHealthAgain']]);
@@ -462,6 +485,8 @@ fn shell_devices_client() -> &'static str {
       const binding = identityState.binding, dialog = binding?.root.querySelector('[data-devices-window]');
       const row = deviceRow(mac);
       if (!identityCurrent(binding) || !dialog?.open) return;
+      const noteField = dialog.querySelector('[data-device-note-inline]');
+      if (noteField && (document.activeElement === noteField || noteField.dataset.saving === 'true' || (noteField.dataset.placeholder !== 'true' && noteField.textContent !== noteField.dataset.saved))) return;
       if (row) fillDevicesWindow(row, dialog); else closeDevicesWindow(binding.root);
     }
     function openDevicesWindow(mac, opener) {
@@ -475,13 +500,12 @@ fn shell_devices_client() -> &'static str {
       const binding = identityState.binding, row = deviceRow(mac), reservation = identityReservation(row);
       if (!identityCurrent(binding) || binding.guest !== 'devices' || identityState.writeBusy || !row) return;
       const naming = ['name-add', 'name-remove', 'name-adopt'].includes(mode);
-      if (naming ? (!identityHas(binding, ['roster','dns']) || row.heard || !(reservation || row.observed_lease) || (mode === 'name-remove' && !deviceRemovableNames(row).length) || (mode === 'name-adopt' && !deviceAdoptableNames(row).length)) : mode === 'note' ? (!identityHas(binding, ['roster']) || deviceNotesBinding !== binding) : (!identityHas(binding, ['roster','reservations']) || !reservation)) return;
+      if (naming ? (!identityHas(binding, ['roster','dns']) || row.heard || !(reservation || row.observed_lease) || (mode === 'name-remove' && !deviceRemovableNames(row).length) || (mode === 'name-adopt' && !deviceAdoptableNames(row).length)) : (!identityHas(binding, ['roster','reservations']) || !reservation)) return;
       const dialog = binding.root.querySelector('[data-devices-confirm]'); if (!dialog) return;
-      dialog.dataset.mac = mac; dialog.dataset.mode = mode; dialog.dataset.saved = mode === 'note' ? deviceNote(row) : reservation?.ip || '';
-      dialog.querySelector('#devices-confirm-title').textContent = mode === 'name-add' ? 'Add a name' : mode === 'name-remove' ? 'Remove a name' : mode === 'name-adopt' ? 'Adopt a name' : mode === 'note' ? 'Device note' : mode === 'edit' ? 'Change saved number' : 'Unpin device';
+      dialog.dataset.mac = mac; dialog.dataset.mode = mode; dialog.dataset.saved = reservation?.ip || '';
+      dialog.querySelector('#devices-confirm-title').textContent = mode === 'name-add' ? 'Add a name' : mode === 'name-remove' ? 'Remove a name' : mode === 'name-adopt' ? 'Adopt a name' : mode === 'edit' ? 'Change saved number' : 'Unpin device';
       dialog.querySelector('[data-devices-confirm-words]').textContent = mode === 'name-adopt' ? 'An earlier version of the HomeServer wrote this name. Adopt it so it is managed here like the names you add.' : mode === 'name-add' && !reservation && row.observed_lease ? 'This device is on a lease, so adding a name pins it to the next free number and names it, in one step.' : mode === 'remove' ? (row.observed_lease ? 'Unpin this device? It takes any free number each time it connects.' : deviceFields(row).names.length ? 'Unpin this device? Its saved number is freed. Remove its name too if you want it off this list.' : 'Unpin this device? Its saved number is freed and it leaves this list until it connects again.') : '';
       const input = dialog.querySelector('input[name="ip"]'); input.value = reservation?.ip || ''; input.closest('label').hidden = mode !== 'edit';
-      const noteInput = dialog.querySelector('input[name="note"]'); noteInput.value = mode === 'note' ? deviceNote(row) : ''; noteInput.closest('label').hidden = mode !== 'note';
       const nameInput = dialog.querySelector('input[name="name"]'); nameInput.value = ''; nameInput.closest('label').hidden = mode !== 'name-add';
       nameInput.closest('label').firstChild.nodeValue = `Name for ${deviceMasked(deviceFields(row).name, 'hostname')}`;
       const error = dialog.querySelector('[data-devices-name-error]'); error.textContent = ''; error.hidden = true;
@@ -583,21 +607,33 @@ fn shell_devices_client() -> &'static str {
         }
       }
     }
-    async function saveDeviceWindowNote() {
-      const binding = identityState.binding, dialog = binding?.root.querySelector('[data-devices-confirm]');
-      if (!dialog?.open || dialog.dataset.mode !== 'note' || !identityHas(binding, ['roster']) || binding.guest !== 'devices' || deviceNotesBinding !== binding || identityState.writeBusy) return;
-      const row = deviceRow(dialog.dataset.mac), note = dialog.querySelector('input[name="note"]').value;
-      if (!row || !note.trim() || note === dialog.dataset.saved || deviceNote(row) !== dialog.dataset.saved) return;
+    function paintDeviceNoteField(field, value) {
+      const text = document.createElement('span');
+      text.className = value ? 'ui-editable-field__value' : 'ui-editable-field__value ui-editable-field__placeholder';
+      text.textContent = value || 'Add a note…';
+      field.replaceChildren(text);
+      if (value) delete field.dataset.placeholder; else field.dataset.placeholder = 'true';
+    }
+    async function saveDeviceWindowNote(field) {
+      const binding = identityState.binding, dialog = binding?.root.querySelector('[data-devices-window]');
+      if (!dialog?.open || !dialog.contains(field) || !identityHas(binding, ['roster']) || deviceNotesBinding !== binding) return;
+      const row = deviceRow(field.dataset.mac), note = field.textContent;
+      if (!row || note === field.dataset.saved) { paintDeviceNoteField(field, field.dataset.saved); return; }
+      if (identityState.writeBusy || deviceNote(row) !== field.dataset.saved) { showCoronatioToast('Device note could not be saved. Please try again.', 'error'); return; }
       identityState.writeBusy = true; identitySetControls(binding);
+      field.dataset.saving = 'true';
+      field.setAttribute('contenteditable', 'false');
       try {
         const receipt = await identityWrite(binding, 'device-note', '/api/network/notes', {method:'PUT', body:JSON.stringify({mac:row.mac, note})}, ['roster']);
         if (receipt && identityCurrent(binding)) {
           if (receipt.notes && typeof receipt.notes === 'object' && !Array.isArray(receipt.notes)) identityState.notes = receipt.notes;
           else { const mac = canonicalNetworkNoteMac(row.mac); if (mac) identityState.notes[mac] = note; }
-          closeCrownDialog(dialog); showCoronatioToast('Device note saved', 'success'); refreshDevicesWindow(row.mac);
+          field.dataset.saved = note; paintDeviceNoteField(field, note); showCoronatioToast('Device note saved.', 'success');
+        } else if (identityCurrent(binding)) {
+          showCoronatioToast('Device note could not be saved.', 'error');
         }
       } catch (failure) { if (identityCurrent(binding)) showCoronatioToast(failure?.message || 'Device note could not be saved', 'error'); }
-      finally { if (identityState.binding === binding) { identityState.writeBusy = false; identitySetControls(binding); } }
+      finally { delete field.dataset.saving; if (field.isConnected) field.setAttribute('contenteditable', 'true'); if (identityState.binding === binding) { identityState.writeBusy = false; identitySetControls(binding); } }
     }
     function deviceSitesError(binding, text) {
       const error = binding.root.querySelector('[data-devices-sites-error]');
@@ -678,8 +714,7 @@ fn shell_devices_client() -> &'static str {
     document.addEventListener('input', event => {
       const input = event.target.closest?.('[data-devices-confirm] input'); if (!input) return;
       const dialog = input.closest('[data-devices-confirm]');
-      if (dialog.dataset.mode === 'note' && input.name === 'note') dialog.querySelector('[data-devices-confirm-save]').disabled = !input.value.trim() || input.value === dialog.dataset.saved;
-      else if (dialog.dataset.mode === 'edit' && input.name === 'ip') dialog.querySelector('[data-devices-confirm-save]').disabled = !input.value.trim() || input.value.trim() === dialog.dataset.saved;
+      if (dialog.dataset.mode === 'edit' && input.name === 'ip') dialog.querySelector('[data-devices-confirm-save]').disabled = !input.value.trim() || input.value.trim() === dialog.dataset.saved;
       else if (dialog.dataset.mode === 'name-add' && input.name === 'name') dialog.querySelector('[data-devices-confirm-save]').disabled = !input.value.trim();
     }, true);
     document.addEventListener('submit', event => {
@@ -736,6 +771,14 @@ fn shell_devices_client() -> &'static str {
     document.addEventListener('click', event => {
       const target = event.target instanceof Element ? event.target : null; if (!target) return;
       const binding = identityState.binding;
+      const retry = target.closest('[data-devices-view-retry]');
+      if (retry && binding?.root.contains(retry)) {
+        const panel = retry.closest('[data-tab-panel]');
+        const scope = panel?.closest('[data-tab-scope="devices-views"]');
+        const tab = scope?.querySelector(`[data-tab-id="${panel.dataset.tabPanel}"]`);
+        if (tab?.classList.contains('active')) openDeviceView(binding, tab, true);
+        return;
+      }
       const view = target.closest('[data-tab-scope="devices-views"] [data-tab-id]');
       if (view && binding) { openDeviceView(binding, view); return; }
       const healthAgain = target.closest('[data-device-health-again]');
@@ -760,9 +803,8 @@ fn shell_devices_client() -> &'static str {
           if (dialog?.open && dialog.dataset.mode === 'forget' && pending) { deviceInternet.confirm = null; closeCrownDialog(dialog); writeDeviceInternet(binding, pending.mac, pending.way); } return;
         }
       }
-      const wake = target.closest('[data-device-wake]'), note = target.closest('[data-device-note]');
+      const wake = target.closest('[data-device-wake]');
       if (wake && binding?.root.contains(wake)) { wakeDevice(wake, binding); return; }
-      if (note && binding?.root.contains(note)) { openDeviceConfirm(note.dataset.deviceNote, 'note', note); return; }
       const nameAdd = target.closest('[data-device-name-add]'), nameRemove = target.closest('[data-device-name-remove]'), nameAdopt = target.closest('[data-device-name-adopt]');
       if ((nameAdd || nameRemove || nameAdopt) && binding?.root.contains(nameAdd || nameRemove || nameAdopt)) { const button = nameAdd || nameRemove || nameAdopt; openDeviceConfirm(nameAdd ? button.dataset.deviceNameAdd : nameRemove ? button.dataset.deviceNameRemove : button.dataset.deviceNameAdopt, nameAdd ? 'name-add' : nameRemove ? 'name-remove' : 'name-adopt', button); return; }
       const change = target.closest('[data-device-change]'), unpin = target.closest('[data-device-unpin]');
@@ -770,7 +812,7 @@ fn shell_devices_client() -> &'static str {
       const confirm = target.closest('[data-devices-confirm]');
       if (confirm && binding?.root.contains(confirm)) {
         if (target.closest('[data-devices-confirm-cancel], [data-modal-dismiss]')) { closeCrownDialog(confirm); return; }
-        if (target.closest('[data-devices-confirm-save]') && !target.closest('[data-devices-confirm-save]').disabled) { if (confirm.dataset.mode === 'name-add') changeDeviceName(); else if (confirm.dataset.mode === 'note') saveDeviceWindowNote(); else saveDeviceNumber('edit'); return; }
+        if (target.closest('[data-devices-confirm-save]') && !target.closest('[data-devices-confirm-save]').disabled) { if (confirm.dataset.mode === 'name-add') changeDeviceName(); else saveDeviceNumber('edit'); return; }
         const removeName = target.closest('[data-device-remove-name]'); if (removeName) { changeDeviceName(removeName); return; }
         const adoptName = target.closest('[data-device-adopt-name]'); if (adoptName) { changeDeviceName(adoptName); return; }
         if (target.closest('[data-devices-confirm-unpin]')) { saveDeviceNumber('remove'); return; }

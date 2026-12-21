@@ -90,11 +90,6 @@
         updateManagerSessions.delete(modal);
         if (scheduleDialog instanceof HTMLDialogElement && scheduleDialog.open) scheduleDialog.close();
         if (flight) retireFlight(flight);
-        const nested = modal.querySelector('[data-update-mode-delta-dialog]');
-        if (nested) {
-          closeCrownDialog(nested, {restoreFocus:false});
-          nested.remove();
-        }
         content?.replaceChildren();
       }
       function close(restoreFocus) {
@@ -225,8 +220,7 @@
         paintSwitch(safeSwitch, safeOn, !safeKnown || breakerPending);
         safeSwitch.setAttribute('aria-describedby', 'update-safe-breaker-summary');
         const info = breaker.querySelector('[data-update-mode-delta-open]');
-        info.setAttribute('aria-label', 'Compare Safe mode and Developer mode');
-        info.setAttribute('aria-haspopup', 'dialog');
+        info?.closest('.ui-update-safe-breaker__info')?.remove();
         const summary = !safeKnown ? 'Safe mode status unavailable.' : safeOn
           ? 'Holding core updates to the signed Fire Seal with automatic rollback.'
           : 'Taking newest module releases right away with no automatic rollback.';
@@ -259,25 +253,9 @@
         }
         const hasCore = coreGrid.childElementCount > 0;
         if (!hasCore) coreGrid.remove();
-        content.replaceChildren(breaker);
+        content.replaceChildren(breaker, cloneTemplate('template[data-update-mode-comparison-template]'));
         if (otherGrid.childElementCount) content.append(other);
         else if (!hasCore) content.append(textElement('p', 'No modules available.'));
-      }
-      function openModeDelta(opener) {
-        if (modal.querySelector('[data-update-mode-delta-dialog]')) return;
-        const dialog = cloneTemplate('template[data-update-mode-delta-dialog-template]');
-        if (!(dialog instanceof HTMLDialogElement)) return;
-        const cards = [...dialog.querySelectorAll('.update-mode-delta-card p')];
-        if (cards.some(card => window.CrownExplainLint?.('card', card.textContent))) return;
-        dialog.querySelector('[data-modal-dismiss]').addEventListener('click', () => closeCrownDialog(dialog));
-        dialog.addEventListener('close', () => {
-          dialog.remove();
-          if (!opener.isConnected && active()) {
-            (content.querySelector('[data-update-mode-delta-open]') ?? tabs.get(view))?.focus();
-          }
-        }, {once:true});
-        modal.append(dialog);
-        openCrownDialog(dialog, opener);
       }
       function historyList(selector) {
         const list = cloneTemplate(selector);
@@ -407,8 +385,8 @@
           content.querySelector('[data-update-schedule-unavailable]').hidden = known;
           content.querySelector('[data-update-schedule-cadence]').textContent = calendar ? (window.CrownScheduleModal?.format?.(calendar) || calendar) : 'Update schedule unavailable';
           const button = content.querySelector('[data-update-schedule-button]');
-          button.hidden = !calendar;
-          button.disabled = scheduleSaving;
+          button.hidden = !calendar || enabled !== true;
+          button.disabled = scheduleSaving || enabled !== true;
         } else if (selected === 'Interactables') {
           if (!(Array.isArray(interactables) || Array.isArray(interactables?.interactables))) {
             content.replaceChildren(textElement('p', 'Updates unavailable'));
@@ -497,8 +475,6 @@
         }
         const outcome = target?.closest('[data-update-view]');
         if (view === 'Overview' && outcome) { selectView(outcome.dataset.updateView, true); return; }
-        const modeDelta = target?.closest('[data-update-mode-delta-open]');
-        if (view === 'Modules' && modeDelta) { openModeDelta(modeDelta); return; }
 
         const action = target?.closest('[data-update-action]');
         if (action && view === 'Overview') {
@@ -536,6 +512,8 @@
         if (view === 'Schedule' && input.matches('[data-update-schedule]')) {
           const state = input.checked ? 'on' : 'off';
           paintSwitch(input, input.checked, true);
+          const scheduleButton = content.querySelector('[data-update-schedule-button]');
+          if (scheduleButton) { scheduleButton.disabled = true; if (!input.checked) scheduleButton.hidden = true; }
           await post('update/service/toggle', {state}, `Automatic updates turned ${state}.`);
           await render();
         } else if (view === 'Modules' && input.matches('[data-update-module]') && !input.disabled) {
@@ -553,7 +531,8 @@
       }, {signal});
       scheduleDialog?.addEventListener('schedule:change', async event => {
         const calendar = event.detail?.calendar;
-        if (!active() || view !== 'Schedule' || scheduleSaving || typeof calendar !== 'string' || !calendar) return;
+        const automatic = content.querySelector('[data-update-schedule]');
+        if (!active() || view !== 'Schedule' || scheduleSaving || !automatic?.checked || automatic.disabled || typeof calendar !== 'string' || !calendar) return;
         scheduleDialog.dataset.value = confirmedCalendar;
         scheduleSaving = true;
         const button = content.querySelector('[data-update-schedule-button]');

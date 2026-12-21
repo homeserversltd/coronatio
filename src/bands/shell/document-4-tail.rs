@@ -202,14 +202,16 @@ const SHELL_DOCUMENT_4_TAIL: &str = r####"    // modal open/close/backdrop click
       const row = button.closest('.admin-restart-row');
       const label = row?.querySelector('[data-admin-restart-label]')?.textContent;
       const status = row?.querySelector('[data-admin-restart-status]');
+      const confirmation = row?.querySelector('[data-admin-restart-confirmation]');
+      const opener = row?.querySelector(`${adminRestartButton}[data-admin-restart-control="begin"]`);
+      const cancel = row?.querySelector('[data-admin-restart-cancel]');
       const { adminRestartName: name, adminRestartKind: kind } = button.dataset;
-      if (button.disabled || !status || !label || !/^[a-z0-9][a-z0-9-]*$/.test(name) || !['face', 'guest'].includes(kind)) return;
+      if (button.disabled || button.dataset.adminRestartControl !== 'confirm' || !status || !confirmation || !opener || !label || !/^[a-z0-9][a-z0-9-]*$/.test(name) || !['face', 'guest'].includes(kind)) return;
       const face = kind === 'face';
-      const confirmation = face ? 'Restart Coronatio now? This page will reconnect.' : `Restart ${label} now?`;
-      if (!window.confirm(confirmation)) return;
       const current = () => adminRestartCurrent(dialog, attendance) && slot.contains(button);
       if (!current()) return;
       button.disabled = true;
+      if (cancel) cancel.disabled = true;
       status.textContent = '';
       const segment = encodeURIComponent(name);
       try {
@@ -233,20 +235,52 @@ const SHELL_DOCUMENT_4_TAIL: &str = r####"    // modal open/close/backdrop click
         if (current()) status.textContent = `Could not confirm a restart for ${label}.`;
       } finally {
         button.disabled = false;
+        if (slot.contains(button)) {
+          confirmation.hidden = true;
+          opener.hidden = false;
+          if (cancel) cancel.disabled = false;
+        }
       }
     }
     document.body.addEventListener('click', event => {
       const source = event.target instanceof Element ? event.target : null;
       const opener = source?.closest(adminRestartOpener);
       const button = source?.closest(adminRestartButton);
-      if (!opener && !button) return;
+      const cancel = source?.closest('button[data-admin-restart-cancel]');
+      if (!opener && !button && !cancel) return;
       const pane = source.closest('[data-pane-panel="admin"]');
       const dialog = pane?.querySelector('dialog.crown-dialog#admin-restart:modal');
       const slot = dialog?.querySelector(':scope > .crown-dialog__body > #admin-restart-slot');
       const attendance = coronatioAttendanceRuntime.currentAttendance;
       if (!slot || !adminRestartCurrent(dialog, attendance)) return;
-      if (opener && opener === pane.querySelector(adminRestartOpener)) void loadAdminRestartList(dialog, slot, attendance);
-      else if (button && slot.contains(button)) void restartAdminService(button, dialog, slot, attendance);
+      if (opener && opener === pane.querySelector(adminRestartOpener)) {
+        void loadAdminRestartList(dialog, slot, attendance);
+      } else if (cancel && slot.contains(cancel)) {
+        const row = cancel.closest('.admin-restart-row');
+        const confirmation = row?.querySelector('[data-admin-restart-confirmation]');
+        const start = row?.querySelector(`${adminRestartButton}[data-admin-restart-control="begin"]`);
+        if (row && confirmation && start && !row.querySelector(`${adminRestartButton}:disabled`)) {
+          confirmation.hidden = true;
+          start.hidden = false;
+          start.focus();
+        }
+      } else if (button && slot.contains(button)) {
+        if (button.dataset.adminRestartControl === 'begin' && !button.disabled) {
+          const row = button.closest('.admin-restart-row');
+          const label = row?.querySelector('[data-admin-restart-label]')?.textContent;
+          const confirmation = row?.querySelector('[data-admin-restart-confirmation]');
+          const message = confirmation?.querySelector('[data-admin-restart-confirm-message]');
+          const submit = confirmation?.querySelector(`${adminRestartButton}[data-admin-restart-control="confirm"]`);
+          if (!row || !label || !confirmation || !message || !submit) return;
+          message.textContent = button.dataset.adminRestartKind === 'face'
+            ? 'Restart this website now? This page will reconnect.' : `Restart ${label} now?`;
+          confirmation.hidden = false;
+          button.hidden = true;
+          submit.focus();
+        } else if (button.dataset.adminRestartControl === 'confirm') {
+          void restartAdminService(button, dialog, slot, attendance);
+        }
+      }
     });
     function restoreAdminActionControls() {
       document.querySelectorAll(adminActionButtonSelector).forEach(button => {
@@ -625,20 +659,20 @@ const SHELL_DOCUMENT_4_TAIL: &str = r####"    // modal open/close/backdrop click
       both: ['Write the new password to both mounted NAS drives and the system vault.', 'both external drives and system vault'],
     };
     const keymanOperations = {
-      replace_primary: ['This operation replaces the primary key. Use with caution as it affects the main access key.'],
-      safe_rotation: ['This operation adds your new password as its own key and keeps the primary key working.'],
-      flexible_addition: ['This operation adds a new key to the next available slot.'],
+      replace_primary: ['The new password replaces the sticker password on selected targets. Other saved unlock passwords there are removed too.'],
+      safe_rotation: ['Adds the new password and keeps the sticker password working on selected targets.'],
+      flexible_addition: ['Adds another password. A drive with no room for another password is left unchanged.'],
     };
     const keymanStrategies = {
-      replace_primary: ['Replace the primary key', 'WARNING: This replaces the primary key. Ensure you have a backup or secondary key before proceeding.'],
-      safe_rotation: ['Add or replace one key, preserving the primary key', 'This is the safest option as it preserves the primary key.'],
-      flexible_addition: ['Add a new key, preserving the primary key', 'Adds a new key to the next available slot. A drive with no free slot is refused.'],
+      replace_primary: ['Replace sticker password', 'This makes the new password replace the sticker password on the selected targets.'],
+      safe_rotation: ['Keep old password working too (recommended)', 'Adds the new password while keeping the sticker password working on selected targets.'],
+      flexible_addition: ['Add another password', 'Adds another password to the selected targets. A drive that has no room for it is left unchanged.'],
     };
     const keymanAdminWarnings = [
-      'WARNING: Changing the admin password is a critical operation.',
-      'This password is used for system-level access including SSH password authentication. If you lose this password, you will need physical access to the server to reset it using the factory access key (FAK), or root password.',
-      'The FAK is the root password to your device. Beneath the FAK or root password is the admin password, which manages the onboard admin account.',
-      'Note: Updating the admin password will also update the Samba (NAS file sharing) owner credentials. This ensures your new admin password is synchronized for both system and network file access.',
+      'Changing the administrator password also changes how you sign in to this HomeServer and use SSH password sign-in.',
+      'Keep the new password somewhere safe. If you forget it, you may need physical access to the HomeServer and help to regain access.',
+      'Use a password you can safely keep and retrieve. This password is for administrator access, not for unlocking encrypted drives.',
+      'Changing this password also updates the password used for shared folders, so the new password works for both.',
     ];
     const keymanActions = {
       'create-key': { busy: 'Setting Key...', success: 'Encryption key set successfully. Remember to securely store this key!', failure: 'Failed to set encryption key' },
@@ -661,14 +695,14 @@ const SHELL_DOCUMENT_4_TAIL: &str = r####"    // modal open/close/backdrop click
     }
     function keymanReplaceLines(target) {
       const changes = {
-        vault: ['What will change: System Vault unlock password (the device sticker will no longer unlock the vault) and any extra recovery keys on the vault are removed.'],
-        external: ['What will change: Mounted NAS drives and the saved NAS key (the device sticker will no longer unlock those drives, and any extra recovery keys on them are removed).', 'Disconnected drives are not updated and will need Sync Vault Key to Drive.'],
-        both: ['What will change: System Vault unlock password, Mounted NAS drives, and the saved NAS key (the device sticker will no longer unlock them, and any extra recovery keys are removed).', 'Disconnected drives are not updated and will need Sync Vault Key to Drive.'],
+        vault: ['What will change: The new password opens the system vault. The sticker password and other saved unlock passwords stop working there.'],
+        external: ['What will change: Mounted drives use the new password. The sticker password and other saved unlock passwords stop working on them.', 'Disconnected drives are unchanged; use Sync Vault Key to Drive after reconnecting them.'],
+        both: ['What will change: The system vault and mounted drives use the new password. The sticker password and other saved unlock passwords stop working on them.', 'Disconnected drives are unchanged; use Sync Vault Key to Drive after reconnecting them.'],
       };
       return [
-        'WARNING: Replacing the primary key invalidates the device sticker password for the selected target(s) and removes any extra recovery keys.',
+        'WARNING: Replace sticker password makes it stop opening the selected vault or drives and removes other saved unlock passwords there.',
         ...(changes[target] || []),
-        'What stays on the device sticker: Root password, Admin/SSH and Samba password, web app logins, and your Admin Mode PIN.',
+        'This does not change your HomeServer administrator password, shared-folder password, web app logins, or Admin Mode PIN.',
       ];
     }
     function keymanExplainCards(node, lines) {
@@ -1548,38 +1582,47 @@ const SHELL_DOCUMENT_4_TAIL: &str = r####"    // modal open/close/backdrop click
       modal.querySelector('[data-nas-setup-filesystem]').textContent = foreignFilesystem;
       modal.querySelector('[data-nas-setup-role]').textContent = role;
       const input = modal.querySelector('[data-nas-setup-confirmation]');
+      const pin = modal.querySelector('[data-nas-setup-pin]');
       const confirm = modal.querySelector('[data-manager-confirm]');
       const state = modal.querySelector('[data-nas-setup-state]');
-      const validate = () => { confirm.disabled = input.value !== name || !owner.dataReady || owner.stale || owner.nasSetupStateUnknown || adminNasSetupInFlight || adminNasSetupRequests.has(diskIdentity(name)); };
+      if (flash) confirm.textContent = 'Flash it';
+      let pinVerificationInFlight = false;
+      const current = () => modal.isConnected && modal.open && driveSnapshotCurrent(owner) && owner.dataReady
+        && !owner.stale && !owner.nasSetupStateUnknown && !adminNasSetupInFlight
+        && !adminNasSetupRequests.has(diskIdentity(name));
+      const validate = () => {
+        confirm.disabled = input.value !== name || !pin.value || !current()
+          || pinVerificationInFlight || modal.dataset.setupStarted === 'true';
+      };
       input.addEventListener('input', validate);
-      confirm.addEventListener('click', () => {
-        if (modal.dataset.setupStarted === 'true' || input.value !== name || !driveSnapshotCurrent(owner) || !owner.dataReady || owner.stale || owner.nasSetupStateUnknown || adminNasSetupInFlight || adminNasSetupRequests.has(diskIdentity(name))) return;
-        const pinModal = managerModal('nas-setup-pin', confirm);
-        if (!pinModal) return;
-        const pin = pinModal.querySelector('[data-nas-setup-pin]');
-        const pinButton = pinModal.querySelector('[data-manager-confirm]');
-        if (flash) pinButton.textContent = 'Flash it';
-        const pinState = pinModal.querySelector('[data-manager-route-state]');
-        pin.addEventListener('input', () => { pinButton.disabled = !pin.value; });
-        pinButton.addEventListener('click', async () => {
-          if (!pin.value || !driveSnapshotCurrent(owner) || !owner.dataReady || owner.stale || owner.nasSetupStateUnknown || adminNasSetupInFlight || input.value !== name) return;
-          pinButton.disabled = true;
-          try {
-            const verifyResponse = await fetch('/api/v1/exousia/verify', {method:'POST', headers:{'Content-Type':'application/json'}, body:(() => { const json = JSON.stringify({pin:pin.value}); pin.value = ''; return json; })()});
-            const verified = await verifyResponse.json();
-            if (verified?.unavailable || !verifyResponse.ok) { pinState.textContent = "The PIN check isn't available right now."; return; }
-            if (verified?.verified !== true) { pinState.textContent = "That PIN isn't right."; return; }
-            if (!pinModal.isConnected || !modal.isConnected || !driveSnapshotCurrent(owner) || !owner.dataReady || owner.stale || owner.nasSetupStateUnknown || adminNasSetupInFlight || input.value !== name) return;
-            closeManagerModal(pinModal);
-            await sendSetup();
-          } catch (_) { pinState.textContent = "The PIN check isn't available right now."; }
-          finally { pin.value = ''; }
-        });
-        pin.focus();
+      pin.addEventListener('input', validate);
+      confirm.addEventListener('click', async () => {
+        if (modal.dataset.setupStarted === 'true' || pinVerificationInFlight || input.value !== name || !pin.value || !current()) return;
+        pinVerificationInFlight = true;
+        input.disabled = true;
+        pin.disabled = true;
+        confirm.disabled = true;
+        state.textContent = 'Checking PIN…';
+        try {
+          const verifyResponse = await fetch('/api/v1/exousia/verify', {method:'POST', headers:{'Content-Type':'application/json'}, body:(() => { const json = JSON.stringify({pin:pin.value}); pin.value = ''; return json; })()});
+          const verified = await verifyResponse.json().catch(() => null);
+          if (verified?.unavailable || !verifyResponse.ok) { state.textContent = "The PIN check isn't available right now."; return; }
+          if (verified?.verified !== true) { state.textContent = "That PIN isn't right."; return; }
+          if (!current() || input.value !== name) return;
+          await sendSetup();
+        } catch (_) { state.textContent = "The PIN check isn't available right now."; }
+        finally {
+          pin.value = '';
+          pinVerificationInFlight = false;
+          if (modal.dataset.setupStarted !== 'true') { input.disabled = false; pin.disabled = false; }
+          validate();
+        }
       });
       async function sendSetup() {
+        if (modal.dataset.setupStarted === 'true' || input.value !== name || !current()) return;
         modal.dataset.setupStarted = 'true';
         input.disabled = true;
+        pin.disabled = true;
         confirm.disabled = true;
         adminNasSetupRequests.add(diskIdentity(name));
         adminNasSetupInFlight = true;
@@ -1612,6 +1655,7 @@ const SHELL_DOCUMENT_4_TAIL: &str = r####"    // modal open/close/backdrop click
           }
         }
       }
+      validate();
       input.focus();
     }
     let driveRequestInFlight = false;
@@ -1761,50 +1805,76 @@ const SHELL_DOCUMENT_4_TAIL: &str = r####"    // modal open/close/backdrop click
     async function newestForgeRestore() {
       const result = await drivePost('/api/backups/ledger', {limit: 50});
       if (!result.response.ok || !Array.isArray(result.body?.rows)) throw new Error('ledger-unavailable');
-      return result.body.rows.filter(row => row?.verb === 'forgejo-nas-restore').sort ( (a,b) => String(b.at).localeCompare(String(a.at)) )[0] || null;
+      return result.body.rows.filter(row => row?.verb === 'forgejo-nas-restore').sort((a, b) => String(b.at).localeCompare(String(a.at)))[0] || null;
+    }
+    async function waitForForgeRestoreResult(modal, baseline, state, button) {
+      const current = () => modal.open && modal.isConnected;
+      while (current()) {
+        await new Promise(resolve => window.setTimeout(resolve, 3000));
+        if (!current()) return;
+        try {
+          const latest = await newestForgeRestore();
+          if (!current()) return;
+          if (!latest || (baseline && String(latest.at) <= String(baseline.at))) {
+            state.textContent = 'Restore is still running. Checking again soon.';
+            continue;
+          }
+          state.textContent = String(latest.outcome).toLowerCase() === 'ok' ? 'Restore complete.' : driveSignalWords(latest.signal);
+          button.textContent = 'Restore finished';
+          modal.removeAttribute('aria-busy');
+          return;
+        } catch (_) {
+          if (current()) state.textContent = 'Restore is still running. Checking again soon.';
+        }
+      }
     }
     function openForgeRestore(owner, row, opener) {
       const modal = managerModal('nas-forge-restore', opener);
       if (!modal) return;
-      const button = modal.querySelector('[data-manager-confirm]'), content = modal.querySelector('[data-manager-content]'), state = modal.querySelector('[data-manager-route-state]');
-      button.disabled = false;
+      const button = modal.querySelector('[data-manager-confirm]'), pin = modal.querySelector('[data-restore-pin]'), state = modal.querySelector('[data-manager-route-state]');
+      let restoreStarted = false;
+      let restoreAccepted = false;
+      const current = () => modal.open && modal.isConnected && driveSnapshotCurrent(owner)
+        && owner.dataReady && !owner.stale && attachedAt(row, 'primary');
+      const validate = () => { button.disabled = restoreStarted || driveRequestInFlight || !pin.value || !current(); };
+      button.textContent = 'Restore';
+      pin.addEventListener('input', validate);
       button.addEventListener('click', async () => {
-        if (!driveSnapshotCurrent(owner) || !owner.dataReady || owner.stale || !attachedAt(row, 'primary') || driveRequestInFlight) return;
-        if (!modal.querySelector('[data-restore-pin]')) {
-          const template = document.querySelector('template[data-forge-restore-pin-template]');
-          content.replaceChildren(template.content.cloneNode(true));
-          button.textContent = 'Restore'; button.disabled = true;
-          const pin = modal.querySelector('[data-restore-pin]'); pin.addEventListener('input', () => { button.disabled = !pin.value; }); pin.focus(); return;
-        }
-        const pin = modal.querySelector('[data-restore-pin]'); if (!pin.value) return;
-        driveRequestInFlight = true; button.disabled = true; driveKeyProbes.delete(driveProbeKey(row));
+        if (restoreStarted || !pin.value || !current() || driveRequestInFlight) return;
+        restoreStarted = true;
+        driveRequestInFlight = true;
+        pin.disabled = true;
+        button.disabled = true;
+        button.textContent = 'Checking PIN…';
+        driveKeyProbes.delete(driveProbeKey(row));
         try {
           const verifyResponse = await fetch('/api/v1/exousia/verify', {method:'POST',headers:{'Content-Type':'application/json'},body:(() => { const json = JSON.stringify({pin:pin.value}); pin.value = ''; return json; })()});
-          const verified = await verifyResponse.json();
+          const verified = await verifyResponse.json().catch(() => null);
           if (verified?.unavailable || !verifyResponse.ok) { state.textContent = "The PIN check isn't available right now."; return; }
           if (verified?.verified !== true) { state.textContent = "That PIN isn't right."; return; }
-          const current = () => modal.open && modal.isConnected && driveSnapshotCurrent(owner) && owner.dataReady && !owner.stale;
           if (!current()) return;
           const baseline = await newestForgeRestore();
           if (!current()) return;
           const restore = await drivePost('/api/v1/storage/backup/forgejo/nas-restore', {});
           if (!restore.response.ok || restore.body?.ok !== true || restore.body?.status !== 'accepted') { state.textContent = driveSignalWords(restore.body?.firstMissingSignal); return; }
-          state.textContent = 'Restoring. This takes a few minutes.';
-          button.textContent = 'Check the result'; button.disabled = false;
-          button.replaceWith(button.cloneNode(true));
-          const check = modal.querySelector('[data-manager-confirm]');
-          check.addEventListener('click', async () => {
-            check.disabled = true;
-            try {
-              const latest = await newestForgeRestore();
-              if (!latest || (baseline && String(latest.at) <= String(baseline.at))) state.textContent = 'Still restoring. Check again in a moment.';
-              else state.textContent = String(latest.outcome).toLowerCase() === 'ok' ? 'Done.' : driveSignalWords(latest.signal);
-            } catch (_) { state.textContent = 'The result is not available right now.'; }
-            finally { check.disabled = false; }
-          });
+          restoreAccepted = true;
+          button.textContent = 'Restoring…';
+          modal.setAttribute('aria-busy', 'true');
+          state.textContent = 'Restore accepted. Checking for completion…';
+          await waitForForgeRestoreResult(modal, baseline, state, button);
         } catch (_) { state.textContent = 'The restore could not be started.'; }
-        finally { pin.value = ''; driveRequestInFlight = false; }
+        finally {
+          pin.value = '';
+          driveRequestInFlight = false;
+          if (!restoreAccepted) {
+            restoreStarted = false;
+            pin.disabled = false;
+            button.textContent = 'Restore';
+            validate();
+          }
+        }
       });
+      validate();
     }
     const driveLifecycleConfirmations = {
       'swap-nas': ['/api/v1/storage/nas/role/swap', 'This switches the roles of your primary and backup NAS drives.'],
