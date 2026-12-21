@@ -70,7 +70,9 @@ fn shell_document_3() -> &'static str {
       if (headerState.isAdmin && options.admission) return AdminChromeProjection(previousActive, options.hold);
       return refreshTabBar(previousActive).then(selectedTab => {
         refreshElementFragment('stats');
-        if (!sessionLawfulTab(selectedTab)) void runFavoriteLadder({ startAt: 1 });
+        if (!headerState.isAdmin && (!sessionLawfulTab(selectedTab)
+            || window.immortalFloor?.state !== 'Seated'
+            || window.immortalFloor?.activeGuest !== selectedTab)) void runFavoriteLadder({ startAt: 1 });
         return true;
       });
     }
@@ -173,9 +175,7 @@ fn shell_document_3() -> &'static str {
       if (!headerState.isAdmin && !coronatioAttendanceRuntime.currentAttendance) return;
       coronatioAttendanceRuntime.currentAttendance = null;
       removeAdminDocumentPatch();
-      void setAdminMode(false).catch(() => {}).then(() => {
-        if (window.immortalFloor?.state === 'BareFloor' && !headerState.isAdmin) void runFavoriteLadder({ startAt: 1 });
-      });
+      void setAdminMode(false).catch(() => {});
       showCoronatioToast('Admin session expired — re-enter PIN', 'error');
       if (modalBackdrop.open && modalMode !== 'enter') closePinModal();
       openPinModal('enter');
