@@ -23,35 +23,103 @@ fn render_internet_indicator(_ctx: IndicatorRenderContext) -> String {
 }
 
 fn render_internet_modal(_ctx: IndicatorRenderContext) -> String {
-    use maud::{html, PreEscaped, Render};
+    use maud::html;
+    use xenia_kit::composite::{BubbleCard, StatTile, StatTileSeats, StatTiles};
+    use xenia_kit::review::{ResultLine, ResultLineSeats};
     use xenia_kit::ux::{Button, ButtonTone};
 
-    let speed_test = |text, disabled| indicator_template_string(Button {
-        tone: Some(ButtonTone::Primary),
-        button_type: true,
-        disabled,
-        seats: vec![
-            indicator_seat("data-speed-test-button", None),
-            indicator_seat("data-modal-fetch", Some("/api/status/internet/speedtest")),
-            indicator_seat("data-method", Some("POST")),
-        ],
-        ..Button::new(text)
-    }.render());
-    let running = speed_test("Running Speed Test...", true);
-    let loading = speed_test("Run Speed Test", true);
-    let ready = speed_test("Run Speed Test", false);
-    let admin = PreEscaped(format!(
-        r#"${{indicatorAdminSection(`<div class="speed-test-section"><div class="button-row">${{internetState.isSpeedTesting ? {running} : internetState.status === 'loading' ? {loading} : {ready}}}</div>${{internetSpeedTestHtml()}}</div>`)}}"#,
-    ));
+    let seat = indicator_seat;
+    let connection = StatTiles {
+        label: "Internet connection".into(),
+        tiles: vec![StatTile {
+            label: "Connection".into(),
+            reading: "Checking…".into(),
+            seats: StatTileSeats {
+                reading: vec![
+                    seat("data-internet-connection", None),
+                    seat("data-route-read", Some("/api/status")),
+                ],
+                ..Default::default()
+            },
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+
+    let admin_card = {
+        let results = StatTiles {
+            label: "Speed test results".into(),
+            row: true,
+            tiles: vec![
+                StatTile {
+                    label: "Download".into(),
+                    reading: "—".into(),
+                    unit: Some("Mbps".into()),
+                    seats: StatTileSeats {
+                        reading: vec![seat("data-internet-download", None)],
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                },
+                StatTile {
+                    label: "Upload".into(),
+                    reading: "—".into(),
+                    unit: Some("Mbps".into()),
+                    seats: StatTileSeats {
+                        reading: vec![seat("data-internet-upload", None)],
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                },
+                StatTile {
+                    label: "Latency".into(),
+                    reading: "—".into(),
+                    unit: Some("ms".into()),
+                    seats: StatTileSeats {
+                        reading: vec![seat("data-internet-latency", None)],
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                },
+            ],
+        };
+        let speed_test_button = Button {
+            tone: Some(ButtonTone::Primary),
+            button_type: true,
+            seats: vec![
+                seat("data-speed-test-button", None),
+                seat("data-modal-fetch", Some("/api/status/internet/speedtest")),
+                seat("data-method", Some("POST")),
+            ],
+            ..Button::new("Run Speed Test")
+        };
+        let speed_error = ResultLine {
+            seats: ResultLineSeats {
+                line: vec![
+                    seat("data-internet-speed-error", None),
+                ],
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        BubbleCard {
+            title: "Speed Test".into(),
+            body: html! {
+                div class="ui-stacked-cards" {
+                    (results)
+                    (speed_test_button)
+                    (speed_error)
+                }
+            },
+            seats: vec![seat("data-admin-only", Some("true"))],
+            ..Default::default()
+        }
+    };
+
     html! {
         div class="internet-status-modal" data-modal-kind-body="internet" {
-            div class="status-section" {
-                p class="status-text ${internetState.status}" data-modal-status data-route-read="/api/status" {
-                    "${internetStatusModalText()}"
-                }
-            }
-            (admin)
-            pre class="readout action-output" data-modal-output {}
+            (connection)
+            (indicator_drilldown_by_role(html! {}, html! { (admin_card) }))
         }
     }.into_string()
 }

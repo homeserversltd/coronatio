@@ -265,6 +265,7 @@ async fn crown_stage_script_route() -> impl IntoResponse {
 fn render_stage_fragment() -> String {
     use maud::{html, Render};
     use xenia_kit::fragment::DataSeat;
+    use xenia_kit::composite::{PaneFrame, PaneTone};
     use xenia_kit::ux::{Button, ButtonTone, Form, Input, Size};
 
     let seat = |name| DataSeat::new(name, None).expect("valid Vault stage data seat");
@@ -287,7 +288,7 @@ fn render_stage_fragment() -> String {
             (Button {
                 tone: Some(ButtonTone::Primary),
                 size: Some(Size::Medium),
-                full_width: true,
+                full_width: false,
                 disabled: true,
                 button_type: false,
                 seats: vec![seat("data-stage-vault-submit")],
@@ -296,16 +297,24 @@ fn render_stage_fragment() -> String {
         },
         ..Form::default()
     }
+    .render();
+    let frame = PaneFrame {
+        tone: PaneTone::Accent,
+        title: Some("Unlock encrypted storage".into()),
+        body: html! {
+            p { "Unlock the vault to continue to HOMESERVER." }
+            (form)
+            p class="vault-unlock-result" data-stage-vault-result aria-live="polite" {}
+        },
+        ..PaneFrame::default()
+    }
     .render()
     .into_string();
 
     format!(
-        r#"<section class="pane active stage-vault" data-face-stage="vault" aria-labelledby="face-stage-vault-title">
-  <div class="vault-unlock-panel ui-panel ui-panel--bordered" aria-label="Vault unlock">
-    <h1 id="face-stage-vault-title">Unlock encrypted storage</h1>
-    <p>Unlock the vault to continue to HOMESERVER.</p>
-    {form}
-    <p class="vault-unlock-result" data-stage-vault-result aria-live="polite"></p>
+        r#"<section class="pane active stage-vault" data-face-stage="vault" aria-label="Vault unlock">
+  <div class="vault-unlock-panel">
+    {frame}
   </div>
 </section>"#,
     )

@@ -378,6 +378,7 @@ fn shell_document_4() -> &'static str {
       const current = () => uploadCurrent(binding) && headerState.isAdmin;
       clear.disabled = true;
       clear.setAttribute('aria-busy', 'true');
+      clear.classList.add('ui-button--loading');
       uploadReadStatus(status, 'upload-history', 'Clearing upload history…', 'pending');
       const fallback = 'Could not clear upload history. Try again.';
       try {
@@ -389,11 +390,13 @@ fn shell_document_4() -> &'static str {
           uploadReadStatus(status, 'upload-history', message, 'stale');
           return;
         }
+        showCoronatioToast('Upload history cleared.', 'success');
         await refreshUploadHistory(binding, true);
       } catch (_) {
         if (current()) uploadReadStatus(status, 'upload-history', fallback, 'stale');
       } finally {
         clear.removeAttribute('aria-busy');
+        clear.classList.remove('ui-button--loading');
         if (current()) clear.disabled = uploadState.historyStale || uploadState.history.length === 0;
       }
     }

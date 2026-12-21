@@ -112,14 +112,51 @@ fn backups_button_templates() -> maud::Markup {
     }
 }
 
+fn header_buttons() -> maud::Markup {
+    use maud::{html, Render};
+    use xenia_kit::fragment::DataSeat;
+    use xenia_kit::ux::{Button, ButtonTone, Size};
+
+    let button = |label: &str, title: &str, seats: Vec<DataSeat>| Button {
+        tone: Some(ButtonTone::Secondary),
+        size: Some(Size::Small),
+        button_type: true,
+        title: Some(title.into()),
+        seats,
+        ..Button::new(label)
+    };
+    html! {
+        (button(
+            "light",
+            "Current theme: light. Click to switch theme.",
+            vec![DataSeat::new("data-theme-button", None).expect("valid theme button seat")],
+        ).render())
+        span data-admin-only hidden {
+            (button(
+                "Change PIN",
+                "Change Admin Mode PIN",
+                vec![
+                    DataSeat::new("data-admin-only", None).expect("valid admin seat"),
+                    DataSeat::new("data-change-pin-button", None).expect("valid change PIN seat"),
+                ],
+            ).render())
+        }
+        (button(
+            "Enter Admin Mode",
+            "Enter or exit Admin Mode",
+            vec![
+                DataSeat::new("data-admin-button", None).expect("valid admin button seat"),
+                DataSeat::new("data-admin-state", Some("logged-out".into())).expect("valid admin state seat"),
+            ],
+        ).render())
+    }
+}
+
 fn chrome_templates() -> maud::Markup {
     use maud::{html, Render};
-    use xenia_kit::ux::{Button, ButtonTone, Size, ToastKind, VisibleToast};
+    use xenia_kit::ux::{ToastKind, VisibleToast};
 
     html! {
-        template data-theme-choice-template {
-            (Button { tone: Some(ButtonTone::Secondary), size: Some(Size::Small), button_type: true, ..Button::new("") }.render())
-        }
         @for (name, kind) in [("info", ToastKind::Info), ("success", ToastKind::Success), ("warning", ToastKind::Warning), ("error", ToastKind::Error)] {
             template data-coronatio-toast-template=(name) {
                 (VisibleToast { kind, message: String::new() }.render())
@@ -202,9 +239,7 @@ fn shell_document_2() -> &'static str {
           <div class="status-indicators" aria-label="Status indicators" data-indicator-spine="coronatio.indicators.v1">__INDICATOR_SPINE__</div>
         </div>
         <div class="header-right">
-          <button type="button" class="theme-button" data-theme-button data-admin-only="true" hidden title="Current theme: light. Click to switch theme."><span>light</span></button>
-          <button type="button" class="change-admin-pin-button" data-change-pin-button data-admin-only="true" hidden>Change PIN</button>
-          <button type="button" class="admin-button" data-admin-button data-admin-state="logged-out">Enter Admin Mode</button>
+          __HEADER_BUTTONS__
         </div>
       </div>
     </header>
@@ -519,7 +554,6 @@ fn shell_document_2() -> &'static str {
     const infoBackdrop = document.querySelector('[data-info-modal-backdrop]');
     const infoTitle = infoBackdrop.querySelector('[data-info-modal-title]');
     const infoBody = infoBackdrop.querySelector('[data-info-modal-body]');
-    const themeChoiceRow = infoBackdrop.querySelector('[data-theme-choice-row]');
     const currentPinInput = document.querySelector('[data-pin-current]');
     const changeCurrentPinInput = document.querySelector('[data-pin-change-current]');
     const newPinInput = document.querySelector('[data-pin-new]');
@@ -527,13 +561,6 @@ fn shell_document_2() -> &'static str {
     const internetIndicator = document.querySelector('[data-internet-status-indicator]');
     const internetState = { status: 'loading', publicIp: undefined, speedTestResults: null, speedTestError: null, isSpeedTesting: false };
     let modalMode = 'enter';
-    function renderThemeChoices() {
-      if (!themeChoiceRow) return;
-      themeChoiceRow.innerHTML = '';
-      (window.CrownTheme?.names() || []).forEach(name => {
-        const button = document.querySelector('template[data-theme-choice-template]')?.content.firstElementChild?.cloneNode(true);
-        if (!button) return;
-        button.classList.add('theme-choice');
 "####;
     use maud::Render;
     use xenia_kit::fragment::DataSeat;
@@ -555,7 +582,6 @@ fn shell_document_2() -> &'static str {
         DialogSize::Medium,
         maud::html! {
             div id="info-modal-body" data-info-modal-body {}
-            div class="theme-choice-row" data-theme-choice-row hidden data-theme-json-source="/api/themes" {}
         },
     )
     .with_seats(DialogSeats {
@@ -608,6 +634,7 @@ fn shell_document_2() -> &'static str {
         seats: vec![],
     }.render().into_string();
     let shell = render_backups_explainers(&template
+        .replace("__HEADER_BUTTONS__", &header_buttons().into_string())
         .replace("__CHROME_TEMPLATES__", &chrome_templates().into_string())
         .replace("__UPLOAD_DIRECTORY_LOADING_SPINNER__", &upload_directory_spinner)
         .replace("__UPLOAD_TOOLBAR_BUTTONS__", &upload_toolbar_buttons().into_string())
@@ -1187,7 +1214,7 @@ fn render_portal_service_status_dialog() -> String {
     use xenia_kit::ux::{Button, DialogSize, Size, TextBox, TextBoxKind};
     let report = TextBox {
         kind: TextBoxKind::Code, title: None, content: String::new(), empty: false,
-        copy_label: None, refresh_label: None, delegated: true, hx: Default::default(),
+        copy_label: None, copy_seats: Vec::new(), refresh_label: None, delegated: true, hx: Default::default(),
         seats: shell_dialog_seats(&["data-service-status-content"]),
     };
     render_shell_dialog("portal-service-status", "Service Status", DialogSize::Large, report.render(),

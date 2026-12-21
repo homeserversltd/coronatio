@@ -582,9 +582,21 @@ Holding-pen drain: system/key/disk/admin-tablet selectors are owned here; sessio
 /* Provenance: OG KeyManager.css/DiskManager.css; token fold --primary,--border,--text,--warning => Crown theme aliases. */
 
 .vault-unlock-panel {
-  display: grid;
+  width: min(100%, 32rem);
+  margin: clamp(1rem, 5vh, 3rem) auto 0;
+}
+
+.vault-unlock-panel .ui-pane-frame {
   gap: 0.65rem;
-  padding: 1rem;
+  padding: 0.8rem;
+}
+
+.vault-unlock-panel .ui-pane-frame__head {
+  padding: 0.45rem 0.7rem;
+}
+
+.vault-unlock-panel .ui-pane-frame__body {
+  gap: 0.55rem;
 }
 
 .vault-unlock-panel p {
@@ -610,6 +622,7 @@ Holding-pen drain: system/key/disk/admin-tablet selectors are owned here; sessio
 .vault-unlock-result[data-state="success"] { color: var(--success); }
 .vault-unlock-result[data-state="error"] { color: var(--error); }
 .vault-unlock-result[data-state="pending"] { color: var(--text-secondary); }
+.vault-unlock-result:empty, [data-admin-log-clear-status]:empty, [data-internet-speed-error]:empty, [data-internet-speed-error]:has(.ui-result-line__words:empty) { display: none; }
 
 .admin-nas-status {
   margin: 0 0 0.65rem;

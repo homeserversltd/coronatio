@@ -1,15 +1,5 @@
 fn shell_document_3() -> &'static str {
-    r####"        button.dataset.themeChoice = name;
-        button.textContent = name;
-        button.setAttribute('aria-pressed', String(name === window.CrownTheme?.current()));
-        button.addEventListener('click', () => {
-          if (window.CrownTheme?.set(name)) closeInfoModal();
-        });
-        themeChoiceRow.appendChild(button);
-      });
-    }
-
-    const adminDiskSnapshotFamily = Object.freeze({ paneId: 'admin', topics: [], snapshotRoutes: ['/api/v1/storage/disk/census'], authClass: 'admin', timeoutMs: 15000 });
+    r####"    const adminDiskSnapshotFamily = Object.freeze({ paneId: 'admin', topics: [], snapshotRoutes: ['/api/v1/storage/disk/census'], authClass: 'admin', timeoutMs: 15000 });
     let adminDiskSnapshotOwner = null;
     let adminDiskSnapshotLastGood = null;
     let adminDiskPageHidden = false;
@@ -206,7 +196,6 @@ fn shell_document_3() -> &'static str {
     function modalTemplate(kind) {
       const indicator = indicatorModalTemplate(kind);
       if (indicator) return indicator;
-      if (kind === 'theme') return `<div class="theme-modal"><p>Current theme: ${window.CrownTheme?.current() || 'unavailable'}.</p><p>Theme selection comes from your appliance settings.</p></div>`;
       return '';
     }
     function internetStatusModalText() {
@@ -214,6 +203,36 @@ fn shell_document_3() -> &'static str {
       const base = String(internetState.status || 'loading').toUpperCase();
       const status = headerState.isAdmin && internetState.publicIp ? `${base} (${internetState.publicIp})` : base;
       return internetState.firstMissingSignal ? `${status} · ${internetState.firstMissingSignal}` : status;
+    }
+    function internetSpeedValue(value) {
+      return typeof value === 'number' && Number.isFinite(value)
+        ? String(value)
+        : (typeof value === 'string' && value.trim() ? value : '—');
+    }
+    function renderInternetModalSeats(modal = infoBody.querySelector('[data-modal-kind-body="internet"]')) {
+      if (!modal) return;
+      const connection = modal.querySelector('[data-internet-connection]');
+      if (connection) {
+        connection.textContent = internetStatusModalText();
+        connection.classList.remove('loading', 'connected', 'disconnected', 'error', 'unavailable');
+        connection.classList.add(internetState.status || 'loading');
+      }
+      const results = internetState.speedTestResults;
+      const loading = internetState.isSpeedTesting;
+      for (const [selector, key] of [
+        ['[data-internet-download]', 'download'],
+        ['[data-internet-upload]', 'upload'],
+        ['[data-internet-latency]', 'latency']
+      ]) {
+        const reading = modal.querySelector(selector);
+        if (reading) reading.textContent = loading ? 'Running…' : internetSpeedValue(results?.[key]);
+      }
+      const error = modal.querySelector('[data-internet-speed-error]');
+      if (error) {
+        const words = error.querySelector('.ui-result-line__words');
+        if (words) words.textContent = internetState.speedTestError || '';
+        error.hidden = !internetState.speedTestError;
+      }
     }
     function setInternetIndicatorState(data) {
       if (!data) return;
@@ -235,6 +254,7 @@ fn shell_document_3() -> &'static str {
         modalStatus.classList.remove('loading', 'connected', 'disconnected', 'error', 'unavailable');
         modalStatus.classList.add(internetState.status);
       }
+      renderInternetModalSeats();
     }
     function setServicesIndicatorState(data) {
       const button = document.querySelector('[data-indicator="services"]');
@@ -357,30 +377,47 @@ fn shell_document_3() -> &'static str {
     const transmissionServiceStates = new WeakMap();
     let transmissionServiceReadRevision = 0;
     function applyTransmissionServiceButtons(modal, state) {
+      const busy = transmissionServiceBusy();
       for (const [action, reached] of [
         ['start', state?.active === true], ['stop', state?.active === false],
         ['enable', state?.enabled === true], ['disable', state?.enabled === false]
       ]) {
         const button = modal.querySelector(`[data-service-action="${action}"]`);
-        if (button) button.disabled = reached || button.classList.contains('pending-operation');
+        const known = action === 'start' || action === 'stop'
+          ? typeof state?.active === 'boolean'
+          : typeof state?.enabled === 'boolean';
+        if (button) button.disabled = busy || !headerState.isAdmin || !known || reached || button.classList.contains('pending-operation');
       }
+      const save = modal.querySelector('[data-vpn-settings-save]');
+      const protocol = modal.querySelector('[data-vpn-protocol]');
+      if (save) save.disabled = busy || !headerState.isAdmin || !vpnProtocolLabel(protocol?.value);
+      syncIndicatorSwitches(modal, 'vpn');
     }
     function renderTransmissionServiceStatus(modal, data) {
       const successful = (data?.ok === true || data?.success === true) && data?.success !== false && data?.ok !== false;
       if (successful) {
-        const state = transmissionServiceStates.get(modal) || {};
+        const state = {};
         if (typeof data.active === 'boolean') state.active = data.active;
         if (typeof data.enabled === 'boolean') state.enabled = data.enabled;
         transmissionServiceStates.set(modal, state);
         applyTransmissionServiceButtons(modal, state);
+      } else {
+        transmissionServiceStates.set(modal, {});
+        applyTransmissionServiceButtons(modal, {});
       }
-      if (!successful || typeof data.active !== 'boolean' || typeof data.enabled !== 'boolean') {
+      const state = transmissionServiceStates.get(modal) || {};
+      const activeKnown = successful && typeof state.active === 'boolean';
+      const enabledKnown = successful && typeof state.enabled === 'boolean';
+      const complete = activeKnown && enabledKnown;
+      syncIndicatorSwitch(modal, 'vpn', 'connected', activeKnown ? state.active : null, activeKnown);
+      syncIndicatorSwitch(modal, 'vpn', 'enabled', enabledKnown ? state.enabled : null, enabledKnown);
+      if (!complete) {
         setVpnSummary(modal, 'service', 'Unavailable');
         setVpnSummary(modal, 'service-boot', '');
         return;
       }
-      setVpnSummary(modal, 'service', data.active ? 'Active' : 'Inactive');
-      setVpnSummary(modal, 'service-boot', data.enabled ? 'Starts at boot' : 'Manual start');
+      setVpnSummary(modal, 'service', state.active ? 'Active' : 'Inactive');
+      setVpnSummary(modal, 'service-boot', state.enabled ? 'Starts at boot' : 'Manual start');
     }
     function vpnProtocolLabel(value) {
       return value === 'openvpn' ? 'OpenVPN' : (value === 'wireguard' ? 'WireGuard' : '');
@@ -391,10 +428,10 @@ fn shell_document_3() -> &'static str {
       const protocol = modal.querySelector('[data-vpn-protocol]');
       if (protocol) {
         protocol.value = label ? value : '';
-        protocol.disabled = false;
+        protocol.disabled = transmissionServiceBusy() || !headerState.isAdmin;
       }
       const save = modal.querySelector('[data-vpn-settings-save]');
-      if (save) save.disabled = !label;
+      if (save) save.disabled = transmissionServiceBusy() || !headerState.isAdmin || !label;
       const summary = label ? `PIA · ${label}` : 'Protocol unavailable';
       modal.dataset.vpnProtocolSummary = summary;
       setVpnSummary(modal, 'settings', summary);
@@ -421,7 +458,10 @@ fn shell_document_3() -> &'static str {
         read('/api/transmission/keys', {}, renderTransmissionKeyPresence),
         read('/api/service/control', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ service: 'transmissionVPN', action: 'status' }) }, renderCurrentServiceStatus)
       ];
-      if (includeSettings) reads.push(read('/api/v1/transmission/vpn/settings', {}, renderTransmissionVpnSettings));
+      const renderCurrentVpnSettings = (modal, data) => {
+        if (serviceReadRevision === transmissionServiceReadRevision) renderTransmissionVpnSettings(modal, data);
+      };
+      if (includeSettings) reads.push(read('/api/v1/transmission/vpn/settings', {}, renderCurrentVpnSettings));
       await Promise.all(reads);
     }
     function readSignal(data, ...keys) {
@@ -838,12 +878,6 @@ fn shell_document_3() -> &'static str {
       hydratePowerIndicator();
       renderPowerModal();
     }
-    function internetSpeedTestHtml() {
-      if (internetState.speedTestError) return `<div class="error-message">${escapeHtml(internetState.speedTestError)}</div>`;
-      const result = internetState.speedTestResults;
-      if (!result) return '';
-      return `<div class="speed-results"><p>Download: ${escapeHtml(result.download)} Mbps</p><p>Upload: ${escapeHtml(result.upload)} Mbps</p><p>Latency: ${escapeHtml(result.latency)} ms</p></div>`;
-    }
     function safeHttpUrl(value) {
       if (typeof value !== 'string' || !value.trim()) return null;
       try {
@@ -851,8 +885,109 @@ fn shell_document_3() -> &'static str {
         return url.protocol === 'http:' || url.protocol === 'https:' ? url.href : null;
       } catch (_) { return null; }
     }
+    let internetSpeedTestRevision = 0;
     let tailscaleActionBusy = false;
     const tailscaleDisabledByState = new WeakMap();
+    const indicatorSwitchBusy = new WeakSet();
+    const indicatorSwitchConfirmedValues = new WeakMap();
+    const transmissionServiceOperations = new Set();
+    function transmissionServiceBusy() {
+      return transmissionServiceOperations.size > 0;
+    }
+    function beginTransmissionServiceOperation() {
+      if (transmissionServiceBusy()) return null;
+      const operation = Symbol('transmission-service-operation');
+      transmissionServiceOperations.add(operation);
+      transmissionServiceReadRevision += 1;
+      return operation;
+    }
+    function finishTransmissionServiceOperation(operation) {
+      if (!transmissionServiceOperations.delete(operation)) return false;
+      transmissionServiceReadRevision += 1;
+      return true;
+    }
+    function refreshCurrentTransmissionModal(attendance, includeSettings = false) {
+      if (!headerState.isAdmin || attendance !== coronatioAttendanceRuntime.currentAttendance || !isInfoModalOpen()) return;
+      const modal = infoBody.querySelector('[data-modal-kind-body="openvpn"]');
+      if (modal) void hydrateTransmissionAdminReads(infoModalGeneration, modal, includeSettings);
+    }
+    function setTailscaleFeedback(modal, message) {
+      const feedback = modal?.querySelector('[data-tailscale-feedback]');
+      if (!feedback) return;
+      const words = feedback.querySelector('.ui-result-line__words');
+      if (words) words.textContent = message;
+      feedback.hidden = !message;
+    }
+    function indicatorSwitchControl(seat) {
+      if (!seat) return null;
+      if (seat.matches('input[type="checkbox"], button[role="switch"], [role="switch"]')) return seat;
+      return seat.querySelector('input[type="checkbox"], button[role="switch"], [role="switch"]') || seat;
+    }
+    function indicatorSwitchValue(control) {
+      return control instanceof HTMLInputElement ? control.checked : control.getAttribute('aria-checked') === 'true';
+    }
+    function setIndicatorSwitchValue(control, value) {
+      if (!control || typeof value !== 'boolean') return;
+      if (control instanceof HTMLInputElement) control.checked = value;
+      control.setAttribute('aria-checked', String(value));
+    }
+    function setIndicatorSwitchBusy(seat, busy) {
+      const control = indicatorSwitchControl(seat);
+      if (!seat || !control) return;
+      if (busy) indicatorSwitchBusy.add(seat);
+      else indicatorSwitchBusy.delete(seat);
+      for (const node of new Set([seat, control])) {
+        node.classList.toggle('pending-operation', busy);
+        if (busy) node.setAttribute('aria-busy', 'true');
+        else node.removeAttribute('aria-busy');
+        if ('disabled' in node) node.disabled = busy;
+      }
+    }
+    function syncIndicatorSwitch(modal, kind, name, value, available) {
+      const seat = modal?.querySelector(`[data-${kind}-switch="${name}"]`);
+      const control = indicatorSwitchControl(seat);
+      if (!seat || !control) return;
+      const busy = indicatorSwitchBusy.has(seat)
+        || (kind === 'tailscale' && tailscaleActionBusy)
+        || (kind === 'vpn' && transmissionServiceBusy());
+      if (!busy && typeof value === 'boolean') {
+        indicatorSwitchConfirmedValues.set(seat, value);
+        setIndicatorSwitchValue(control, value);
+      } else if (!available && !busy) {
+        indicatorSwitchConfirmedValues.delete(seat);
+      }
+      const disabled = !headerState.isAdmin || !available || busy;
+      if ('disabled' in control) control.disabled = disabled;
+      control.setAttribute('aria-disabled', String(disabled));
+      const row = control.closest('.ui-switch');
+      row?.classList.toggle('ui-switch--disabled', disabled);
+      const description = row?.querySelector('.ui-switch__description');
+      if (description) description.hidden = available;
+    }
+    function syncIndicatorSwitches(modal, kind) {
+      modal?.querySelectorAll(`[data-${kind}-switch]`).forEach(seat => {
+        const value = indicatorSwitchConfirmedValues.get(seat);
+        syncIndicatorSwitch(modal, kind, seat.dataset[`${kind}Switch`], value, typeof value === 'boolean');
+      });
+    }
+    function wireIndicatorSwitches(modal, kind, onChange) {
+      modal?.querySelectorAll(`[data-${kind}-switch]`).forEach(seat => {
+        const control = indicatorSwitchControl(seat);
+        if (!control || control.dataset.indicatorSwitchBound === 'true') return;
+        control.dataset.indicatorSwitchBound = 'true';
+        if (control instanceof HTMLInputElement && control.type === 'checkbox') {
+          control.addEventListener('change', () => { void onChange(seat, indicatorSwitchValue(control)); });
+        } else {
+          control.addEventListener('click', event => {
+            if (control.disabled) return;
+            event.preventDefault();
+            const next = !indicatorSwitchValue(control);
+            setIndicatorSwitchValue(control, next);
+            void onChange(seat, next);
+          });
+        }
+      });
+    }
     function showTailscaleManagement(modal, visible) {
       const controls = modal.querySelector('[data-tailscale-logged-in-controls]');
       const card = modal.querySelector('[data-tailscale-tailnet-card]');
@@ -895,6 +1030,7 @@ fn shell_document_3() -> &'static str {
           (!tailnetName || tailnetName === input?.dataset.currentTailnet);
         button.disabled = !headerState.isAdmin || tailscaleActionBusy || missingInput || disabledByState?.[action] === true;
       });
+      syncIndicatorSwitches(modal, 'tailscale');
     }
     function hydrateTailscaleTailnet(modal, name, unavailable = false) {
       const value = modal.querySelector('[data-tailscale-tailnet]');
@@ -954,6 +1090,9 @@ fn shell_document_3() -> &'static str {
       const statusNode = modal?.querySelector('[data-modal-status]');
       if (!modal || !statusNode) return;
       const status = tailscaleStatusClass(data);
+      const statusKnown = ['connected', 'disconnected', 'needs-login'].includes(status);
+      syncIndicatorSwitch(modal, 'tailscale', 'connected', headerState.isAdmin && statusKnown ? status === 'connected' : null, headerState.isAdmin && statusKnown);
+      syncIndicatorSwitch(modal, 'tailscale', 'enabled', headerState.isAdmin && typeof data?.isEnabled === 'boolean' ? data.isEnabled : null, headerState.isAdmin && typeof data?.isEnabled === 'boolean');
       const loginLink = modal.querySelector('[data-tailscale-login-url]');
       // A guest-shaped pulse omits loginUrl; only a read that carries it can replace it.
       const loginUrl = data?.loginUrl === undefined ? loginLink?.getAttribute('href') : data.loginUrl;
@@ -992,6 +1131,8 @@ fn shell_document_3() -> &'static str {
         disable: data?.isEnabled === false
       });
       showTailscaleManagement(modal, headerState.isAdmin && !needsLogin);
+      const switches = modal.querySelector('[data-tailscale-logged-in-controls]');
+      if (switches) switches.hidden = !headerState.isAdmin;
       const authkeySection = modal.querySelector('[data-tailscale-authkey-section]');
       if (authkeySection) {
         authkeySection.hidden = !needsLogin;
@@ -1020,55 +1161,212 @@ fn shell_document_3() -> &'static str {
       }
       updateTailscaleActionButtons(modal);
     }
+    async function runTailscaleSwitchAction(modal, seat, desired) {
+      const name = seat?.dataset.tailscaleSwitch;
+      const action = name === 'connected' ? (desired ? 'connect' : 'disconnect')
+        : (name === 'enabled' ? (desired ? 'enable' : 'disable') : '');
+      const control = indicatorSwitchControl(seat);
+      const previous = indicatorSwitchConfirmedValues.get(seat);
+      const rollback = typeof previous === 'boolean' ? previous : !desired;
+      if (!action || !control || !headerState.isAdmin || tailscaleActionBusy || !coronatioAttendanceRuntime.currentAttendance) {
+        setIndicatorSwitchValue(control, rollback);
+        return;
+      }
+      const generation = infoModalGeneration;
+      const attendance = coronatioAttendanceRuntime.currentAttendance;
+      const isCurrent = () => modalResponseIsCurrent(generation, modal, true)
+        && attendance === coronatioAttendanceRuntime.currentAttendance;
+      tailscaleActionBusy = true;
+      setIndicatorSwitchBusy(seat, true);
+      updateTailscaleActionButtons(modal);
+      setTailscaleFeedback(modal, action === 'connect' ? 'Connecting…' : action === 'disconnect' ? 'Disconnecting…' : action === 'enable' ? 'Enabling…' : 'Disabling…');
+      try {
+        const response = await fetch(`/api/status/tailscale/${action}`, { method: 'POST', cache: 'no-store' });
+        const receipt = await response.json().catch(() => ({}));
+        if (!isCurrent()) return;
+        const signal = readSignal(receipt, 'firstMissingSignal', 'first_missing_signal', 'error', 'refusal');
+        const explicitSuccess = receipt?.ok === true || receipt?.accepted === true || receipt?.success === true;
+        const success = response.ok && explicitSuccess && receipt?.ok !== false && receipt?.accepted !== false
+          && receipt?.success !== false && receipt?.refused !== true && !signal;
+        if (success) {
+          indicatorSwitchConfirmedValues.set(seat, desired);
+          setIndicatorSwitchValue(control, desired);
+          const showLogin = action === 'connect' && setTailscaleActionLogin(modal, receipt?.loginUrl);
+          setTailscaleFeedback(modal, showLogin ? 'Sign in to finish connecting.' : ({
+            connect: 'Connected.', disconnect: 'Disconnected.', enable: 'Service enabled.', disable: 'Service disabled.'
+          }[action]));
+        } else {
+          setIndicatorSwitchValue(control, rollback);
+          setTailscaleFeedback(modal, `Refused: ${/^[A-Za-z0-9._:-]{1,160}$/.test(signal) ? signal : 'tailscale-action-refused'}`);
+        }
+      } catch (_) {
+        if (isCurrent()) {
+          setIndicatorSwitchValue(control, rollback);
+          setTailscaleFeedback(modal, 'Refused: tailscale-request-failed');
+        }
+      } finally {
+        tailscaleActionBusy = false;
+        setIndicatorSwitchBusy(seat, false);
+        if (isCurrent()) {
+          updateTailscaleActionButtons(modal);
+          void hydrateModalRouteReads('tailscale');
+        }
+      }
+    }
+    async function runVpnServiceSwitchAction(modal, seat, desired) {
+      const name = seat?.dataset.vpnSwitch;
+      const property = name === 'connected' ? 'active' : (name === 'enabled' ? 'enabled' : '');
+      const action = name === 'connected' ? (desired ? 'start' : 'stop')
+        : (name === 'enabled' ? (desired ? 'enable' : 'disable') : '');
+      const control = indicatorSwitchControl(seat);
+      const current = transmissionServiceStates.get(modal) || {};
+      const knownValue = indicatorSwitchConfirmedValues.get(seat);
+      const previous = typeof knownValue === 'boolean' ? knownValue : current[property];
+      const rollback = typeof previous === 'boolean' ? previous : !desired;
+      const output = modal?.querySelector('[data-modal-output]');
+      if (!property || !action || !control || !headerState.isAdmin || !coronatioAttendanceRuntime.currentAttendance) {
+        setIndicatorSwitchValue(control, rollback);
+        if (output) { output.hidden = false; output.textContent = 'Service action not confirmed.'; }
+        return;
+      }
+      const operation = beginTransmissionServiceOperation();
+      if (!operation) {
+        setIndicatorSwitchValue(control, rollback);
+        if (output) { output.hidden = false; output.textContent = 'Service action not confirmed.'; }
+        return;
+      }
+      const generation = infoModalGeneration;
+      const attendance = coronatioAttendanceRuntime.currentAttendance;
+      const isCurrent = () => modalResponseIsCurrent(generation, modal, true)
+        && attendance === coronatioAttendanceRuntime.currentAttendance;
+      const pending = action === 'start' ? 'Starting VPN service…' : action === 'stop' ? 'Stopping VPN service…' : action === 'enable' ? 'Enabling VPN service…' : 'Disabling VPN service…';
+      let serviceButtons = [];
+      try {
+        setIndicatorSwitchBusy(seat, true);
+        syncIndicatorSwitches(modal, 'vpn');
+        applyTransmissionServiceButtons(modal, transmissionServiceStates.get(modal) || {});
+        serviceButtons = [...modal.querySelectorAll('button[data-service-action]')];
+        serviceButtons.forEach(button => { button.classList.add('pending-operation'); button.disabled = true; });
+        if (output) { output.hidden = false; output.textContent = pending; }
+        const response = await fetch('/api/service/control', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, cache: 'no-store',
+          body: JSON.stringify({ service: 'transmissionVPN', action })
+        });
+        const receipt = await response.json().catch(() => ({}));
+        if (!isCurrent()) return;
+        const signal = readSignal(receipt, 'firstMissingSignal', 'first_missing_signal');
+        const success = !routeReadWasRefused(response, receipt) && receipt.accepted !== false && !signal
+          && (receipt.ok === true || receipt.success === true);
+        if (success) {
+          const next = { ...(transmissionServiceStates.get(modal) || current), [property]: desired };
+          transmissionServiceStates.set(modal, next);
+          indicatorSwitchConfirmedValues.set(seat, desired);
+          setIndicatorSwitchValue(control, desired);
+          if (output) output.textContent = 'Service action completed.';
+        } else {
+          setIndicatorSwitchValue(control, rollback);
+          if (output) output.textContent = 'Service action not confirmed.';
+        }
+      } catch (_) {
+        if (isCurrent()) {
+          setIndicatorSwitchValue(control, rollback);
+          if (output) output.textContent = 'Service action not confirmed.';
+        }
+      } finally {
+        finishTransmissionServiceOperation(operation);
+        setIndicatorSwitchBusy(seat, false);
+        serviceButtons.forEach(button => button.classList.remove('pending-operation'));
+        if (isCurrent()) {
+          const latest = transmissionServiceStates.get(modal) || {};
+          renderTransmissionServiceStatus(modal, {
+            ok: typeof latest.active === 'boolean' && typeof latest.enabled === 'boolean',
+            active: latest.active,
+            enabled: latest.enabled
+          });
+          applyTransmissionServiceButtons(modal, latest);
+        }
+        refreshCurrentTransmissionModal(attendance, true);
+      }
+    }
+    const serviceStatusEmptyFallbacks = new WeakMap();
+    function renderServiceStatusEmpty(list, modal, message) {
+      let fragment = modal.querySelector('template[data-service-status-empty-template], template[data-service-status-empty]')?.content?.cloneNode(true);
+      if (fragment?.childNodes.length) {
+        const target = fragment.querySelector('[data-service-status-empty-message], .ui-empty-state__title') || fragment.firstElementChild;
+        if (target) target.textContent = message;
+        else fragment.textContent = message;
+        list.replaceChildren(fragment);
+        return;
+      }
+      let seed = serviceStatusEmptyFallbacks.get(list);
+      if (!seed) {
+        seed = list.firstElementChild?.cloneNode(true) || null;
+        if (seed) serviceStatusEmptyFallbacks.set(list, seed);
+      }
+      if (seed) {
+        const row = seed.cloneNode(true);
+        const target = row.matches('[data-service-status-empty-message], .ui-empty-state__title') ? row : row.querySelector('[data-service-status-empty-message], .ui-empty-state__title');
+        if (target) target.textContent = message;
+        else row.textContent = message;
+        row.classList.remove('up', 'down', 'partial', 'unknown');
+        row.removeAttribute('aria-label');
+        list.replaceChildren(row);
+      } else list.replaceChildren();
+    }
     function hydrateServicesModal(data) {
+      const modal = infoBody.querySelector('[data-modal-kind-body="services"]');
       const signal = readSignal(data, 'firstMissingSignal');
       const successful = Boolean(data && (data.ok === true || data.success === true));
-      const list = infoBody.querySelector('[data-modal-kind-body="services"] .service-status-list');
+      const list = modal?.querySelector('.service-status-list');
       const services = Array.isArray(data?.services) ? data.services : [];
       if (list) {
-        list.replaceChildren();
-        if (!successful || !services.length) {
-          const item = document.createElement('li');
-          item.textContent = !successful ? 'Services status unavailable: ' + (signal || 'services-status-unavailable') : 'No service rows returned.';
-          list.appendChild(item);
-        } else services.forEach(service => {
-          const item = document.createElement('li');
-          const serviceStatus = ['up', 'down', 'partial', 'unknown'].includes(service?.status) ? service.status : 'unknown';
-          const serviceName = typeof service?.name === 'string' ? service.name : '';
-          const serviceDescription = typeof service?.description === 'string' && service.description ? service.description : '';
-          item.className = 'service-status-item ' + serviceStatus;
-          item.setAttribute('aria-label', serviceName + (serviceDescription ? ', ' + serviceDescription : '') + ': ' + serviceStatus);
-          const content = document.createElement('div');
-          content.className = 'service-item-content';
-          const info = document.createElement('div');
-          info.className = 'service-item-info';
-          if (serviceDescription) {
-            const description = document.createElement('span');
-            description.className = 'service-description';
-            description.textContent = serviceDescription;
-            info.appendChild(description);
-          }
-          content.appendChild(info);
-          const anchor = document.createElement('div');
-          anchor.className = 'service-item-anchor';
-          const name = document.createElement('span');
-          name.className = 'service-name';
-          name.textContent = serviceName;
-          anchor.appendChild(name);
-          if (headerState.isAdmin) {
-            const enabled = typeof service?.enabled === 'boolean' ? service.enabled : service?.isEnabled;
-            if (typeof enabled === 'boolean') {
-              const enabledStatus = document.createElement('span');
-              enabledStatus.className = 'service-enabled-status';
-              enabledStatus.dataset.enabled = enabled ? 'true' : 'false';
-              enabledStatus.textContent = enabled ? 'enabled' : 'disabled';
-              anchor.appendChild(enabledStatus);
+        if (!serviceStatusEmptyFallbacks.has(list) && list.firstElementChild) {
+          serviceStatusEmptyFallbacks.set(list, list.firstElementChild.cloneNode(true));
+        }
+        const templateNode = modal.querySelector('[data-service-status-item-template]');
+        const itemTemplate = templateNode instanceof HTMLTemplateElement
+          ? templateNode
+          : templateNode?.querySelector('template');
+        const templateRow = itemTemplate?.content?.firstElementChild;
+        if (!successful || !services.length || !templateRow) {
+          const message = !successful
+            ? 'Services status unavailable: ' + (signal || 'services-status-unavailable')
+            : (!services.length ? 'No service rows returned.' : 'Service rows unavailable: server template missing.');
+          renderServiceStatusEmpty(list, modal, message);
+        } else {
+          const rows = services.map(service => {
+            const item = templateRow.cloneNode(true);
+            const serviceStatus = ['up', 'down', 'partial', 'unknown'].includes(service?.status) ? service.status : 'unknown';
+            const serviceName = typeof service?.name === 'string' ? service.name : '';
+            const serviceDescription = typeof service?.description === 'string' && service.description ? service.description : '';
+            item.classList.remove('up', 'down', 'partial', 'unknown');
+            item.classList.add(serviceStatus);
+            item.setAttribute('aria-label', serviceName + (serviceDescription ? ', ' + serviceDescription : '') + ': ' + serviceStatus);
+            const name = item.querySelector('.service-name');
+            if (name) name.textContent = serviceName;
+            const description = item.querySelector('.service-description');
+            if (description) {
+              const mark = description.querySelector('.ui-status-mark');
+              const word = mark?.querySelector('.ui-status-mark__word');
+              if (word) word.textContent = serviceDescription;
+              if (mark) mark.dataset.tone = ({ up: 'good', down: 'stopped', partial: 'moving', unknown: 'idle' })[serviceStatus];
+              description.hidden = !serviceDescription;
             }
-          }
-          content.appendChild(anchor);
-          item.appendChild(content);
-          list.appendChild(item);
-        });
+            const enabled = typeof service?.enabled === 'boolean' ? service.enabled : service?.isEnabled;
+            const enabledStatus = item.querySelector('.service-enabled-status');
+            if (enabledStatus) {
+              const showEnabled = headerState.isAdmin && typeof enabled === 'boolean';
+              enabledStatus.hidden = !showEnabled;
+              if (showEnabled) {
+                enabledStatus.dataset.enabled = String(enabled);
+                const badge = enabledStatus.querySelector('.ui-badge');
+                if (badge) badge.textContent = enabled ? 'enabled' : 'disabled';
+              }
+            }
+            return item;
+          });
+          list.replaceChildren(...rows);
+        }
       }
       setServicesIndicatorState(data);
     }
@@ -1255,9 +1553,11 @@ fn shell_document_3() -> &'static str {
         const originalLabel = button.textContent;
         const isSpeedTest = button.hasAttribute('data-speed-test-button');
         if (isSpeedTest && internetState.isSpeedTesting) return;
+        const speedTestRevision = isSpeedTest ? ++internetSpeedTestRevision : null;
         const isTransmissionKeysMutation = route === '/api/transmission/keys/replace';
         const isTransmissionServiceAction = route === '/api/service/control' && Boolean(vpnView);
         const isVpnSettingsSave = button.hasAttribute('data-vpn-settings-save');
+        const isVpnMutation = isTransmissionServiceAction || isVpnSettingsSave;
         const protocol = isVpnSettingsSave ? button.form?.querySelector('[data-vpn-protocol]') : null;
         if (isVpnSettingsSave && !vpnProtocolLabel(protocol?.value)) return;
         const isVpnAction = isTransmissionKeysMutation || isTransmissionServiceAction || isVpnSettingsSave;
@@ -1268,34 +1568,41 @@ fn shell_document_3() -> &'static str {
         const requestModal = infoBody.querySelector('[data-modal-kind-body]');
         const feedback = isTailscaleAction ? requestModal?.querySelector('[data-tailscale-feedback]') : null;
         const expectedAdmin = headerState.isAdmin;
-        const isCurrent = () => modalResponseIsCurrent(requestGeneration, requestModal, expectedAdmin);
-        const requestAttendance = isSpeedTest ? coronatioAttendanceRuntime.currentAttendance : null;
-        const speedTestPanelIsCurrent = () => expectedAdmin && headerState.isAdmin && requestAttendance &&
-          requestAttendance === coronatioAttendanceRuntime.currentAttendance && isInfoModalOpen() &&
-          Boolean(infoBody.querySelector('[data-modal-kind-body="internet"]'));
-        if (isSpeedTest) {
-          internetState.isSpeedTesting = true;
-          internetState.speedTestResults = null;
-          internetState.speedTestError = null;
-          button.textContent = 'Running Speed Test...';
-        } else if (button.dataset.operationLabel) button.textContent = button.dataset.operationLabel;
-        button.classList.add('pending-operation');
-        button.disabled = true;
-        if (protocol) protocol.disabled = true;
-        if (isTailscaleAction) {
-          tailscaleActionBusy = true;
-          updateTailscaleActionButtons(requestModal);
-          setTailscaleActionLogin(requestModal, null);
-          if (feedback) {
-            feedback.hidden = false;
-            feedback.textContent = button.dataset.operationLabel || 'Working…';
-          }
-        }
-        showOutput(isVpnSettingsSave ? 'Saving VPN settings…' : isVpnAction
-          ? (isTransmissionKeysMutation ? 'Submitting key operation…' : 'Submitting service action…')
-          : ('Loading ' + route + '…'));
+        const requestAttendance = isSpeedTest || isVpnMutation ? coronatioAttendanceRuntime.currentAttendance : null;
+        const isCurrent = () => modalResponseIsCurrent(requestGeneration, requestModal, expectedAdmin)
+          && (!isVpnMutation || requestAttendance === coronatioAttendanceRuntime.currentAttendance);
+        if (isVpnMutation && !requestAttendance) { showOutput(vpnUnconfirmedMessage); return; }
+        const vpnOperation = isVpnMutation ? beginTransmissionServiceOperation() : null;
+        if (isVpnMutation && !vpnOperation) { showOutput(vpnUnconfirmedMessage); return; }
+        const speedTestPanelIsCurrent = () => speedTestRevision === internetSpeedTestRevision && expectedAdmin && headerState.isAdmin && requestAttendance &&
+          requestAttendance === coronatioAttendanceRuntime.currentAttendance && modalResponseIsCurrent(requestGeneration, requestModal, expectedAdmin) &&
+          requestModal?.dataset.modalKindBody === 'internet';
         let requestBody;
         try {
+          if (isSpeedTest) {
+            internetState.isSpeedTesting = true;
+            internetState.speedTestResults = null;
+            internetState.speedTestError = null;
+            renderInternetModalSeats(requestModal);
+            button.textContent = 'Running Speed Test...';
+            button.classList.add('ui-button--loading');
+            button.setAttribute('aria-busy', 'true');
+          } else if (button.dataset.operationLabel) button.textContent = button.dataset.operationLabel;
+          button.classList.add('pending-operation');
+          button.disabled = true;
+          if (protocol) protocol.disabled = true;
+          if (isVpnMutation) {
+            applyTransmissionServiceButtons(requestModal, transmissionServiceStates.get(requestModal));
+          }
+          if (isTailscaleAction) {
+            tailscaleActionBusy = true;
+            updateTailscaleActionButtons(requestModal);
+            setTailscaleActionLogin(requestModal, null);
+            setTailscaleFeedback(requestModal, button.dataset.operationLabel || 'Working…');
+          }
+          showOutput(isVpnSettingsSave ? 'Saving VPN settings…' : isVpnAction
+            ? (isTransmissionKeysMutation ? 'Submitting key operation…' : 'Submitting service action…')
+            : ('Loading ' + route + '…'));
           if (route.endsWith('/authkey')) requestSecret = infoBody.querySelector('[data-authkey-input]')?.value || '';
           requestBody = modalRequestBody(button);
           const response = await fetch(route, { method: button.dataset.method || 'GET', headers: requestBody ? { 'Content-Type': 'application/json' } : undefined, body: requestBody });
@@ -1305,16 +1612,15 @@ fn shell_document_3() -> &'static str {
           try { parsed = JSON.parse(text); } catch (_) {}
           if (isSpeedTest ? !speedTestPanelIsCurrent() : !isCurrent()) return;
           if (isSpeedTest) {
-            if (parsed?.error) throw new Error(parsed.error);
-            if (parsed && (parsed.download !== undefined || parsed.upload !== undefined || parsed.latency !== undefined)) {
+            const validMetric = value => typeof value === 'number' && Number.isFinite(value) && value >= 0;
+            if (response.ok && parsed?.ok === true && !readSignal(parsed, 'firstMissingSignal', 'first_missing_signal') &&
+                ['download', 'upload', 'latency'].every(key => validMetric(parsed[key]))) {
               internetState.speedTestResults = { download: parsed.download, upload: parsed.upload, latency: parsed.latency };
-            } else if (!response.ok) {
-              throw new Error(text || 'Speed test failed unexpectedly.');
             } else {
-              internetState.speedTestError = parsed?.firstMissingSignal && parsed.firstMissingSignal !== 'none' ? parsed.firstMissingSignal : 'Speed test result unavailable.';
+              internetState.speedTestError = readSignal(parsed, 'firstMissingSignal', 'first_missing_signal') || 'Speed test result unavailable.';
             }
             internetState.isSpeedTesting = false;
-            openInfoModal('Internet Status', 'internet');
+            renderInternetModalSeats(requestModal);
             return;
           }
           if (isVpnSettingsSave) {
@@ -1330,7 +1636,7 @@ fn shell_document_3() -> &'static str {
             showOutput(success
               ? (isTransmissionKeysMutation ? 'Key operation accepted.' : 'Service action completed.')
               : vpnUnconfirmedMessage);
-            if (expectedAdmin && (isTransmissionServiceAction ? button.dataset.serviceAction !== 'status' : success)) {
+            if (expectedAdmin && isTransmissionKeysMutation && success) {
               void hydrateTransmissionAdminReads(requestGeneration, requestModal, false);
             }
           } else if (isTailscaleAction) {
@@ -1351,7 +1657,7 @@ fn shell_document_3() -> &'static str {
                 'update-tailnet': 'Tailnet updated.',
                 authkey: 'Authenticated.'
               }[action];
-              feedback.textContent = success ? (completed || 'Action completed.') : `Refused: ${safeSignal}`;
+              setTailscaleFeedback(requestModal, success ? (completed || 'Action completed.') : `Refused: ${safeSignal}`);
             }
           } else if (output) {
             showOutput(parsed ? JSON.stringify(parsed, null, 2) : text);
@@ -1361,23 +1667,26 @@ fn shell_document_3() -> &'static str {
           if (isSpeedTest) {
             internetState.speedTestError = error?.message || 'Speed test failed unexpectedly.';
             internetState.isSpeedTesting = false;
-            openInfoModal('Internet Status', 'internet');
+            renderInternetModalSeats(requestModal);
             return;
           }
-          if (feedback && !feedback.hidden) feedback.textContent = 'Refused: tailscale-request-failed';
+          if (feedback && !feedback.hidden) setTailscaleFeedback(requestModal, 'Refused: tailscale-request-failed');
           showOutput(isVpnAction ? vpnUnconfirmedMessage : ('fetch failed: ' + (error?.message || 'request-failed')));
         } finally {
           requestBody = undefined;
           requestSecret = '';
-          if (isSpeedTest) {
+          if (isSpeedTest && speedTestRevision === internetSpeedTestRevision) {
             internetState.isSpeedTesting = false;
-            const currentButton = isInfoModalOpen() && infoBody.querySelector('[data-modal-kind-body="internet"] [data-speed-test-button]');
+            const currentButton = speedTestPanelIsCurrent() ? requestModal.querySelector('[data-speed-test-button]') : null;
             if (currentButton) {
               currentButton.textContent = 'Run Speed Test';
               currentButton.disabled = false;
               currentButton.classList.remove('pending-operation');
+              currentButton.classList.remove('ui-button--loading');
+              currentButton.removeAttribute('aria-busy');
             }
           }
+          if (vpnOperation) finishTransmissionServiceOperation(vpnOperation);
           if (isCurrent()) {
             button.textContent = originalLabel;
             button.classList.remove('pending-operation');
@@ -1388,6 +1697,7 @@ fn shell_document_3() -> &'static str {
               button.disabled = isVpnSettingsSave && !vpnProtocolLabel(protocol?.value);
             }
           }
+          if (vpnOperation) refreshCurrentTransmissionModal(requestAttendance, true);
           if (isTailscaleAction) {
             try {
               if (headerState.isAdmin && isInfoModalOpen() && infoBody.querySelector('[data-modal-kind-body="tailscale"]')) {
@@ -1407,6 +1717,30 @@ fn shell_document_3() -> &'static str {
       infoBody.querySelectorAll('[data-modal-fetch]').forEach(button => {
         button.addEventListener('click', event => runAction(event, button));
       });
+      const tailscaleModal = infoBody.querySelector('[data-modal-kind-body="tailscale"]');
+      wireIndicatorSwitches(tailscaleModal, 'tailscale', (seat, desired) => runTailscaleSwitchAction(tailscaleModal, seat, desired));
+      const vpnModal = infoBody.querySelector('[data-modal-kind-body="openvpn"]');
+      wireIndicatorSwitches(vpnModal, 'vpn', (seat, desired) => runVpnServiceSwitchAction(vpnModal, seat, desired));
+      vpnModal?.querySelectorAll('[data-vpn-manage-keys]').forEach(button => {
+        if (button.dataset.vpnManageKeysBound === 'true') return;
+        button.dataset.vpnManageKeysBound = 'true';
+        button.addEventListener('click', event => {
+          event.preventDefault();
+          if (!headerState.isAdmin) return;
+          closeInfoModal();
+          void (async () => {
+            try {
+              await showPane('admin');
+              if (!headerState.isAdmin) return;
+              const opener = document.querySelector('[data-pane-panel="admin"] button[data-crown-dialog-open="admin-user-keys"]');
+              if (opener instanceof HTMLButtonElement && !opener.disabled) opener.click();
+              else showCoronatioToast('Your Keys are unavailable.', 'error');
+            } catch (_) {
+              showCoronatioToast('Your Keys are unavailable.', 'error');
+            }
+          })();
+        });
+      });
       // At this kit pin, the form owns the seats for its unseated submit button.
       infoBody.querySelectorAll('form[data-vpn-submit-to]').forEach(form => {
         const button = form.querySelector('button');
@@ -1417,7 +1751,7 @@ fn shell_document_3() -> &'static str {
         const protocol = form.querySelector('[data-vpn-protocol]');
         if (protocol) {
           button.dataset.vpnSettingsSave = '';
-          protocol.addEventListener('change', () => { button.disabled = !vpnProtocolLabel(protocol.value); });
+          protocol.addEventListener('change', () => { button.disabled = transmissionServiceBusy() || !vpnProtocolLabel(protocol.value); });
         }
         form.addEventListener('submit', event => runAction(event, button));
       });
@@ -1432,14 +1766,16 @@ fn shell_document_3() -> &'static str {
       infoBackdrop.dataset.size = kind === 'services' ? 'large' : 'medium';
       resetInfoSave(kind);
       infoBody.innerHTML = modalTemplate(kind);
+      if (kind === 'internet') renderInternetModalSeats(infoBody.querySelector('[data-modal-kind-body="internet"]'));
       const tailscaleModal = kind === 'tailscale' && infoBody.querySelector('[data-modal-kind-body="tailscale"]');
       if (tailscaleModal) {
         showTailscaleManagement(tailscaleModal, false);
         setTailscaleModalView(tailscaleModal);
+        const feedback = tailscaleModal.querySelector('[data-tailscale-feedback]');
+        if (feedback) setTailscaleFeedback(tailscaleModal, '');
         wireTailscaleInputs(tailscaleModal);
       }
       if (window.htmx) window.htmx.process(infoBody);
-      themeChoiceRow.hidden = kind !== 'theme';
       if (!isInfoModalOpen()) {
         // The browser restores the element focused before showModal().
         if (opener instanceof HTMLElement) opener.focus();
@@ -1523,12 +1859,6 @@ fn shell_document_3() -> &'static str {
     });
     infoBackdrop.querySelectorAll('[data-info-modal-close]').forEach(button => button.addEventListener('click', closeInfoModal));
     document.querySelectorAll('[data-indicator]').forEach(button => button.addEventListener('click', () => openInfoModal(button.dataset.modalTitle, button.dataset.modalKind, button)));
-    document.addEventListener('crown-theme-change', () => {
-      renderThemeChoices();
-      const currentThemeLine = infoBody.querySelector('.theme-modal p');
-      if (currentThemeLine) currentThemeLine.textContent = `Current theme: ${window.CrownTheme?.current() || 'unavailable'}.`;
-    });
-    renderThemeChoices();
     adminButton?.addEventListener('click', async event => {
       if (headerState.isAdmin) await clearAdminMode();
       else openPinModal('enter', event.currentTarget);
@@ -1594,14 +1924,22 @@ fn shell_document_3() -> &'static str {
       coronatioAttendanceRuntime.currentAttendance = null;
       modalMessage.textContent = adminScreenLoadFailureMessage();
     }
-    document.querySelector('[data-pin-confirm-button]')?.addEventListener('click', async () => {
+    let pinSubmissionPending = false;
+    async function submitPin() {
+      if (pinSubmissionPending) return;
+      pinSubmissionPending = true;
+      const confirmButton = document.querySelector('[data-pin-confirm-button]');
+      if (confirmButton) confirmButton.disabled = true;
+      try {
       if (modalMode === 'change') {
         if (!changeCurrentPinInput.value || !newPinInput.value || !confirmPinInput.value) { modalMessage.textContent = 'Please fill in all fields'; return; }
         if (newPinInput.value !== confirmPinInput.value) { modalMessage.textContent = 'New PINs do not match'; return; }
         try { const response = await fetch('/api/v1/attendance/change-pin', { method: 'POST', headers: { 'Content-Type': 'application/json' }, cache: 'no-store', body: JSON.stringify({ currentPin: changeCurrentPinInput.value, newPin: newPinInput.value }) }); const result = await response.json().catch(() => ({}));
           if (!response.ok || result.ok !== true) { const returnedError = result?.error || result?.message || (result?.firstMissingSignal !== 'none' ? result?.firstMissingSignal : ''); modalMessage.textContent = returnedError || 'Failed to change PIN'; return; }
         } catch (_) { modalMessage.textContent = 'Failed to change PIN'; return; }
-        [changeCurrentPinInput, newPinInput, confirmPinInput].forEach(input => { input.value = ''; }); modalMessage.textContent = 'PIN changed successfully'; window.setTimeout(closePinModal, 1000); return;
+        closePinModal();
+        showCoronatioToast('Admin PIN changed.', 'success');
+        return;
       }
       if (modalMode === 'enter' && !currentPinInput.value) { modalMessage.textContent = 'Enter PIN'; return; }
       if (modalMode !== 'enter') return;
@@ -1650,7 +1988,25 @@ fn shell_document_3() -> &'static str {
         tabBarDroppedDuringAdmission = false;
         refreshTabBar(currentActiveTabId()).catch(() => {});
       }
-    });
+      } finally {
+        pinSubmissionPending = false;
+        if (confirmButton) confirmButton.disabled = false;
+      }
+    }
+    const pinConfirmButton = document.querySelector('[data-pin-confirm-button]');
+    pinConfirmButton?.addEventListener('click', event => { event.preventDefault(); void submitPin(); });
+    for (const [formSelector, inputSelector] of [
+      ['[data-pin-enter-form]', '[data-pin-current]'],
+      ['[data-pin-change-form]', '[data-pin-change-current], [data-pin-new], [data-pin-confirm]']
+    ]) {
+      const form = modalBackdrop?.querySelector(formSelector);
+      form?.addEventListener('submit', event => { event.preventDefault(); void submitPin(); });
+      form?.querySelectorAll(inputSelector).forEach(input => input.addEventListener('keydown', event => {
+        if (event.key !== 'Enter' || event.isComposing) return;
+        event.preventDefault();
+        void submitPin();
+      }));
+    }
     async function enterInactivityHeadless() {
       if (coronatioAttendanceRuntime.inactivityHeadless) return;
       coronatioAttendanceRuntime.inactivityHeadless = true;

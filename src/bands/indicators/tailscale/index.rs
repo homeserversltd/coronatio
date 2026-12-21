@@ -22,7 +22,7 @@ fn render_tailscale_modal(ctx: IndicatorRenderContext) -> String {
     use xenia_kit::composite::{
         DrillDown, DrillDownSeats, DrillDownView, DrillDownViewSeats,
         ManagedRow, ManagedRowSeats, ManagedRows,
-        StatTile, StatTileSeats, StatTiles,
+        StatTile, StatTileSeats, StatTiles, Switch,
     };
     use xenia_kit::review::{ResultLine, ResultLineSeats};
     use xenia_kit::ux::{Button, ButtonTone, Card, CardBody, Input, Size};
@@ -122,12 +122,22 @@ fn render_tailscale_modal(ctx: IndicatorRenderContext) -> String {
                 (status_tiles(true))
                 div class="admin-controls" data-tailscale-logged-in-controls hidden {
                     div class="admin-controls-row" {
-                        (action("Connect", ButtonTone::Primary, "connect", "Connecting..."))
-                        (action("Disconnect", ButtonTone::Secondary, "disconnect", "Disconnecting..."))
+                        (Switch {
+                            label: "Connected".into(),
+                            description: Some("Loading…".into()),
+                            disabled: true,
+                            seats: vec![seat("data-tailscale-switch", Some("connected"))],
+                            ..Switch::default()
+                        })
                     }
                     div class="admin-controls-row" {
-                        (action("Enable Service", ButtonTone::Primary, "enable", "Enabling..."))
-                        (action("Disable Service", ButtonTone::Secondary, "disable", "Disabling..."))
+                        (Switch {
+                            label: "Start at boot".into(),
+                            description: Some("Loading…".into()),
+                            disabled: true,
+                            seats: vec![seat("data-tailscale-switch", Some("enabled"))],
+                            ..Switch::default()
+                        })
                     }
                 }
                 div data-tailscale-tailnet-card hidden {

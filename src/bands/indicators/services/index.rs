@@ -16,4 +16,52 @@ fn render_services_indicator(_ctx: IndicatorRenderContext) -> String {
         ..IndicatorChip::default()
     }.render().into_string()
 }
-fn render_services_modal(ctx: IndicatorRenderContext) -> String { let _ = ctx.session; r##"<div class="services-status-modal" data-modal-kind-body="services" data-route-read="/api/status/services"><ul class="service-status-list"><li>Loading service status…</li></ul></div>"##.to_string() }
+fn render_services_modal(_ctx: IndicatorRenderContext) -> String {
+    use maud::html;
+    use xenia_kit::composite::{BubbleCard, EmptyState, MarkTone, StatusMark};
+    use xenia_kit::ux::Badge;
+
+    let empty_item = |title: &str| html! {
+        li data-service-status-empty {
+            (EmptyState { title: title.into(), ..EmptyState::default() })
+        }
+    };
+    let service_item = html! {
+        li class="service-status-item unknown" data-service-status-item aria-label="Service status unknown" {
+            div class="service-item-content" {
+                div class="service-item-info" {
+                    span class="service-description" data-service-description {
+                        (StatusMark::new(MarkTone::Idle, "Unknown"))
+                    }
+                }
+                div class="service-item-anchor" {
+                    span class="service-name" data-service-name {}
+                    (indicator_drilldown_by_role(html! {}, html! {
+                        span class="service-enabled-status" data-service-enabled-status data-enabled="true" hidden {
+                            (Badge::new("enabled"))
+                        }
+                    }))
+                }
+            }
+        }
+    };
+    let service_content = html! {
+        ul class="service-status-list" data-service-status-list {
+            (empty_item("Loading service status"))
+        }
+        template data-service-status-item-template { (service_item) }
+        template data-service-status-empty-template {
+            (empty_item("No service rows returned."))
+        }
+    };
+
+    html! {
+        div class="services-status-modal" data-modal-kind-body="services" data-route-read="/api/status/services" {
+            (BubbleCard {
+                title: "Services".into(),
+                body: service_content,
+                ..BubbleCard::default()
+            })
+        }
+    }.into_string()
+}
