@@ -259,8 +259,9 @@ fn render_upload_tree_fragment(selected: Option<&str>, expanded: Option<&str>, a
     let mut expanded = upload_expanded_set(expanded);
     expanded.insert(display_root.clone());
     format!(
-        r#"{}<div class="directory-error nas-unavailable" data-nas-unavailable="true" data-upload-directory-error hidden>⚠️ NAS Storage Unavailable</div>{}"#,
+        r#"{}<input type="hidden" data-upload-default-path value="{}"><div class="directory-error nas-unavailable" data-nas-unavailable="true" data-upload-directory-error hidden>⚠️ NAS Storage Unavailable</div>{}"#,
         upload_tree_state_inputs(selected, &expanded, &display_root),
+        upload_html_escape(configured_default),
         upload_tree_rows(&entries, 0, selected, &expanded, admin_headers)
     )
 }
@@ -280,7 +281,9 @@ fn upload_tree_fragment_response(query: UploadTreeQuery, is_hx_request: bool, ad
     let depth = query.depth.unwrap_or(0);
     let body = if depth == 0 {
         let selected = if path == display_root { query.selected.as_deref().unwrap_or(path) } else { path };
-        render_upload_tree_fragment(Some(selected), query.expanded.as_deref(), admin_headers)
+        let mut expanded = upload_expanded_set(query.expanded.as_deref());
+        if path != display_root { expanded.insert(path.to_string()); }
+        render_upload_tree_fragment(Some(selected), Some(&upload_expanded_csv(&expanded)), admin_headers)
     } else if is_hx_request {
         let selected = query.selected.as_deref().unwrap_or(&display_root);
         let mut expanded = upload_expanded_set(query.expanded.as_deref());

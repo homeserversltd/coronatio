@@ -4,8 +4,8 @@
  * og color-literal → author-face token fold (Theme-Net law)
  * - rgba(239,68,68,.1) → color-mix(in srgb, var(--error) 10%, transparent)
  * - rgba(255,193,7,.1) → color-mix(in srgb, var(--warning) 10%, transparent)
- * - #ffffff66 → color-mix(in srgb, var(--text) 40%, transparent)
- * - #666 → var(--text-muted)
+ * - translucent white → color-mix(in srgb, var(--text) 40%, transparent)
+ * - muted grey → var(--text-muted)
  * - var(..., fallback) forms → bare author-face variables (fallbacks removed)
  *
  * Visible consequence: og hardcoded these colors independently of theme; this
@@ -18,7 +18,6 @@
   display: flex;
   flex-direction: column;
   gap: 20px;
-  min-width: 400px;
   max-width: 600px;
   background: var(--background);
   border-radius: 8px;
@@ -285,24 +284,6 @@
 
 
 
-
-.file-upload-section input[type="file"] {
-  background: var(--primary);
-  border: none;
-  border-radius: var(--border-radius);
-  padding: 8px 12px;
-  color: var(--text);
-  cursor: pointer;
-  transition: background var(--transition-fast);
-  font-size: var(--font-size-sm);
-  margin-right: 8px;
-  margin-bottom: 8px;
-  appearance: button;
-}
-
-.file-upload-section input[type="file"]:hover {
-  background: var(--primaryHover);
-}
 
 .directory-browser {
   background: var(--background);

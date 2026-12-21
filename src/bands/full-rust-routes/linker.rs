@@ -188,7 +188,13 @@ fn linker_fragment(s: &LinkerState, _readback: Option<&CaduceusHttpReadback>, sk
         ListingRow { kind: if e.is_dir { ListingKind::Folder } else { ListingKind::File }, name: e.name.clone(), count: if e.is_dir { None } else { Some(e.nlink) }, checked: s.selected.contains(&e.path), cursor: false, input_name: Some("checked".into()), input_value: Some("on".into()), seats: ListingRowSeats { row: vec![linker_seat("data-linker-entry", ""), linker_seat("data-linker-directory", e.is_dir.to_string()), linker_seat("data-linker-path", e.path.clone())], input, name: if e.is_dir { linker_hx("data-hx-get", format!("/admit/linker?path={}", linker_url(&e.path))) } else { vec![] } } }
     }).collect();
     let folder = s.path.rsplit('/').next().unwrap_or("nas");
-    let listing = ListingRows { label: format!("Files in {folder}"), rows, seats: vec![] }.render();
+    let listing = if skeleton {
+        xenia_kit::ux::Skeleton::new("linker", "1").expect("valid Linker skeleton")
+            .with_label("Loading Linker")
+            .with_children(vec![xenia_kit::ux::SkeletonChild::Line(xenia_kit::ux::SkeletonLine::Full), xenia_kit::ux::SkeletonChild::Block]).render()
+    } else {
+        ListingRows { label: format!("Files in {folder}"), rows, seats: vec![] }.render()
+    };
     let review = if s.mode == LinkerMode::Review {
         let eligible = s.review_targets.iter().filter(|(_, note)| note.is_none()).count();
         let mut confirm = linker_act("confirm", "data-hx-post", "/admit/linker/delete".into());
@@ -217,7 +223,10 @@ fn linker_fragment(s: &LinkerState, _readback: Option<&CaduceusHttpReadback>, sk
         };
         KeyHint { key: key.into(), word: word.into(), button: action.is_some(), tone, seats: action.map(|(act, verb, url)| {
             let mut seats = linker_act(act, verb, url);
-            if matches!(act, "drop" | "delete") { seats.push(linker_seat("data-explain-part", act)); }
+            if matches!(act, "drop" | "delete") {
+                seats.push(linker_seat("data-explain-part", act));
+                if s.selected.is_empty() { seats.push(linker_seat("data-linker-disabled", "true")); }
+            }
             seats
         }).unwrap_or_default() }
     };

@@ -39,6 +39,7 @@ fn shell_linker_client() -> &'static str {
       function refresh(node) {
         const root = node?.matches?.('#linker-fragment') ? node : node?.querySelector?.('#linker-fragment');
         if (!root || !root.isConnected || !activePane(root)) return false;
+        root.querySelectorAll('[data-linker-act="drop"], [data-linker-act="delete"]').forEach(btn => { btn.disabled = btn.dataset.linkerDisabled === 'true'; });
         const focused = document.activeElement;
         if (focused instanceof Element && root.contains(focused) && editors(root).some(editor => editor === focused || editor.contains(focused))) return false;
         const rows = entries(root);
@@ -46,9 +47,9 @@ fn shell_linker_client() -> &'static str {
           currentPath = null;
           pendingNextPath = null;
           cursorIndex = 0;
-          const drop = root.querySelector('[data-linker-act="drop"]');
-          if (drop) drop.focus();
-          return Boolean(drop);
+          const create = root.querySelector('[data-linker-act="new"]');
+          if (create) create.focus();
+          return Boolean(create);
         }
         if (pendingNextPath) {
           const selectedIndex = rows.findIndex(row => row.dataset.linkerPath === pendingNextPath);
@@ -125,6 +126,14 @@ fn shell_linker_client() -> &'static str {
         if (root && activePane(root) && !root.querySelector('[data-linker-keys][open]')) openKeys(root);
       });
 
+      document.body.addEventListener('htmx:configRequest', event => {
+        const source = event.detail?.elt;
+        if (!(source instanceof Element) || !source.matches('[data-linker-act="rename"]') || event.detail.path !== '/admit/linker/rename' || event.detail.parameters.path) return;
+        const root = source.closest('#linker-fragment');
+        const row = root?.querySelector('[data-linker-entry].cursor[data-linker-directory="true"]');
+        if (row?.dataset.linkerPath) event.detail.parameters.path = row.dataset.linkerPath;
+      });
+
       document.body.addEventListener('keydown', event => {
         const target = event.target instanceof Element ? event.target : null;
         const root = target?.closest('#linker-fragment');
@@ -147,7 +156,7 @@ fn shell_linker_client() -> &'static str {
           key === 'n' ? (review ? 'cancel' : 'new') : key === 'y' && review ? 'confirm' : null;
         if (action) {
           const control = act(action);
-          if (control) { event.preventDefault(); control.click(); }
+          if (control && !control.disabled) { event.preventDefault(); control.click(); }
           return;
         }
         if (key === 'r') {

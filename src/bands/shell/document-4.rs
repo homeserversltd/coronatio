@@ -52,7 +52,7 @@ fn shell_document_4() -> &'static str {
       if (!message) { node?.remove(); return; }
       if (!node) { node = document.createElement('p'); node.dataset.uploadReadStatus = key; node.setAttribute('role', 'status'); container.prepend(node); }
       node.replaceChildren(document.createTextNode(message)); node.dataset.state = state;
-      if (retry) { const button = document.createElement('button'); button.type = 'button'; button.dataset.uploadReadRetry = key; button.textContent = 'Retry'; node.append(document.createTextNode(' '), button); }
+      if (retry) { const button = document.querySelector('[data-upload-retry-template]')?.content.firstElementChild?.cloneNode(true); if (button) { button.dataset.uploadReadRetry = key; node.append(document.createTextNode(' '), button); } }
     }
     function uploadStatusIcon(status) {
       if (status === 'pending') return '⏳'; if (status === 'uploading') return '📤';
@@ -113,12 +113,27 @@ fn shell_document_4() -> &'static str {
       const nasRoot = '/mnt/nas'; const treeRoot = document.querySelector('[data-upload-root-path]')?.value || nasRoot; const selectedRoot = selectedPath.startsWith(nasRoot) ? nasRoot : treeRoot;
       const crumbs = [{ name: 'nas', path: selectedRoot }]; let current = selectedRoot;
       selectedPath.slice(selectedRoot.length).split('/').filter(Boolean).forEach(part => { current += '/' + part; crumbs.push({ name: part, path: current }); });
-      if (crumbs.length <= 1) { breadcrumbs.innerHTML = ''; return; }
-      breadcrumbs.innerHTML = crumbs.map((crumb, index) => `<button type="button" class="breadcrumb-item ${crumb.path === selectedPath ? 'current' : ''}" data-upload-breadcrumb-path="${crumb.path}" aria-current="${crumb.path === selectedPath ? 'page' : 'false'}">${crumb.name}</button>${index < crumbs.length - 1 ? '<span class="breadcrumb-separator" aria-hidden="true"> / </span>' : ''}`).join('');
+      const defaultPath = document.querySelector('[data-upload-default-path]')?.value;
+      breadcrumbs.replaceChildren();
+      crumbs.forEach((crumb, index) => {
+        const button = document.querySelector('[data-upload-breadcrumb-template]')?.content.firstElementChild?.cloneNode(true); if (!button) return;
+        button.classList.add('breadcrumb-item');
+        button.classList.toggle('current', crumb.path === selectedPath); button.dataset.uploadBreadcrumbPath = crumb.path;
+        button.setAttribute('aria-current', crumb.path === selectedPath ? 'page' : 'false'); button.textContent = crumb.name;
+        breadcrumbs.append(button);
+        if (crumb.path === defaultPath) { const badge = document.querySelector('[data-upload-default-badge-template]')?.content.cloneNode(true); if (badge) breadcrumbs.append(badge); }
+        if (index < crumbs.length - 1) { const separator = document.createElement('span'); separator.className = 'breadcrumb-separator'; separator.setAttribute('aria-hidden', 'true'); separator.textContent = ' / '; breadcrumbs.append(separator); }
+      });
     }
     function syncUploadTreeSelection() {
       const binding = uploadBinding(); if (!binding || !uploadCurrent(binding)) return;
       const activeUploadTree = binding.root.querySelector('[data-upload-tree]');
+      const defaultPath = activeUploadTree?.querySelector('[data-upload-default-path]')?.value;
+      activeUploadTree?.querySelectorAll('.directory-entry').forEach(row => {
+        if (row.dataset.directoryPath !== defaultPath || row.querySelector('[data-upload-default-badge]')) return;
+        const badge = document.querySelector('[data-upload-default-badge-template]')?.content.firstElementChild?.cloneNode(true);
+        if (badge) { badge.dataset.uploadDefaultBadge = ''; row.append(badge); }
+      });
       const selected = activeUploadTree?.querySelector('.directory-entry[aria-selected="true"]')?.dataset.directoryPath || uploadCurrentPath();
       uploadState.currentPath = selected || '/mnt/nas';
       const field = binding.root.querySelector('[data-upload-current-path]');
@@ -543,7 +558,7 @@ fn shell_document_4() -> &'static str {
       if (control.matches('[data-upload-submit]')) { await uploadSelectedFiles(null, binding); return; }
       if (control.matches('[data-upload-pin-confirm]')) { await verifyUploadPin(binding); return; }
       if (control.matches('[data-upload-refresh]')) { refreshUploadTree(); return; }
-      if (control.matches('[data-upload-set-default]')) { await postUploadDirectoryAction('/api/upload/default-directory', 'Default directory updated successfully'); return; }
+      if (control.matches('[data-upload-set-default]')) { if (await postUploadDirectoryAction('/api/upload/default-directory', 'Default directory updated successfully')) refreshUploadTree(); return; }
       if (control.matches('[data-upload-history]')) {
         if (!headerState.isAdmin) return;
         openUploadModal(binding.root.querySelector('[data-upload-history-modal]'), control);
@@ -552,7 +567,24 @@ fn shell_document_4() -> &'static str {
       }
       if (control.matches('[data-upload-blacklist]')) { if (!headerState.isAdmin) return; openUploadModal(binding.root.querySelector('[data-upload-blacklist-modal]'), control); await refreshUploadBlacklist(binding); return; }
 
-      if (control.matches('[data-upload-blacklist-submit]')) { if (!headerState.isAdmin || !uploadState.blacklistReady || uploadState.blacklistStale) return; const response = await fetch('/api/upload/blacklist/update', { method: 'PUT', headers: uploadAdminHeaders(true), body: JSON.stringify({ blacklist: uploadState.blacklist }) }); if (uploadCurrent(binding) && response.ok) refreshUploadTree(); return; }
+      if (control.matches('[data-upload-blacklist-submit]')) {
+        if (!headerState.isAdmin || !uploadState.blacklistReady || uploadState.blacklistStale || control.disabled) return;
+        const modal = control.closest('[data-upload-blacklist-modal]');
+        const input = modal?.querySelector('[data-upload-blacklist-input]');
+        const draft = input?.value.trim();
+        const blacklist = [...uploadState.blacklist]; if (draft && !blacklist.includes(draft)) blacklist.push(draft);
+        control.disabled = true; control.classList.add('ui-button--loading'); control.setAttribute('aria-busy', 'true');
+        try {
+          const response = await fetch('/api/upload/blacklist/update', { method: 'PUT', headers: uploadAdminHeaders(true), body: JSON.stringify({ blacklist }) });
+          const result = await response.json().catch(() => null);
+          if (!response.ok || result?.ok !== true) throw new Error(result?.message || 'Could not save blacklist.');
+          if (!uploadCurrent(binding)) return;
+          uploadState.blacklist = blacklist; if (input) input.value = '';
+          closeUploadModal(modal); showCoronatioToast('Blacklist saved.', 'success'); refreshUploadTree();
+        } catch (error) { if (uploadCurrent(binding)) showCoronatioToast(error?.message || 'Could not save blacklist.', 'error'); }
+        finally { control.disabled = false; control.classList.remove('ui-button--loading'); control.removeAttribute('aria-busy'); }
+        return;
+      }
       if (control.matches('[data-upload-clear-history]')) { await clearUploadHistory(binding, control); return; }
     });
     syncUploadTreeSelection();
@@ -612,7 +644,7 @@ fn shell_document_4() -> &'static str {
       const cores = navigator.hardwareConcurrency || 4;
       return Math.max(0, Math.min(100, (Number(load) / cores) * 100));
     }
-    const statsChartState = { points: [], labels: [], cpu: [], temp: [], upload: [], download: [], lastRx: null, lastTx: null, lastIo: {}, lastStamp: null, ioSeries: {} };
+    const statsChartState = { points: [], labels: [], cpu: [], temp: [], upload: [], download: [], lastRx: null, lastTx: null, lastIo: {}, lastStamp: null, ioSeries: {}, ioDevices: [] };
     function optionalNumber(value) { return value === null || value === undefined || value === '' || !Number.isFinite(Number(value)) ? null : Number(value); }
     function statsNetworkTotals(data) {
       const network = data.network || {};
@@ -842,6 +874,13 @@ fn shell_document_4() -> &'static str {
         const key = statsDomKey(device.device || device.mount || name);
         return `<div id="io-device-${key}" class="device-control" data-io-device="${escapeHtml(name)}" data-stats-key="${escapeHtml(device.device || device.mount || name)}"><div class="device-name">${escapeHtml(name)}</div><div class="device-checkboxes"><label id="io-read-label-${key}" class="drive-checkbox"><input id="io-read-${key}" type="checkbox" name="${escapeHtml(readName)}" value="${escapeHtml(name)}" ${readChecked ? 'checked' : ''}>Read</label><label id="io-write-label-${key}" class="drive-checkbox"><input id="io-write-${key}" type="checkbox" name="${escapeHtml(writeName)}" value="${escapeHtml(name)}" ${writeChecked ? 'checked' : ''}>Write</label></div></div>`;
       }).join('') || '<div id="io-device-empty" class="io-loading"><p>No disk I/O devices reported.</p></div>');
+      statsChartState.ioDevices = devices;
+      paintDiskIoDatasets();
+    }
+    function paintDiskIoDatasets() {
+      const devices = statsChartState.ioDevices;
+      const controls = document.querySelector('[data-device-controls]');
+      const checked = new Map(Array.from(controls?.querySelectorAll('input[type="checkbox"]') || []).map(input => [input.name, input.checked]));
       const colors = ['--secondary', '--accent', '--warning', '--success', '--error'];
       const datasets = devices.flatMap((device, index) => {
         const key = device.device || device.mount;
@@ -979,7 +1018,20 @@ fn shell_document_4() -> &'static str {
       const target = document.querySelector('[data-process-usage-list]');
       if (!target) return;
       const processes = data.processes || [];
-      target.innerHTML = processes.length ? processes.map(process => `<div class="process-bar" title="Process: ${process.name}\nMemory: ${fmtBytes(process.memoryBytes)}\nCPU: ${Number(process.cpuPercent || 0).toFixed(1)}%\nInstances: ${process.processCount || 1}"><div class="process-bar-fill" style="width:${Math.max(Number(process.cpuPercent || 0), 1)}%"></div><div class="process-text-container"><span class="process-name">${process.name}</span><span class="process-usage">${Number(process.cpuPercent || 0).toFixed(1)}%</span></div></div>`).join('') : '<div class="process-usage-empty"><p>No process data available</p></div>';
+      const bar = document.querySelector('[data-stats-process-bar-template]');
+      const empty = document.querySelector('[data-stats-process-empty-template]');
+      const fragment = document.createDocumentFragment();
+      processes.forEach(process => {
+        const row = bar?.content.firstElementChild?.cloneNode(true); if (!row) return;
+        const value = Math.max(0, Math.min(100, Number(process.cpuPercent) || 0));
+        row.title = `Process: ${process.name}\nMemory: ${fmtBytes(process.memoryBytes)}\nCPU: ${value.toFixed(1)}%\nInstances: ${process.processCount || 1}`;
+        row.querySelector('.ui-progress-bar__label').textContent = process.name;
+        row.querySelector('.ui-progress-bar__label-right').textContent = value.toFixed(1) + '%';
+        const meter = row.querySelector('[role="meter"]'); meter.setAttribute('aria-label', `${process.name} CPU`); meter.setAttribute('aria-valuenow', String(value));
+        row.querySelector('.ui-progress-bar__fill').style.width = value + '%'; fragment.append(row);
+      });
+      if (!processes.length && empty) fragment.append(empty.content.cloneNode(true));
+      target.replaceChildren(fragment);
     }
     function syncStatsChartsFromState(binding, context) {
       if (!binding || !context?.current()) return false;
@@ -1080,8 +1132,8 @@ fn shell_document_4() -> &'static str {
       status.dataset.state = state;
       status.textContent = message;
       if (retry) {
-        const button = document.createElement('button'); button.type = 'button'; button.dataset.statsHistoryRetry = ''; button.textContent = 'Retry history';
-        status.append(document.createTextNode(' '), button);
+        const button = document.querySelector('[data-stats-history-retry-template]')?.content.firstElementChild?.cloneNode(true);
+        if (button) status.append(document.createTextNode(' '), button);
       }
     }
     function startStatsHistory(binding) {
@@ -2054,7 +2106,7 @@ fn shell_document_4() -> &'static str {
         return;
       }
       const fileButton = event.target.closest('[data-upload-file-button]');
-      if (fileButton) { uploadFileInput?.click(); return; }
+      if (fileButton) { uploadFileInput()?.click(); return; }
       const health = event.target.closest('[data-health-board-check]');
       if (health) { void checkHealthBoard(health.closest('[data-health-board]')); return; }
       const testFileButton = event.target.closest('[data-test-file-input] .ui-file-input__button'); if (testFileButton) { testFileButton.closest('[data-test-file-input]')?.querySelector('[data-ui-file-input]')?.click(); return; }
@@ -2103,7 +2155,7 @@ fn shell_document_4() -> &'static str {
       if (time) { const out = document.querySelector('[data-ui-time-output]'); if (out) out.textContent = time.value; }
     });
     document.body.addEventListener('change', event => {
-      if (event.target.closest('[data-device-controls] input[type="checkbox"]')) { hydrateStats(); return; }
+      if (event.target.closest('[data-device-controls] input[type="checkbox"]')) { paintDiskIoDatasets(); return; }
       const box = event.target.closest('.file-input, .ui-file-input');
       if (box && event.target.matches('input[type="file"]')) { const names = Array.from(event.target.files || []).map(file => file.name); const text = names.length ? names.join(', ') : 'No files selected'; const label = box.querySelector('[data-file-input-label]'); if (label) { if ('value' in label) label.value = text; else label.textContent = text; } const item = box.closest('.showcase-item'); const state = item?.querySelector('[data-test-file-state]'); const submit = item?.querySelector('[data-test-file-submit]'); if (state) state.textContent = text; if (submit) submit.disabled = names.length === 0; }
       const domainFile = event.target.closest('[data-test-domain-file]');

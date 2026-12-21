@@ -293,14 +293,14 @@ fn shell_document_2() -> &'static str {
               <div class="directory-tree-container" data-upload-tree data-scaffold-slot="upload-tree" data-scaffold-placeholder="directory entries" role="tree">__UPLOAD_TREE_FRAGMENT__</div>
             </div>
             <div class="file-upload-section" data-upload-regular="file-ingress" data-upload-file-section>
-              <input type="file" multiple data-upload-file aria-label="Upload files">
+              __UPLOAD_FILE_INPUT__
               __UPLOAD_SUBMIT_BUTTON__
             </div>
           </div>
           __UPLOAD_HISTORY_DIALOG__
           __UPLOAD_BLACKLIST_DIALOG__
           __UPLOAD_PIN_DIALOG__
-          <pre class="readout admin-quarry-note" id="upload-readout" data-upload-receipt-readout>Upload Caduceus receipts are diagnostic evidence, not the visible progress UI.</pre>
+          <pre class="readout admin-quarry-note" id="upload-readout" data-upload-receipt-readout data-admin-only="true" hidden>Upload Caduceus receipts are diagnostic evidence, not the visible progress UI.</pre>
         </div>
       </section>
       <section class="pane" id="pane-backblaze" data-pane-panel="backblaze" data-view-panel="backblaze" data-admin-only-pane="true" data-scaffold-root data-guest-id="backblaze" data-scaffold-version="1" role="tabpanel" aria-label="Backups">
@@ -310,7 +310,7 @@ fn shell_document_2() -> &'static str {
         </article>
       </section>
       <section class="pane" id="pane-linker" data-pane-panel="linker" data-view-panel="linker" data-admin-only-pane="true" role="tabpanel" aria-label="Linker" data-admin-only="true" data-admin-viewport="linker">
-        <article class="linker-tablet" data-linker-tablet><p>Linker admission is loaded when this pane is admitted.</p></article>
+        <article class="linker-tablet" data-linker-tablet>__LINKER_SKELETON__</article>
       </section>
       __CARTRIDGE_PANES__
       __DEVICES_PANE__
@@ -322,6 +322,7 @@ fn shell_document_2() -> &'static str {
   __PORTAL_SERVICE_STATUS_DIALOG__
   __ADD_TAB_MODAL__
   __CHROME_TEMPLATES__
+  __UPLOAD_STATS_TEMPLATES__
   <div class="toast-container coronatio-toast-stack" data-coronatio-toast-stack aria-live="polite" aria-atomic="false"></div>
   <script>
     var coronatioAttendanceRuntimeKey = Symbol.for('coronatio.attendance.runtime.v1');
@@ -605,6 +606,22 @@ fn shell_document_2() -> &'static str {
     }
     .render()
     .into_string();
+    let upload_file = xenia_kit::ux::FileInput {
+        label: "Files".into(), button: "Choose Files".into(), display: "No files selected".into(),
+        input_label: "Upload files".into(), display_label: "Selected files".into(), multiple: true,
+        input_seats: shell_dialog_seats(&["data-upload-file"]),
+        button_seats: shell_dialog_seats(&["data-upload-file-button"]),
+        display_seats: shell_dialog_seats(&["data-upload-file-display"]),
+        ..Default::default()
+    }.render().into_string();
+    let client_templates = maud::html! {
+        template data-upload-retry-template { (Button { tone: Some(ButtonTone::Secondary), size: Some(Size::Small), button_type: true, ..Button::new("Retry") }) }
+        template data-upload-breadcrumb-template { (Button { tone: Some(ButtonTone::Secondary), size: Some(Size::Small), button_type: true, ..Button::new("") }) }
+        template data-stats-history-retry-template { (Button { tone: Some(ButtonTone::Secondary), size: Some(Size::Small), button_type: true, seats: shell_dialog_seats(&["data-stats-history-retry"]), ..Button::new("Retry history") }) }
+        template data-upload-default-badge-template { (xenia_kit::ux::Badge { text: "Default".into(), tone: Some(xenia_kit::ux::Tone::Info), size: Some(Size::Small), pill: true, outline: true, ..Default::default() }) }
+        template data-stats-process-bar-template { (xenia_kit::ux::ProgressBar { kind: xenia_kit::ux::ProgressKind::Process, label: "".into(), right: Some("".into()), aria_label: "Process CPU".into(), value: Some(0), fill_text: None, styled_labels: true, default_fill: false, hx: Hx::default(), seats: vec![] }) }
+        template data-stats-process-empty-template { (xenia_kit::composite::EmptyState { title: "No process data available".into(), ..Default::default() }) }
+    }.into_string();
     let backups_button = |label: &str, seat: DataSeat| {
         Button {
             tone: Some(ButtonTone::Secondary),
@@ -642,6 +659,9 @@ fn shell_document_2() -> &'static str {
         .replace("__UPLOAD_DIRECTORY_LOADING_SPINNER__", &upload_directory_spinner)
         .replace("__UPLOAD_TOOLBAR_BUTTONS__", &upload_toolbar_buttons().into_string())
         .replace("__UPLOAD_SUBMIT_BUTTON__", &upload_submit)
+        .replace("__UPLOAD_FILE_INPUT__", &upload_file)
+        .replace("__UPLOAD_STATS_TEMPLATES__", &client_templates)
+        .replace("__LINKER_SKELETON__", &xenia_kit::ux::Skeleton::new("linker", "1").expect("valid Linker skeleton").with_label("Loading Linker").with_children(vec![xenia_kit::ux::SkeletonChild::Line(xenia_kit::ux::SkeletonLine::Full), xenia_kit::ux::SkeletonChild::Block]).render().into_string())
         .replace("__ADMIN_PIN_DIALOG__", &render_admin_pin_dialog())
         .replace("__INFO_DIALOG__", &info_dialog.render().into_string())
         .replace("__UPLOAD_HISTORY_DIALOG__", &render_upload_history_dialog())
