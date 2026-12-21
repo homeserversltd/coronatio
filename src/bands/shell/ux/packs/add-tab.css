@@ -12,23 +12,6 @@
   padding: 0;
 }
 
-[data-add-tab-modal] .add-tab-connect-actions {
-  display: flex;
-  justify-content: flex-end;
-}
-
 [data-add-tab-modal] [data-add-tab-assistant] {
   margin-top: 1rem;
-}
-
-[data-add-tab-modal] .add-tab-assistant-field {
-  margin-bottom: 0;
-}
-
-[data-add-tab-modal] .add-tab-copy-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: .5rem;
-  margin-top: .5rem;
 }

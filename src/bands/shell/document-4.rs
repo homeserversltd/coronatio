@@ -1241,14 +1241,31 @@ fn shell_document_4() -> &'static str {
       finally { if (submit) { submit.disabled = false; submit.removeAttribute('aria-busy'); submit.textContent = 'Add Portal'; } }
     }
     async function deletePortal(event) {
-      event.preventDefault(); event.stopPropagation(); const name = event.currentTarget.dataset.portalName || event.currentTarget.dataset.deletePortal; if (!headerState.isAdmin || !name) return;
+      event.preventDefault(); event.stopPropagation(); const opener = event.currentTarget; const name = opener.dataset.portalName || opener.dataset.deletePortal; if (!headerState.isAdmin || !name) return;
       try {
         const factoryNames = await factoryPortalNames(); if (factoryNames.has(name)) { showCoronatioToast('Factory portals cannot be deleted', 'error'); return; }
-        if (!window.confirm(`Delete portal "${name}"?`)) return;
+        const dialog = document.getElementById('delete-portal');
+        if (!(dialog instanceof HTMLDialogElement) || dialog.open || !headerState.isAdmin) return;
+        dialog.dataset.portalName = name;
+        const text = dialog.querySelector('[data-portal-delete-name]');
+        if (text) text.textContent = `Delete portal "${name}"?`;
+        openOwnedCrownDialog(dialog, options => closeCrownDialog(dialog, options), opener);
+      } catch (error) { showCoronatioToast(error.message || 'Failed to delete portal', 'error'); }
+    }
+    async function confirmDeletePortal(button) {
+      const dialog = button.closest('dialog#delete-portal');
+      const name = dialog?.dataset.portalName;
+      if (!headerState.isAdmin || !dialog?.open || !name || button.disabled) return;
+      button.disabled = true;
+      try {
+        const factoryNames = await factoryPortalNames(); if (factoryNames.has(name)) { showCoronatioToast('Factory portals cannot be deleted', 'error'); return; }
+        if (!headerState.isAdmin || !dialog.open || dialog.dataset.portalName !== name) return;
         const response = await fetch(`/api/portals/${encodeURIComponent(name)}`, { method: 'DELETE', headers: {} });
         if (!response.ok) { const body = await response.json().catch(() => ({})); throw new Error(body.message || body.error || `Delete failed (${response.status})`); }
+        closeCrownDialog(dialog);
         await refreshElementFragment('portals'); showCoronatioToast(`Portal "${name}" deleted`, 'success');
       } catch (error) { showCoronatioToast(error.message || 'Failed to delete portal', 'error'); }
+      finally { button.disabled = false; }
     }
 
     function openPortalModal(opener) {
@@ -1340,7 +1357,7 @@ fn shell_document_4() -> &'static str {
       status.hidden = !failures.length;
     }
     async function refreshCartridgeTabs() { const active = currentActiveTabId(); const selected = await refreshTabBar(active); if (selected) showPane(selected); }
-    async function copyTabRequest() { const input = document.querySelector('[data-tab-request]'); if (!input) return; try { if (!navigator.clipboard?.writeText) throw new Error('clipboard unavailable'); await navigator.clipboard.writeText(input.value); showCoronatioToast('Copied', 'success'); } catch (_) { input.focus(); input.select(); } }
+    async function copyTabRequest() { const content = document.querySelector('[data-tab-request] .ui-text-box__content'); if (!content) return; try { if (!navigator.clipboard?.writeText) throw new Error('clipboard unavailable'); await navigator.clipboard.writeText(content.textContent); showCoronatioToast('Copied', 'success'); } catch (_) { const range = document.createRange(); range.selectNodeContents(content); const selection = window.getSelection(); selection.removeAllRanges(); selection.addRange(range); showCoronatioToast('Select and copy the request.', 'info'); } }
     function showTabVerdict(payload, fallback) {
       const output = document.querySelector('[data-tab-refusals]'); if (!output) return;
       const rows = Array.isArray(payload?.refusals) ? payload.refusals : (Array.isArray(payload?.errors) ? payload.errors : (payload?.check || payload?.field || payload?.message ? [payload] : []));
@@ -1352,7 +1369,6 @@ fn shell_document_4() -> &'static str {
       if (!result.response.ok || result.payload.ok !== true || result.payload.verdict !== 'admissible') { showTabVerdict(result.payload, 'Could not check this tab.'); return false; }
       const output = document.querySelector('[data-tab-refusals]'); if (output) output.textContent = 'Ready to add.'; return true;
     }
-    async function checkMadeTabForm() { const form = document.querySelector('[data-made-tab-form]'); if (!form || !form.reportValidity()) return; const button = form.querySelector('[data-tab-check]'); button.disabled = true; try { await checkMadeTab(form.elements.repo.value.trim()); } catch (_) { showTabVerdict({}, 'Could not check this tab.'); } finally { button.disabled = false; } }
     async function submitMadeTabForm(event) {
       event.preventDefault();
       const form = event.currentTarget;
@@ -1363,7 +1379,8 @@ fn shell_document_4() -> &'static str {
       button.disabled = true;
       try { if (!await checkMadeTab(repo)) return; if (form.elements.repo.value.trim() !== repo) { showTabVerdict({}, 'The repository changed. Check it again.'); return; }
         const result = await postMadeTab('/api/v1/xenia-tabs/admit', repo, adminOnly); if (!result.response.ok || result.payload.ok !== true || result.payload.verdict !== 'admitted') { showTabVerdict(result.payload, 'Could not add tab.'); return; }
-        showCoronatioToast('Added. It appears once it answers.', 'success'); await loadCartridgeManagement(); await refreshCartridgeTabs();
+        form.reset(); form.querySelector('[data-tab-refusals]')?.replaceChildren(); closeAddTabModal();
+        showCoronatioToast('Added. It appears once it answers.', 'success'); await refreshCartridgeTabs();
       } catch (_) { showTabVerdict({}, 'Could not add tab.'); } finally { button.disabled = false; }
     }
     async function submitCartridgeForm(event) {
@@ -1407,6 +1424,7 @@ fn shell_document_4() -> &'static str {
       if (!modal) return;
       closeCrownDialog(modal);
       addTabListRequests.delete(modal);
+      modal.querySelector('[data-tab-refusals]')?.replaceChildren();
       modal.querySelector('[data-cartridge-management-list]')?.replaceChildren();
       const status = modal.querySelector('[data-tab-list-status]');
       if (status) { status.replaceChildren(); status.hidden = true; }
@@ -1440,7 +1458,12 @@ fn shell_document_4() -> &'static str {
     const portalServiceBusy = new Map();
     function portalServiceCardName(card) {
       if (card?.dataset.portalName) return card.dataset.portalName;
-      try { return JSON.parse(decodeURIComponent(card?.querySelector('[data-portal-services]')?.dataset.portalServices || '%5B%5D')).join(', '); } catch (_) { return ''; }
+      return portalServiceNames(card?.querySelector('[data-portal-services]')).join(', ');
+    }
+    function portalServiceNames(controls) {
+      const raw = controls?.dataset.portalServices || '[]';
+      try { const result = JSON.parse(raw); return Array.isArray(result) ? result : []; }
+      catch (_) { try { const result = JSON.parse(decodeURIComponent(raw)); return Array.isArray(result) ? result : []; } catch (_) { return []; } }
     }
     function setPortalServiceBusy(card, busy) {
       if (!card) return;
@@ -1462,10 +1485,16 @@ fn shell_document_4() -> &'static str {
           key.removeAttribute('aria-busy');
         }
       });
+      element.querySelectorAll('[data-portal-switch]').forEach(input => {
+        input.disabled = Boolean(busy) || input.dataset.portalKnown !== 'true';
+        input.closest('.ui-switch')?.classList.toggle('ui-switch--disabled', input.disabled);
+      });
     }
     window.addEventListener('coronatio:privileged-state-retired', () => {
       portalServiceSettles.forEach(controller => controller.abort());
       portalServiceSettles.clear();
+      const deleteDialog = document.getElementById('delete-portal');
+      if (deleteDialog?.open) closeCrownDialog(deleteDialog, { restoreFocus: false });
       document.querySelectorAll('dialog[data-add-portal-modal][open], dialog[data-service-status-modal][open]')
         .forEach(dialog => closePortalModal(dialog, { restoreFocus: false }));
     });
@@ -1509,12 +1538,15 @@ fn shell_document_4() -> &'static str {
       const button = event.currentTarget;
       const controls = button.closest('[data-portal-services]');
       const card = button.closest('[data-portal-card]');
-      const action = button.dataset.serviceAction;
-      let services = [];
-      try { services = JSON.parse(decodeURIComponent(controls?.dataset.portalServices || '%5B%5D')); } catch (_) { services = []; }
+      const switchKind = button.dataset.portalSwitch;
+      const action = switchKind === 'running' ? (button.checked ? 'start' : 'stop')
+        : switchKind === 'enabled' ? (button.checked ? 'enable' : 'disable') : button.dataset.serviceAction;
+      const previousChecked = switchKind ? button.dataset.portalChecked === 'true' : null;
+      const services = portalServiceNames(controls);
       const portalName = card?.dataset.portalName || services.join(', ');
       if (button.disabled || portalServiceBusy.has(portalName)) return;
       if (!services.length) {
+        if (switchKind) button.checked = previousChecked;
         if (action === 'status') showPortalServiceStatus([{ service: 'service', error: 'No services specified for this portal.' }], button);
         else showCoronatioToast('No services specified', 'error');
         return;
@@ -1562,6 +1594,16 @@ fn shell_document_4() -> &'static str {
         }
         if (action === 'status' && coronatioAttendanceRuntime.currentAttendance === attendance) showPortalServiceStatus(results, button);
       } finally {
+        if (switchKind && results.some(result => result.decoratedError || result.error || result.ok === false || result.success === false)) button.checked = previousChecked;
+        if (action !== 'status') {
+          try {
+            const response = await fetch('/api/status/services', { cache: 'no-store' });
+            if (response.ok && coronatioAttendanceRuntime.currentAttendance === attendance) {
+              const snapshot = await response.json();
+              applyCoreTopic('services.status', { status: 'snapshot', snapshot });
+            }
+          } catch (_) { /* Keep the last known posture until the next snapshot. */ }
+        }
         if (settleController && !settleController.signal.aborted) {
           if (goal) flight.finish();
           else {
@@ -1575,6 +1617,8 @@ fn shell_document_4() -> &'static str {
         document.querySelectorAll('[data-portal-card]').forEach(currentCard => {
           if (portalServiceCardName(currentCard) === portalName) setPortalServiceBusy(currentCard, null);
         });
+        const grid = document.querySelector('[data-portals-grid]');
+        if (grid) applyPortalTileStatuses(grid, crownStore.latest('services.status'));
       }
     }
     function bindPortalFragmentControls(grid) {
@@ -1589,18 +1633,48 @@ fn shell_document_4() -> &'static str {
         card.addEventListener('keydown', event => { if (event.target === card && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); open(); } });
       });
       grid.querySelectorAll('[data-service-action]').forEach(button => { if (button.dataset.portalFragmentControlBound === 'true') return; button.dataset.portalFragmentControlBound = 'true'; button.addEventListener('click', handlePortalServiceAction); });
+      grid.querySelectorAll('[data-portal-switch]').forEach(input => { if (input.dataset.portalFragmentControlBound === 'true') return; input.dataset.portalFragmentControlBound = 'true'; input.addEventListener('change', handlePortalServiceAction); });
       grid.querySelectorAll('[data-portal-delete]').forEach(button => { if (button.dataset.portalFragmentControlBound === 'true') return; button.dataset.portalFragmentControlBound = 'true'; button.addEventListener('click', deletePortal); });
     }
     function applyPortalTileStatuses(grid, snapshot) {
       const statuses = ['up', 'down', 'partial', 'unknown'];
       const rows = new Map();
       if (Array.isArray(snapshot?.services)) {
-        for (const row of snapshot.services) if (row?.name) rows.set(row.name, row.status);
+        for (const row of snapshot.services) if (row?.name) rows.set(row.name, row);
       }
       for (const card of grid.querySelectorAll('[data-portal-card]')) {
-        const status = rows.get(card.dataset.portalName);
+        const names = portalServiceNames(card.querySelector('[data-portal-services]'));
+        const norm = value => String(value || '').replace(/\.service$/, '');
+        const units = names.map(name => Array.isArray(snapshot?.units) ? snapshot.units.find(unit => norm(unit?.unit) === norm(name)) : null);
+        const unitRows = names.map(name => [...rows.values()].find(row => norm(row?.name) === norm(name)));
+        const row = rows.get(card.dataset.portalName);
+        const aggregate = values => values.length && values.every(value => value === true) ? true
+          : values.length && values.every(value => value === false) ? false
+          : values.length && values.every(value => typeof value === 'boolean') ? 'partial' : 'unknown';
+        const unitStatus = aggregate(unitRows.map(item => item?.status === 'up' ? true : item?.status === 'down' ? false : null));
+        const status = row?.status || (unitStatus === true ? 'up' : unitStatus === false ? 'down' : unitStatus);
+        const unitEnabled = units.map(unit => typeof unit?.enabled === 'boolean' ? unit.enabled : null);
+        const enabled = names.length && Array.isArray(snapshot?.units) ? aggregate(unitEnabled)
+          : typeof row?.enabled === 'boolean' ? row.enabled : typeof row?.isEnabled === 'boolean' ? row.isEnabled
+          : aggregate(unitRows.map(item => typeof item?.enabled === 'boolean' ? item.enabled : typeof item?.isEnabled === 'boolean' ? item.isEnabled : null));
         const next = statuses.includes(status) ? status : 'unknown';
         if (!card.classList.contains(next)) { card.classList.remove(...statuses); card.classList.add(next); }
+        const busy = portalServiceBusy.has(portalServiceCardName(card));
+        const project = (kind, value, partialText) => {
+          const input = card.querySelector(`[data-portal-switch="${kind}"]`);
+          if (!input) return;
+          const known = value === true || value === false || value === 'partial';
+          if (!busy) input.checked = value === true;
+          input.dataset.portalChecked = String(value === true);
+          input.dataset.portalKnown = String(known);
+          input.disabled = busy || !known;
+          const label = input.closest('.ui-switch');
+          label?.classList.toggle('ui-switch--disabled', input.disabled);
+          const description = label?.querySelector('.ui-switch__description');
+          if (description) { description.hidden = known && value !== 'partial'; description.textContent = value === 'partial' ? partialText : 'Checking…'; }
+        };
+        project('running', next === 'up' ? true : next === 'down' ? false : next, 'Partially running');
+        project('enabled', enabled, 'Partially enabled');
       }
     }
     crownStore.subscribe('services.status', snapshot => {
@@ -1956,11 +2030,14 @@ fn shell_document_4() -> &'static str {
       const addTab = event.target.closest('[data-add-tab-button]');
       if (addTab) { openAddTabModal(addTab); return; }
       const tabCopy = event.target.closest('[data-tab-copy]'); if (tabCopy) { void copyTabRequest(); return; }
-      const tabCheck = event.target.closest('[data-tab-check]'); if (tabCheck) { void checkMadeTabForm(); return; }
       const removeCartridgeButton = event.target.closest('[data-cartridge-remove]');
       if (removeCartridgeButton) { removeCartridge(removeCartridgeButton.dataset.cartridgeRemove, removeCartridgeButton.closest('[data-tab-lane]')?.dataset.tabLane); return; }
       const addPortal = event.target.closest('[data-add-portal-open]');
       if (addPortal) { openPortalModal(addPortal); return; }
+      const deleteConfirm = event.target.closest('[data-portal-delete-confirm]');
+      if (deleteConfirm) { void confirmDeletePortal(deleteConfirm); return; }
+      const deleteDismiss = dismiss?.closest('dialog#delete-portal');
+      if (deleteDismiss) { closeCrownDialog(deleteDismiss); return; }
       const addTabModal = dismiss?.closest(addTabDialogSelector);
       if (addTabModal) { closeAddTabModal(addTabModal); return; }
 
@@ -2010,9 +2087,9 @@ fn shell_document_4() -> &'static str {
     if (portalForm) {
       portalForm.noValidate = true; // Keep the existing field-level errors, including for invalid addresses.
       portalForm.addEventListener('change', event => {
-        if (event.target.matches('input[name="type"]') && event.target.value !== 'link') {
+        if (event.target.matches('input[name="type"]')) {
           const bubble = event.currentTarget.querySelector('details.ui-collapsible--bubble');
-          if (bubble) bubble.open = true;
+          if (bubble) bubble.open = event.target.value !== 'link';
         }
       });
       portalForm.addEventListener('submit', submitPortalForm);

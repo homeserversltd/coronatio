@@ -3,11 +3,13 @@
 [data-backblaze-ribbon]{margin:1rem 1rem 0}
 [data-backblaze-ribbon-body]{display:flex;align-items:center;gap:.75rem 1.25rem;flex-wrap:wrap;color:var(--secondary)}
 [data-backblaze-ribbon-body]>div{display:flex;align-items:baseline;gap:.4rem;min-width:0;flex:1 1 15rem;overflow-wrap:anywhere}
-[data-backblaze-ribbon-body]>div:first-child span,[data-backblaze-ribbon-body]>div:nth-child(2) span{color:var(--text);font-weight:650}
+[data-backblaze-ribbon-body] .backup-ribbon-label{flex:0 0 auto;white-space:nowrap;color:var(--secondary);font-weight:650}
+[data-backblaze-ribbon-body]>div:first-child [data-backups-happened],[data-backblaze-ribbon-body]>div:nth-child(2) [data-backups-next]{min-width:0;flex:1 1 auto;color:var(--text);font-weight:650}
 [data-backblaze-ribbon] [data-backups-read-note]{flex:1 1 100%;margin:0;color:var(--secondary)}
 .backup-places{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,22rem),1fr));align-items:start;gap:1rem;padding:1rem;min-width:0}
 [data-backup-place].ui-pane-frame{min-width:0;overflow:visible}
 [data-backup-place] .ui-pane-frame__body>p{max-width:78ch;color:var(--secondary);line-height:1.55}
+[data-backup-place] .ui-pane-frame__body > .ui-button { justify-self: start; }
 .backup-heading{display:flex;align-items:center;justify-content:space-between;gap:.75rem;min-width:0;margin-bottom:.5rem}
 .backup-heading>strong{font-size:1.1rem}
 .backup-heading>div{display:flex;flex-wrap:wrap;gap:.5rem}
@@ -63,6 +65,8 @@
 .backup-check-row{display:flex;align-items:flex-start;gap:.15rem;min-width:0;padding:.6rem .2rem}
 .backup-check-row>span{display:grid;gap:.2rem;min-width:0}
 .backup-check-row small{color:var(--secondary);line-height:1.45;overflow-wrap:anywhere}
+.backup-folder-summary{display:grid;gap:.2rem;min-width:0;padding:.6rem .2rem}
+.backup-folder-summary small{color:var(--secondary);line-height:1.45;overflow-wrap:anywhere}
 .backup-subaction{justify-self:start;margin-left:2rem}
 .backup-empty{padding:.65rem 0;color:var(--secondary)}
 [data-backups-result]{min-height:1.4em;margin:.5rem 1rem;color:var(--secondary)}
@@ -102,8 +106,7 @@
   [data-backblaze-ribbon-body]{align-items:flex-start}
   .backup-places{padding:.75rem}
   .backup-heading{align-items:flex-start;flex-direction:column}
-  .backup-heading>div{width:100%}
-  .backup-heading>div button{flex:1 1 auto}
+  .backup-heading>div{width:auto;max-width:100%}
   .backup-folder-row{align-items:flex-start}
 }
 @media(max-width:420px){

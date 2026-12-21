@@ -1103,8 +1103,8 @@ fn add_tab_modal() -> String {
         },
         fragment::DataSeat,
         ux::{
-            ActionRow, ActionRowSeats, Button, ButtonTone, Card, CardBody, Dialog, DialogId,
-            DialogSeats, DialogSize, Form, Input, Size,
+            ActionRow, Button, ButtonTone, Card, CardBody, Dialog, DialogId,
+            DialogSeats, DialogSize, Form, Input, Size, TextBox, TextBoxKind,
         },
     };
     let seat = |name| vec![DataSeat::new(name, None).expect("valid add-tab seat")];
@@ -1115,13 +1115,6 @@ fn add_tab_modal() -> String {
         ..Form::default()
     };
     let add = Button { tone: Some(ButtonTone::Primary), ..Button::new("Add") };
-    let actions = ActionRow {
-        seats: ActionRowSeats { back: seat("data-tab-check"), ..Default::default() },
-        ..ActionRow::new(
-            Button { tone: Some(ButtonTone::Secondary), button_type: true, ..Button::new("Check") },
-            add.clone(),
-        )
-    };
     let assistant = CollapsibleBubble {
         title: "Need to build one?".into(),
         line: "Ask your assistant".into(),
@@ -1129,30 +1122,16 @@ fn add_tab_modal() -> String {
         seats: seat("data-add-tab-assistant"),
         body: html! {
             div class="portal-form" {
-                div class="form-group add-tab-assistant-field" {
-                    label for="tab-request" {
-                        "Request for your assistant"
-                        (xenia_kit::explain_dot!("Request for your assistant", "Give your assistant these words.", Does, "It makes the tab and tells you when it is ready."))
-                    }
-                    (Input {
-                        id: Some("tab-request".into()),
-                        kind: Some("text".into()),
-                        readonly: true,
-                        value: Some("Make me a HomeServer tab that shows ________. Use your household-tabs-and-cicd skill (or search the manual with GET /api/v1/docs/search?q=your+own+tab and read services/your-own-tab.md), and tell me when its first Release is ready.".into()),
-                        seats: seat("data-tab-request"),
-                        ..Input::default()
-                    })
-                    div class="add-tab-copy-row" {
-                        (Button {
-                            tone: Some(ButtonTone::Secondary),
-                            size: Some(Size::Small),
-                            button_type: true,
-                            seats: seat("data-tab-copy"),
-                            ..Button::new("Copy")
-                        })
-                        span data-tab-guide {}
-                    }
-                }
+                (TextBox {
+                    kind: TextBoxKind::Code,
+                    title: Some("Request for your assistant".into()),
+                    content: "Make me a HomeServer tab that shows ________. Use your household-tabs-and-cicd skill (or search the manual with GET /api/v1/docs/search?q=your+own+tab and read services/your-own-tab.md), and tell me when its first Release is ready.".into(),
+                    copy_label: Some("Copy".into()),
+                    copy_seats: seat("data-tab-copy"),
+                    seats: seat("data-tab-request"),
+                    ..TextBox::default()
+                })
+                span data-tab-guide {}
             }
         },
         ..Default::default()
@@ -1199,7 +1178,7 @@ fn add_tab_modal() -> String {
                     })
                 }
                 div data-tab-refusals aria-live="polite" {}
-                (actions)
+                (ActionRow::new(Button::dismiss("Cancel"), add.clone()))
             }))
             (assistant)
         }),
@@ -1239,7 +1218,7 @@ fn add_tab_modal() -> String {
                         ..Input::default()
                     })
                 }
-                div class="add-tab-connect-actions" { (add) }
+                (ActionRow::new(Button::dismiss("Cancel"), add))
             }))
         }),
         ..Card::default()

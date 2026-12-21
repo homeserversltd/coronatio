@@ -312,6 +312,7 @@ fn render_portals_elements_fragment(session: Session, host: &str) -> String {
 }
 
 fn render_portals_elements_fragment_from_facts(session: Session, host: &str, facts: &IrisFacts) -> String {
+    use xenia_kit::{composite::EmptyState, Render};
     let plan = iris::plan(facts, session);
     match read_portals_config() {
         Ok(response) => {
@@ -321,13 +322,13 @@ fn render_portals_elements_fragment_from_facts(session: Session, host: &str, fac
                 .collect::<Vec<_>>()
                 .join("\n");
             if html.is_empty() {
-                html.push_str(r#"<article class="portal-card portal-empty"><h2>No portals configured</h2><p>No visible portals are configured yet.</p></article>"#);
+                html.push_str(&EmptyState { title: "No portals configured".into(), why: Some("No visible portals are configured yet.".into()), ..EmptyState::default() }.render().into_string());
             }
             if session == Session::Admin { html.push_str(&render_add_portal_card_fragment()); }
             html
         }
         Err(_) => {
-            let mut html = r#"<article class="portal-card error portal-error"><h2>Portals unavailable</h2><p>The appliance configuration could not be read. Check that the system service is running and refresh the page.</p></article>"#.to_string();
+            let mut html = EmptyState { title: "Portals unavailable".into(), why: Some("The appliance configuration could not be read.".into()), next: Some("Check that the system service is running and refresh the page.".into()), ..EmptyState::default() }.render().into_string();
             if session == Session::Admin { html.push_str(&render_add_portal_card_fragment()); }
             html
         }
@@ -392,7 +393,7 @@ fn render_portal_element_from_grant(session: Session, facts: &IrisFacts, plan: &
     let destination_raw = construct_portal_destination(portal, host);
     if destination_raw.trim().is_empty() && portal_access_is_remote(host) { return None; }
     let visible = grant.state == RenderState::Visible;
-    use xenia_kit::{html, Render, fragment::DataSeat, layout::{AdminGate, PortalCard, PortalDelete, PortalEye, PortalLink, PortalSeats, PortalState, ServiceAction, ServiceActions, ServiceNotice}};
+    use xenia_kit::{html, Render, composite::Switch, fragment::DataSeat, layout::{AdminGate, PortalCard, PortalDelete, PortalEye, PortalLink, PortalSeats, PortalState, ServiceAction, ServiceNotice}};
     let gate = || Some(AdminGate { viewport: "portals".into() });
     let services = serde_json::to_string(&portal.services).unwrap_or_else(|_| "[]".to_string());
     let admin = session == Session::Admin;
@@ -400,12 +401,21 @@ fn render_portal_element_from_grant(session: Session, facts: &IrisFacts, plan: &
         let action = |label: &str, title: &str, name: &str| ServiceAction {
             label: label.into(), title: title.into(), action: Some(name.into()),
         };
-        ServiceActions {
-            rows: vec![
-                vec![action("Start", "Start service", "start"), action("Stop", "Stop service", "stop"), action("Restart", "Restart service", "restart")],
-                vec![action("Enable", "Enable service at boot", "enable"), action("Disable", "Disable service at boot", "disable"), action("Status", "Check service status", "status")],
-            ], gate: gate(), services_json: Some(services.clone()),
-        }.render()
+        let switch = |label: &str, name: &str| Switch {
+            label: label.into(), description: Some("Checking…".into()), disabled: true,
+            seats: vec![DataSeat::new("data-portal-switch", Some(name.into())).expect("valid switch seat")],
+            ..Switch::default()
+        };
+        html! {
+            div class="admin-controls" data-admin-only data-admin-viewport="portals" data-portal-services=(&services) {
+                (switch("Running", "running"))
+                (switch("Start at boot", "enabled"))
+                div class="admin-controls-row" {
+                    (action("Restart", "Restart service", "restart"))
+                    (action("Status", "Check service status", "status"))
+                }
+            }
+        }
     } else if admin && portal.r#type == "script" {
         ServiceNotice {
             title: "System restart required for changes to take effect. Script-managed services are controlled through system scripts rather than direct service commands.".into(),

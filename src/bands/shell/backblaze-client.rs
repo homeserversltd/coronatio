@@ -29,6 +29,7 @@ fn shell_backblaze_client() -> &'static str {
       ledgerError: '',
       skipBucket: null,
       skipDraft: [],
+      skipBaseline: [],
       skipChecks: new Map(),
       folderBucket: null,
       folderPath: '/mnt/nas',
@@ -41,6 +42,7 @@ fn shell_backblaze_client() -> &'static str {
       activeModal: null,
       addMode: 'add',
       editBucket: null,
+      pendingBucketRemoval: null,
       menuBucket: null,
       readErrors: {}
     };
@@ -559,7 +561,7 @@ fn shell_backblaze_client() -> &'static str {
           <p class="backup-costless">Counted by this box after every run, so checking it never asks Backblaze and never costs anything.</p>
           <div class="backup-includes"><strong>What this copy includes</strong>
             <label class="backup-check-row"><input type="checkbox" data-git-toggle="${esc(bucket.bucket)}" ${manager.backblazeBackup === true ? 'checked' : ''} ${editable ? '' : 'disabled'}><span><strong>Git server</strong><small>Everything on your Git server: repositories, database and settings. Skipping ${skipCount} names you chose.</small></span></label><button type="button" class="ui-button ui-button--link ui-button--small backup-subaction" data-open-skip="${esc(bucket.bucket)}" ${editable ? '' : 'disabled'}>Choose what to skip</button>
-            <label class="backup-check-row"><input type="checkbox" aria-label="Folders from your drive included" ${items.length ? 'checked' : ''} disabled><span><strong>Folders from your drive</strong><small>Pick the folders worth keeping off-site, like photos and documents.</small></span></label><button type="button" class="ui-button ui-button--link ui-button--small backup-subaction" data-open-folders="${esc(bucket.bucket)}" ${editable ? '' : 'disabled'}>Choose folders</button>
+            <div class="backup-folder-summary"><strong>Folders from your drive</strong><small>${items.length ? `${items.length} ${items.length === 1 ? 'folder' : 'folders'} chosen` : 'No folders chosen yet'}</small></div><button type="button" class="ui-button ui-button--link ui-button--small backup-subaction" data-open-folders="${esc(bucket.bucket)}" ${editable ? '' : 'disabled'}>Choose folders</button>
           </div>
         `;
         const lastRunStat = cloneBackupStat(binding, 'Last run', formatDate(localRun?.at, '—'), `took ${formatDuration(localRun?.duration_ms)}`);
@@ -812,6 +814,7 @@ fn shell_backblaze_client() -> &'static str {
       if (name === 'add') {
         scrubAddModal(binding); state.addMode = 'add'; state.editBucket = null;
       }
+      if (name === 'bucket-remove') state.pendingBucketRemoval = null;
       if (name === 'skip') scrubSkipModal(binding);
       if (name === 'folders') scrubFolderModal(binding);
       if (name === 'ledger') {
@@ -828,14 +831,12 @@ fn shell_backblaze_client() -> &'static str {
       const title = modal.querySelector('.crown-dialog__title'), description = modal.querySelector('[data-add-description]'), link = modal.querySelector('a'), submit = modal.querySelector('[data-add-submit]');
       if (submit) submit.disabled = false;
       const bucketLabel = modal.querySelector('[data-add-bucket]')?.closest('label');
-      const extras = modal.querySelectorAll('.backup-muted');
       const disclaimer = modal.querySelector('[data-add-disclaimer]');
       if (mode === 'add') {
         if (title) title.textContent = 'Backblaze B2 — Recommended';
         if (description) description.textContent = 'Encrypted cloud storage for a copy away from home.';
         if (link) link.hidden = false;
         if (bucketLabel) bucketLabel.hidden = false;
-        extras.forEach(node => { node.hidden = false; });
         if (disclaimer) disclaimer.hidden = false;
         if (submit) submit.textContent = 'Add';
       } else {
@@ -843,7 +844,6 @@ fn shell_backblaze_client() -> &'static str {
         if (description) description.textContent = `Enter new Backblaze credentials for ${bucketName}.`;
         if (link) link.hidden = true;
         if (bucketLabel) bucketLabel.hidden = true;
-        extras.forEach(node => { node.hidden = true; });
         if (disclaimer) disclaimer.hidden = true;
         if (submit) submit.textContent = 'Save credentials';
       }
@@ -859,7 +859,7 @@ fn shell_backblaze_client() -> &'static str {
       modal?.querySelector('[data-skip-input]') && (modal.querySelector('[data-skip-input]').value = '');
       modal?.querySelector('[data-skip-chips]')?.replaceChildren();
       if (modal) modal.querySelectorAll('[data-backup-local-result]').forEach(node => node.remove());
-      state.skipBucket = null; state.skipDraft = []; state.skipChecks.clear();
+      state.skipBucket = null; state.skipDraft = []; state.skipBaseline = []; state.skipChecks.clear();
     }
     function scrubFolderModal(binding = state.binding) {
       const modal = root(binding)?.querySelector('[data-backups-modal="folders"]');
@@ -873,7 +873,7 @@ fn shell_backblaze_client() -> &'static str {
       state.mainGeneration++; state.mainOutstanding = 0; state.statusPending = false; state.drivesPending = false; state.ledgerPending = false;
       state.data = null; state.statusReady = false; state.statusStale = true; state.drives = []; state.drivesReady = false; state.pairsReady = false;
       state.summaryRows = []; state.summaryReady = false; state.ledgerRows = []; state.ledgerNext = null; state.ledgerLoading = false; state.ledgerFilter = 'all'; state.ledgerError = '';
-      state.readErrors = {}; state.scheduleBaseline = null; state.menuBucket = null; state.snapshots = []; state.activeModal = null; state.addMode = 'add'; state.editBucket = null;
+      state.readErrors = {}; state.scheduleBaseline = null; state.menuBucket = null; state.pendingBucketRemoval = null; state.snapshots = []; state.activeModal = null; state.addMode = 'add'; state.editBucket = null;
       scrubAddModal({ root: pane }); scrubSkipModal({ root: pane }); scrubFolderModal({ root: pane });
       clearPairAsk({ root: pane });
       if (!(pane instanceof Element) || !pane.isConnected) return;
@@ -1017,6 +1017,9 @@ fn shell_backblaze_client() -> &'static str {
     function renderSkipChips(binding = state.binding) {
       const host = el('[data-skip-chips]', binding), template = el('[data-skip-chip-template]', binding);
       if (!host || !template) return;
+      const save = root(binding)?.querySelector('[data-backups-modal="skip"] [data-skip-save]');
+      const draft = el('[data-skip-input]', binding)?.value.trim() || '';
+      if (save && !save.dataset.saving) save.disabled = !draft && stable(state.skipDraft) === stable(state.skipBaseline);
       if (!state.skipDraft.length) { host.innerHTML = '<p class="backup-empty">No names to skip.</p>'; return; }
       host.replaceChildren(...state.skipDraft.map((name, index) => {
         const match = state.skipChecks.get(name);
@@ -1040,9 +1043,9 @@ fn shell_backblaze_client() -> &'static str {
       if (!bucket || !bucketWritable(bucket) || !canRewriteConfig(binding) || !Array.isArray(manager?.skip)) { closeModal('skip', binding); return; }
       state.skipBucket = bucketName;
       state.skipDraft = [...manager.skip];
+      state.skipBaseline = [...manager.skip];
       state.skipChecks = new Map(state.skipDraft.map(name => [name, undefined]));
       const add = root(binding)?.querySelector('[data-backups-modal="skip"] [data-skip-add]'); if (add) add.disabled = false;
-      const save = root(binding)?.querySelector('[data-backups-modal="skip"] [data-skip-save]'); if (save) save.disabled = false;
       renderSkipChips(binding);
       await scaffoldRegistry.run(binding, 'backblaze-skip-open-checks', async context => {
         for (const name of state.skipDraft) {
@@ -1208,7 +1211,11 @@ fn shell_backblaze_client() -> &'static str {
     async function commitSkipNames(binding = state.binding) {
       const bucketName = state.skipBucket;
       if (!bucketName || !canRewriteConfig(binding)) return;
-      const save = root(binding)?.querySelector('[data-backups-modal="skip"] [data-skip-save]'); if (save) save.disabled = true;
+      const input = el('[data-skip-input]', binding), raw = input?.value.trim() || '';
+      if (raw && !validSkip(raw)) { modalResult('skip', 'Use letters, numbers, hyphen, underscore, or period; one optional slash separates owner and repository.', binding); return; }
+      if (raw && state.skipDraft.some(name => name.toLowerCase() === raw.toLowerCase())) { modalResult('skip', 'That name is already in the list.', binding); return; }
+      if (raw) { state.skipDraft.push(raw); state.skipChecks.set(raw, undefined); input.value = ''; renderSkipChips(binding); }
+      const save = root(binding)?.querySelector('[data-backups-modal="skip"] [data-skip-save]'); if (save) { save.disabled = true; save.dataset.saving = 'true'; }
       try {
         const ok = await saveBucketConfig(bucketName, edited => {
           edited.managers = { ...edited.managers, forgejo: { ...edited.managers.forgejo, skip: [...state.skipDraft] } };
@@ -1216,7 +1223,7 @@ fn shell_backblaze_client() -> &'static str {
         if (ok && current(binding)) { closeModal('skip', binding); setMainResult('Skip names saved.', binding); }
         else if (current(binding)) modalResult('skip', 'Skip names could not be saved.', binding);
       } catch (error) { if (current(binding)) modalResult('skip', error.message || 'Skip names could not be saved.', binding); }
-      finally { if (save && current(binding)) save.disabled = false; }
+      finally { if (save && current(binding)) { delete save.dataset.saving; renderSkipChips(binding); } }
     }
     async function commitFolders(binding = state.binding) {
       const bucketName = state.folderBucket, bucket = bucketFor(bucketName);
@@ -1362,18 +1369,38 @@ fn shell_backblaze_client() -> &'static str {
       finally { actions.delete(controller); }
     }
     async function removeBucket(bucketName, binding = state.binding) {
-      if (!canRewriteConfig(binding) || !bucketFor(bucketName) || !window.confirm(`Remove the off-site copy ${bucketName}?`)) return;
+      if (!canRewriteConfig(binding) || !bucketFor(bucketName)) return false;
       const bucket = bucketFor(bucketName);
       const controller = actionController(binding);
       try {
         await ensureFreshConfig(bucket, binding, controller.signal);
-        if (!current(binding)) return;
+        if (!current(binding)) return false;
         const body = await getJson(`/api/backblaze/buckets/${encodeURIComponent(bucketName)}`, { method: 'DELETE', signal: controller.signal }, binding);
-        if (!current(binding)) return;
+        if (!current(binding)) return false;
         if (body?.ok !== true) throw new Error(body?.reason || 'Off-site copy could not be removed.');
         setMainResult('Off-site copy removed.', binding); await loadMain(binding);
-      } catch (error) { if (current(binding)) setMainResult(error.message || 'Off-site copy could not be removed.', binding); }
+        return true;
+      } catch (error) { if (current(binding)) modalResult('bucket-remove', error.message || 'Off-site copy could not be removed.', binding); return false; }
       finally { actions.delete(controller); }
+    }
+    function openBucketRemove(bucketName, trigger, binding = state.binding) {
+      if (!canRewriteConfig(binding) || !bucketFor(bucketName)) return;
+      state.pendingBucketRemoval = bucketName;
+      setText('[data-bucket-remove-question]', `Remove the off-site copy ${bucketName} from this HomeServer?`, binding);
+      modalResult('bucket-remove', '', binding);
+      openModal('bucket-remove', trigger, binding);
+    }
+    async function confirmBucketRemove(binding = state.binding) {
+      const bucketName = state.pendingBucketRemoval;
+      const modal = backupModal('bucket-remove', binding);
+      if (!bucketName || !modal?.open || !canRewriteConfig(binding)) return;
+      const confirm = el('[data-bucket-remove-submit]', binding);
+      if (confirm) confirm.disabled = true;
+      try {
+        if (await removeBucket(bucketName, binding) && current(binding)) closeModal('bucket-remove', binding);
+      } finally {
+        if (current(binding) && modal.open && confirm) confirm.disabled = false;
+      }
     }
     async function toggleGitServer(bucketName, checked, binding = state.binding) {
       const bucket = bucketFor(bucketName);
@@ -1438,7 +1465,7 @@ fn shell_backblaze_client() -> &'static str {
           setText('[data-pair-done-message]', `${accepted.hostname || pair.hostname || pair.mac} is now in your backup pool.`, binding);
           void loadBoxDrives(binding);
         }
-      } catch (_) { if (modal.open && epoch === pairEpoch && current(binding)) modalResult('pair-ask', 'Could not check the request. Try Check now.', binding); }
+      } catch (_) { if (modal.open && epoch === pairEpoch && current(binding)) modalResult('pair-ask', 'Could not check the request. Still waiting for another check.', binding); }
       finally { if (pairChecking === epoch) pairChecking = null; }
     }
     function waitForPair(pair, binding, epoch) {
@@ -1600,6 +1627,7 @@ fn shell_backblaze_client() -> &'static str {
     }
     async function pairAct(kind, pair, binding = state.binding) {
       if (!pair || state.pairActing || !current(binding) || !roleAuthorized()) return;
+      const managingRemoval = kind === 'revoke' && state.activeModal === 'pair-manage' && backupModal('pair-manage', binding)?.open && pair.mac === managedMac;
       state.pairActing = true;
       const controller = actionController(binding);
       try {
@@ -1607,9 +1635,12 @@ fn shell_backblaze_client() -> &'static str {
         if (!current(binding)) return;
         const ok = body?.ok === true && (kind !== 'copy-now' || body.state === 'Queued');
         const message = ok ? (kind === 'copy-now' ? `Copy started on ${pair.hostname || 'Box'}.` : pair.state === 'asked' ? `Stopped asking ${pair.hostname || pair.mac}.` : 'Backup box removed.') : pairMessage(body?.signal ?? body?.firstMissingSignal, pair.hostname || 'Box');
-        if (kind === 'copy-now') setMainResult(message, binding); else if (ok) { closeModal('pair-remove', binding); setMainResult(message, binding); } else modalResult('pair-remove', message, binding);
+        if (kind === 'copy-now') setMainResult(message, binding);
+        else if (ok && managingRemoval) { closeModal('pair-manage', binding); setMainResult(message, binding); }
+        else if (ok) { closeModal('pair-remove', binding); setMainResult(message, binding); }
+        else modalResult(managingRemoval ? 'pair-manage' : 'pair-remove', message, binding);
         try { await refreshPairs(binding); } catch (_) { /* The act already has its own outcome. */ }
-      } catch (_) { if (current(binding)) { if (kind === 'copy-now') setMainResult('Request unavailable.', binding); else modalResult('pair-remove', 'Request unavailable.', binding); } }
+      } catch (_) { if (current(binding)) { if (kind === 'copy-now') setMainResult('Request unavailable.', binding); else modalResult(managingRemoval ? 'pair-manage' : 'pair-remove', 'Request unavailable.', binding); } }
       finally { state.pairActing = false; actions.delete(controller); }
     }
     function renderManagedDrive(binding) {
@@ -1653,6 +1684,7 @@ fn shell_backblaze_client() -> &'static str {
       if (!pair || !current(binding) || !roleAuthorized()) return;
       managedMac = mac; managedVerify = null;
       const confirm = el('[data-pair-eject-confirm-row]', binding); if (confirm) confirm.hidden = true;
+      const removeConfirm = el('[data-pair-remove-confirm-row]', binding); if (removeConfirm) removeConfirm.hidden = true;
       openModal('pair-manage', trigger, binding); renderManagedDrive(binding);
       void readManagedDrive(binding, mac);
     }
@@ -1709,7 +1741,6 @@ fn shell_backblaze_client() -> &'static str {
         }
         return;
       }
-      if (target.closest('[data-pair-check-now]')) { void checkPairAcceptance(binding, pairEpoch); return; }
       if (target.closest('[data-pair-cancel-ask]')) { const pair = state.selectedPair; if (pair) { closeModal('pair-ask', binding); void pairAct('revoke', {...pair, state:'asked'}, binding); } return; }
       if (target.closest('[data-pair-done-copy]')) { void pairAct('copy-now', state.selectedPair, binding); return; }
       const manage = target.closest('[data-pair-manage]');
@@ -1719,7 +1750,9 @@ fn shell_backblaze_client() -> &'static str {
       if (target.closest('[data-pair-eject-cancel]')) { el('[data-pair-eject-confirm-row]', binding).hidden = true; return; }
       if (target.closest('[data-pair-eject-confirm]')) { void changeManagedDrive('eject', binding); return; }
       if (target.closest('[data-pair-manage-unlock]')) { void changeManagedDrive('unlock', binding); return; }
-      if (target.closest('[data-pair-manage-remove]')) { const mac = managedMac; closeModal('pair-manage', binding); openPair('pair-remove', {dataset:{pairRemove:mac}}, binding); return; }
+      if (target.closest('[data-pair-manage-remove]')) { const confirm = el('[data-pair-remove-confirm-row]', binding); if (confirm) confirm.hidden = false; return; }
+      if (target.closest('[data-pair-manage-remove-cancel]')) { const confirm = el('[data-pair-remove-confirm-row]', binding); if (confirm) confirm.hidden = true; return; }
+      if (target.closest('[data-pair-manage-remove-confirm]')) { const pair = state.pairs.find(row => row.mac === managedMac && isAcceptedDrivePair(row)); if (pair) void pairAct('revoke', pair, binding); return; }
       if (target.closest('[data-pair-cancel]')) { openPair('pair-remove', target.closest('[data-pair-cancel]'), binding); return; }
       if (target.closest('[data-pair-remove]')) { openPair('pair-remove', target.closest('[data-pair-remove]'), binding); return; }
       if (target.closest('[data-pair-remove-submit]')) { void pairAct('revoke', state.selectedPair, binding); return; }
@@ -1759,9 +1792,14 @@ fn shell_backblaze_client() -> &'static str {
         if (kind === 'run') void runBucket(name, binding);
         if (kind === 'verify') void verifyBucket(name, binding);
         if (kind === 'credentials') openAddUpdate(name, binding);
-        if (kind === 'remove') void removeBucket(name, binding);
+        if (kind === 'remove') openBucketRemove(name, action, binding);
         return;
       }
+      if (target.closest('[data-bucket-remove-submit]')) { void confirmBucketRemove(binding); return; }
+    });
+    document.body.addEventListener('input', event => {
+      const target = event.target, binding = state.binding;
+      if (target instanceof Element && target.matches('[data-skip-input]') && binding && current(binding) && root(binding)?.contains(target)) renderSkipChips(binding);
     });
     document.body.addEventListener('change', event => {
       const target = event.target instanceof Element ? event.target : null;

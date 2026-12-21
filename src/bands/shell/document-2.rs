@@ -165,21 +165,25 @@ fn chrome_templates() -> maud::Markup {
     }
 }
 
-fn backups_pane(change_times: &str, ledger: &str, schedule: &str, pair_picker: &str, add_offsite: &str) -> maud::Markup {
+fn backups_pane(change_times: &str, ledger: &str, pair_picker: &str, add_offsite: &str) -> maud::Markup {
     use maud::{html, PreEscaped, Render};
-    use xenia_kit::{composite::{BubbleCard, DriveChiplet, DriveChipletSeats, MarkTone, PaneFrame, PaneTone, StatTile, StatusMark}, fragment::DataSeat};
+    use xenia_kit::{composite::{BubbleCard, DriveChiplet, DriveChipletSeats, MarkTone, PaneFrame, PaneTone, StatTile, StatusMark}, fragment::DataSeat, ux::{Button, ButtonTone, Size}};
     let seat = |name, value: Option<&str>| DataSeat::new(name, value.map(str::to_owned)).expect("valid Backups seat");
     let frame = |tone, title: &str, actions, place, body| PaneFrame {
         tone, title: Some(title.into()), head_actions: Some(actions), body,
         seats: vec![seat("data-backup-place", Some(place))], ..PaneFrame::default()
     };
+    let sync_button = Button {
+        tone: Some(ButtonTone::Secondary), size: Some(Size::Small), button_type: true,
+        seats: vec![seat("data-backups-sync", None)], ..Button::new("Sync now")
+    }.render().into_string().replacen("<button", "<button hidden", 1);
     let ribbon = PaneFrame {
         tone: PaneTone::Success,
         seats: vec![seat("data-backblaze-ribbon", None)],
         body_seats: vec![seat("data-backblaze-ribbon-body", None)],
         body: html! {
-            div { "Happened " span data-backups-happened { "Loading…" } }
-            div { "Next " span data-backups-next { "Loading…" } }
+            div { span class="backup-ribbon-label" { "Happened" } span data-backups-happened { "Loading…" } }
+            div { span class="backup-ribbon-label" { "Next" } span data-backups-next { "Loading…" } }
             (PreEscaped(change_times)) (PreEscaped(ledger))
         }, ..PaneFrame::default()
     };
@@ -191,11 +195,10 @@ fn backups_pane(change_times: &str, ledger: &str, schedule: &str, pair_picker: &
         div class="backup-places" data-backblaze-panel="main" {
             (frame(PaneTone::Accent, "In this box", box_explain, "box", html! {
                 div class="backup-heading" { strong data-backups-headline { "Checking your backup schedule…" } div {
-                    button type="button" class="ui-button ui-button--secondary ui-button--small" data-backups-sync hidden { "Sync now" }
-                    (PreEscaped(schedule))
+                    (PreEscaped(sync_button))
                 } }
                 div class="backup-drives" data-backups-drives {}
-                p data-backups-no-nas hidden { "Copying to your backup drive is not scheduled yet. Press Schedule to choose when." }
+                p data-backups-no-nas hidden { "Copying to your backup drive is not scheduled yet. Press Change times to choose when." }
             }).render())
             (frame(PaneTone::Info, "In another room", pair_explain, "room", html! {
                 (PreEscaped(pair_picker)) div data-backups-pair-waiting {} div class="backup-drives" data-backups-paired-boxes {}
@@ -271,7 +274,7 @@ fn shell_document_2() -> &'static str {
       <section class="pane" id="pane-portals" data-pane-panel="portals" data-view-panel="portals" role="tabpanel" aria-label="Portals">
         <div class="portals-tablet" data-portals-viewport data-identity-standard="one-to-one">
           <div class="portals-grid" data-portals-grid data-portals-source="/api/portals/elements" data-portals-fragment="/api/portals/elements">
-            <article class="portal-card portal-loading" data-portals-loading><div><h2>Admitted services</h2><p>Loading portal entries.</p></div></article>
+            __PORTALS_LOADING__
           </div>
         </div>
       </section>
@@ -315,6 +318,7 @@ fn shell_document_2() -> &'static str {
     </section>
   </main>
   __ADD_PORTAL_DIALOG__
+  __DELETE_PORTAL_DIALOG__
   __PORTAL_SERVICE_STATUS_DIALOG__
   __ADD_TAB_MODAL__
   __CHROME_TEMPLATES__
@@ -622,7 +626,6 @@ fn shell_document_2() -> &'static str {
         .expect(r#"valid data-backups-open="add" seat"#);
     let backups_change_times = backups_button("Change times", schedule_seat.clone());
     let backups_ledger = backups_button("≡ Ledger", ledger_seat);
-    let backups_schedule = backups_button("Schedule", schedule_seat);
     let backups_pair_picker = backups_button("Add a drive in another room", pair_picker_seat);
     let backups_add_offsite = backups_button("+ Add off-site copy", add_offsite_seat);
     let upload_directory_spinner = LoadingSpinner {
@@ -645,11 +648,13 @@ fn shell_document_2() -> &'static str {
         .replace("__UPLOAD_BLACKLIST_DIALOG__", &render_upload_blacklist_dialog())
         .replace("__UPLOAD_PIN_DIALOG__", &render_upload_pin_dialog())
         .replace("__ADD_PORTAL_DIALOG__", &render_add_portal_dialog())
+        .replace("__DELETE_PORTAL_DIALOG__", &render_delete_portal_dialog())
+        .replace("__PORTALS_LOADING__", &maud::html! { (xenia_kit::ux::Skeleton::new("portals", "1").expect("valid portals skeleton").with_label("Loading portal entries").with_children(vec![xenia_kit::ux::SkeletonChild::Line(xenia_kit::ux::SkeletonLine::Full)])) }.into_string())
         .replace("__PORTAL_SERVICE_STATUS_DIALOG__", &render_portal_service_status_dialog())
         .replace("__BACKUPS_DIALOGS__", &render_backups_dialogs()));
     let (before, after) = shell.split_once("__NOTE_AND_MANAGER_DIALOGS__").expect("shell dialog slot");
     let assembled = format!("{before}{}{after}", maud::html! { (render_edit_note_dialog()) (render_manager_dialogs()) }.into_string());
-    assembled.replace("__BACKUPS_PANE__", &backups_pane(&backups_change_times, &backups_ledger, &backups_schedule, &backups_pair_picker, &backups_add_offsite).into_string())
+    assembled.replace("__BACKUPS_PANE__", &backups_pane(&backups_change_times, &backups_ledger, &backups_pair_picker, &backups_add_offsite).into_string())
     }).as_str()
 }
 
@@ -921,13 +926,14 @@ fn render_backups_dialogs() -> String {
                     span data-pair-ask-label {} " "
                     (Input { kind: Some("password".into()), autocomplete: Some("off".into()), seats: shell_dialog_seats(&["data-pair-ask-pin"]), ..Input::default() })
                 }
-                (Button { tone: Some(ButtonTone::Primary), seats: shell_dialog_seats(&["data-pair-ask-submit"]), ..Button::new("Ask") })
+                (ActionRow::new(
+                    Button { tone: Some(ButtonTone::Secondary), size: Some(Size::Small), button_type: true, seats: shell_dialog_seats(&["data-pair-ask-back"]), ..Button::new("Back") },
+                    Button { tone: Some(ButtonTone::Primary), size: Some(Size::Small), seats: shell_dialog_seats(&["data-pair-ask-submit"]), ..Button::new("Ask") },
+                ))
             }, ..Form::default() })
-            (button("Back", "data-pair-ask-back"))
         }
         div data-pair-wait-step hidden {
             p data-pair-wait-message {}
-            (button("Check now", "data-pair-check-now"))
             (button("Cancel ask", "data-pair-cancel-ask"))
         }
         div data-pair-done-step hidden {
@@ -953,7 +959,10 @@ fn render_backups_dialogs() -> String {
                 explained("Send a fresh copy now", "Copies new and changed files to this drive right now instead of waiting for the next schedule.", "Copy now", "data-pair-manage-copy", "data-pair-copy-row", "data-pair-copy-description", None),
                 explained("Unplug without losing files", "Finishes saving so you can safely unplug the USB cable without corrupting files.", "Eject safely", "data-pair-manage-eject", "data-pair-eject-row", "data-pair-eject-description", Some(html! { div data-pair-eject-confirm-row data-pair-eject-confirm-wrap hidden { p { "Eject this drive safely? Copies will pause until it is re-attached." } (ActionRow::new(button("Cancel", "data-pair-eject-cancel"), button("Eject safely", "data-pair-eject-confirm"))) } })),
                 explained("Connect this drive again", "Reconnects this drive so your HomeServer can read and save files to it again.", "Re-attach", "data-pair-manage-unlock", "data-pair-unlock-row", "data-pair-unlock-description", None),
-                explained("Stop syncing to this box", "Files already on that drive stay untouched.", "Remove from sync list…", "data-pair-manage-remove", "data-pair-remove-row", "data-pair-remove-description", None),
+                explained("Stop syncing to this box", "Files already on that drive stay untouched.", "Remove from sync list…", "data-pair-manage-remove", "data-pair-remove-row", "data-pair-remove-description", Some(html! { div data-pair-remove-confirm-row data-pair-remove-confirm-wrap hidden { p { "Remove this box from the backup list? Files already on its drive stay untouched." } (ActionRow::new(
+                    button("Cancel", "data-pair-manage-remove-cancel"),
+                    Button { tone: Some(ButtonTone::Danger), size: Some(Size::Small), button_type: true, seats: shell_dialog_seats(&["data-pair-manage-remove-confirm"]), ..Button::new("Remove from sync list") },
+                )) } })),
             ], ..Default::default() }), ..Default::default()
         })
         p data-backup-local-result role="status" {}
@@ -970,10 +979,15 @@ fn render_backups_dialogs() -> String {
             kind: Some("password".into()), autocomplete: Some("new-password".into()),
             ..input("Application key", "data-add-secret")
         })
-        div class="backup-muted" { "S3-compatible storage — coming later" }
-        div class="backup-muted" { "A server you run (SFTP) — coming later" }
         p data-add-disclaimer { "HomeServer is not affiliated with Backblaze. Backblaze and B2 are trademarks of Backblaze, Inc." }
     }).with_action_row(actions("data-backups-close", "data-add-submit", "Add"));
+    let bucket_remove = dialog("bucket-remove", "Remove off-site copy", DialogSize::Small, html! {
+        p data-bucket-remove-question {}
+        p { "This disconnects the bucket from this HomeServer. Files already stored with Backblaze are not deleted." }
+    }).with_action_row(ActionRow::new(
+        dismiss("Cancel", "data-backups-close"),
+        Button { tone: Some(ButtonTone::Danger), size: Some(Size::Medium), button_type: true, seats: shell_dialog_seats(&["data-bucket-remove-submit"]), ..Button::new("Remove this copy") },
+    ));
     let skip = dialog("skip", "Skip repositories in this off-site copy", DialogSize::Medium, html! {
         p { "Everything on your Git server is included. Name anything you don't need off-site, like copies of other people's projects that you can download again." }
         div class="backup-note" {
@@ -1056,7 +1070,7 @@ fn render_backups_dialogs() -> String {
         p { "This asks Backblaze and may cost you money. List stored copies now?" }
     }).with_action_row(actions("data-snapshots-cancel", "data-snapshots-yes", "Yes, ask Backblaze"));
 
-    html! { (pair_ask) (pair_manage) (pair_remove) (add) (skip) (folders) (schedule) (ledger) (confirm) }.into_string()
+    html! { (pair_ask) (pair_manage) (pair_remove) (add) (bucket_remove) (skip) (folders) (schedule) (ledger) (confirm) }.into_string()
 }
 
 fn shell_dialog_seats(names: &[&str]) -> Vec<xenia_kit::fragment::DataSeat> {
@@ -1089,6 +1103,15 @@ fn shell_dialog_pin(seat: &str, label: &str, autocomplete: &str) -> xenia_kit::u
         autocomplete: Some(autocomplete.into()), seats: shell_dialog_seats(&[seat]),
         ..Default::default()
     }
+}
+
+fn render_delete_portal_dialog() -> String {
+    use maud::html;
+    use xenia_kit::ux::{Button, ButtonTone, DialogSize, Size};
+    render_shell_dialog("delete-portal", "Delete portal", DialogSize::Small,
+        html! { p data-portal-delete-name {} }, &[], "data-modal-dismiss", "Cancel",
+        Button { tone: Some(ButtonTone::Danger), size: Some(Size::Medium), button_type: true,
+            seats: shell_dialog_seats(&["data-portal-delete-confirm"]), ..Button::new("Delete") })
 }
 
 fn render_admin_pin_dialog() -> String {
