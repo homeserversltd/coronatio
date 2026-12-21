@@ -24,21 +24,24 @@ fn render_internet_indicator(_ctx: IndicatorRenderContext) -> String {
 
 fn render_internet_modal(_ctx: IndicatorRenderContext) -> String {
     use maud::html;
-    use xenia_kit::composite::{BubbleCard, StatTile, StatTileSeats, StatTiles};
+    use xenia_kit::composite::{BubbleCard, InlineControlRow, StatTile, StatTileSeats, StatTiles};
     use xenia_kit::review::{ResultLine, ResultLineSeats};
     use xenia_kit::ux::{Button, ButtonTone};
 
     let seat = indicator_seat;
     let connection = StatTiles {
         label: "Internet connection".into(),
+        row: true,
         tiles: vec![StatTile {
             label: "Connection".into(),
             reading: "Checking…".into(),
+            detail: Some(String::new()),
             seats: StatTileSeats {
                 reading: vec![
                     seat("data-internet-connection", None),
                     seat("data-route-read", Some("/api/status")),
                 ],
+                detail: vec![seat("data-internet-detail", None)],
                 ..Default::default()
             },
             ..Default::default()
@@ -105,11 +108,9 @@ fn render_internet_modal(_ctx: IndicatorRenderContext) -> String {
         BubbleCard {
             title: "Speed Test".into(),
             body: html! {
-                div class="ui-stacked-cards" {
-                    (results)
-                    (speed_test_button)
-                    (speed_error)
-                }
+                (results)
+                (InlineControlRow { items: html! { (speed_test_button) }, ..Default::default() })
+                (speed_error)
             },
             seats: vec![seat("data-admin-only", Some("true"))],
             ..Default::default()

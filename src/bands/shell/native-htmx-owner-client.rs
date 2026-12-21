@@ -133,7 +133,7 @@ fn shell_native_htmx_owner_client() -> &'static str {
         if (status) return { container: status, label: status };
       }
       if (owner.guest === 'portals') {
-        const status = owner.pane.querySelector('[data-portals-loading]');
+        const status = owner.pane.querySelector('[data-portals-loading], [data-portals-grid] > .ui-skeleton');
         if (status) return { container: status, label: status.querySelector('p') || status };
       }
       let status = owner.target.querySelector('[data-native-read-status]');

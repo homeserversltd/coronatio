@@ -200,9 +200,7 @@ fn shell_document_3() -> &'static str {
     }
     function internetStatusModalText() {
       if (internetState.status === 'loading') return 'CHECKING...';
-      const base = String(internetState.status || 'loading').toUpperCase();
-      const status = headerState.isAdmin && internetState.publicIp ? `${base} (${internetState.publicIp})` : base;
-      return internetState.firstMissingSignal ? `${status} · ${internetState.firstMissingSignal}` : status;
+      return String(internetState.status || 'loading').toUpperCase();
     }
     function internetSpeedValue(value) {
       return typeof value === 'number' && Number.isFinite(value)
@@ -217,6 +215,8 @@ fn shell_document_3() -> &'static str {
         connection.classList.remove('loading', 'connected', 'disconnected', 'error', 'unavailable');
         connection.classList.add(internetState.status || 'loading');
       }
+      const detail = modal.querySelector('[data-internet-detail]');
+      if (detail) detail.textContent = [headerState.isAdmin && internetState.publicIp ? internetState.publicIp : '', internetState.firstMissingSignal || ''].filter(Boolean).join(' · ');
       const results = internetState.speedTestResults;
       const loading = internetState.isSpeedTesting;
       for (const [selector, key] of [
@@ -2299,8 +2299,9 @@ __NATIVE_HTMX_OWNER__
       });
       if (active === 'portals') {
         const grid = pane.querySelector('[data-portals-grid]');
+        const skeleton = grid?.querySelector(':scope > .ui-skeleton, [data-portals-loading]');
         const loading = grid?.querySelector('[data-portals-loading] p');
-        if (grid && loading && (/^Loading/i.test(loading.textContent.trim()) || /^portals is still loading/i.test(loading.textContent.trim()))) {
+        if (grid && (skeleton || (loading && (/^Loading/i.test(loading.textContent.trim()) || /^portals is still loading/i.test(loading.textContent.trim()))))) {
           window.htmx.process(grid); window.htmx.trigger(grid, 'portals-admitted');
         }
       }
