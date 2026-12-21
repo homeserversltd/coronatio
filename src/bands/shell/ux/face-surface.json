@@ -334,6 +334,8 @@
       "network/ruyi-road-relay/update-one-ruyi-seat-now-by-its-mac-with-its-own-administrative-pin",
       "network/seat-bandwidth/capture-a-speedtest-of-download-upload-and-latency-from-this-seat",
       "network/tailscaled/connect-the-tailscaled-link-to-the-tailnet-with-an-auth-key-read-from-stdin",
+      "network/tailscaled/disable-the-tailscaled-unit",
+      "network/tailscaled/enable-the-tailscaled-unit",
       "network/tailscaled/off-the-tailscaled-link",
       "network/tailscaled/on-the-tailscaled-link-and-offer-the-home-network-route",
       "network/tailscaled/sync-the-appliance-config-and-nginx-sources-to-the-live-tailnet-name",

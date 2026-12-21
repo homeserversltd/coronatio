@@ -171,8 +171,8 @@ async fn tailscale_mutation_route(headers: axum::http::HeaderMap, uri: Uri, body
     let (action, caduceus_path, request_body) = match uri.path() {
         "/api/status/tailscale/connect" => ("connect", "/api/v1/network/tailscaled/on-the-tailscaled-link-and-offer-the-home-network-route", None),
         "/api/status/tailscale/disconnect" => ("disconnect", "/api/v1/network/tailscaled/off-the-tailscaled-link", None),
-        "/api/status/tailscale/enable" => ("enable", "/api/v1/appliance/service/tailscaled/enable", None),
-        "/api/status/tailscale/disable" => ("disable", "/api/v1/appliance/service/tailscaled/disable", None),
+        "/api/status/tailscale/enable" => ("enable", "/api/v1/network/tailscaled/enable-the-tailscaled-unit", None),
+        "/api/status/tailscale/disable" => ("disable", "/api/v1/network/tailscaled/disable-the-tailscaled-unit", None),
         "/api/status/tailscale/authkey" => {
             let payload = match serde_json::from_slice::<serde_json::Value>(&body) {
                 Ok(value) => value,
@@ -201,21 +201,13 @@ async fn tailscale_mutation_route(headers: axum::http::HeaderMap, uri: Uri, body
     let timeout = match action {
         "authkey" => Duration::from_secs(35),
         "update-tailnet" => Duration::from_secs(365),
-        "enable" | "disable" => Duration::from_secs(180),
+        "enable" | "disable" => Duration::from_secs(70),
         _ => Duration::from_secs(40),
     };
     let headers = headers.clone();
     let caduceus_path = caduceus_path.to_owned();
     let call = tokio::task::spawn_blocking(move || {
         let authority = mutation_authority();
-        if matches!(action, "enable" | "disable") {
-            // The appliance service door requires `{}`,
-            // the same road as portal service control.
-            return caduceus_actuate_json_with_timeout(
-                &authority, &headers,
-                &caduceus_path, serde_json::json!({}), timeout,
-            );
-        }
         match request_body {
             Some(request_body) => caduceus_actuate_json_with_timeout(
                 &authority, &headers, &caduceus_path, request_body, timeout,
