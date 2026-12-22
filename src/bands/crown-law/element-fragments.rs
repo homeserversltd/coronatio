@@ -405,7 +405,7 @@ fn render_portal_element_from_grant(session: Session, facts: &IrisFacts, plan: &
     let destination_raw = construct_portal_destination(portal, host);
     if destination_raw.trim().is_empty() && portal_access_is_remote(host) { return None; }
     let visible = grant.state == RenderState::Visible;
-    use xenia_kit::{html, Render, composite::Switch, fragment::DataSeat, layout::{AdminGate, PortalCard, PortalDelete, PortalEye, PortalLink, PortalSeats, PortalState, ServiceAction, ServiceNotice}};
+    use xenia_kit::{html, Render, fragment::DataSeat, layout::{AdminGate, PortalCard, PortalDelete, PortalEye, PortalLink, PortalSeats, PortalState, ServiceAction, ServiceActions, ServiceNotice}};
     let gate = || Some(AdminGate { viewport: "portals".into() });
     let services = serde_json::to_string(&portal.services).unwrap_or_else(|_| "[]".to_string());
     let admin = session == Session::Admin;
@@ -413,21 +413,12 @@ fn render_portal_element_from_grant(session: Session, facts: &IrisFacts, plan: &
         let action = |label: &str, title: &str, name: &str| ServiceAction {
             label: label.into(), title: title.into(), action: Some(name.into()),
         };
-        let switch = |label: &str, name: &str| Switch {
-            label: label.into(), description: Some("Checking…".into()), disabled: true,
-            seats: vec![DataSeat::new("data-portal-switch", Some(name.into())).expect("valid switch seat")],
-            ..Switch::default()
-        };
-        html! {
-            div class="admin-controls" data-admin-only data-admin-viewport="portals" data-portal-services=(&services) {
-                (switch("Running", "running"))
-                (switch("Start at boot", "enabled"))
-                div class="admin-controls-row" {
-                    (action("Restart", "Restart service", "restart"))
-                    (action("Status", "Check service status", "status"))
-                }
-            }
-        }
+        ServiceActions {
+            rows: vec![
+                vec![action("Start", "Start service", "start"), action("Stop", "Stop service", "stop"), action("Restart", "Restart service", "restart")],
+                vec![action("Enable", "Enable service at boot", "enable"), action("Disable", "Disable service at boot", "disable"), action("Status", "Check service status", "status")],
+            ], gate: gate(), services_json: Some(services.clone()),
+        }.render()
     } else if admin && portal.r#type == "script" {
         ServiceNotice {
             title: "System restart required for changes to take effect. Script-managed services are controlled through system scripts rather than direct service commands.".into(),
