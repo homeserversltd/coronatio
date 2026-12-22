@@ -8,8 +8,45 @@
       const lifetime = new AbortController();
       const {signal} = lifetime;
       const scheduleDialog = modal.parentElement?.querySelector('#update-schedule-modal');
+      const modeDialog = modal.parentElement?.querySelector('[data-update-mode-delta-dialog]');
+      const guideWrap = modeDialog?.querySelector('[data-update-mode-guide-wrap]');
+      const guideLink = modeDialog?.querySelector('[data-update-mode-guide-link]');
+      let modeOpening = 0;
       let confirmedCalendar = '', scheduleSaving = false;
       const active = () => !signal.aborted && modal.open && modal.isConnected && headerState.isAdmin;
+      function resetModeGuide() {
+        ++modeOpening;
+        if (guideWrap) guideWrap.hidden = true;
+        if (guideLink) guideLink.setAttribute('href', '#');
+      }
+      async function openModeDialog(opener) {
+        if (!active() || !(modeDialog instanceof HTMLDialogElement) || modeDialog.open) return;
+        resetModeGuide();
+        const opening = modeOpening;
+        openCrownDialog(modeDialog, opener);
+        try {
+          const response = await fetch('/api/update/mode-guide', {cache:'no-store', signal});
+          const data = await response.json();
+          if (!response.ok || !active() || !modeDialog.open || opening !== modeOpening) return;
+          const url = data?.url;
+          if (guideWrap && guideLink && typeof url === 'string' && url &&
+              (url.startsWith('/') || url.startsWith('http://') || url.startsWith('https://'))) {
+            guideLink.setAttribute('href', url);
+            guideWrap.hidden = false;
+          }
+        } catch (_) { /* The comparison remains usable without a guide. */ }
+      }
+      modeDialog?.addEventListener('click', event => {
+        if (event.target instanceof Element && event.target.closest('[data-modal-dismiss]')) {
+          resetModeGuide();
+          closeCrownDialog(modeDialog);
+        }
+      }, {signal});
+      modeDialog?.addEventListener('close', () => {
+        if (modeDialog.open) return;
+        resetModeGuide();
+        closeCrownDialog(modeDialog);
+      }, {signal});
       const tabs = new Map(Array.from(modal.querySelectorAll('[data-tab-id]'), tab => [tab.dataset.tabId, tab]));
       const panels = new Map(Array.from(modal.querySelectorAll('[data-tab-panel]'), panel => [panel.dataset.tabPanel, panel.querySelector('[data-update-content]')]));
       const specimen = selector => modal.querySelector(selector).content.firstElementChild;
@@ -105,6 +142,8 @@
         run.cancelHealth?.();
       }
       function retire() {
+        resetModeGuide();
+        if (modeDialog instanceof HTMLDialogElement && modeDialog.open) closeCrownDialog(modeDialog, {restoreFocus:false});
         lifetime.abort();
         updateManagerSessions.delete(modal);
         if (scheduleDialog instanceof HTMLDialogElement && scheduleDialog.open) scheduleDialog.close();
@@ -240,7 +279,8 @@
         paintSwitch(safeSwitch, safeOn, !safeKnown || breakerPending);
         safeSwitch.setAttribute('aria-describedby', 'update-safe-breaker-summary');
         const info = breaker.querySelector('[data-update-mode-delta-open]');
-        info?.closest('.ui-update-safe-breaker__info')?.remove();
+        info?.setAttribute('aria-label', 'Compare Safe mode and Developer mode');
+        info?.addEventListener('click', () => void openModeDialog(info), {signal});
         const summary = !safeKnown ? 'Safe mode status unavailable.' : safeOn
           ? 'Holding core updates to the signed Fire Seal with automatic rollback.'
           : 'Taking newest module releases right away with no automatic rollback.';
@@ -273,7 +313,7 @@
         }
         const hasCore = coreGrid.childElementCount > 0;
         if (!hasCore) coreGrid.remove();
-        content.replaceChildren(breaker, cloneTemplate('template[data-update-mode-comparison-template]'));
+        content.replaceChildren(breaker);
         if (otherGrid.childElementCount) content.append(other);
         else if (!hasCore) content.append(textElement('p', 'No modules available.'));
       }

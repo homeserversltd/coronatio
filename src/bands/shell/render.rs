@@ -209,6 +209,7 @@ fn assemble_admin_document_patch(privileged_panes: Vec<String>, role_templates: 
         drive_sheet_template(),
         hestia_certificate_dialog(),
         update_manager_dialog(),
+        update_mode_delta_dialog(),
         maud::Render::render(&xenia_kit::ScheduleModal::new(xenia_kit::ux::DialogId::new("update-schedule-modal").expect("static dialog id"))).into_string(),
     ]
     .concat();
@@ -449,6 +450,35 @@ fn update_manager_seats(name: &str) -> Vec<xenia_kit::fragment::DataSeat> {
     vec![xenia_kit::fragment::DataSeat::new(name, None).expect("valid Update Manager seat")]
 }
 
+fn update_mode_delta_dialog() -> String {
+    use maud::Render;
+    use xenia_kit::{
+        composite::{UpdateModeDelta, UpdateModeDeltaSeats},
+        ux::{Button, ButtonTone, Dialog, DialogId, DialogSeats, DialogSize},
+    };
+    let marker = update_manager_seats;
+    let comparison = UpdateModeDelta {
+        manual_url: None,
+        seats: UpdateModeDeltaSeats {
+            guide_wrap: marker("data-update-mode-guide-wrap"),
+            guide_link: marker("data-update-mode-guide-link"),
+            ..UpdateModeDeltaSeats::default()
+        },
+    };
+    Dialog {
+        actions: Some(Button { tone: Some(ButtonTone::Secondary), ..Button::dismiss("Close") }.render()),
+        ..Dialog::new(
+            DialogId::new("update-mode-delta").expect("valid update mode dialog id"),
+            "Safe mode vs Developer mode",
+            DialogSize::Medium,
+            comparison.render(),
+        ).with_seats(DialogSeats {
+            dialog: marker("data-update-mode-delta-dialog"),
+            ..DialogSeats::default()
+        })
+    }.render().into_string()
+}
+
 fn update_manager_control_templates() -> maud::Markup {
     use maud::html;
     use xenia_kit::{
@@ -580,10 +610,7 @@ fn update_manager_control_templates() -> maud::Markup {
 
 fn update_modules_templates() -> maud::Markup {
     use maud::html;
-    use xenia_kit::{
-        composite::{update_other_modules, UpdateModuleBubble, UpdateSafeBreaker},
-        ux::Collapsible,
-    };
+    use xenia_kit::composite::{update_other_modules, UpdateModuleBubble, UpdateSafeBreaker};
 
     let marker = update_manager_seats;
     let breaker = UpdateSafeBreaker {
@@ -597,17 +624,10 @@ fn update_modules_templates() -> maud::Markup {
         input_seats: marker("data-update-module"),
         ..UpdateModuleBubble::default()
     };
-    let comparison = Collapsible {
-        summary: "Compare Safe mode and Developer mode".into(),
-        content: "Safe mode: Core system follows the signed Fire Seal. Failed updates roll back automatically. External packages wait 7 days after release. Developer mode: Modules take their newest release right away. No automatic rollback on a failed step. External packages update immediately.".into(),
-        seats: marker("data-update-mode-comparison"),
-        ..Collapsible::default()
-    };
     html! {
         template data-update-safe-breaker-template { (breaker) }
         template data-update-module-bubble-template { (bubble) }
         template data-update-other-modules-template { (update_other_modules(&[])) }
-        template data-update-mode-comparison-template { (comparison) }
     }
 }
 

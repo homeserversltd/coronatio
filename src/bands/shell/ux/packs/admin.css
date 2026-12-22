@@ -419,25 +419,6 @@ Holding-pen drain: system/key/disk/admin-tablet selectors are owned here; sessio
 }
 .update-schedule-row p { margin: 0; }
 
-/* Update Manager mode comparison body. */
-.update-mode-delta-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  align-content: start;
-  gap: var(--theme-spacing-sm);
-}
-
-.update-mode-delta-card {
-  border: var(--theme-border-width) solid var(--border);
-  border-radius: var(--theme-radius-lg, var(--border-radius));
-  padding: var(--theme-spacing-md);
-  color: var(--text);
-  background: var(--surface-soft, var(--background));
-  overflow-wrap: anywhere;
-}
-.update-mode-delta-card h3 { margin: 0 0 var(--theme-spacing-xs); }
-.update-mode-delta-card p { margin: 0; }
-
 /* Hestia content inside the kit-owned dialog and tabs. */
 .crown-dialog [data-hestia-status],
 .crown-dialog .hestia-renew-warning {

@@ -143,6 +143,12 @@ async fn your_own_tab_link_route() -> Response {
     no_store(Html(body).into_response())
 }
 
+async fn update_mode_guide_route() -> Response {
+    let url = tokio::task::spawn_blocking(|| manual_page_url("how/update-modes.md"))
+        .await.unwrap_or_default();
+    no_store(Json(serde_json::json!({ "url": url })).into_response())
+}
+
 async fn portals_elements_fragment_route(headers: axum::http::HeaderMap) -> impl IntoResponse {
     let host = request_access_host(&headers);
     element_fragment_response_with_host(session_projection_from_headers(&headers).await, "portals", &host)

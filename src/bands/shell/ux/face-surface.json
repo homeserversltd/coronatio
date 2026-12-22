@@ -422,6 +422,6 @@
     "schema_ids": []
   },
   "manual": {
-    "pages": ["admin/portals.md", "services/your-own-tab.md"]
+    "pages": ["admin/portals.md", "how/update-modes.md", "services/your-own-tab.md"]
   }
 }
