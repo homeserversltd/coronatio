@@ -22,7 +22,7 @@ fn render_tailscale_modal(ctx: IndicatorRenderContext) -> String {
     use xenia_kit::composite::{
         DrillDown, DrillDownSeats, DrillDownView, DrillDownViewSeats,
         ManagedRow, ManagedRowSeats, ManagedRows,
-        StatTile, StatTileSeats, StatTiles, Switch,
+        StatTile, StatTileSeats, StatTileToggle, StatTiles,
     };
     use xenia_kit::review::{ResultLine, ResultLineSeats};
     use xenia_kit::ux::{Button, ButtonTone, Card, CardBody, Input, Size};
@@ -64,9 +64,9 @@ fn render_tailscale_modal(ctx: IndicatorRenderContext) -> String {
         seats: vec![seat("data-tailscale-tailnet-input", None)],
         ..Input::default()
     };
-    let status_tiles = |include_service: bool| {
+    let status_tiles = |include_admin_controls: bool| {
         let mut tiles = vec![StatTile {
-            label: "Tailscale Status".into(),
+            label: "Tailscale".into(),
             reading: "LOADING...".into(),
             seats: StatTileSeats {
                 reading: vec![
@@ -75,16 +75,32 @@ fn render_tailscale_modal(ctx: IndicatorRenderContext) -> String {
                 ],
                 ..Default::default()
             },
+            toggle: include_admin_controls.then(|| StatTileToggle {
+                aria_label: "Tailscale connected".into(),
+                disabled: true,
+                hidden: true,
+                seats: vec![seat("data-tailscale-switch", Some("connected"))],
+                wrapper_seats: vec![seat("data-tailscale-logged-in-controls", None)],
+                ..Default::default()
+            }),
             ..Default::default()
         }];
-        if include_service {
+        if include_admin_controls {
             tiles.push(StatTile {
-                label: "Service".into(),
+                label: "Start at boot".into(),
                 reading: "Loading…".into(),
+                hidden: true,
                 seats: StatTileSeats {
+                    tile: vec![seat("data-tailscale-logged-in-controls", None)],
                     reading: vec![seat("data-tailscale-service-state", None)],
                     ..Default::default()
                 },
+                toggle: Some(StatTileToggle {
+                    aria_label: "Start Tailscale at boot".into(),
+                    disabled: true,
+                    seats: vec![seat("data-tailscale-switch", Some("enabled"))],
+                    ..Default::default()
+                }),
                 ..Default::default()
             });
         }
@@ -120,26 +136,6 @@ fn render_tailscale_modal(ctx: IndicatorRenderContext) -> String {
         overview: html! {
             div class="ui-stacked-cards" {
                 (status_tiles(true))
-                div class="admin-controls" data-tailscale-logged-in-controls hidden {
-                    div class="admin-controls-row" {
-                        (Switch {
-                            label: "Connected".into(),
-                            description: Some("Loading…".into()),
-                            disabled: true,
-                            seats: vec![seat("data-tailscale-switch", Some("connected"))],
-                            ..Switch::default()
-                        })
-                    }
-                    div class="admin-controls-row" {
-                        (Switch {
-                            label: "Start at boot".into(),
-                            description: Some("Loading…".into()),
-                            disabled: true,
-                            seats: vec![seat("data-tailscale-switch", Some("enabled"))],
-                            ..Switch::default()
-                        })
-                    }
-                }
                 div data-tailscale-tailnet-card hidden {
                     (Card {
                         header: Some("Settings".into()),

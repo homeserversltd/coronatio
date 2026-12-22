@@ -413,11 +413,11 @@ fn shell_document_3() -> &'static str {
       syncIndicatorSwitch(modal, 'vpn', 'enabled', enabledKnown ? state.enabled : null, enabledKnown);
       if (!complete) {
         setVpnSummary(modal, 'service', 'Unavailable');
-        setVpnSummary(modal, 'service-boot', '');
+        setVpnSummary(modal, 'service-boot', 'Unavailable');
         return;
       }
       setVpnSummary(modal, 'service', state.active ? 'Active' : 'Inactive');
-      setVpnSummary(modal, 'service-boot', state.enabled ? 'Starts at boot' : 'Manual start');
+      setVpnSummary(modal, 'service-boot', state.enabled ? 'Enabled' : 'Manual');
     }
     function vpnProtocolLabel(value) {
       return value === 'openvpn' ? 'OpenVPN' : (value === 'wireguard' ? 'WireGuard' : '');
@@ -961,6 +961,7 @@ fn shell_document_3() -> &'static str {
       control.setAttribute('aria-disabled', String(disabled));
       const row = control.closest('.ui-switch');
       row?.classList.toggle('ui-switch--disabled', disabled);
+      control.closest('.ui-stat-tile__toggle')?.classList.toggle('ui-stat-tile__toggle--disabled', disabled);
       const description = row?.querySelector('.ui-switch__description');
       if (description) description.hidden = available;
     }
@@ -989,10 +990,9 @@ fn shell_document_3() -> &'static str {
       });
     }
     function showTailscaleManagement(modal, visible) {
-      const controls = modal.querySelector('[data-tailscale-logged-in-controls]');
+      modal.querySelectorAll('[data-tailscale-logged-in-controls]').forEach(el => { el.hidden = !visible; });
       const card = modal.querySelector('[data-tailscale-tailnet-card]');
       const rows = modal.querySelector('[data-tailscale-open-view="tailnet"]')?.closest('.ui-setting-rows');
-      if (controls) controls.hidden = !visible;
       if (card) card.hidden = !visible;
       if (rows) rows.hidden = !visible;
     }
@@ -1105,8 +1105,8 @@ fn shell_document_3() -> &'static str {
       const serviceNode = modal.querySelector('[data-tailscale-service-state]');
       if (serviceNode) {
         serviceNode.textContent = data?.isEnabled === true
-          ? 'Starts at boot'
-          : (data?.isEnabled === false ? 'Manual start' : 'Unavailable');
+          ? 'Enabled'
+          : (data?.isEnabled === false ? 'Manual' : 'Unavailable');
       }
       const tailnet = modal.querySelector('[data-tailscale-tailnet]');
       if (tailnet) {
@@ -1131,8 +1131,6 @@ fn shell_document_3() -> &'static str {
         disable: data?.isEnabled === false
       });
       showTailscaleManagement(modal, headerState.isAdmin && !needsLogin);
-      const switches = modal.querySelector('[data-tailscale-logged-in-controls]');
-      if (switches) switches.hidden = !headerState.isAdmin;
       const authkeySection = modal.querySelector('[data-tailscale-authkey-section]');
       if (authkeySection) {
         authkeySection.hidden = !needsLogin;

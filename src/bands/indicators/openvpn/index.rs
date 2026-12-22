@@ -22,7 +22,7 @@ fn render_openvpn_modal(ctx: IndicatorRenderContext) -> String {
     use xenia_kit::composite::{
         BubbleCard, DrillDown, DrillDownSeats, DrillDownView, DrillDownViewSeats, Guide, GuideLine,
         ManagedRow, ManagedRowSeats, ManagedRows,
-        StatTile, StatTileSeats, StatTiles, Switch,
+        StatTile, StatTileSeats, StatTileToggle, StatTiles,
     };
     use xenia_kit::review::{ResultLine, ResultLineSeats};
     use xenia_kit::ux::{Button, ButtonTone, Card, CardBody, Form, LinkButton, Select, SelectOption, Size};
@@ -66,24 +66,11 @@ fn render_openvpn_modal(ctx: IndicatorRenderContext) -> String {
         seats: StatTileSeats { reading: seats, ..Default::default() },
         ..Default::default()
     };
-    let status_tiles = |include_service: bool| {
-        let mut tiles = vec![
+    let status_tiles = || {
+        let tiles = vec![
             stat_tile("VPN Status", vec![seat("data-modal-status", None), seat("data-route-read", Some("/api/status/vpn/pia"))]),
             stat_tile("Transmission", vec![seat("data-modal-secondary-status", None)]),
         ];
-        if include_service {
-            tiles.push(StatTile {
-                label: "Service".into(),
-                reading: "Loading…".into(),
-                detail: Some(String::new()),
-                seats: StatTileSeats {
-                    reading: vec![seat("data-vpn-summary", Some("service"))],
-                    detail: vec![seat("data-vpn-summary", Some("service-boot"))],
-                    ..Default::default()
-                },
-                ..Default::default()
-            });
-        }
         StatTiles {
             label: "VPN & Transmission status".into(),
             row: true,
@@ -150,7 +137,7 @@ fn render_openvpn_modal(ctx: IndicatorRenderContext) -> String {
     };
     let overview = DrillDown {
         rows_label: "VPN & Transmission controls".into(),
-        overview: html! { div class="ui-stacked-cards" { (status_tiles(false)) } },
+        overview: html! { div class="ui-stacked-cards" { (status_tiles()) } },
         seats: DrillDownSeats {
             root: vec![seat("data-modal-kind-body", Some("openvpn"))],
             overview: vec![seat("data-vpn-view", Some("overview"))],
@@ -161,29 +148,36 @@ fn render_openvpn_modal(ctx: IndicatorRenderContext) -> String {
     let admin = DrillDown {
         overview: html! {
             div class="ui-stacked-cards" {
-                (status_tiles(true))
-                (Card {
-                    header: Some("Service controls".into()),
-                    body_wrapper: true,
-                    body: CardBody::Markup(html! {
-                        div class="ui-stacked-cards" {
-                            (Switch {
-                                label: "Connected".into(),
-                                description: Some("Loading…".into()),
+                (status_tiles())
+                (StatTiles {
+                    label: "Service controls".into(),
+                    row: true,
+                    tiles: vec![
+                        StatTile {
+                            label: "Service".into(),
+                            reading: "Loading…".into(),
+                            seats: StatTileSeats { reading: vec![seat("data-vpn-summary", Some("service"))], ..Default::default() },
+                            toggle: Some(StatTileToggle {
+                                aria_label: "VPN & Transmission service running".into(),
                                 disabled: true,
                                 seats: vec![seat("data-vpn-switch", Some("connected"))],
-                                ..Switch::default()
-                            })
-                            (Switch {
-                                label: "Start at boot".into(),
-                                description: Some("Loading…".into()),
+                                ..Default::default()
+                            }),
+                            ..Default::default()
+                        },
+                        StatTile {
+                            label: "Start at boot".into(),
+                            reading: "Loading…".into(),
+                            seats: StatTileSeats { reading: vec![seat("data-vpn-summary", Some("service-boot"))], ..Default::default() },
+                            toggle: Some(StatTileToggle {
+                                aria_label: "Start VPN & Transmission at boot".into(),
                                 disabled: true,
                                 seats: vec![seat("data-vpn-switch", Some("enabled"))],
-                                ..Switch::default()
-                            })
-                        }
-                    }),
-                    ..Default::default()
+                                ..Default::default()
+                            }),
+                            ..Default::default()
+                        },
+                    ],
                 })
                 (nav_card("Settings", "Settings", vec![
                     nav_row("VPN Provider", "settings-provider", "provider"),
