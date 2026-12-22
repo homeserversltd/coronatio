@@ -2432,8 +2432,12 @@ __IMMORTAL_FLOOR_OWNER__
     __LINKER_CLIENT__
     async function AdminChromeProjection(previousActive, hold) {
       const selectedGuest = lawfulPaneCandidate(previousActive);
+      const activePane = panes.find(pane => pane.dataset.panePanel === selectedGuest && pane.classList.contains('active'));
+      const keepSeatedIframe = selectedGuest === previousActive
+        && immortalFloor.hasHealthySeatedGuest(selectedGuest)
+        && Boolean(activePane?.querySelector(':scope > .cartridge-viewport > iframe, :scope > iframe'));
       try {
-        await showPane(selectedGuest, { refresh: true, adminAdmission: hold });
+        await showPane(selectedGuest, { refresh: !keepSeatedIframe, adminAdmission: hold });
       } catch (error) {
         console.warn('[coronatio] admin admission projection fault', error?.message || error);
       }
