@@ -38,7 +38,7 @@ async fn element_visibility_route(headers: axum::http::HeaderMap, Json(request):
     } else {
         normalize_element_id_for_tab(&tab, &raw_element)
     };
-    if tab.is_empty() || element.is_empty() {
+    if tab.is_empty() || element.is_empty() || element != element.trim() || element.contains(['.', '/', '\\']) {
         return (StatusCode::BAD_REQUEST, Html(r#"<div data-element-visibility-refusal="invalid-element-request">invalid-element-request</div>"#.to_string())).into_response();
     }
     let visible = request.visible.or(request.visibility).unwrap_or(true);
@@ -46,7 +46,10 @@ async fn element_visibility_route(headers: axum::http::HeaderMap, Json(request):
         Ok(value) => value,
         Err(error) => return (StatusCode::INTERNAL_SERVER_ERROR, Html(format!(r#"<div data-element-visibility-refusal="load-failed">{}</div>"#, html_escape(&error)))).into_response(),
     };
-    let wake_target = if visible && matches!(tab.as_str(), "stats" | "portals") {
+    let element_bearing = matches!(tab.as_str(), "stats" | "portals");
+    let target = facts.tabs.iter().find(|target| target.id == tab);
+    let was_all_elements_hidden = element_bearing && target.map(iris::all_elements_hidden).unwrap_or(false);
+    let wake_target = if visible && element_bearing {
         facts.tabs.iter().find(|target| target.id == tab && target.visibility_tab == Some(false))
     } else {
         None
@@ -59,6 +62,12 @@ async fn element_visibility_route(headers: axum::http::HeaderMap, Json(request):
     }).unwrap_or_default();
     if hide_others.iter().any(|id| id.is_empty() || id != id.trim() || id.contains(['.', '/', '\\'])) {
         return (StatusCode::BAD_REQUEST, Html(r#"<div data-element-visibility-refusal="invalid-element-request">invalid-element-request</div>"#.to_string())).into_response();
+    }
+    if !visible && element_bearing && target.map(iris::effective_tab_visible).unwrap_or(false) {
+        let after = iris::apply_element_visibility(&facts, &tab, &element, false);
+        if after.tabs.iter().find(|candidate| candidate.id == tab).map(iris::all_elements_hidden).unwrap_or(false) {
+            caduceus_tab_visibility_lkg_set(&headers, &tab, &[element.clone()]);
+        }
     }
     let mut next = facts.clone();
     for other in &hide_others {
@@ -85,6 +94,9 @@ async fn element_visibility_route(headers: axum::http::HeaderMap, Json(request):
             return (status, Html(format!(r#"<div data-element-visibility-refusal="persist-failed" data-first-missing-signal="{}">{}</div>"#, html_escape(&persisted.first_missing_signal), html_escape(&persisted.first_missing_signal)))).into_response();
         }
         next = iris::apply_tab_visibility(&next, &tab, true);
+    }
+    if visible && element_bearing && (wake_target.is_some() || was_all_elements_hidden) {
+        caduceus_tab_visibility_lkg_clear(&headers, &tab);
     }
     if next.starred != facts.starred {
         let starred = caduceus_config_set(&headers, "tabs.starred", serde_json::Value::String(next.starred.clone()));

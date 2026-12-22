@@ -476,36 +476,61 @@ async fn tab_visibility_route(headers: axum::http::HeaderMap, Json(request): Jso
         Ok(value) => value,
         Err(error) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"success": false, "error": error}))).into_response(),
     };
-    let mut restore_elements = Vec::new();
-    if visible {
+    let element_bearing = matches!(tab.as_str(), "stats" | "portals");
+    let mut to_hide = Vec::new();
+    let mut to_show = Vec::new();
+    if element_bearing {
+        let saved = if visible { caduceus_tab_visibility_lkg_read(&tab) } else { None };
         if let Some(target) = facts.tabs.iter().find(|candidate| candidate.id == tab) {
-            if iris::all_elements_hidden(target) {
-                restore_elements = target.element_roster.iter().filter(|id| {
-                    target.elements.iter().find(|element| &element.id == *id)
-                        .and_then(|element| element.visibility) == Some(false)
-                }).cloned().collect();
-                if restore_elements.iter().any(|id| id.is_empty() || id != id.trim() || id.contains(['.', '/', '\\'])) {
-                    return (StatusCode::BAD_REQUEST, Json(serde_json::json!({
-                        "success": false,
-                        "error": "invalid-element-request",
-                    }))).into_response();
+            let is_visible = |id: &String| target.elements.iter().find(|element| &element.id == id)
+                .and_then(|element| element.visibility).unwrap_or(true);
+            if visible {
+                let intersected: Vec<String> = saved.map(|saved| target.element_roster.iter()
+                    .filter(|id| saved.contains(id)).cloned().collect()).unwrap_or_default();
+                let desired = if !intersected.is_empty() {
+                    Some(intersected)
+                } else if iris::all_elements_hidden(target) {
+                    Some(target.element_roster.clone())
+                } else {
+                    None
+                };
+                if let Some(desired) = desired {
+                    to_hide = target.element_roster.iter().filter(|id| !desired.contains(id) && is_visible(id)).cloned().collect();
+                    to_show = target.element_roster.iter().filter(|id| desired.contains(id) && !is_visible(id)).cloned().collect();
+                }
+            } else if iris::effective_tab_visible(target) {
+                let prior_visible: Vec<String> = target.element_roster.iter().filter(|id| is_visible(id)).cloned().collect();
+                if !prior_visible.is_empty() {
+                    caduceus_tab_visibility_lkg_set(&headers, &tab, &prior_visible);
                 }
             }
         }
     }
-    let mut next = iris::apply_tab_visibility(&facts, &tab, visible);
+    if to_hide.iter().chain(&to_show).any(|id| id.is_empty() || id != id.trim() || id.contains(['.', '/', '\\'])) {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({
+            "success": false,
+            "error": "invalid-element-request",
+        }))).into_response();
+    }
+    let mut next = facts.clone();
+    for (elements, element_visible) in [(&to_hide, false), (&to_show, true)] {
+        for element in elements {
+            let path = format!("tabs.{tab}.visibility.elements.{element}");
+            let persisted = caduceus_config_set(&headers, &path, serde_json::Value::Bool(element_visible));
+            if !persisted.ok {
+                return caduceus_config_failure_response(persisted);
+            }
+            next = iris::apply_element_visibility(&next, &tab, element, element_visible);
+        }
+    }
     let visibility_path = format!("tabs.{tab}.visibility.tab");
     let persisted = caduceus_config_set(&headers, &visibility_path, serde_json::Value::Bool(visible));
     if !persisted.ok {
         return caduceus_config_failure_response(persisted);
     }
-    for element in &restore_elements {
-        let path = format!("tabs.{tab}.visibility.elements.{element}");
-        let persisted = caduceus_config_set(&headers, &path, serde_json::Value::Bool(true));
-        if !persisted.ok {
-            return caduceus_config_failure_response(persisted);
-        }
-        next = iris::apply_element_visibility(&next, &tab, element, true);
+    next = iris::apply_tab_visibility(&next, &tab, visible);
+    if visible && element_bearing {
+        caduceus_tab_visibility_lkg_clear(&headers, &tab);
     }
     if next.starred != facts.starred {
         let starred = caduceus_config_set(&headers, "tabs.starred", serde_json::Value::String(next.starred.clone()));

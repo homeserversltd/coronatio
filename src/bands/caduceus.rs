@@ -382,6 +382,42 @@ fn caduceus_config_set(headers: &axum::http::HeaderMap, path: &str, value: serde
     )
 }
 
+fn caduceus_tab_visibility_lkg_read(tab: &str) -> Option<Vec<String>> {
+    let readback = caduceus_http_json(
+        "POST",
+        "/api/v1/appliance/tab-visibility-lkg/read-the-last-known-good-visible-elements-of-one-tab",
+        serde_json::json!({"tab": tab}),
+        None,
+    );
+    if !readback.ok || readback.body.get("ok").and_then(serde_json::Value::as_bool) != Some(true)
+        || readback.body.get("present").and_then(serde_json::Value::as_bool) != Some(true) {
+        return None;
+    }
+    serde_json::from_value(readback.body.get("elements")?.clone()).ok()
+}
+
+fn caduceus_tab_visibility_lkg_set(headers: &axum::http::HeaderMap, tab: &str, elements: &[String]) {
+    let readback = caduceus_actuate_json(
+        &mutation_authority(), headers,
+        "/api/v1/appliance/tab-visibility-lkg/set-the-last-known-good-visible-elements-of-one-tab",
+        serde_json::json!({"tab": tab, "elements": elements}),
+    );
+    if !readback.ok {
+        eprintln!("tab visibility LKG set failed: {}", readback.first_missing_signal);
+    }
+}
+
+fn caduceus_tab_visibility_lkg_clear(headers: &axum::http::HeaderMap, tab: &str) {
+    let readback = caduceus_actuate_json(
+        &mutation_authority(), headers,
+        "/api/v1/appliance/tab-visibility-lkg/clear-the-last-known-good-visible-elements-of-one-tab",
+        serde_json::json!({"tab": tab}),
+    );
+    if !readback.ok {
+        eprintln!("tab visibility LKG clear failed: {}", readback.first_missing_signal);
+    }
+}
+
 // IRIS T01/T02 permits a guest to choose an already guest-visible regular tab.
 // This is deliberately separate from caduceus_config_set: every other config
 // mutation remains bound to the Coronatio attendance authority.
