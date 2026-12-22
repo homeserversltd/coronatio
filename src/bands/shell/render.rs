@@ -631,7 +631,15 @@ fn update_history_templates() -> maud::Markup {
         ..UpdateRunItem::default()
     };
 
+    let module_seats = marker("data-update-history-module");
+    let summary_seats = marker("data-update-history-summary");
+    let details_seats = marker("data-update-history-details");
+    let detail_seats = marker("data-update-history-detail");
     let failure = UpdateHistoryFailure {
+        module_seats: Some(&module_seats),
+        summary_seats: Some(&summary_seats),
+        details_container_seats: Some(&details_seats),
+        detail_seats: Some(&detail_seats),
         signal_seats: marker("data-update-history-signal"),
         copy_seats: marker("data-copy-failure"),
         ..UpdateHistoryFailure::default()

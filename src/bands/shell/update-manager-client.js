@@ -21,6 +21,25 @@
         return element;
       };
       const localTime = value => { const date = new Date(value); return value && !Number.isNaN(date.valueOf()) ? date.toLocaleString() : ''; };
+      function formatFailureCopyText(finishedAt, failure) {
+        return [
+          finishedAt && `Finished at: ${finishedAt}`,
+          `Module: ${failure.module ?? ''}`,
+          failure.summary && `Summary: ${failure.summary}`,
+          failure.detail && `Detail: ${failure.detail}`,
+          `Signal: ${failure.signal ?? ''}`
+        ].filter(Boolean).join('\n');
+      }
+      function failureEntry(finishedAt, failure, overview = false) {
+        const entry = cloneTemplate('template[data-update-history-failure-template]');
+        entry.querySelector('[data-update-history-module]').textContent = `${failure.module ?? ''}${overview ? ':' : ''}`;
+        entry.querySelector('[data-update-history-summary]').textContent = failure.summary || failure.signal || '';
+        entry.querySelector('[data-update-history-detail]').textContent = failure.detail || '';
+        entry.querySelector('[data-update-history-signal]').textContent = failure.signal || '';
+        entry.querySelector('[data-update-history-details]').hidden = !(failure.summary || failure.detail);
+        entry.querySelector('[data-copy-failure]').dataset.copyFailure = formatFailureCopyText(finishedAt, failure);
+        return entry;
+      }
       const read = async (path, {onOffline, ...options} = {}) => {
         let response;
         try { response = await fetch('/api/caduceus/' + path, {cache:'no-store', ...options, signal}); }
@@ -165,7 +184,8 @@
           }
           const found = list(history, 'runs').find(row => row?.run_id != null && !run.ids.has(row.run_id) && (row.outcome === 'ok' || row.outcome === 'failed'));
           if (found) {
-            const message = found.outcome === 'ok' ? `Update finished.${typeof found.updated_count === 'number' ? ` ${found.updated_count} updated.` : ''}` : 'Update failed.';
+            const first = found.failures?.[0];
+            const message = found.outcome === 'ok' ? `Update finished.${typeof found.updated_count === 'number' ? ` ${found.updated_count} updated.` : ''}` : first ? `Update failed: ${first.module ?? ''}: ${first.summary || first.signal || ''}` : 'Update failed.';
             settleUpdate(run, message, found.outcome === 'ok' ? 'success' : 'warning');
             return;
           }
@@ -307,13 +327,12 @@
           if (updated.length) row.querySelector('[data-update-history-meta]').after(textElement('p', `Updated: ${updated.join(', ')}${updatedMore ? ` (+${updatedMore} more)` : ''}`));
           const failures = Array.isArray(run.failures) ? run.failures : [];
           const entries = row.querySelector('[data-update-history-failures]');
-          if (!failures.length) entries.remove();
+          if (!failures.length) {
+            if (run.outcome === 'failed') entries.append(textElement('p', 'No failure signal was returned.'));
+            else entries.remove();
+          }
           for (const failure of failures) {
-            const entry = cloneTemplate('template[data-update-history-failure-template]');
-            const text = `${failure.module ?? ''}: ${failure.signal ?? ''}`;
-            entry.querySelector('[data-update-history-signal]').textContent = text;
-            entry.querySelector('[data-copy-failure]').dataset.copyFailure = text;
-            entries.append(entry);
+            entries.append(failureEntry(run.finished_at, failure));
           }
           rows.append(row);
         }
@@ -347,13 +366,16 @@
           if (validCount(answer?.modules?.unobserved) && answer.modules.unobserved > 0) details.push(`${answer.modules.unobserved} modules unread`);
           const proposals = answer?.config?.proposals ?? answer?.config_proposals;
           if (validCount(proposals) && proposals > 0) details.push(`${proposals} files to review`);
-          const failures = failed && Array.isArray(latest.failures) ? latest.failures.slice(0,3) : [];
+          const failures = failed && Array.isArray(latest.failures) ? latest.failures : [];
           content.replaceChildren(cloneTemplate('template[data-update-overview-template]'));
           content.querySelector('[data-update-headline]').textContent = headline;
           const outcomes = content.querySelector('[data-update-outcomes-host]');
           if (details.length) outcomes.before(textElement('p', details.join(' · ')));
           if (latest?.finished_at) outcomes.before(textElement('p', `Last update: ${localTime(latest.finished_at)}`));
-          outcomes.after(...failures.map(f => textElement('p', `${f.module ?? ''}: ${f.signal ?? ''}`)));
+          const failureNodes = failures.slice(0, 3).map(failure => failureEntry(latest.finished_at, failure, true));
+          if (failed && !failures.length) failureNodes.push(textElement('p', 'No failure signal was returned.'));
+          if (failures.length > 3) failureNodes.push(textElement('small', 'Further failure details are in History.'));
+          outcomes.after(...failureNodes);
           const strip = cloneTemplate('template[data-update-outcome-strip]');
           for (const run of runs) {
             const tone = run.outcome === 'ok' || run.outcome === 'failed' ? run.outcome : 'unknown';
