@@ -810,6 +810,11 @@ fn render_manager_dialogs() -> maud::Markup {
             })
         }
         (manager("nas-setup", "Make this my NAS", DialogSize::Medium, html! {
+            (xenia_kit::composite::DangerCallout {
+                title: "ALL DATA WILL BE PERMANENTLY LOST".into(),
+                body: "Formatting erases EVERYTHING on this drive and cannot be undone. Back up anything you want to keep before continuing.".into(),
+                ..Default::default()
+            })
             p { "This will erase all data on " code data-nas-setup-device {} span data-nas-setup-filesystem {} " and prepare it as the " span data-nas-setup-role {} " NAS." }
             p { "Type the displayed device name exactly to confirm erasure." }
             (Input {

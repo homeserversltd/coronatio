@@ -8,6 +8,7 @@ fn shell_document_4_tail() -> &'static str {
 fn drive_lifecycle_templates() -> String {
     use maud::{html, Render};
     use xenia_kit::{
+        composite::{DangerCallout, DangerCalloutSeats},
         fragment::DataSeat,
         ux::{ActionRow, Button, ButtonTone, Dialog, DialogId, DialogSeats, DialogSize, Input, Size},
     };
@@ -30,6 +31,13 @@ fn drive_lifecycle_templates() -> String {
         "Confirm drive action",
         DialogSize::Small,
         html! {
+            (DangerCallout {
+                title: "ALL DATA WILL BE PERMANENTLY LOST".into(),
+                body: "This makes ALL data on this drive inaccessible and cannot be undone. It is not a secure erase. Back up anything you want to keep before continuing.".into(),
+                hidden: true,
+                seats: DangerCalloutSeats { root: seat("data-drive-confirm-danger"), ..Default::default() },
+                ..Default::default()
+            })
             p data-drive-confirm-description {}
             p { "Type " code data-drive-confirm-phrase {} " exactly to confirm." }
             (input("Confirm text", "text", "data-drive-confirm-text"))
@@ -1893,6 +1901,8 @@ const SHELL_DOCUMENT_4_TAIL: &str = r####"    // modal open/close/backdrop click
       const pin = dialog.querySelector('[data-drive-confirm-pin]');
       const confirm = dialog.querySelector('[data-manager-confirm]');
       const state = dialog.querySelector('[data-drive-confirm-state]');
+      const danger = dialog.querySelector('[data-drive-confirm-danger]');
+      if (danger) danger.hidden = key !== 'wipe-drive';
       dialog.querySelector('[data-drive-confirm-title]').textContent = opener.textContent;
       dialog.querySelector('[data-drive-confirm-description]').textContent = description;
       dialog.querySelector('[data-drive-confirm-phrase]').textContent = expected;
