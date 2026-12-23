@@ -1391,9 +1391,13 @@ fn project_service_rows(
             let description = metadata
                 .map(|portal| serde_json::Value::String(portal.description.clone()))
                 .unwrap_or(serde_json::Value::Null);
+            let link_metadata = metadata.filter(|portal| !portal.local_url.trim().is_empty());
             let mut projected = serde_json::Map::new();
             projected.insert("name".to_owned(), serde_json::Value::String(name.to_owned()));
             projected.insert("description".to_owned(), description);
+            projected.insert("localURL".to_owned(), link_metadata.map(|portal| serde_json::Value::String(portal.local_url.trim().to_owned())).unwrap_or(serde_json::Value::Null));
+            projected.insert("port".to_owned(), link_metadata.and_then(|portal| portal.port).map(serde_json::Value::from).unwrap_or(serde_json::Value::Null));
+            projected.insert("type".to_owned(), link_metadata.map(|portal| serde_json::Value::String(portal.r#type.clone())).unwrap_or(serde_json::Value::Null));
             projected.insert("status".to_owned(), serde_json::Value::String(status.to_owned()));
             projected.insert(
                 "firstMissingSignal".to_owned(),

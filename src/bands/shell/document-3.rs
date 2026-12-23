@@ -1305,6 +1305,31 @@ fn shell_document_3() -> &'static str {
         list.replaceChildren(row);
       } else list.replaceChildren();
     }
+    function servicePortalDestination(service) {
+      const local = typeof service?.localURL === 'string' ? service.localURL.trim() : '';
+      if (!/^https?:\/\//i.test(local)) return '';
+      const hostname = window.location.hostname.split(':')[0].trim();
+      const normalizedHost = hostname.toLowerCase();
+      const remote = normalizedHost.includes('.ts.net') ||
+        (!normalizedHost.includes('.home.arpa') && normalizedHost !== 'home.arpa' && normalizedHost !== 'localhost' && normalizedHost !== '127.0.0.1' && normalizedHost !== '');
+      if (!remote) return local;
+      const parts = hostname.split('.');
+      const tailnet = parts.length >= 4 && parts[0] === 'home' && parts[parts.length - 2] === 'ts' && parts[parts.length - 1] === 'net' ? parts[1] : null;
+      let destination = '';
+      if (service.type === 'link') {
+        const canonicalHttp = local.startsWith('http://') || local.startsWith('https://');
+        if (canonicalHttp && !local.includes('.home.arpa') && !local.includes('.ts.net')) destination = local;
+        else if (hostname.includes('.ts.net') && tailnet !== null) {
+          const afterScheme = local.split('://')[1] || local;
+          const pathSource = canonicalHttp ? afterScheme : local.replace('https://', '');
+          const slash = pathSource.indexOf('/');
+          destination = `https://home.${tailnet}.ts.net${slash >= 0 ? pathSource.slice(slash) : '/'}`;
+        } else destination = local;
+      } else if (hostname.includes('.ts.net') && tailnet !== null && Number.isInteger(service.port)) {
+        destination = `https://home.${tailnet}.ts.net:1${service.port}/`;
+      }
+      return /^https?:\/\//i.test(destination) ? destination : '';
+    }
     function hydrateServicesModal(data) {
       const modal = infoBody.querySelector('[data-modal-kind-body="services"]');
       const signal = readSignal(data, 'firstMissingSignal');
@@ -1331,6 +1356,17 @@ fn shell_document_3() -> &'static str {
             const serviceStatus = ['up', 'down', 'partial', 'unknown'].includes(service?.status) ? service.status : 'unknown';
             const serviceName = typeof service?.name === 'string' ? service.name : '';
             const serviceDescription = typeof service?.description === 'string' && service.description ? service.description : '';
+            const destination = servicePortalDestination(service);
+            const content = item.querySelector('.service-item-content');
+            if (destination && content) {
+              const link = document.createElement('a');
+              link.className = 'service-item-content';
+              link.setAttribute('href', destination);
+              link.setAttribute('target', '_blank');
+              link.setAttribute('rel', 'noopener noreferrer');
+              link.append(...content.childNodes);
+              content.replaceWith(link);
+            }
             item.classList.remove('up', 'down', 'partial', 'unknown');
             item.classList.add(serviceStatus);
             item.setAttribute('aria-label', serviceName + (serviceDescription ? ', ' + serviceDescription : '') + ': ' + serviceStatus);
