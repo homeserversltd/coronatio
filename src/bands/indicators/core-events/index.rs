@@ -1335,6 +1335,9 @@ fn project_services_with_metadata(
     };
     let portals = metadata.as_ref().and_then(|result| result.as_ref().ok()).map(|config| config.portals.as_slice()).unwrap_or(&[]);
     let projected = project_service_rows(rows, portals, guest, admin_units);
+    let raw_count = rows.map(Vec::len).unwrap_or(0);
+    let hidden_count = if guest { raw_count.saturating_sub(projected.len()) } else { 0 };
+    let all_hidden = guest && raw_count > 0 && projected.is_empty();
     let up = projected.iter().filter(|row| row.get("status").and_then(serde_json::Value::as_str) == Some("up")).count();
     let total = projected.len();
     let all_up = total > 0 && up == total;
@@ -1361,7 +1364,7 @@ fn project_services_with_metadata(
         snapshot: serde_json::json!({
             "ok":unavailable_signal.is_none(),"success":unavailable_signal.is_none(),
             "status":status,"services":projected,"rows":projected,
-            "counts":counts,"timestamp":timestamp,"ts":timestamp,
+            "counts":counts,"hiddenCount":hidden_count,"allHidden":all_hidden,"timestamp":timestamp,"ts":timestamp,
             "firstMissingSignal":first_missing
         }),
         indicator_state: None,

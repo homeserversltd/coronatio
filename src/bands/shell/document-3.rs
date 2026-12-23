@@ -1348,7 +1348,9 @@ fn shell_document_3() -> &'static str {
         if (!successful || !services.length || !templateRow) {
           const message = !successful
             ? 'Services status unavailable: ' + (signal || 'services-status-unavailable')
-            : (!services.length ? 'No service rows returned.' : 'Service rows unavailable: server template missing.');
+            : (!services.length ? (data?.allHidden === true
+              ? 'All services are hidden in guest view. Enter Admin Mode to view them.'
+              : 'No service rows returned.') : 'Service rows unavailable: server template missing.');
           renderServiceStatusEmpty(list, modal, message);
         } else {
           const rows = services.map(service => {
@@ -1390,6 +1392,15 @@ fn shell_document_3() -> &'static str {
             const name = item.querySelector('.service-name');
             if (name) name.textContent = serviceName;
             const description = item.querySelector('.service-description');
+            const info = item.querySelector('.service-item-info');
+            if (showEnabled && info) {
+              const badge = document.createElement('span');
+              badge.className = 'service-ed-badge';
+              badge.dataset.enabled = String(enabled);
+              badge.setAttribute('aria-hidden', 'true');
+              badge.textContent = enabled ? 'E' : 'D';
+              info.prepend(badge);
+            }
             if (description) {
               const mark = description.querySelector('.ui-status-mark');
               const word = mark?.querySelector('.ui-status-mark__word');
