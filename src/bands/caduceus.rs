@@ -1409,9 +1409,19 @@ fn admin_logs_page_fragment(readback: &CaduceusHttpReadback, level: Option<u64>,
                 "step" => ("Step", Tone::Secondary, "An individual task step was recorded"),
                 _ => ("Activity", Tone::Secondary, "An activity event was recorded"),
             };
-            let sentence = if kind == "run" && text("organ") == "harmonia" && text("verb").starts_with("harmonia.run_profile") {
-                "An automatic update was attempted"
-            } else { fallback };
+            let sentence = match (kind, text("organ"), text("verb"), text("target")) {
+                ("change", _, "upload", target) if !target.is_empty() => format!("A file upload was recorded for {target}"),
+                ("run", "box-sync", "push", "nas") => "A backup to network storage was attempted".to_string(),
+                ("run", "harmonia", verb, _) if verb.starts_with("harmonia.run_profile") => {
+                    match row.pointer("/families/harmonia/updated").and_then(serde_json::Value::as_array) {
+                        Some(updated) if !updated.is_empty() => format!("An automatic update reported {} updated components", updated.len()),
+                        _ => "An automatic update was attempted".to_string(),
+                    }
+                }
+                (_, "keyman", "export", _) => "A service key export was attempted".to_string(),
+                (_, "keyman", "create-key" | "update-key" | "admin-password", _) => "A service key or password change was attempted".to_string(),
+                _ => fallback.to_string(),
+            };
             let human_duration = row.get("duration_ms").and_then(serde_json::Value::as_u64).map(|ms| {
                 if ms < 1000 { "under a second".to_string() }
                 else if ms < 60_000 { format!("{} s", ms / 1000) }
@@ -1428,7 +1438,9 @@ fn admin_logs_page_fragment(readback: &CaduceusHttpReadback, level: Option<u64>,
             let result = match text("outcome") {
                 "ok" | "success" | "done" => if row.get("trouble").and_then(serde_json::Value::as_bool) == Some(true) { "⚠ Needs attention" } else { "✓ Done" },
                 "failed" | "failure" | "error" => "✕ Failed",
-                _ => "⚠ Needs attention",
+                "refused" | "warning" => "⚠ Needs attention",
+                _ if row.get("trouble").and_then(serde_json::Value::as_bool) == Some(true) => "⚠ Needs attention",
+                _ => "Result unavailable",
             };
             vec![Cell::Markup(html! { time datetime=(at) title=(at) { (utc) " UTC" } }),
                 Cell::Markup(html! { span title=(actor) { (by) } }), Cell::Markup(event), Cell::Text(result.into())]
