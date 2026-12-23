@@ -892,20 +892,21 @@ fn devices_dialogs() -> maud::Markup {
             ..DialogSeats::default()
         });
     let sites = Dialog::new(id("devices-sites"), "Allowed websites", DialogSize::Medium, html! {
+        p { "When this device is set to Allowed websites only, it can only reach the websites you list below. Everything else on the internet is blocked." }
         p data-devices-sites-error role="alert" hidden {}
         ul data-devices-sites-list {}
         (Form {
             seats: seat("data-devices-sites-form"),
             body: html! {
-                (Input { label: Some("Website".into()), name: Some("site".into()),
+                (Input { label: Some("Website address".into()), name: Some("site".into()),
                     placeholder: Some("example.com".into()), maxlength: Some(253), ..Input::default() })
                 (Button { tone: Some(ButtonTone::Secondary), size: Some(Size::Small), ..Button::new("Add") })
             },
             ..Form::default()
         })
-        p { "Some websites need helper sites to load fully." }
-        p { "If a device changes its private Wi-Fi address, choose its setting again." }
-        p { "Apps that skip the home DNS are stopped too, except ones that connect straight to an address." }
+        p { "Helper domains: many websites load images or logins from a second domain. If an allowed site looks broken, add that helper domain too." }
+        p { "Private Wi-Fi addresses: phones and tablets sometimes rotate their Wi-Fi address. If this device stops following its rule, re-apply it to the new entry or turn off Private Wi-Fi Address for your home network." }
+        p { "Apps that skip home DNS: your HomeServer blocks apps that try to bypass your home's DNS rules, though apps connecting straight to a raw IP address can still bypass a website list." }
     }).with_seats(DialogSeats { dialog: seat("data-devices-sites"), ..DialogSeats::default() })
         .with_action_row(ActionRow::new(
             button("Cancel", ButtonTone::Secondary, "data-devices-sites-cancel", true),
@@ -935,7 +936,7 @@ fn devices_dialogs() -> maud::Markup {
 fn portal_kind_dot(url: Option<&str>, pointer: bool) -> String {
     use maud::Render;
     use xenia_kit::explain::{Dot, ExplainId, Pointer, Second};
-    let dot = Dot::new("Kind", "What the tile opens and how the box controls it.", Second::Does("A link only opens a page; an app on this box starts and stops cleanly on its own; a script-started one runs once and needs a box reboot to reset."));
+    let dot = Dot::new("Kind", "Tells your HomeServer whether this is a bookmark or an app running on the HomeServer itself.", Second::Does("Choose Just a link unless you want the tile to show live service status and restart controls."));
     let dot = if pointer { dot.pointer(Pointer { id: ExplainId::new("portal-kind").expect("valid explain id"), page: "admin/portals.md", about: "adding or removing a portal", url }) } else { dot };
     dot.render().0
 }
@@ -944,9 +945,9 @@ fn portal_kind_choice() -> String {
     use maud::Render;
     use xenia_kit::composite::{Choice, ChoiceOption};
     let options = [
-        ("link", "fa-link", "Just a link", "Opens a page. Nothing on this box to watch.", true),
-        ("systemd", "fa-cog", "App on this box", "Runs here all the time. Starts, stops, and restarts cleanly on its own.", false),
-        ("script", "fa-scroll", "Script-started", "One-shot setup script. State isn't reversible, so you restart the box to reset it.", false),
+        ("link", "fa-link", "Just a link", "A simple bookmark that opens the web address with no background service to monitor.", true),
+        ("systemd", "fa-cog", "App on this box", "A service running on your HomeServer that can be checked, started, and restarted from this tile.", false),
+        ("script", "fa-scroll", "Script-started", "Launched by a startup script rather than a managed service; resetting it requires restarting the HomeServer.", false),
     ].into_iter().map(|(value, icon, title, line, checked)| ChoiceOption {
         value: value.into(), icon: icon.into(), title: title.into(), line: line.into(), checked,
         ..ChoiceOption::default()
@@ -959,7 +960,7 @@ fn portal_more_options() -> String {
     use xenia_kit::{composite::CollapsibleBubble, fragment::DataSeat, ux::Input};
     let body = html! {
         div class="form-group" {
-            label for="portal-services" { "Programs that run it" (xenia_kit::explain_dot!("Programs that run it", "The background programs behind this app, like jellyfin.", Put, "Separate several with commas.", Limit, "The box watches whether they're running.")) }
+            label for="portal-services" { "Programs that run it" (xenia_kit::explain_dot!("Programs that run it", "The background service names on your HomeServer that power this app, like jellyfin.", Put, "Separate multiple names with commas.", Limit, "The tile checks whether those services are running.")) }
             (Input {
                 id: Some("portal-services".into()),
                 name: Some("services".into()),
@@ -970,7 +971,7 @@ fn portal_more_options() -> String {
             span class="error-text" data-portal-error-for="services" hidden {}
         }
         div class="form-group" {
-            label for="portal-port" { "Port" (xenia_kit::explain_dot!("Port", "The number the app listens on, like 8096.", Put, "Use a number from 1 to 65535.")) }
+            label for="portal-port" { "Port" (xenia_kit::explain_dot!("Port", "The network port number this app listens on, like 8096.", Put, "Enter a number from 1 to 65535.")) }
             (Input {
                 id: Some("portal-port".into()),
                 name: Some("port".into()),
@@ -1144,16 +1145,16 @@ fn add_tab_modal() -> String {
     };
     let add = Button { tone: Some(ButtonTone::Primary), ..Button::new("Add") };
     let assistant = CollapsibleBubble {
-        title: "Need to build one?".into(),
-        line: "Ask your assistant".into(),
+        title: "Want to build your own tab?".into(),
+        line: "Prompt for your AI assistant".into(),
         open: false,
         seats: seat("data-add-tab-assistant"),
         body: html! {
             div class="portal-form" {
                 (TextBox {
                     kind: TextBoxKind::Code,
-                    title: Some("Request for your assistant".into()),
-                    content: "Make me a HomeServer tab that shows ________. Use your household-tabs-and-cicd skill (or search the manual with GET /api/v1/docs/search?q=your+own+tab and read services/your-own-tab.md), and tell me when its first Release is ready.".into(),
+                    title: Some("Prompt to copy".into()),
+                    content: "Build a custom HomeServer tab that shows ________. Follow this HomeServer's tab-building guide, publish its first release to this HomeServer's Git server, and give me the repository link so I can add it here.".into(),
                     copy_label: Some("Copy".into()),
                     copy_seats: seat("data-tab-copy"),
                     seats: seat("data-tab-request"),
@@ -1164,44 +1165,29 @@ fn add_tab_modal() -> String {
         },
         ..Default::default()
     };
-    let visibility = Card {
-        body_wrapper: true,
-        body: CardBody::Markup(html! {
-            div class="ui-inline-explain-head" {
-                span class="ui-inline-explain-head__title" { "Visibility for any tab you add" }
-                (xenia_kit::explain_dot!(
-                    "Only admins see it",
-                    "Admins are the people who have entered Admin Mode with the PIN.",
-                    Does,
-                    "Everyone else sees every tab that is not marked admin-only."
-                ))
-            }
-            (Switch {
-                label: "Only admins see it".into(),
-                description: Some("Turn on to keep any tab you add hidden unless someone is in Admin Mode.".into()),
-                name: Some("adminOnly".into()),
-                seats: seat("data-add-tab-admin-only"),
-                ..Switch::default()
-            })
-        }),
-        ..Card::default()
+    let visibility = Switch {
+        label: "Admin-only tab".into(),
+        description: Some("Hide this tab unless someone unlocks Admin Mode with the PIN.".into()),
+        name: Some("adminOnly".into()),
+        seats: seat("data-add-tab-admin-only"),
+        ..Switch::default()
     };
     let install = Card {
-        header: Some("Install a repository".into()),
+        header: Some("Install a custom tab".into()),
         body: CardBody::Markup(html! {
-            p { "Install a tab from a repository onto your HomeServer. Your HomeServer keeps it up to date." }
+            p { "Paste the Git repository link for a HomeServer tab. Your HomeServer installs it and keeps it updated automatically." }
             (form("data-made-tab-form", html! {
                 div class="form-group" {
                     label for="tab-repo" {
-                        "Repository address"
-                        (xenia_kit::explain_dot!("Repository address", "The web address of the tab's repository on your HomeServer.", Does, "Your assistant shows it to you when it makes the tab."))
+                        "Git repository link"
+                        (xenia_kit::explain_dot!("Git repository link", "The Git address where this tab's code lives, such as on this HomeServer's Git server.", Does, "Your AI assistant or developer gives you this link once the tab is published."))
                     }
                     (Input {
                         id: Some("tab-repo".into()),
                         name: Some("repo".into()),
                         kind: Some("text".into()),
                         required: true,
-                        placeholder: Some("https://git.home.arpa/you/cartridge-weather".into()),
+                        placeholder: Some("https://git.home.arpa/you/my-tab".into()),
                         ..Input::default()
                     })
                 }
@@ -1213,14 +1199,14 @@ fn add_tab_modal() -> String {
         ..Card::default()
     };
     let connect = Card {
-        header: Some("Connect something already running".into()),
+        header: Some("Embed an existing web app".into()),
         body: CardBody::Markup(html! {
-            p { "Show a web page or service that is already running somewhere on your network, like Jellyfin. The page still lives where it runs." }
+            p { "Show a web app already running on your home network (like Jellyfin or Home Assistant) inside a tab here. Nothing new is installed." }
             (form("data-cartridge-add-form", html! {
                 div class="form-group" {
                     label for="tab-title" {
                         "Name"
-                        (xenia_kit::explain_dot!("Name", "What the tab is called in the tab bar.", Limit, "It can be up to 80 characters."))
+                        (xenia_kit::explain_dot!("Name", "The label shown on the tab bar.", Limit, "Up to 80 characters."))
                     }
                     (Input {
                         id: Some("tab-title".into()),
@@ -1234,8 +1220,8 @@ fn add_tab_modal() -> String {
                 }
                 div class="form-group" {
                     label for="tab-url" {
-                        "Address"
-                        (xenia_kit::explain_dot!("Address", "The full web address you open it with, like http://home.arpa:8096/web/.", Limit, "It has to start with http:// or https://, and include the port if it has one."))
+                        "Web address"
+                        (xenia_kit::explain_dot!("Web address", "The full address you normally open in your browser, like http://home.arpa:8096/web/.", Limit, "Include http:// or https:// and any port number."))
                     }
                     (Input {
                         id: Some("tab-url".into()),
@@ -1261,7 +1247,7 @@ fn add_tab_modal() -> String {
                 id: "list".into(),
                 label: "Installed".into(),
                 content: html! {
-                    p class="add-tab-overview__desc" { "Tabs you have installed from a repository or connected from a service already running on your network." }
+                    p class="add-tab-overview__desc" { "Add extra tabs to your HomeServer's top navigation bar, either by installing a custom tab from a Git repository (which updates automatically) or by embedding a web app already running on your home network." }
                     (ManagedRows {
                         label: "Loaded tabs".into(),
                         rows: vec![],
@@ -1375,9 +1361,9 @@ fn build_crown_shell_source(session: Session) -> String {
             &format!("{}{}", shell_backblaze_client(), shell_devices_client()),
         )
         .replace("__DEVICES_PANE__", &devices_pane())
-        .replace("__PORTAL_NAME_DOT__", &maud::Render::render(&xenia_kit::explain_dot!("Name", "The name on the tile.", Limit, "Two portals can't share a name.")).0)
-        .replace("__PORTAL_DESCRIPTION_DOT__", &maud::Render::render(&xenia_kit::explain_dot!("Description", "One short line under the name.", Does, "It tells everyone in the house what the tile is for.")).0)
-        .replace("__PORTAL_ADDRESS_DOT__", &maud::Render::render(&xenia_kit::explain_dot!("Address", "Where the tile takes you, on your home network or anywhere on the web, like https://jellyfin.home.arpa.", Limit, "It has to start with http:// or https://.")).0)
+        .replace("__PORTAL_NAME_DOT__", &maud::Render::render(&xenia_kit::explain_dot!("Name", "The title shown on this portal's tile.", Limit, "Pick something recognizable; each portal needs its own unique name.")).0)
+        .replace("__PORTAL_DESCRIPTION_DOT__", &maud::Render::render(&xenia_kit::explain_dot!("Description", "A short note shown under the title on the portal tile.", Does, "Helps everyone in your household know what this tile opens.")).0)
+        .replace("__PORTAL_ADDRESS_DOT__", &maud::Render::render(&xenia_kit::explain_dot!("Address", "The web address this tile opens, on your home network or on the web, like https://jellyfin.home.arpa.", Limit, "Always include http:// or https://.")).0)
         .replace("__PORTAL_KIND_DOT__", &portal_kind_dot(None, false))
         .replace("__PORTAL_KIND_CHOICE__", &portal_kind_choice())
         .replace("__PORTAL_MORE_OPTIONS__", &portal_more_options())

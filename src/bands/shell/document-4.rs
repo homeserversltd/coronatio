@@ -1467,7 +1467,18 @@ fn shell_document_4() -> &'static str {
           if (!response.ok) throw new Error('unavailable');
           return response.text();
         }).then(markup => {
-          if (modal.open && slot.tabGuideOpening === opening && markup) slot.innerHTML = markup;
+          if (!modal.open || slot.tabGuideOpening !== opening || !markup) return;
+          const fragment = document.createElement('template');
+          fragment.innerHTML = markup;
+          const anchor = fragment.content.querySelector('a[href]');
+          const url = anchor?.getAttribute('href');
+          if (!url) return;
+          anchor.textContent = "Read this HomeServer's tab-building guide";
+          anchor.target = '_blank';
+          anchor.rel = 'noopener noreferrer';
+          slot.replaceChildren(anchor);
+          const content = modal.querySelector('[data-tab-request] .ui-text-box__content');
+          if (content) content.textContent = `Build a custom HomeServer tab that shows ________. Follow this HomeServer's tab-building guide at ${url}, publish its first release to this HomeServer's Git server, and give me the repository link so I can add it here.`;
         }).catch(() => {});
       }
       listTab?.focus();

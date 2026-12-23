@@ -199,8 +199,10 @@ fn shell_document_3() -> &'static str {
       return '';
     }
     function internetStatusModalText() {
-      if (internetState.status === 'loading') return 'CHECKING...';
-      return String(internetState.status || 'loading').toUpperCase();
+      if (internetState.status === 'connected') return 'Connected';
+      if (internetState.status === 'disconnected') return 'Disconnected';
+      if (internetState.status === 'error' || internetState.status === 'unavailable') return 'Unavailable';
+      return 'Checking…';
     }
     function internetSpeedValue(value) {
       return typeof value === 'number' && Number.isFinite(value)
@@ -211,9 +213,10 @@ fn shell_document_3() -> &'static str {
       if (!modal) return;
       const connection = modal.querySelector('[data-internet-connection]');
       if (connection) {
-        connection.textContent = internetStatusModalText();
-        connection.classList.remove('loading', 'connected', 'disconnected', 'error', 'unavailable');
-        connection.classList.add(internetState.status || 'loading');
+        const mark = connection.querySelector('.ui-status-mark');
+        const word = mark?.querySelector('.ui-status-mark__word');
+        if (mark) mark.dataset.tone = internetState.status === 'connected' ? 'good' : (['disconnected', 'error', 'unavailable'].includes(internetState.status) ? 'stopped' : 'idle');
+        if (word) word.textContent = internetStatusModalText();
       }
       const detail = modal.querySelector('[data-internet-detail]');
       if (detail) detail.textContent = [headerState.isAdmin && internetState.publicIp ? internetState.publicIp : '', internetState.firstMissingSignal || ''].filter(Boolean).join(' · ');

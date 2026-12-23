@@ -1386,7 +1386,7 @@ fn shell_backblaze_client() -> &'static str {
     function openBucketRemove(bucketName, trigger, binding = state.binding) {
       if (!canRewriteConfig(binding) || !bucketFor(bucketName)) return;
       state.pendingBucketRemoval = bucketName;
-      setText('[data-bucket-remove-question]', `Remove the off-site copy ${bucketName} from this HomeServer?`, binding);
+      setText('[data-bucket-remove-question]', `Stop backing up to "${bucketName}" from this HomeServer?`, binding);
       modalResult('bucket-remove', '', binding);
       openModal('bucket-remove', trigger, binding);
     }

@@ -1006,23 +1006,23 @@ fn render_backups_dialogs() -> String {
         })
         p data-add-disclaimer { "HomeServer is not affiliated with Backblaze. Backblaze and B2 are trademarks of Backblaze, Inc." }
     }).with_action_row(actions("data-backups-close", "data-add-submit", "Add"));
-    let bucket_remove = dialog("bucket-remove", "Remove off-site copy", DialogSize::Small, html! {
+    let bucket_remove = dialog("bucket-remove", "Disconnect cloud backup", DialogSize::Small, html! {
         p data-bucket-remove-question {}
-        p { "This disconnects the bucket from this HomeServer. Files already stored with Backblaze are not deleted." }
+        p { "Your HomeServer will stop sending new backups here. Any files already saved in your Backblaze account will stay right where they are unless you delete them on Backblaze." }
     }).with_action_row(ActionRow::new(
         dismiss("Cancel", "data-backups-close"),
-        Button { tone: Some(ButtonTone::Danger), size: Some(Size::Medium), button_type: true, seats: shell_dialog_seats(&["data-bucket-remove-submit"]), ..Button::new("Remove this copy") },
+        Button { tone: Some(ButtonTone::Danger), size: Some(Size::Medium), button_type: true, seats: shell_dialog_seats(&["data-bucket-remove-submit"]), ..Button::new("Disconnect") },
     ));
-    let skip = dialog("skip", "Skip repositories in this off-site copy", DialogSize::Medium, html! {
-        p { "Everything on your Git server is included. Name anything you don't need off-site, like copies of other people's projects that you can download again." }
+    let skip = dialog("skip", "Skip Git projects in cloud backups", DialogSize::Medium, html! {
+        p { "By default, every code project on your HomeServer is backed up to the cloud. Add any projects you don't need to pay to store twice — for example, public mirrors you can easily re-download later." }
         div class="backup-note" {
-            strong { "What to type" }
-            p { "Copy the name from the repository's web address on your Git server:" }
-            code { "git.home.arpa/owner/repository" }
-            p { "owner = skips every repository of that person or organization" br; "owner/repository = skips just that one repository" }
-            p { "Letters, numbers, - _ and . only. Capitals don't matter." }
+            strong { "How to enter a name" }
+            p { "Look at the project's address on your HomeServer:" }
+            code { "git.home.arpa/owner/project" }
+            p { "owner = skips every project under that account" br; "owner/project = skips just that one project" }
+            p { "Use letters, numbers, -, _, or . (capitalization doesn't matter)." }
         }
-        (input("Add a name", "data-skip-input"))
+        (input("Project or owner name", "data-skip-input"))
         (button("Add", "data-skip-add"))
         div data-skip-chips {}
         template data-skip-chip-template {
@@ -1033,12 +1033,12 @@ fn render_backups_dialogs() -> String {
                 small hidden {}
             }
         }
-        p { "Each name is checked against this box's own Git server when you add it. Nothing is listed or kept." }
-        p class="backup-note" { "Skipped repositories are not uploaded. Your Git server's own records of them stay in the copy, so after a restore they come back empty and you can download them again." }
+        p { "Each name is checked locally against your HomeServer when you add it." }
+        p class="backup-note" { "Skipped projects won't be uploaded to Backblaze. If you ever restore from a cloud backup, those projects appear as empty placeholders so you can pull them down again." }
     }).with_action_row(actions("data-backups-close", "data-skip-save", "Save"));
-    let folders = dialog("folders", "Folders in this off-site copy", DialogSize::Medium, html! {
-        p { "Your whole drive is already mirrored at home. Off-site is for what you could not stand to lose if the house is lost: pick those folders here. This list is read live from your main drive each time you open it." }
-        p { "Main drive " span data-folder-path { "/mnt/nas" } }
+    let folders = dialog("folders", "Choose folders for cloud backup", DialogSize::Medium, html! {
+        p { "Everything on your HomeServer is already backed up locally. Use cloud backup for the things you couldn't replace: family photos, documents, and personal records. Pick which folders to include below." }
+        p { "HomeServer storage (" span data-folder-path { "/mnt/nas" } ")" }
         (button("Back", "data-folder-up"))
         div data-folder-list {}
         template data-folder-row-template {
@@ -1048,12 +1048,12 @@ fn render_backups_dialogs() -> String {
             }
         }
         p data-folder-selected { "Selected: 0 folders" }
-        p class="backup-note" { "The first upload sends all of it; after that only what changed goes up each time backups run. Your provider bills you for what is stored." }
+        p class="backup-note" { "The first backup uploads everything you select; after that, only new or changed files are sent. Backblaze charges based on how much data you store." }
     }).with_action_row(actions("data-backups-close", "data-folder-save", "Save"));
-    let schedule = dialog("schedule", "When backups run", DialogSize::Medium, html! {
-        p { "One schedule for everything, run in order, one at a time." }
+    let schedule = dialog("schedule", "Backup schedule", DialogSize::Medium, html! {
+        p { "Your HomeServer runs all of your backups on one schedule, one step at a time, so they never get in each other's way." }
         div class="backup-note" data-schedule-paused hidden {
-            "Backups are paused after a drive swap — The copy direction may have changed. Check your drives, then turn them back on. "
+            "Automatic backups are paused because a drive was swapped. Double-check your drives first so nothing copies in the wrong direction, then switch backups back on. "
             (Checkbox { label: "On".into(), seats: shell_dialog_seats(&["data-schedule-on"]), ..Checkbox::default() })
         }
         (select("How often", "data-schedule-frequency", &[
@@ -1067,10 +1067,10 @@ fn render_backups_dialogs() -> String {
             ]))
         }
         div data-schedule-order {}
-        p class="backup-note" { "If the box is off at that time, or loses power during a backup, it catches up once when it is back." }
+        p class="backup-note" { "If your HomeServer is powered off during a scheduled backup, it will run one catch-up backup as soon as it comes back online." }
     }).with_action_row(actions("data-backups-close", "data-schedule-save", "Save"));
-    let mut ledger = dialog("ledger", "Everything your backups have done", DialogSize::Large, html! {
-        p { "Newest first. Kept on this box; reading it costs nothing." }
+    let mut ledger = dialog("ledger", "Backup history", DialogSize::Large, html! {
+        p { "A log of your recent backups, newest first. This history is stored on your HomeServer, so checking it is always free." }
         (select("Filter", "data-ledger-filter", &[
             ("all", "All"), ("drives", "Backup drives"), ("offsite", "Off-site"), ("problems", "Problems only"),
         ]))
@@ -1082,18 +1082,18 @@ fn render_backups_dialogs() -> String {
         }
         div data-ledger-more-wrap hidden { (button("Show older", "data-ledger-more")) }
         div class="backup-note" {
-            strong { "Listing anything from Backblaze can cost you money" }
-            p { "Every list is a request to Backblaze, and Backblaze bills for requests on your account. This box never lists on its own. It asks only when you press the button below and confirm. Everything else on this page is read from this box and costs nothing." }
-            (select("Off-site copy", "data-snapshot-bucket", &[]))
-            p { "The list shows every copy kept in this bucket, to restore from." }
-            (button("List stored copies…", "data-snapshots-ask"))
+            strong { "Checking your Backblaze cloud copies may incur a small fee" }
+            p { "Backblaze charges a tiny API fee whenever you ask it to list your stored backups. Your HomeServer never does this automatically; it only checks when you click below and confirm. Everything else on this screen is read locally and costs nothing." }
+            (select("Cloud backup", "data-snapshot-bucket", &[]))
+            p { "Choose a cloud backup to see which restore points are saved in Backblaze." }
+            (button("Check cloud restore points…", "data-snapshots-ask"))
             div data-snapshots-result {}
         }
     });
     ledger.actions = Some(dismiss("Close", "data-backups-close").render());
-    let confirm = dialog("confirm", "Confirm Backblaze listing", DialogSize::Small, html! {
-        p { "This asks Backblaze and may cost you money. List stored copies now?" }
-    }).with_action_row(actions("data-snapshots-cancel", "data-snapshots-yes", "Yes, ask Backblaze"));
+    let confirm = dialog("confirm", "Check Backblaze now?", DialogSize::Small, html! {
+        p { "This sends a request to your Backblaze account to list your saved restore points, which may incur a small Backblaze API charge. Continue?" }
+    }).with_action_row(actions("data-snapshots-cancel", "data-snapshots-yes", "Yes, check Backblaze"));
 
     html! { (pair_ask) (pair_manage) (pair_remove) (add) (bucket_remove) (skip) (folders) (schedule) (ledger) (confirm) }.into_string()
 }
