@@ -328,6 +328,13 @@
         row.querySelector('[data-update-history-time]').textContent = time;
         row.querySelector('[data-update-history-badges]').prepend(cloneTemplate(`template[data-update-history-pill-template="${tone}"]`));
       }
+      function formatDuration(ms) {
+        if (!Number.isFinite(ms) || ms < 0) return 'Duration unavailable';
+        if (ms < 1000) return 'under a second';
+        const seconds = Math.floor(ms / 1000);
+        if (seconds < 60) return `${seconds} s`;
+        return `${Math.floor(seconds / 60)} min ${seconds % 60} s`;
+      }
       function paintHistory(runs, history, modules) {
         const moduleIds = new Set(list(modules, 'modules').map(row => row?.id).filter(id => typeof id === 'string' && id));
         for (const run of list(history, 'runs')) {
@@ -361,7 +368,7 @@
           const row = specimen.cloneNode(true);
           const tone = run.outcome === 'ok' || run.outcome === 'failed' ? run.outcome : 'unknown';
           paintHistoryHead(row, tone, localTime(run.finished_at));
-          row.querySelector('[data-update-history-meta]').textContent = `${run.duration_ms ?? ''} ms · ${run.module_count ?? ''} modules · ${run.updated_count ?? ''} updated`;
+          row.querySelector('[data-update-history-meta]').textContent = `${formatDuration(run.duration_ms)} · ${run.module_count ?? ''} modules · ${run.updated_count ?? ''} updated`;
           const updated = Array.isArray(run.updated) ? run.updated : [];
           const updatedMore = Number.isSafeInteger(run.updated_more) && run.updated_more > 0 ? run.updated_more : 0;
           if (updated.length) row.querySelector('[data-update-history-meta]').after(textElement('p', `Updated: ${updated.join(', ')}${updatedMore ? ` (+${updatedMore} more)` : ''}`));

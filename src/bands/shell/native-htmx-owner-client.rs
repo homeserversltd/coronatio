@@ -385,12 +385,53 @@ fn shell_native_htmx_owner_client() -> &'static str {
     const nativeAdminLogsButton = 'button[data-admin-action-id="view-logs"][data-crown-dialog-open="admin-appliance-logs"]';
     const nativeAdminLogsClearPath = '/admit/admin/action/view-logs-clear';
     const nativeAdminLogsClearButton = 'button[data-admin-log-clear]';
+    let nativeAdminLogsShowSteps = false;
+    function projectNativeAdminLogSteps(slot) {
+      if (!slot?.matches(nativeAdminLogsSlot)) return;
+      const toggle = slot.querySelector('[data-admin-log-steps]');
+      toggle?.setAttribute('aria-pressed', String(nativeAdminLogsShowSteps));
+      const rows = Array.from(slot.querySelectorAll('[data-admin-log-kind]')).map(item => item.closest('tr')).filter(Boolean);
+      rows.forEach(row => { row.hidden = !nativeAdminLogsShowSteps && Boolean(row.querySelector('[data-admin-log-kind="step"]')); });
+      const shown = slot.querySelector('[data-admin-log-shown]');
+      if (shown) shown.textContent = String(rows.filter(row => !row.hidden).length);
+    }
+    document.body.addEventListener('htmx:afterSwap', event => {
+      if (event.detail?.target?.matches?.(nativeAdminLogsSlot)) projectNativeAdminLogSteps(event.detail.target);
+    });
+    document.body.addEventListener('click', event => {
+      const button = event.target.closest?.('button');
+      if (!button) return;
+      const slot = button.closest(nativeAdminLogsSlot);
+      if (slot && slot.matches(nativeAdminLogsModalSlot) && headerState.isAdmin) {
+        if (button.matches('[data-admin-log-steps]')) {
+          nativeAdminLogsShowSteps = !nativeAdminLogsShowSteps;
+          projectNativeAdminLogSteps(slot);
+        } else if (button.matches('[data-admin-log-copy], [data-admin-log-copy-support]')) {
+          const lines = button.matches('[data-admin-log-copy]')
+            ? [button.closest('[data-admin-log-kind]')?.querySelector('[data-admin-log-line]')]
+            : Array.from(slot.querySelectorAll('[data-admin-log-line]')).filter(line => !line.closest('tr')?.hidden);
+          const value = lines.filter(Boolean).map(line => line.textContent).join('\n');
+          if (!navigator.clipboard?.writeText) { showCoronatioToast('Could not copy activity', 'error'); return; }
+          navigator.clipboard.writeText(value).then(() => showCoronatioToast('Copied', 'success'), () => showCoronatioToast('Could not copy activity', 'error'));
+        }
+      }
+      if (button.dataset.crownDialogOpen === 'admin-appliance-logs-clear-confirm') {
+        queueMicrotask(() => document.querySelector('dialog#admin-appliance-logs-clear-confirm:modal [data-admin-log-cancel]')?.focus());
+      }
+    });
+    document.addEventListener('close', event => {
+      if (event.target?.matches?.(nativeAdminLogsDialog)) {
+        const confirm = event.target.closest('[data-pane-panel]')?.querySelector('dialog#admin-appliance-logs-clear-confirm');
+        if (confirm?.open) closeCrownDialog(confirm, { restoreFocus: false });
+      }
+    }, true);
     function nativeAdminLogsClearAllowed(request, source, target, pane) {
       const slot = pane?.querySelector(nativeAdminLogsSlot);
+      const confirm = pane?.querySelector('dialog#admin-appliance-logs-clear-confirm:modal');
       return pane?.dataset.panePanel === 'admin' && headerState.isAdmin && Boolean(coronatioAttendanceRuntime.currentAttendance)
         && Boolean(slot && target === slot && slot.matches(nativeAdminLogsModalSlot))
+        && Boolean(confirm && source === confirm.querySelector(nativeAdminLogsClearButton))
         && source instanceof HTMLButtonElement && request === source && !source.disabled
-        && source === slot.querySelector(nativeAdminLogsClearButton)
         && source.getAttribute('hx-post') === nativeAdminLogsClearPath && source.getAttribute('hx-swap') === 'innerHTML';
     }
 
@@ -992,7 +1033,11 @@ fn shell_native_htmx_owner_client() -> &'static str {
       nativeHtmxOwners.set(owner.xhr, owner);
       nativeHtmxTargetOwners.set(target, owner);
       scaffoldRegistry.clearRetry(binding, readKey);
-      if (logsClear) setNativeAdminLogsClearStatus(target, 'Clearing appliance logs…');
+      if (logsClear) {
+        setNativeAdminLogsClearStatus(target, 'Clearing activity…');
+        const confirm = pane.querySelector('dialog#admin-appliance-logs-clear-confirm:modal');
+        if (confirm) closeCrownDialog(confirm);
+      }
       else if (logsRead && path === nativeAdminLogsPath) {
         target.replaceChildren();
         displayNativeReadState(owner, 'Loading appliance logs…');

@@ -1356,188 +1356,108 @@ fn admin_log_pagination(uri: &Uri) -> (usize, usize, Option<&'static str>) {
     (offset, limit, kind)
 }
 
-// Render every recorded family, including fields unknown to this version of the crown.
-fn admin_log_details(row: &serde_json::Value) -> String {
-    use serde_json::Value;
-
-    fn display(value: &Value) -> String {
-        match value {
-            Value::String(s) => s.clone(),
-            _ => value.to_string(),
-        }
-    }
-    let mut details = Vec::new();
-    if let Some(families) = row.get("families").and_then(Value::as_object) {
-        for (name, family) in families {
-            let Some(fields) = family.as_object() else {
-                if !family.is_null() { details.push(format!("{name}={}", display(family))); }
-                continue;
-            };
-            let mut parts = Vec::new();
-            let mut consumed = Vec::new();
-            if name == "config" {
-                let from = fields.get("from").filter(|v| !v.is_null());
-                let to = fields.get("to").filter(|v| !v.is_null());
-                if let (Some(from), Some(to)) = (from, to) {
-                    parts.push(format!("{} → {}", display(from), display(to)));
-                    consumed.extend(["from", "to"]);
-                }
-            }
-            for (key, value) in fields {
-                if value.is_null() || consumed.contains(&key.as_str()) { continue; }
-                if name == "config" && key == "path"
-                    && value.as_str().is_some_and(|path| Some(path) == row.get("target").and_then(Value::as_str)) { continue; }
-                let formatted = match (name.as_str(), key.as_str()) {
-                    ("backup", "added_bytes" | "total_bytes") | ("upload", "bytes") => value.as_u64().map(hyalos_upload_history_size).unwrap_or_else(|| display(value)),
-                    ("harmonia", "failures") if value.is_array() => value.as_array().unwrap().len().to_string(),
-                    ("harmonia", "updated") if value.is_array() => value.as_array().unwrap().iter().map(display).collect::<Vec<_>>().join(", "),
-                    _ => display(value),
-                };
-                if !formatted.is_empty() { parts.push(format!("{key}={formatted}")); }
-            }
-            if parts.is_empty() { details.push(format!("{name}={{}}")); }
-            else { details.push(format!("{name}: {}", parts.join(", "))); }
-        }
-    }
-    if let Some(duration) = row.get("duration_ms").filter(|v| !v.is_null()) {
-        details.push(format!("{} ms", display(duration)));
-    }
-    details.join(" · ")
-}
-
+// Preserve the complete recorded row behind the activity disclosure.
 fn admin_logs_page_fragment(readback: &CaduceusHttpReadback, level: Option<u64>, offset: usize, limit: usize, kind: Option<&str>) -> String {
-    use maud::{html, Render};
-    use xenia_kit::fragment::DataSeat;
-    use xenia_kit::ux::{Badge, Button, ButtonTone, Cell, Hx, Size, Swap, Table, Tone};
+    use maud::html;
+    use xenia_kit::{composite::CollapsibleBubble, fragment::DataSeat, ux::{Badge, Button, ButtonTone, Cell, DialogId, Hx, Size, Swap, Table, Tone}};
 
     let rows = readback.body.get("rows").and_then(serde_json::Value::as_array);
     let total = readback.body.get("total_lines").and_then(serde_json::Value::as_u64).unwrap_or(0) as usize;
     let returned = rows.map_or(0, Vec::len);
     let previous = offset.saturating_sub(limit);
     let next = offset.saturating_add(returned);
-    let recording = level.map_or_else(String::new, |level| format!(" · recording level {level} of 5"));
-    let kind_query = kind.map_or_else(String::new, |kind| format!("&kind={kind}"));
-    let filters = [(None, "All"), (Some("change"), "Change"), (Some("access"), "Access"),
-        (Some("state"), "State"), (Some("fault"), "Fault"), (Some("run"), "Run"), (Some("step"), "Step")]
+    let detail = match level {
+        Some(n @ 1..=5) => format!("{} ({n} of 5)", ["Basic", "Standard", "Detailed", "Verbose", "Everything"][(n - 1) as usize]),
+        _ => "Unavailable".to_string(),
+    };
+    let kind_query = kind.map_or_else(String::new, |value| format!("&kind={value}"));
+    let seat = |name, value: Option<String>| DataSeat::new(name, value).expect("static activity seat");
+    let filters = [(None, "Everything"), (Some("fault"), "Problems"), (Some("change"), "Changes"),
+        (Some("access"), "Sign-ins & access"), (Some("run"), "Updates & tasks"), (Some("state"), "Status")]
         .into_iter().map(|(filter, caption)| {
             let active = kind == filter;
             let suffix = filter.map_or_else(String::new, |value| format!("&kind={value}"));
             Button {
                 tone: Some(if active { ButtonTone::Primary } else { ButtonTone::Secondary }),
                 size: Some(Size::Small), button_type: true, aria_pressed: Some(active),
-                hx: Hx {
-                    get: Some(format!("/admit/admin/action/view-logs?offset=0&limit={limit}{suffix}")),
-                    target: Some("#admin-log-slot".into()), swap: Some(Swap::InnerHtml), ..Hx::default()
-                },
-                seats: vec![DataSeat::new("data-admin-log-filter", Some(filter.unwrap_or("all").into())).expect("static log filter seat")],
+                hx: Hx { get: Some(format!("/admit/admin/action/view-logs?offset=0&limit={limit}{suffix}")),
+                    target: Some("#admin-log-slot".into()), swap: Some(Swap::InnerHtml), ..Hx::default() },
+                seats: vec![seat("data-admin-log-filter", Some(filter.unwrap_or("all").into()))],
                 ..Button::new(caption)
             }
         }).collect::<Vec<_>>();
-    let filters = html! { div class="admin-log-filters" role="group" aria-label="Filter logs by kind" { @for button in filters { (button) } } }.into_string();
+    let steps = Button { tone: Some(ButtonTone::Secondary), size: Some(Size::Small), button_type: true,
+        aria_pressed: Some(false), seats: vec![seat("data-admin-log-steps", None)], ..Button::new("Show individual steps") };
+    let filters = html! { div class="admin-log-filters" role="group" aria-label="Filter activity" { @for button in filters { (button) } (steps) } };
     let page = if let Some(rows) = rows.filter(|rows| readback.ok && rows.iter().all(serde_json::Value::is_object)) {
-        let content = if rows.is_empty() {
-            "<p data-admin-log-empty>No appliance logs have been recorded.</p>".to_string()
-        } else {
-            let entries = rows.iter().map(|row| {
-                let text = |key| row.get(key).and_then(serde_json::Value::as_str).unwrap_or_default();
-                let at = text("at");
-                let utc = at.strip_suffix('Z').or_else(|| at.strip_suffix("+00:00")).unwrap_or(at).replacen('T', " ", 1);
-                let when = html! { @if !at.is_empty() { time datetime=(at) { (utc) " UTC" } } };
-                let outcome = text("outcome");
-                let signal = text("signal");
-                let trouble = row.get("trouble").and_then(serde_json::Value::as_bool) == Some(true);
-                let row_kind = text("kind");
-                let kind_tone = match row_kind {
-                    "fault" => Tone::Danger, "change" => Tone::Primary, "run" => Tone::Success,
-                    "access" => Tone::Info, "state" | "step" => Tone::Secondary, _ => Tone::Secondary,
-                };
-                let details = admin_log_details(row);
-                let target_details = html! {
-                    @if !text("target").is_empty() { div { (text("target")) } }
-                    @if !details.is_empty() { div class="admin-log-details" { (details) } }
-                };
-                let result = html! {
-                    span {
-                        (outcome)
-                        @if trouble {
-                            @if !outcome.is_empty() { " · " }
-                            (Badge { text: "Trouble".into(), tone: Some(Tone::Danger), size: Some(Size::Small), ..Badge::default() })
-                        }
-                        @if !signal.is_empty() && signal != "none" {
-                            @if trouble || !outcome.is_empty() { " · " }
-                            (signal)
-                        }
-                    }
-                };
-                vec![Cell::Markup(when), Cell::Badge(Badge { text: row_kind.into(), tone: Some(kind_tone), size: Some(Size::Small), ..Badge::default() }), Cell::Text(text("organ").into()), Cell::Text(text("verb").into()), Cell::Markup(target_details), Cell::Markup(result)]
-            }).collect();
-            Table {
-                headers: ["When", "Kind", "Who", "What", "Target & Details", "Outcome"].into_iter().map(String::from).collect(),
-                rows: entries, ruled: true, stack_list: true,
-                region_label: Some("Appliance log entries".into()), unsortable_columns: vec![0, 1, 2, 3, 4, 5],
-                ..Table::default()
-            }.render().into_string()
-        };
-        format!(r#"<p aria-live="polite">Newest first · {returned} shown of {total}{recording}</p>
-  {content}"#)
-    } else if readback.ok {
-        "<p class=\"error\" data-admin-log-error>The appliance did not return log entries.</p>".to_string()
-    } else {
-        format!(
-            r#"<p class="error" data-admin-log-error>Could not read appliance logs: <code>{}</code></p>"#,
-            html_escape(&readback.first_missing_signal),
-        )
+        let visible = rows.iter().filter(|row| row.get("kind").and_then(serde_json::Value::as_str) != Some("step")).count();
+        let entries = rows.iter().map(|row| {
+            let text = |key| row.get(key).and_then(serde_json::Value::as_str).unwrap_or_default();
+            let at = text("at");
+            let utc = at.strip_suffix('Z').or_else(|| at.strip_suffix("+00:00")).unwrap_or(at).replacen('T', " ", 1);
+            let actor = row.get("who").and_then(serde_json::Value::as_str).filter(|v| !v.is_empty())
+                .or_else(|| row.get("actor").and_then(serde_json::Value::as_str).filter(|v| !v.is_empty()))
+                .unwrap_or(text("organ"));
+            let by = match actor { "caduceus-attendance" | "caduceus" => "Appliance", "harmonia" => "Automatic updates", "owner" => "You", _ => actor };
+            let kind = text("kind");
+            let (kind_word, tone, fallback) = match kind {
+                "fault" => ("Problem", Tone::Danger, "The appliance reported a problem"),
+                "change" => ("Change", Tone::Primary, "A change was recorded"),
+                "access" => ("Access", Tone::Info, "A sign-in or access event was recorded"),
+                "run" => ("Task", Tone::Success, "An update or task event was recorded"),
+                "state" => ("Status", Tone::Secondary, "The appliance reported its status"),
+                "step" => ("Step", Tone::Secondary, "An individual task step was recorded"),
+                _ => ("Activity", Tone::Secondary, "An activity event was recorded"),
+            };
+            let sentence = if kind == "run" && text("organ") == "harmonia" && text("verb").starts_with("harmonia.run_profile") {
+                "An automatic update was attempted"
+            } else { fallback };
+            let human_duration = row.get("duration_ms").and_then(serde_json::Value::as_u64).map(|ms| {
+                if ms < 1000 { "under a second".to_string() }
+                else if ms < 60_000 { format!("{} s", ms / 1000) }
+                else { format!("{} min {} s", ms / 60_000, (ms / 1000) % 60) }
+            });
+            let technical = row.to_string();
+            let copy = Button { tone: Some(ButtonTone::Secondary), size: Some(Size::Small), button_type: true,
+                seats: vec![seat("data-admin-log-copy", None)], ..Button::new("Copy") };
+            let disclosure = CollapsibleBubble { title: "Technical details".into(), body: html! { code data-admin-log-line { (technical) } (copy) }, ..CollapsibleBubble::default() };
+            let event = html! { div data-admin-log-kind=(kind) {
+                (Badge { text: kind_word.into(), tone: Some(tone), size: Some(Size::Small), ..Badge::default() })
+                " " (sentence) @if let Some(duration) = &human_duration { " · " (duration) } "." (disclosure)
+            } };
+            let result = match text("outcome") {
+                "ok" | "success" | "done" => if row.get("trouble").and_then(serde_json::Value::as_bool) == Some(true) { "⚠ Needs attention" } else { "✓ Done" },
+                "failed" | "failure" | "error" => "✕ Failed",
+                _ => "⚠ Needs attention",
+            };
+            vec![Cell::Markup(html! { time datetime=(at) title=(at) { (utc) " UTC" } }),
+                Cell::Markup(html! { span title=(actor) { (by) } }), Cell::Markup(event), Cell::Text(result.into())]
+        }).collect();
+        let table = Table { headers: ["When", "By", "What happened", "Result"].into_iter().map(String::from).collect(), rows: entries,
+            ruled: true, stack_list: true, region_label: Some("Activity events".into()), unsortable_columns: vec![0, 1, 2, 3], ..Table::default() };
+        html! { p aria-live="polite" { "Showing the latest " span data-admin-log-shown { (visible) } " of " (total) " events · Detail: " (detail) }
+            @if returned == 0 { p data-admin-log-empty { "No activity has been recorded." } }
+            @else { (table) }
+        }.into_string()
+    } else if readback.ok { "<p class=\"error\" data-admin-log-error>The appliance did not return activity events.</p>".to_string() }
+    else { format!(r#"<p class="error" data-admin-log-error>Could not read activity: <code>{}</code></p>"#, html_escape(&readback.first_missing_signal)) };
+    let pager = |caption: &str, direction: &str, page_offset, disabled| Button {
+        tone: Some(ButtonTone::Secondary), button_type: true, disabled,
+        hx: Hx { get: Some(format!("/admit/admin/action/view-logs?offset={page_offset}&limit={limit}{kind_query}")), target: Some("#admin-log-slot".into()), swap: Some(Swap::InnerHtml), ..Hx::default() },
+        seats: vec![seat("data-admin-log-pager", Some(direction.into()))], ..Button::new(caption)
     };
-    let pager = |caption: &str, direction: &str, page_offset, disabled| {
-        Button {
-            tone: Some(ButtonTone::Secondary),
-            button_type: true,
-            disabled,
-            hx: Hx {
-                get: Some(format!("/admit/admin/action/view-logs?offset={page_offset}&limit={limit}{kind_query}")),
-                target: Some("#admin-log-slot".into()),
-                swap: Some(Swap::InnerHtml),
-                ..Hx::default()
-            },
-            seats: vec![DataSeat::new("data-admin-log-pager", Some(direction.into())).expect("static log pager seat")],
-            ..Button::new(caption)
+    let newer = pager("‹ Newer", "previous", previous, offset == 0);
+    let older = pager("Older ›", "next", next, returned == 0 || next >= total);
+    let support = Button { tone: Some(ButtonTone::Secondary), button_type: true,
+        seats: vec![seat("data-admin-log-copy-support", None)], ..Button::new("Copy for support") };
+    let clear = Button { tone: Some(ButtonTone::Secondary), button_type: true,
+        crown_dialog_open: Some(DialogId::new("admin-appliance-logs-clear-confirm").expect("valid dialog id")),
+        ..Button::new("Clear log…") };
+    html! { section data-dialog-form-fields data-admin-log-page tabindex="0" aria-label="Activity events" { (filters) (maud::PreEscaped(page)) }
+        div { div data-admin-log-clear-status role="status" {}
+            div class="admin-log-footer" { div { (newer) (older) } div { (support) (clear) } }
         }
-        .render()
-        .into_string()
-    };
-    let previous_button = pager("Previous", "previous", previous, offset == 0);
-    let next_button = pager("Next", "next", next, returned == 0 || next >= total);
-    let clear_button = Button {
-        tone: Some(ButtonTone::Danger),
-        button_type: true,
-        hx: Hx {
-            post: Some("/admit/admin/action/view-logs-clear".into()),
-            target: Some("#admin-log-slot".into()),
-            swap: Some(Swap::InnerHtml),
-            disabled_elt: Some("this".into()),
-            trigger: Some("click queue:none".into()),
-            confirm: Some("Clear the entire appliance log? All log entries will be permanently deleted and cannot be recovered.".into()),
-            ..Hx::default()
-        },
-        seats: vec![DataSeat::new("data-admin-log-clear", None).expect("static log clear seat")],
-        ..Button::new("Clear")
-    }
-    .render()
-    .into_string();
-    format!(
-        r##"<section data-dialog-form-fields data-admin-log-page tabindex="0" aria-label="Log entries">
-  {filters}
-  {page}
-</section>
-<div>
-<div data-admin-log-clear-status role="status"></div>
-<div class="crown-dialog__actions">
-  {previous_button}
-  {next_button}
-  {clear_button}
-</div>
-</div>"##,
-    )
+    }.into_string()
 }
 
 async fn admin_logs_fragment_route(headers: axum::http::HeaderMap, uri: Uri) -> Response {

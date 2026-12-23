@@ -202,7 +202,7 @@ fn shell_admin_document_patch() -> String {
 
 fn shell_admin_dialogs() -> maud::Markup {
     use maud::html;
-    use xenia_kit::{fragment::DataSeat, ux::{Dialog, DialogId, DialogSeats, DialogSize, Form}};
+    use xenia_kit::{fragment::DataSeat, ux::{ActionRow, Button, ButtonTone, Dialog, DialogId, DialogSeats, DialogSize, Form, Hx, Swap}};
 
     let dialog = |id, title, size, body| {
         Dialog::new(DialogId::new(id).expect("valid Admin dialog id"), title, size, body)
@@ -211,8 +211,16 @@ fn shell_admin_dialogs() -> maud::Markup {
         (dialog("admin-restart", "Restart Services", DialogSize::Large, html! { div id="admin-restart-slot" {} }))
         // The kit's in-form layout keeps the log footer pinned inside one HTMX slot.
         // Paging and Clear are non-submit buttons; their requests still belong to HTMX.
-        (dialog("admin-appliance-logs", "Appliance Logs", DialogSize::Full,
+        (dialog("admin-appliance-logs", "Activity", DialogSize::Full,
             Form::render_dialog("admin-log-slot", html! {})))
+        (dialog("admin-appliance-logs-clear-confirm", "Clear the activity log?", DialogSize::Small,
+            html! { p { "All activity entries will be permanently deleted." } })
+            .with_action_row(ActionRow::new(
+                Button { tone: Some(ButtonTone::Secondary), seats: vec![DataSeat::new("data-admin-log-cancel", None).expect("valid seat")], ..Button::dismiss("Cancel") },
+                Button { tone: Some(ButtonTone::Danger), button_type: true,
+                    hx: Hx { post: Some("/admit/admin/action/view-logs-clear".into()), target: Some("#admin-log-slot".into()), swap: Some(Swap::InnerHtml), disabled_elt: Some("this".into()), trigger: Some("click queue:none".into()), ..Hx::default() },
+                    seats: vec![DataSeat::new("data-admin-log-clear", None).expect("valid seat")], ..Button::new("Clear log") }
+            )))
         (dialog("admin-user-keys", "Your Keys", DialogSize::Large, html! { div id="admin-user-keys-slot" {} })
             .with_seats(DialogSeats {
                 dialog: vec![DataSeat::new("data-keys-modal", None).expect("valid seat")],
