@@ -33,7 +33,7 @@ fn render_internet_modal(_ctx: IndicatorRenderContext) -> String {
         label: "Internet connection".into(),
         row: true,
         tiles: vec![StatTile {
-            label: "Connection".into(),
+            label: "".into(),
             reading: "Checking…".into(),
             detail: Some(String::new()),
             seats: StatTileSeats {

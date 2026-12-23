@@ -219,7 +219,7 @@ fn render_tailscale_modal(ctx: IndicatorRenderContext) -> String {
                         }],
                     })
                     (Card {
-                        header: Some("Update Tailnet".into()),
+                        header: None,
                         body_wrapper: true,
                         body: CardBody::Markup(html! {
                             div class="ui-stacked-cards" {

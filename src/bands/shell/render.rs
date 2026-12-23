@@ -570,7 +570,7 @@ fn update_manager_control_templates() -> maud::Markup {
         template data-update-schedule-stack-template {
             div class="ui-bubble-stack" {
                 (BubbleCard {
-                    title: "Automatic updates".into(),
+                    title: "".into(),
                     seats: update_manager_seats("data-update-schedule-auto-card"),
                     body: html! {
                         div data-update-schedule-switch-slot {}
@@ -579,7 +579,7 @@ fn update_manager_control_templates() -> maud::Markup {
                     ..BubbleCard::default()
                 })
                 (BubbleCard {
-                    title: "Schedule".into(),
+                    title: "".into(),
                     seats: update_manager_seats("data-update-schedule-cadence-card"),
                     body: html! {
                         div class="update-schedule-row" {
@@ -701,7 +701,7 @@ fn devices_pane() -> String {
         glyph: None, name: String::new(), name_id: Some("devices-window-name".into()), subtitle: Some(String::new()),
         role: Some(StatusMark::new(MarkTone::Idle, "Not here")), close_label: None,
         reading: None, value: 0.0, max: 1.0, detail: None, usage: false,
-        groups: vec![DetailGroup { label: "Device".into(), seats: vec![], facts }, DetailGroup { label: "Manage".into(), seats: seat("data-device-manage"), facts: vec![] }], status: None, actions: None,
+        groups: vec![DetailGroup { label: "".into(), seats: vec![], facts }, DetailGroup { label: "Manage".into(), seats: seat("data-device-manage"), facts: vec![] }], status: None, actions: None,
         danger: None, location: None, overview: None, action_list: None,
         seats: DetailSheetSeats { name: seat("data-device-sheet-name"), subtitle: seat("data-device-sheet-subtitle"),
             role: seat("data-device-sheet-role"), ..Default::default() },
@@ -1259,9 +1259,8 @@ fn add_tab_modal() -> String {
         tabs: vec![
             SubTab {
                 id: "list".into(),
-                label: "Additional tabs".into(),
+                label: "Installed".into(),
                 content: html! {
-                    h3 class="add-tab-overview__title" { "Additional tabs on this HomeServer" }
                     p class="add-tab-overview__desc" { "Tabs you have installed from a repository or connected from a service already running on your network." }
                     (ManagedRows {
                         label: "Loaded tabs".into(),

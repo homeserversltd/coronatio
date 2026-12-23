@@ -58,7 +58,7 @@ fn render_services_modal(_ctx: IndicatorRenderContext) -> String {
     html! {
         div class="services-status-modal" data-modal-kind-body="services" data-route-read="/api/status/services" {
             (BubbleCard {
-                title: "Services".into(),
+                title: "".into(),
                 body: service_content,
                 ..BubbleCard::default()
             })

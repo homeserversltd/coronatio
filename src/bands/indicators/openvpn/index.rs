@@ -86,8 +86,8 @@ fn render_openvpn_modal(ctx: IndicatorRenderContext) -> String {
         },
         ..Default::default()
     };
-    let key_status = |service: &str, label: &str| StatTile {
-        label: format!("{label} Key"),
+    let key_status = |service: &str| StatTile {
+        label: "".into(),
         reading: "Loading…".into(),
         detail: Some("Checking key status…".into()),
         seats: StatTileSeats {
@@ -111,7 +111,7 @@ fn render_openvpn_modal(ctx: IndicatorRenderContext) -> String {
             div class="ui-stacked-cards" {
                 (StatTiles {
                     label: "VPN provider".into(),
-                    tiles: vec![StatTile::new("VPN Provider", "PIA")],
+                    tiles: vec![StatTile::new("Provider", "PIA")],
                     ..Default::default()
                 })
                 (Select {
@@ -204,7 +204,7 @@ fn render_openvpn_modal(ctx: IndicatorRenderContext) -> String {
                                     (StatTiles {
                                         label: "PIA key status".into(),
                                         row: true,
-                                        tiles: vec![key_status("pia", "PIA")],
+                                        tiles: vec![key_status("pia")],
                                     })
                                     (manage_keys())
                                 }
@@ -255,7 +255,7 @@ fn render_openvpn_modal(ctx: IndicatorRenderContext) -> String {
                                     (StatTiles {
                                         label: "Transmission key status".into(),
                                         row: true,
-                                        tiles: vec![key_status("transmission", "Transmission")],
+                                        tiles: vec![key_status("transmission")],
                                     })
                                     (manage_keys())
                                 }
