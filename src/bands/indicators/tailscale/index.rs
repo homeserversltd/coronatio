@@ -90,7 +90,7 @@ fn render_tailscale_modal(ctx: IndicatorRenderContext) -> String {
             tiles.push(StatTile {
                 label: "Start automatically".into(),
                 reading: "Checking…".into(),
-                detail: Some("Turns Tailscale back on after HomeServer restarts.".into()),
+                detail: Some("Starts back up after a restart.".into()),
                 hidden: true,
                 seats: StatTileSeats {
                     tile: vec![seat("data-tailscale-logged-in-controls", None)],
