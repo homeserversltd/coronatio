@@ -18,8 +18,7 @@ fn render_services_indicator(_ctx: IndicatorRenderContext) -> String {
 }
 fn render_services_modal(_ctx: IndicatorRenderContext) -> String {
     use maud::html;
-    use xenia_kit::composite::{BubbleCard, EmptyState, MarkTone, StatusMark};
-    use xenia_kit::ux::Badge;
+    use xenia_kit::composite::{EmptyState, MarkTone, StatusMark};
 
     let empty_item = |title: &str| html! {
         li data-service-status-empty {
@@ -36,11 +35,6 @@ fn render_services_modal(_ctx: IndicatorRenderContext) -> String {
                 }
                 div class="service-item-anchor" {
                     span class="service-name" data-service-name {}
-                    (indicator_drilldown_by_role(html! {}, html! {
-                        span class="service-enabled-status" data-service-enabled-status data-enabled="true" hidden {
-                            (Badge::new("enabled"))
-                        }
-                    }))
                 }
             }
         }
@@ -57,11 +51,7 @@ fn render_services_modal(_ctx: IndicatorRenderContext) -> String {
 
     html! {
         div class="services-status-modal" data-modal-kind-body="services" data-route-read="/api/status/services" {
-            (BubbleCard {
-                title: "".into(),
-                body: service_content,
-                ..BubbleCard::default()
-            })
+            (service_content)
         }
     }.into_string()
 }

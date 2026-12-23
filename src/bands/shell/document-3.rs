@@ -1358,6 +1358,14 @@ fn shell_document_3() -> &'static str {
             const serviceDescription = typeof service?.description === 'string' && service.description ? service.description : '';
             const destination = servicePortalDestination(service);
             const content = item.querySelector('.service-item-content');
+            const enabled = typeof service?.enabled === 'boolean' ? service.enabled : service?.isEnabled;
+            const showEnabled = headerState.isAdmin && typeof enabled === 'boolean';
+            if (showEnabled) item.dataset.enabled = String(enabled);
+            else delete item.dataset.enabled;
+            const label = serviceName + (serviceDescription ? ', ' + serviceDescription : '') + ': ' + serviceStatus +
+              (showEnabled ? ', ' + (enabled ? 'starts with the server' : "doesn't start on its own") : '') +
+              (destination && content ? ', opens in a new tab' : '');
+            item.setAttribute('aria-label', label);
             if (destination && content) {
               const link = document.createElement('a');
               link.className = 'service-item-content';
@@ -1365,11 +1373,20 @@ fn shell_document_3() -> &'static str {
               link.setAttribute('target', '_blank');
               link.setAttribute('rel', 'noopener noreferrer');
               link.append(...content.childNodes);
+              const anchor = link.querySelector('.service-item-anchor');
+              if (anchor) {
+                const arrow = document.createElement('span');
+                arrow.className = 'service-link-arrow';
+                arrow.setAttribute('aria-hidden', 'true');
+                arrow.textContent = '↗';
+                anchor.append(arrow);
+              }
+              link.setAttribute('aria-label', label);
+              link.setAttribute('title', label);
               content.replaceWith(link);
-            }
+            } else if (content) content.setAttribute('title', label);
             item.classList.remove('up', 'down', 'partial', 'unknown');
             item.classList.add(serviceStatus);
-            item.setAttribute('aria-label', serviceName + (serviceDescription ? ', ' + serviceDescription : '') + ': ' + serviceStatus);
             const name = item.querySelector('.service-name');
             if (name) name.textContent = serviceName;
             const description = item.querySelector('.service-description');
@@ -1379,17 +1396,6 @@ fn shell_document_3() -> &'static str {
               if (word) word.textContent = serviceDescription;
               if (mark) mark.dataset.tone = ({ up: 'good', down: 'stopped', partial: 'moving', unknown: 'idle' })[serviceStatus];
               description.hidden = !serviceDescription;
-            }
-            const enabled = typeof service?.enabled === 'boolean' ? service.enabled : service?.isEnabled;
-            const enabledStatus = item.querySelector('.service-enabled-status');
-            if (enabledStatus) {
-              const showEnabled = headerState.isAdmin && typeof enabled === 'boolean';
-              enabledStatus.hidden = !showEnabled;
-              if (showEnabled) {
-                enabledStatus.dataset.enabled = String(enabled);
-                const badge = enabledStatus.querySelector('.ui-badge');
-                if (badge) badge.textContent = enabled ? 'enabled' : 'disabled';
-              }
             }
             return item;
           });
