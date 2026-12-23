@@ -964,8 +964,8 @@ fn render_backups_dialogs() -> String {
         }
         p data-backup-local-result role="status" {}
     });
-    let explained = |title: &str, description: &str, label: &str, button_seat: &str, row_seat: &str, description_seat: &str, confirm| ExplainedActionRow {
-        title: title.into(), description: description.into(), control: Some(button(label, button_seat).render()), confirm,
+    let explained = |title: &str, description: &str, label: &str, button_seat: &str, row_seat: &str, description_seat: &str, hidden: bool, confirm| ExplainedActionRow {
+        title: title.into(), description: description.into(), control: Some(button(label, button_seat).render()), hidden, confirm,
         seats: ExplainedActionRowSeats { row: shell_dialog_seats(&[row_seat]), description: shell_dialog_seats(&[description_seat]), ..Default::default() }, ..Default::default()
     };
     let pair_manage = dialog("pair-manage", "Drive details", DialogSize::Medium, html! {
@@ -977,10 +977,10 @@ fn render_backups_dialogs() -> String {
                 meter: shell_dialog_seats(&["data-pair-manage-meter"]), space: shell_dialog_seats(&["data-pair-manage-space"]), ..Default::default()
             }, ..Default::default() }),
             action_list: Some(ExplainedActionList { heading: Some("What you can do".into()), rows: vec![
-                explained("Send a fresh copy now", "Copies new and changed files to this drive right now instead of waiting for the next schedule.", "Copy now", "data-pair-manage-copy", "data-pair-copy-row", "data-pair-copy-description", None),
-                explained("Unplug without losing files", "Finishes saving so you can safely unplug the USB cable without corrupting files.", "Eject safely", "data-pair-manage-eject", "data-pair-eject-row", "data-pair-eject-description", Some(html! { div data-pair-eject-confirm-row data-pair-eject-confirm-wrap hidden { p { "Eject this drive safely? Copies will pause until it is re-attached." } (ActionRow::new(button("Cancel", "data-pair-eject-cancel"), button("Eject safely", "data-pair-eject-confirm"))) } })),
-                explained("Connect this drive again", "Reconnects this drive so your HomeServer can read and save files to it again.", "Re-attach", "data-pair-manage-unlock", "data-pair-unlock-row", "data-pair-unlock-description", None),
-                explained("Stop syncing to this box", "Files already on that drive stay untouched.", "Remove from sync list…", "data-pair-manage-remove", "data-pair-remove-row", "data-pair-remove-description", Some(html! { div data-pair-remove-confirm-row data-pair-remove-confirm-wrap hidden { p { "Remove this box from the backup list? Files already on its drive stay untouched." } (ActionRow::new(
+                explained("Send a fresh copy now", "Copies new and changed files to this drive right now instead of waiting for the next schedule.", "Copy now", "data-pair-manage-copy", "data-pair-copy-row", "data-pair-copy-description", true, None),
+                explained("Unplug without losing files", "Finishes saving so you can safely unplug the USB cable without corrupting files.", "Eject safely", "data-pair-manage-eject", "data-pair-eject-row", "data-pair-eject-description", true, Some(html! { div data-pair-eject-confirm-row data-pair-eject-confirm-wrap hidden { p { "Eject this drive safely? Copies will pause until it is re-attached." } (ActionRow::new(button("Cancel", "data-pair-eject-cancel"), button("Eject safely", "data-pair-eject-confirm"))) } })),
+                explained("Connect this drive again", "Reconnects this drive so your HomeServer can read and save files to it again.", "Re-attach", "data-pair-manage-unlock", "data-pair-unlock-row", "data-pair-unlock-description", true, None),
+                explained("Stop syncing to this box", "Files already on that drive stay untouched.", "Remove from sync list…", "data-pair-manage-remove", "data-pair-remove-row", "data-pair-remove-description", false, Some(html! { div data-pair-remove-confirm-row data-pair-remove-confirm-wrap hidden { p { "Remove this box from the backup list? Files already on its drive stay untouched." } (ActionRow::new(
                     button("Cancel", "data-pair-manage-remove-cancel"),
                     Button { tone: Some(ButtonTone::Danger), size: Some(Size::Small), button_type: true, seats: shell_dialog_seats(&["data-pair-manage-remove-confirm"]), ..Button::new("Remove from sync list") },
                 )) } })),
