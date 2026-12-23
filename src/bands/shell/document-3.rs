@@ -1019,7 +1019,8 @@ fn shell_document_3() -> &'static str {
       return ['loading', 'connected', 'disconnected', 'needs-login'].includes(status) ? status : 'unavailable';
     }
     function tailscaleStatusText(status) {
-      return status === 'loading' ? 'LOADING...' : status.replace('-', ' ').toUpperCase();
+      return ({ loading: 'Checking…', connected: 'Connected', disconnected: 'Not connected',
+        'needs-login': 'Needs sign-in', unavailable: 'Not available' })[status] || 'Not available';
     }
     function updateTailscaleActionButtons(modal) {
       if (!modal) return;
@@ -1040,7 +1041,7 @@ fn shell_document_3() -> &'static str {
       const input = modal.querySelector('[data-tailscale-tailnet-input]');
       if (!value || !input || (unavailable && input.dataset.currentTailnet)) return;
       const current = typeof name === 'string' ? name.trim() : '';
-      const display = current || (unavailable ? 'Unavailable' : 'Not configured');
+      const display = current || (unavailable ? "Can't read it right now" : 'Not set yet');
       input.dataset.currentTailnet = current;
       value.textContent = display;
       const summary = modal.querySelector('[data-tailscale-tailnet-summary]');
@@ -1108,23 +1109,13 @@ fn shell_document_3() -> &'static str {
       const serviceNode = modal.querySelector('[data-tailscale-service-state]');
       if (serviceNode) {
         serviceNode.textContent = data?.isEnabled === true
-          ? 'Enabled'
-          : (data?.isEnabled === false ? 'Manual' : 'Unavailable');
+          ? 'On'
+          : (data?.isEnabled === false ? 'Off' : 'Not available');
       }
       const tailnet = modal.querySelector('[data-tailscale-tailnet]');
       if (tailnet) {
         if (headerState.isAdmin && (typeof data?.tailnet === 'string' || data?.tailnet === null)) {
           hydrateTailscaleTailnet(modal, data.tailnet);
-        }
-        if (headerState.isAdmin && data?.isEnabled === true) {
-          tailnet.style.color = 'var(--status-up, var(--success))';
-          tailnet.dataset.serviceEnabled = 'enabled';
-        } else if (headerState.isAdmin && data?.isEnabled === false) {
-          tailnet.style.color = 'var(--status-down, var(--error))';
-          tailnet.dataset.serviceEnabled = 'disabled';
-        } else {
-          tailnet.style.removeProperty('color');
-          delete tailnet.dataset.serviceEnabled;
         }
       }
       if (headerState.isAdmin) tailscaleDisabledByState.set(modal, {
@@ -1180,7 +1171,7 @@ fn shell_document_3() -> &'static str {
       tailscaleActionBusy = true;
       setIndicatorSwitchBusy(seat, true);
       updateTailscaleActionButtons(modal);
-      setTailscaleFeedback(modal, action === 'connect' ? 'Connecting…' : action === 'disconnect' ? 'Disconnecting…' : action === 'enable' ? 'Enabling…' : 'Disabling…');
+      setTailscaleFeedback(modal, action === 'connect' ? 'Connecting…' : action === 'disconnect' ? 'Disconnecting…' : action === 'enable' ? 'Turning on…' : 'Turning off…');
       try {
         const response = await fetch(`/api/status/tailscale/${action}`, { method: 'POST', cache: 'no-store' });
         const receipt = await response.json().catch(() => ({}));
@@ -1194,16 +1185,16 @@ fn shell_document_3() -> &'static str {
           setIndicatorSwitchValue(control, desired);
           const showLogin = action === 'connect' && setTailscaleActionLogin(modal, receipt?.loginUrl);
           setTailscaleFeedback(modal, showLogin ? 'Sign in to finish connecting.' : ({
-            connect: 'Connected.', disconnect: 'Disconnected.', enable: 'Service enabled.', disable: 'Service disabled.'
+            connect: 'Connection requested. Checking status…', disconnect: 'Disconnected.', enable: 'Tailscale will start by itself after a restart.', disable: 'Tailscale will stay off after a restart until you connect it here.'
           }[action]));
         } else {
           setIndicatorSwitchValue(control, rollback);
-          setTailscaleFeedback(modal, `Refused: ${/^[A-Za-z0-9._:-]{1,160}$/.test(signal) ? signal : 'tailscale-action-refused'}`);
+          setTailscaleFeedback(modal, "That didn't go through. Try again in a moment.");
         }
       } catch (_) {
         if (isCurrent()) {
           setIndicatorSwitchValue(control, rollback);
-          setTailscaleFeedback(modal, 'Refused: tailscale-request-failed');
+          setTailscaleFeedback(modal, "Couldn't reach HomeServer. Check your connection and try again.");
         }
       } finally {
         tailscaleActionBusy = false;
@@ -1647,19 +1638,17 @@ fn shell_document_3() -> &'static str {
             const success = response.ok && explicitSuccess && parsed?.ok !== false && parsed?.accepted !== false && parsed?.success !== false && parsed?.refused !== true && !refusalSignal;
             const action = route.split('/').pop() || 'action';
             const safeReceipt = redactTailscaleAuthkeyReceipt(parsed, requestSecret);
-            const signal = readSignal(safeReceipt, 'firstMissingSignal', 'first_missing_signal', 'error', 'refusal').trim();
-            const safeSignal = /^[A-Za-z0-9._:-]{1,160}$/.test(signal) ? signal : 'tailscale-action-refused';
             if (feedback && !feedback.hidden) {
               const showLogin = success && action === 'connect' && setTailscaleActionLogin(requestModal, safeReceipt?.loginUrl, requestSecret);
               const completed = {
-                connect: showLogin ? 'Sign in to finish connecting.' : 'Connected.',
+                connect: showLogin ? 'Sign in to finish connecting.' : 'Connection requested. Checking status…',
                 disconnect: 'Disconnected.',
-                enable: 'Service enabled.',
-                disable: 'Service disabled.',
-                'update-tailnet': 'Tailnet updated.',
+                enable: 'Tailscale will start by itself after a restart.',
+                disable: 'Tailscale will stay off after a restart until you connect it here.',
+                'update-tailnet': "Saved. HomeServer is restarting; refresh this page once it's back.",
                 authkey: 'Authenticated.'
               }[action];
-              setTailscaleFeedback(requestModal, success ? (completed || 'Action completed.') : `Refused: ${safeSignal}`);
+              setTailscaleFeedback(requestModal, success ? (completed || 'Action completed.') : "That didn't go through. Try again in a moment.");
             }
           } else if (output) {
             showOutput(parsed ? JSON.stringify(parsed, null, 2) : text);
@@ -1672,7 +1661,7 @@ fn shell_document_3() -> &'static str {
             renderInternetModalSeats(requestModal);
             return;
           }
-          if (feedback && !feedback.hidden) setTailscaleFeedback(requestModal, 'Refused: tailscale-request-failed');
+          if (feedback && !feedback.hidden) setTailscaleFeedback(requestModal, "Couldn't reach HomeServer. Check your connection and try again.");
           showOutput(isVpnAction ? vpnUnconfirmedMessage : ('fetch failed: ' + (error?.message || 'request-failed')));
         } finally {
           requestBody = undefined;

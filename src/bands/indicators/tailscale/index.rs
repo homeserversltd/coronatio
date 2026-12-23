@@ -12,7 +12,7 @@ fn render_tailscale_indicator(_ctx: IndicatorRenderContext) -> String {
         title: Some("Checking Tailscale status…".into()),
         aria_label: "Tailscale Status".into(),
         icon: PreEscaped(r#"<svg class="indicator-icon" data-packed-icon="network-wired" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v8H4V5zm2 2v4h12V7H6zm5 8h2v2h7v2h-2v-2H4v-2h7v-2z"/></svg>"#.into()),
-        seats: indicator_chip_seats("tailscale", "Tailscale Configuration"),
+        seats: indicator_chip_seats("tailscale", "Tailscale"),
         ..IndicatorChip::default()
     }.render().into_string()
 }
@@ -57,17 +57,18 @@ fn render_tailscale_modal(ctx: IndicatorRenderContext) -> String {
     };
     let tailnet_input = Input {
         id: Some("tailscale-tailnet-input".into()),
-        aria_label: Some("Tailnet name".into()),
+        label: Some("New tailnet name".into()),
+        aria_describedby: Some("tailscale-tailnet-help".into()),
         kind: Some("text".into()),
-        placeholder: Some("Enter Tailnet name".into()),
+        placeholder: Some("For example, tail1a2b3c".into()),
         autocomplete: Some("off".into()),
         seats: vec![seat("data-tailscale-tailnet-input", None)],
         ..Input::default()
     };
     let status_tiles = |include_admin_controls: bool| {
         let mut tiles = vec![StatTile {
-            label: "Tailscale".into(),
-            reading: "LOADING...".into(),
+            label: "Connection".into(),
+            reading: "Checking…".into(),
             seats: StatTileSeats {
                 reading: vec![
                     seat("data-modal-status", None),
@@ -76,7 +77,7 @@ fn render_tailscale_modal(ctx: IndicatorRenderContext) -> String {
                 ..Default::default()
             },
             toggle: include_admin_controls.then(|| StatTileToggle {
-                aria_label: "Tailscale connected".into(),
+                aria_label: "Connect Tailscale".into(),
                 disabled: true,
                 hidden: true,
                 seats: vec![seat("data-tailscale-switch", Some("connected"))],
@@ -87,8 +88,9 @@ fn render_tailscale_modal(ctx: IndicatorRenderContext) -> String {
         }];
         if include_admin_controls {
             tiles.push(StatTile {
-                label: "Start at boot".into(),
-                reading: "Loading…".into(),
+                label: "Start automatically".into(),
+                reading: "Checking…".into(),
+                detail: Some("Turns Tailscale back on after HomeServer restarts.".into()),
                 hidden: true,
                 seats: StatTileSeats {
                     tile: vec![seat("data-tailscale-logged-in-controls", None)],
@@ -96,7 +98,7 @@ fn render_tailscale_modal(ctx: IndicatorRenderContext) -> String {
                     ..Default::default()
                 },
                 toggle: Some(StatTileToggle {
-                    aria_label: "Start Tailscale at boot".into(),
+                    aria_label: "Start Tailscale automatically".into(),
                     disabled: true,
                     seats: vec![seat("data-tailscale-switch", Some("enabled"))],
                     ..Default::default()
@@ -111,13 +113,13 @@ fn render_tailscale_modal(ctx: IndicatorRenderContext) -> String {
         }
     };
     let tailnet_row = ManagedRow {
-        name: "Change Tailnet Name".into(),
-        source: Some("Loading…".into()),
+        name: "Tailnet name".into(),
+        source: Some("Checking…".into()),
         action: Button {
             tone: Some(ButtonTone::Secondary),
             size: Some(Size::Small),
             button_type: true,
-            ..Button::new("Open ›")
+            ..Button::new("Change")
         },
         seats: ManagedRowSeats {
             source: vec![seat("data-tailscale-tailnet-summary", None)],
@@ -127,7 +129,10 @@ fn render_tailscale_modal(ctx: IndicatorRenderContext) -> String {
     };
     let overview = DrillDown {
         rows_label: "Tailscale settings".into(),
-        overview: html! { div class="ui-stacked-cards" { (status_tiles(false)) } },
+        overview: html! { div class="ui-stacked-cards" {
+            p class="tailscale-intro" { "Reach your HomeServer privately from your phone or laptop, even when you're away from home." }
+            (status_tiles(false))
+        } },
         seats: DrillDownSeats { overview: vec![seat("data-tailscale-view", Some("overview"))], ..DrillDownSeats::default() },
         ..DrillDown::default()
     };
@@ -135,10 +140,11 @@ fn render_tailscale_modal(ctx: IndicatorRenderContext) -> String {
     let admin = DrillDown {
         overview: html! {
             div class="ui-stacked-cards" {
+                p class="tailscale-intro" { "Reach your HomeServer privately from your phone or laptop, even when you're away from home." }
                 (status_tiles(true))
                 div data-tailscale-tailnet-card hidden {
                     (Card {
-                        header: Some("Settings".into()),
+                        header: None,
                         body_wrapper: true,
                         body: CardBody::Markup(ManagedRows {
                             label: "Tailscale settings".into(),
@@ -193,7 +199,7 @@ fn render_tailscale_modal(ctx: IndicatorRenderContext) -> String {
             }
         },
         views: vec![DrillDownView {
-            title: "Change Tailnet Name".into(),
+            title: "Change tailnet name".into(),
             title_id: Some("tailscale-tailnet-heading".into()),
             back_label: "← Back".into(),
             seats: DrillDownViewSeats {
@@ -203,11 +209,11 @@ fn render_tailscale_modal(ctx: IndicatorRenderContext) -> String {
             body: html! {
                 div class="ui-stacked-cards" {
                     (StatTiles {
-                        label: "Current Tailnet".into(),
+                        label: "Current tailnet name".into(),
                         row: true,
                         tiles: vec![StatTile {
-                            label: "Current Tailnet".into(),
-                            reading: "Loading...".into(),
+                            label: "Current tailnet name".into(),
+                            reading: "Checking…".into(),
                             seats: StatTileSeats {
                                 reading: vec![
                                     seat("data-tailscale-tailnet", None),
@@ -224,12 +230,20 @@ fn render_tailscale_modal(ctx: IndicatorRenderContext) -> String {
                         body: CardBody::Markup(html! {
                             div class="ui-stacked-cards" {
                                 (tailnet_input)
-                                div { (action("Update Tailnet", ButtonTone::Primary, "update-tailnet", "Updating...")) }
-                                div class="tooltip-text" {
-                                    "Unique name used for DNS entries and TLS certificates. You can find this name on the DNS page of your tailscale dashboard. This change will reboot the website and tailscale service. Please wait and refresh the page after submitting changes."
-                                    "\n\n"
-                                    "Note: HOMESERVER will automatically regenerate the HTTPS self-signed certificate to reference your new tailnet. If you previously installed the certificate on any device, open the site in a private/incognito window and re-download the certificate before returning to normal browsing. Until the new certificate is installed, browsers may report a certificate name mismatch for both local and remote access."
-                                }
+                                p id="tailscale-tailnet-help" { "You'll find it on the DNS page of your Tailscale account." }
+                                div { (action("Save name", ButtonTone::Primary, "update-tailnet", "Saving…")) }
+                            }
+                        }),
+                        ..Default::default()
+                    })
+                    (Card {
+                        header: Some("When you save".into()),
+                        body_wrapper: true,
+                        body: CardBody::Markup(html! {
+                            ul {
+                                li { "HomeServer's website and Tailscale restart. Wait for them to come back, then refresh this page." }
+                                li { "HomeServer makes a new security certificate that matches the new name." }
+                                li { "Installed the old certificate on a phone or computer? Open HomeServer in a private (incognito) window on that device and download the new one. Until then, its browser may warn that the name doesn't match, both at home and away." }
                             }
                         }),
                         ..Default::default()
