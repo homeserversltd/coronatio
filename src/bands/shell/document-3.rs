@@ -1446,6 +1446,7 @@ fn shell_document_3() -> &'static str {
           const data = await response.json();
           if (!modalResponseIsCurrent(generation, expectedModal, expectedAdmin) || !infoBody.contains(node)) return;
           const servicesRoute = kind === 'services' && route === '/api/status/services';
+          const internetRoute = kind === 'internet' && route === '/api/status';
           const tailscaleStatusRoute = kind === 'tailscale' && route === '/api/status/tailscale';
           const tailscaleConfigRoute = kind === 'tailscale' && route === '/api/status/tailscale/config';
 
@@ -1470,7 +1471,7 @@ fn shell_document_3() -> &'static str {
           else if (node.classList.contains('power-value')) {
             const statusNode = node.querySelector('[data-modal-status]');
             if (statusNode) statusNode.textContent = failed ? powerData.firstMissingSignal : label.replace('Power readback: ', '').replace('Power readback unavailable', 'unavailable');
-          } else if (!transmissionRoute && !tailscaleStatusRoute && !tailscaleConfigRoute) node.textContent = label;
+          } else if (!internetRoute && !transmissionRoute && !tailscaleStatusRoute && !tailscaleConfigRoute) node.textContent = label;
           if (route === '/api/status') {
             node.classList.remove('loading', 'connected', 'disconnected', 'error', 'unavailable');
             node.classList.add(internetState.status || 'loading');
@@ -1483,6 +1484,7 @@ fn shell_document_3() -> &'static str {
           const unavailable = unavailableReadData(null, signal);
           const fallback = 'Status unavailable: ' + route;
           const servicesRoute = kind === 'services' && route === '/api/status/services';
+          const internetRoute = kind === 'internet' && route === '/api/status';
           const tailscaleStatusRoute = kind === 'tailscale' && route === '/api/status/tailscale';
           const transmissionRoute = kind === 'openvpn' && route === '/api/status/vpn/pia';
           const powerRoute = kind === 'power-meter' && route === '/api/status/power/usage';
@@ -1497,9 +1499,8 @@ fn shell_document_3() -> &'static str {
             renderPowerModal();
             const statusNode = node.querySelector('[data-modal-status]');
             if (statusNode) statusNode.textContent = powerUnavailable.firstMissingSignal;
-          } else if (route === '/api/status') {
+          } else if (internetRoute) {
             setInternetIndicatorState(unavailable);
-            node.textContent = internetStatusModalText();
             node.classList.remove('loading', 'connected', 'disconnected', 'error');
             node.classList.add('unavailable');
           } else node.textContent = fallback;
