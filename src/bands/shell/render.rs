@@ -573,7 +573,10 @@ fn update_manager_control_templates() -> maud::Markup {
                     title: "".into(),
                     seats: update_manager_seats("data-update-schedule-auto-card"),
                     body: html! {
-                        div data-update-schedule-switch-slot {}
+                        div class="update-schedule-row" {
+                            div data-update-schedule-switch-slot {}
+                            span data-update-schedule-badge-slot {}
+                        }
                         p data-update-schedule-unavailable hidden { "Automatic updates status unavailable" }
                     },
                     ..BubbleCard::default()
