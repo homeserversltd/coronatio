@@ -22,7 +22,7 @@ fn render_tailscale_modal(ctx: IndicatorRenderContext) -> String {
     use xenia_kit::composite::{
         DrillDown, DrillDownSeats, DrillDownView, DrillDownViewSeats,
         ManagedRow, ManagedRowSeats, ManagedRows,
-        StatTile, StatTileSeats, StatTileToggle, StatTiles,
+        MarkTone, ScaleTone, StatTile, StatTileSeats, StatTileToggle, StatTiles, StatusMark,
     };
     use xenia_kit::review::{ResultLine, ResultLineSeats};
     use xenia_kit::ux::{Button, ButtonTone, Card, CardBody, Input, Size};
@@ -67,13 +67,18 @@ fn render_tailscale_modal(ctx: IndicatorRenderContext) -> String {
     };
     let status_tiles = |include_admin_controls: bool| {
         let mut tiles = vec![StatTile {
-            label: "Connection".into(),
-            reading: "Checking…".into(),
+            label: String::new(),
+            reading: String::new(),
+            detail: (!include_admin_controls).then(String::new),
+            tone: Some(ScaleTone::Muted),
+            status_mark: Some(StatusMark::new(MarkTone::Idle, "Checking…")),
             seats: StatTileSeats {
-                reading: vec![
+                tile: vec![seat("data-tailscale-status-tile", None)],
+                status_mark: vec![
                     seat("data-modal-status", None),
                     seat("data-route-read", Some("/api/status/tailscale")),
                 ],
+                detail: if include_admin_controls { vec![] } else { vec![seat("data-tailscale-guest-detail", None)] },
                 ..Default::default()
             },
             toggle: include_admin_controls.then(|| StatTileToggle {
@@ -89,12 +94,13 @@ fn render_tailscale_modal(ctx: IndicatorRenderContext) -> String {
         if include_admin_controls {
             tiles.push(StatTile {
                 label: "Start automatically".into(),
-                reading: "Checking…".into(),
-                detail: Some("Starts back up after a restart.".into()),
+                reading: String::new(),
+                detail: Some("Checking…".into()),
+                tone: Some(ScaleTone::Muted),
                 hidden: true,
                 seats: StatTileSeats {
-                    tile: vec![seat("data-tailscale-logged-in-controls", None)],
-                    reading: vec![seat("data-tailscale-service-state", None)],
+                    tile: vec![seat("data-tailscale-logged-in-controls", None), seat("data-tailscale-boot-tile", None)],
+                    detail: vec![seat("data-tailscale-service-state", None)],
                     ..Default::default()
                 },
                 toggle: Some(StatTileToggle {
@@ -143,14 +149,9 @@ fn render_tailscale_modal(ctx: IndicatorRenderContext) -> String {
                 p class="tailscale-intro" { "Reach your HomeServer privately from your phone or laptop, even when you're away from home." }
                 (status_tiles(true))
                 div data-tailscale-tailnet-card hidden {
-                    (Card {
-                        header: None,
-                        body_wrapper: true,
-                        body: CardBody::Markup(ManagedRows {
-                            label: "Tailscale settings".into(),
-                            rows: vec![tailnet_row],
-                            ..Default::default()
-                        }.render()),
+                    (ManagedRows {
+                        label: "Tailscale settings".into(),
+                        rows: vec![tailnet_row],
                         ..Default::default()
                     })
                 }

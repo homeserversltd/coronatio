@@ -329,16 +329,39 @@ fn shell_document_3() -> &'static str {
       button.title = label;
       button.setAttribute('aria-label', label);
     }
+    function paintStatusMark(node, word, markTone, tileTone, tileSelector) {
+      if (!node) return;
+      const wordNode = node.querySelector('.ui-status-mark__word');
+      if (wordNode) wordNode.textContent = word;
+      node.dataset.tone = markTone;
+      const tile = node.closest(tileSelector);
+      if (tile) tile.dataset.tone = tileTone;
+    }
     function hydrateTransmissionModal(data, modal = infoBody.querySelector('[data-modal-kind-body="openvpn"]')) {
       if (!modal) return;
       setVpnIndicatorState(data, data?.indicatorState);
+      const combined = modal.querySelector('[data-vpn-combined-detail]');
+      if (combined) {
+        const vpn = data?.vpnStatus, transmission = data?.transmissionStatus;
+        const known = ['running', 'stopped'].includes(vpn) && ['running', 'stopped'].includes(transmission);
+        const both = vpn === 'running' && transmission === 'running';
+        const off = vpn === 'stopped' && transmission === 'stopped';
+        paintStatusMark(modal.querySelector('[data-modal-status]'),
+          !known ? 'Unavailable' : both ? 'Running' : off ? 'Off' : 'Partly running',
+          !known ? 'stopped' : both ? 'good' : off ? 'idle' : 'moving',
+          !known ? 'error' : both ? 'success' : off ? 'muted' : 'warning', '[data-vpn-status-tile]');
+        const part = value => value === 'running' ? 'on' : value === 'stopped' ? 'off' : 'unavailable';
+        combined.textContent = `VPN ${part(vpn)} · Transmission ${part(transmission)}`;
+        return;
+      }
       for (const [selector, status] of [
         ['[data-modal-status]', data?.vpnStatus],
         ['[data-modal-secondary-status]', data?.transmissionStatus]
       ]) {
         const node = modal.querySelector(selector);
-        if (!node) continue;
-        node.textContent = status === 'running' ? 'Running' : (status === 'stopped' ? 'Stopped' : 'Unavailable');
+        paintStatusMark(node, status === 'running' ? 'Running' : (status === 'stopped' ? 'Off' : 'Unavailable'),
+          status === 'running' ? 'good' : (status === 'stopped' ? 'idle' : 'stopped'),
+          status === 'running' ? 'success' : (status === 'stopped' ? 'muted' : 'error'), '[data-vpn-status-tile]');
       }
     }
     function setVpnSummary(modal, view, text) {
@@ -411,16 +434,13 @@ fn shell_document_3() -> &'static str {
       const state = transmissionServiceStates.get(modal) || {};
       const activeKnown = successful && typeof state.active === 'boolean';
       const enabledKnown = successful && typeof state.enabled === 'boolean';
-      const complete = activeKnown && enabledKnown;
       syncIndicatorSwitch(modal, 'vpn', 'connected', activeKnown ? state.active : null, activeKnown);
       syncIndicatorSwitch(modal, 'vpn', 'enabled', enabledKnown ? state.enabled : null, enabledKnown);
-      if (!complete) {
-        setVpnSummary(modal, 'service', 'Unavailable');
-        setVpnSummary(modal, 'service-boot', 'Unavailable');
-        return;
-      }
-      setVpnSummary(modal, 'service', state.active ? 'Active' : 'Inactive');
-      setVpnSummary(modal, 'service-boot', state.enabled ? 'Enabled' : 'Manual');
+      const bootDetail = modal.querySelector('[data-vpn-boot-detail]');
+      if (bootDetail) bootDetail.textContent = !enabledKnown ? 'Not available' : state.enabled
+        ? 'Turns itself back on after a restart.' : "You'll turn it on yourself after a restart.";
+      const bootTile = modal.querySelector('[data-vpn-boot-tile]');
+      if (bootTile) bootTile.dataset.tone = !enabledKnown ? 'error' : state.enabled ? 'success' : 'muted';
     }
     function vpnProtocolLabel(value) {
       return value === 'openvpn' ? 'OpenVPN' : (value === 'wireguard' ? 'WireGuard' : '');
@@ -1016,11 +1036,12 @@ fn shell_document_3() -> &'static str {
     }
     function tailscaleStatusClass(data) {
       const status = data?.status;
+      if (status === 'stopped') return 'disconnected';
       return ['loading', 'connected', 'disconnected', 'needs-login'].includes(status) ? status : 'unavailable';
     }
     function tailscaleStatusText(status) {
-      return ({ loading: 'Checking…', connected: 'Connected', disconnected: 'Not connected',
-        'needs-login': 'Needs sign-in', unavailable: 'Not available' })[status] || 'Not available';
+      return ({ loading: 'Checking…', connected: 'Connected', disconnected: 'Off',
+        'needs-login': 'Needs sign-in', unavailable: "Can't reach Tailscale" })[status] || "Can't reach Tailscale";
     }
     function updateTailscaleActionButtons(modal) {
       if (!modal) return;
@@ -1105,13 +1126,26 @@ fn shell_document_3() -> &'static str {
       statusNode.classList.remove('loading', 'connected', 'disconnected', 'needs-login', 'unavailable');
       statusNode.classList.add(status);
       statusNode.dataset.tailscaleStatus = status;
-      statusNode.textContent = tailscaleStatusText(status);
+      const tones = {
+        connected: ['good', 'success'], disconnected: ['idle', 'muted'],
+        'needs-login': ['moving', 'warning'], unavailable: ['stopped', 'error'], loading: ['idle', 'muted']
+      }[status];
+      paintStatusMark(statusNode, tailscaleStatusText(status), tones[0], tones[1], '[data-tailscale-status-tile]');
+      const guestDetail = modal.querySelector('[data-tailscale-guest-detail]');
+      if (guestDetail) guestDetail.textContent = ({
+        connected: 'Your phone and laptop can reach this HomeServer from anywhere.',
+        disconnected: 'Remote access is turned off.',
+        'needs-login': 'Sign in from Admin Mode to connect.',
+        unavailable: 'Remote access status is unavailable.', loading: 'Checking remote access…'
+      })[status];
       const serviceNode = modal.querySelector('[data-tailscale-service-state]');
       if (serviceNode) {
         serviceNode.textContent = data?.isEnabled === true
-          ? 'On'
-          : (data?.isEnabled === false ? 'Off' : 'Not available');
+          ? 'Turns itself back on after a restart.'
+          : (data?.isEnabled === false ? "You'll turn it on yourself after a restart." : 'Not available');
       }
+      const bootTile = modal.querySelector('[data-tailscale-boot-tile]');
+      if (bootTile) bootTile.dataset.tone = data?.isEnabled === true ? 'success' : 'muted';
       const tailnet = modal.querySelector('[data-tailscale-tailnet]');
       if (tailnet) {
         if (headerState.isAdmin && (typeof data?.tailnet === 'string' || data?.tailnet === null)) {

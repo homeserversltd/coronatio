@@ -228,7 +228,8 @@ fn backups_pane(change_times: &str, ledger: &str, pair_picker: &str, add_offsite
 fn shell_document_2() -> &'static str {
     static DOCUMENT: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     DOCUMENT.get_or_init(|| {
-    let template = r####"  </style>
+    let template = r####"  #info-modal-dialog > .crown-dialog__actions:has(> [data-info-modal-save][hidden]) { display: none; }
+  </style>
   <link rel="stylesheet" href="/static/vendor/fontawesome/css/all.min.css" data-icon-substrate="fontawesome-free-5.15.4">
   <script src="/static/vendor/chart.umd.min.js" data-chart-dependency="chartjs-4.4.0"></script>
   <script src="/static/vendor/chartjs-plugin-datalabels.min.js" data-chart-dependency="chartjs-plugin-datalabels-2.2.0"></script>
@@ -569,17 +570,12 @@ fn shell_document_2() -> &'static str {
 "####;
     use maud::Render;
     use xenia_kit::fragment::DataSeat;
-    use xenia_kit::ux::{ActionRow, Button, ButtonTone, Dialog, DialogId, DialogSeats, DialogSize, Hx, LoadingSpinner, Size};
-    let action_row = |back_seat: &str, confirm_seat: &str, label: &str, disabled: bool| {
-        let back = Button { tone: Some(ButtonTone::Secondary), size: Some(Size::Medium), ..Button::dismiss("Close") };
-        let confirm = Button { tone: Some(ButtonTone::Primary), size: Some(Size::Medium), button_type: true, disabled, ..Button::new(label) };
-        let mut row = ActionRow::new(back, confirm);
-        row.seats.back.push(DataSeat::new(back_seat, None).expect("valid close seat"));
-        row.seats.confirm.push(DataSeat::new(confirm_seat, None).expect("valid action seat"));
-        row.render().into_string()
-    };
-    let info_row = action_row("data-info-modal-close", "data-info-modal-save", "Save now / retry", true)
-        .replace("data-info-modal-save", "data-info-modal-save hidden");
+    use xenia_kit::ux::{Button, ButtonTone, Dialog, DialogId, DialogSeats, DialogSize, Hx, LoadingSpinner, Size};
+    let info_row = Button {
+        tone: Some(ButtonTone::Primary), size: Some(Size::Medium), button_type: true, disabled: true,
+        seats: vec![DataSeat::new("data-info-modal-save", None).expect("valid save seat")],
+        ..Button::new("Save now / retry")
+    }.render().into_string().replace("data-info-modal-save", "data-info-modal-save hidden");
     let info_seat = |name: &str| vec![DataSeat::new(name, None).expect("valid info dialog seat")];
     let mut info_dialog = Dialog::new(
         DialogId::new("info-modal-dialog").expect("valid info dialog id"),
