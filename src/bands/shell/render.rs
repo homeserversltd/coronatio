@@ -454,7 +454,7 @@ fn update_mode_delta_dialog() -> String {
     use maud::Render;
     use xenia_kit::{
         composite::{UpdateModeDelta, UpdateModeDeltaSeats},
-        ux::{Button, ButtonTone, Dialog, DialogId, DialogSeats, DialogSize},
+        ux::{Dialog, DialogId, DialogSeats, DialogSize},
     };
     let marker = update_manager_seats;
     let comparison = UpdateModeDelta {
@@ -465,18 +465,15 @@ fn update_mode_delta_dialog() -> String {
             ..UpdateModeDeltaSeats::default()
         },
     };
-    Dialog {
-        actions: Some(Button { tone: Some(ButtonTone::Secondary), ..Button::dismiss("Close") }.render()),
-        ..Dialog::new(
-            DialogId::new("update-mode-delta").expect("valid update mode dialog id"),
-            "Safe mode vs Developer mode",
-            DialogSize::Medium,
-            comparison.render(),
-        ).with_seats(DialogSeats {
-            dialog: marker("data-update-mode-delta-dialog"),
-            ..DialogSeats::default()
-        })
-    }.render().into_string()
+    Dialog::new(
+        DialogId::new("update-mode-delta").expect("valid update mode dialog id"),
+        "Safe mode vs Developer mode",
+        DialogSize::Medium,
+        comparison.render(),
+    ).with_seats(DialogSeats {
+        dialog: marker("data-update-mode-delta-dialog"),
+        ..DialogSeats::default()
+    }).render().into_string()
 }
 
 fn update_manager_control_templates() -> maud::Markup {
@@ -901,9 +898,11 @@ fn devices_dialogs() -> maud::Markup {
         (Form {
             seats: seat("data-devices-sites-form"),
             body: html! {
-                (Input { label: Some("Website address".into()), name: Some("site".into()),
-                    placeholder: Some("example.com".into()), maxlength: Some(253), ..Input::default() })
-                (Button { tone: Some(ButtonTone::Secondary), size: Some(Size::Small), ..Button::new("Add") })
+                div class="ui-inline-add-row" {
+                    (Input { label: Some("Website address".into()), name: Some("site".into()),
+                        placeholder: Some("example.com".into()), maxlength: Some(253), ..Input::default() })
+                    (Button { tone: Some(ButtonTone::Secondary), size: Some(Size::Small), ..Button::new("Add") })
+                }
             },
             ..Form::default()
         })
@@ -912,8 +911,8 @@ fn devices_dialogs() -> maud::Markup {
         p { "Apps that skip home DNS: your HomeServer blocks apps that try to bypass your home's DNS rules, though apps connecting straight to a raw IP address can still bypass a website list." }
     }).with_seats(DialogSeats { dialog: seat("data-devices-sites"), ..DialogSeats::default() })
         .with_action_row(ActionRow::new(
-            button("Cancel", ButtonTone::Secondary, "data-devices-sites-cancel", true),
-            button("Save", ButtonTone::Primary, "data-devices-sites-save", false),
+            Button { size: Some(Size::Medium), ..button("Cancel", ButtonTone::Secondary, "data-devices-sites-cancel", true) },
+            Button { size: Some(Size::Medium), ..button("Save", ButtonTone::Primary, "data-devices-sites-save", false) },
         ));
     let confirm = Dialog {
         actions: Some(html! {

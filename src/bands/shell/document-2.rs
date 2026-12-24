@@ -1017,8 +1017,10 @@ fn render_backups_dialogs() -> String {
             p { "owner = skips every project under that account" br; "owner/project = skips just that one project" }
             p { "Use letters, numbers, -, _, or . (capitalization doesn't matter)." }
         }
-        (input("Project or owner name", "data-skip-input"))
-        (button("Add", "data-skip-add"))
+        div class="ui-inline-add-row" {
+            (input("Project or owner name", "data-skip-input"))
+            (button("Add", "data-skip-add"))
+        }
         div data-skip-chips {}
         template data-skip-chip-template {
             div class="backup-skip-chip" {
@@ -1195,7 +1197,7 @@ fn render_upload_blacklist_dialog() -> String {
     let append = Form {
         seats: shell_dialog_seats(&["data-upload-blacklist-form"]),
         body: html! {
-            div class="add-entry" {
+            div class="add-entry ui-inline-add-row" {
                 (Input {
                     kind: Some("text".into()), placeholder: Some("Enter path to blacklist".into()),
                     aria_label: Some("Path to blacklist".into()), seats: shell_dialog_seats(&["data-upload-blacklist-input"]),
@@ -1203,7 +1205,7 @@ fn render_upload_blacklist_dialog() -> String {
                 })
                 (Button {
                     tone: Some(ButtonTone::Secondary), size: Some(Size::Small),
-                    seats: shell_dialog_seats(&["data-upload-blacklist-add"]), ..Button::new("New")
+                    seats: shell_dialog_seats(&["data-upload-blacklist-add"]), ..Button::new("Add")
                 })
             }
         },
@@ -1227,8 +1229,8 @@ fn render_upload_blacklist_dialog() -> String {
         }
     };
     render_shell_dialog("upload-blacklist", "Manage Blacklist", DialogSize::Medium, body,
-        &["data-upload-blacklist-backdrop", "data-upload-blacklist-modal"], "data-upload-modal-close", "Close",
-        Button { button_type: true, size: Some(Size::Medium), seats: shell_dialog_seats(&["data-upload-blacklist-submit"]), ..Button::new("Submit") })
+        &["data-upload-blacklist-backdrop", "data-upload-blacklist-modal"], "data-upload-modal-close", "Cancel",
+        Button { button_type: true, size: Some(Size::Medium), seats: shell_dialog_seats(&["data-upload-blacklist-submit"]), ..Button::new("Save") })
 }
 
 fn render_upload_pin_dialog() -> String {
