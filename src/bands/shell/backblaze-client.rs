@@ -1647,7 +1647,7 @@ fn shell_backblaze_client() -> &'static str {
       const pair = state.pairs.find(row => row.mac === managedMac && isAcceptedDrivePair(row));
       if (!pair || !backupModal('pair-manage', binding)?.open) return;
       const drive = state.boxDrives.get(managedMac)?.answer, verify = managedVerify;
-      const checks = verify?.checks, name = pair.hostname || pair.mac;
+      const name = pair.hostname || pair.mac;
       setText('[data-pair-manage-name]', 'Backup drive', binding);
       setText('[data-pair-manage-location]', `In another room · on ${name}`, binding);
       setText('[data-pair-manage-meta]', `Last synced: ${pair.report_outcome ? formatDate(pair.report_at) : 'Not yet'}`, binding);
@@ -1659,10 +1659,9 @@ fn shell_backblaze_client() -> &'static str {
       if (meter) { meter.hidden = !capacityKnown; if (!meter.hidden) { meter.max = size; meter.value = Math.max(0, Math.min(size, used)); } }
       setText('[data-pair-eject-description]', `Finishes saving on ${name} so you can safely unplug the USB cable without corrupting files.`, binding);
       setText('[data-pair-remove-description]', `Takes ${name} off your backup list. Files already on that drive stay untouched.`, binding);
-      const eject = el('[data-pair-eject-row]', binding), unlock = el('[data-pair-unlock-row]', binding), copy = el('[data-pair-copy-row]', binding);
+      const eject = el('[data-pair-eject-row]', binding), copy = el('[data-pair-copy-row]', binding);
       if (eject) eject.hidden = verify?.legit !== true;
       if (copy) copy.hidden = verify?.legit !== true;
-      if (unlock) unlock.hidden = !(verify?.ok === true && checks?.unlocked === false);
     }
     async function readManagedDrive(binding, mac) {
       const controller = actionController(binding);
@@ -1688,19 +1687,19 @@ fn shell_backblaze_client() -> &'static str {
       openModal('pair-manage', trigger, binding); renderManagedDrive(binding);
       void readManagedDrive(binding, mac);
     }
-    async function changeManagedDrive(kind, binding) {
+    async function changeManagedDrive(binding) {
       const mac = managedMac, pair = state.pairs.find(row => row.mac === mac && isAcceptedDrivePair(row));
       if (!pair || !current(binding) || !roleAuthorized() || state.pairActing) return;
       state.pairActing = true; const controller = actionController(binding);
       let body = null;
-      try { body = await getJson(`/api/backups/box-drives/${kind}`, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({mac}), signal:controller.signal}, binding); }
+      try { body = await getJson('/api/backups/box-drives/eject', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({mac}), signal:controller.signal}, binding); }
       catch (_) { body = null; }
       const verify = await readManagedDrive(binding, mac).catch(() => null);
       if (current(binding) && managedMac === mac && backupModal('pair-manage', binding)?.open) {
-        const achieved = verify?.ok === true && (kind === 'unlock' ? verify.legit === true : verify.checks?.partlabel === true && verify.checks?.unlocked === false && verify.checks?.mountedRw === false);
+        const achieved = verify?.ok === true && verify.checks?.partlabel === true && verify.checks?.unlocked === false && verify.checks?.mountedRw === false;
         const signal = body?.answer?.firstMissingSignal || body?.firstMissingSignal || body?.signal || '';
         const name = pair.hostname || pair.mac;
-        modalResult('pair-manage', achieved ? (kind === 'unlock' ? 'Drive re-attached.' : 'Drive ejected safely.') : signal === 'backup-drive-passphrase-required' ? `Unlock on ${name}'s Backups screen once to save its password` : 'Could not confirm the drive state. Try again.', binding);
+        modalResult('pair-manage', achieved ? 'Drive ejected safely.' : signal === 'backup-drive-passphrase-required' ? `Unlock on ${name}'s Backups screen once to save its password` : 'Could not confirm the drive state. Try again.', binding);
         const confirm = el('[data-pair-eject-confirm-row]', binding); if (confirm) confirm.hidden = true;
       }
       state.pairActing = false; actions.delete(controller);
@@ -1748,8 +1747,7 @@ fn shell_backblaze_client() -> &'static str {
       if (target.closest('[data-pair-manage-copy]')) { void pairAct('copy-now', state.pairs.find(row => row.mac === managedMac), binding); return; }
       if (target.closest('[data-pair-manage-eject]')) { el('[data-pair-eject-confirm-row]', binding).hidden = false; return; }
       if (target.closest('[data-pair-eject-cancel]')) { el('[data-pair-eject-confirm-row]', binding).hidden = true; return; }
-      if (target.closest('[data-pair-eject-confirm]')) { void changeManagedDrive('eject', binding); return; }
-      if (target.closest('[data-pair-manage-unlock]')) { void changeManagedDrive('unlock', binding); return; }
+      if (target.closest('[data-pair-eject-confirm]')) { void changeManagedDrive(binding); return; }
       if (target.closest('[data-pair-manage-remove]')) { const confirm = el('[data-pair-remove-confirm-row]', binding); if (confirm) confirm.hidden = false; return; }
       if (target.closest('[data-pair-manage-remove-cancel]')) { const confirm = el('[data-pair-remove-confirm-row]', binding); if (confirm) confirm.hidden = true; return; }
       if (target.closest('[data-pair-manage-remove-confirm]')) { const pair = state.pairs.find(row => row.mac === managedMac && isAcceptedDrivePair(row)); if (pair) void pairAct('revoke', pair, binding); return; }

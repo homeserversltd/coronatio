@@ -171,7 +171,6 @@ fn full_rust_route_table() -> Router<AppState> {
         .route("/api/backups/box-drives", post(backups_box_drives_route))
         .route("/api/backups/box-drives-verify", post(backups_box_drives_verify_route))
         .route("/api/backups/box-drives/eject", post(backups_box_drives_eject_route))
-        .route("/api/backups/box-drives/unlock", post(backups_box_drives_unlock_route))
         .route("/api/backups/folders", post(backups_folders_route))
         .route("/api/backups/skip-check", post(backups_skip_check_route))
         .route("/api/backblaze/status", get(backblaze_status_route))
