@@ -1129,7 +1129,7 @@ fn add_tab_modal() -> String {
     use maud::{html, Render};
     use xenia_kit::{
         composite::{
-            CollapsibleBubble, EmptyState, ManagedRow, ManagedRowSeats, ManagedRows, SubTab,
+            CardNote, CollapsibleBubble, EmptyState, ManagedRow, ManagedRowLink, ManagedRowSeats, ManagedRows, SubTab,
             SubTabs, Switch,
         },
         fragment::DataSeat,
@@ -1145,7 +1145,6 @@ fn add_tab_modal() -> String {
         seats: seat(name),
         ..Form::default()
     };
-    let add = Button { tone: Some(ButtonTone::Primary), ..Button::new("Add") };
     let assistant = CollapsibleBubble {
         title: "Want to build your own tab?".into(),
         line: "Prompt for your AI assistant".into(),
@@ -1177,12 +1176,12 @@ fn add_tab_modal() -> String {
     let install = Card {
         header: Some("Install a custom tab".into()),
         body: CardBody::Markup(html! {
-            p { "Paste the Git repository link for a HomeServer tab. Your HomeServer installs it and keeps it updated automatically." }
+            p { "Add a new page to your HomeServer, built from code in a Git repository. After that, whenever new code is merged into its main branch, your HomeServer rebuilds it and the tab updates on its own." }
             (form("data-made-tab-form", html! {
                 div class="form-group" {
                     label for="tab-repo" {
                         "Git repository link"
-                        (xenia_kit::explain_dot!("Git repository link", "The Git address where this tab's code lives, such as on this HomeServer's Git server.", Does, "Your AI assistant or developer gives you this link once the tab is published."))
+                        (xenia_kit::explain_dot!("Git repository link", "The Git address where this tab's code lives on your HomeServer's Git server.", Does, "Only add repositories you or someone you trust can change — merges to main update this tab automatically."))
                     }
                     (Input {
                         id: Some("tab-repo".into()),
@@ -1192,11 +1191,23 @@ fn add_tab_modal() -> String {
                         placeholder: Some("https://git.home.arpa/you/my-tab".into()),
                         ..Input::default()
                     })
+                    (CardNote { body: html! { "Only add repositories you or someone you trust can change." }, ..CardNote::default() })
                 }
                 div data-tab-refusals aria-live="polite" {}
-                (ActionRow::new(Button::dismiss("Cancel"), add.clone()))
+                (ActionRow::new(Button::dismiss("Cancel"), Button { tone: Some(ButtonTone::Primary), ..Button::new("Install tab") }))
             }))
             (assistant)
+            (CardNote {
+                body: html! {
+                    "Custom tabs are built by your HomeServer's own "
+                    a href="https://git.home.arpa/" target="_blank" rel="noopener noreferrer" { "Git server" }
+                    " and "
+                    a href="https://ci.home.arpa/" target="_blank" rel="noopener noreferrer" { "build server" }
+                    ", which you can use for any project, not just tabs."
+                },
+                footer: true,
+                ..CardNote::default()
+            })
         }),
         ..Card::default()
     };
@@ -1234,7 +1245,7 @@ fn add_tab_modal() -> String {
                         ..Input::default()
                     })
                 }
-                (ActionRow::new(Button::dismiss("Cancel"), add))
+                (ActionRow::new(Button::dismiss("Cancel"), Button { tone: Some(ButtonTone::Primary), ..Button::new("Add web app") }))
             }))
         }),
         ..Card::default()
@@ -1249,7 +1260,7 @@ fn add_tab_modal() -> String {
                 id: "list".into(),
                 label: "Installed".into(),
                 content: html! {
-                    p class="add-tab-overview__desc" { "Add extra tabs to your HomeServer's top navigation bar, either by installing a custom tab from a Git repository (which updates automatically) or by embedding a web app already running on your home network." }
+                    p class="add-tab-overview__desc" { "Add extra tabs to your HomeServer's top navigation bar — either custom tabs built from a Git repository (rebuilt automatically whenever code is merged to main) or web apps already running on your home network." }
                     (ManagedRows {
                         label: "Loaded tabs".into(),
                         rows: vec![],
@@ -1260,6 +1271,29 @@ fn add_tab_modal() -> String {
                         (ManagedRow {
                             name: String::new(),
                             source: None,
+                            source_links: vec![],
+                            action: Button {
+                                tone: Some(ButtonTone::Secondary),
+                                size: Some(Size::Small),
+                                button_type: true,
+                                ..Button::new("Remove")
+                            },
+                            seats: ManagedRowSeats {
+                                row: seat("data-add-tab-row"),
+                                name: seat("data-add-tab-row-name"),
+                                source: seat("data-add-tab-row-source"),
+                                action: seat("data-cartridge-remove"),
+                            },
+                        })
+                    }
+                    template data-add-tab-row-linked-template {
+                        (ManagedRow {
+                            name: String::new(),
+                            source: Some("Built from main".into()),
+                            source_links: vec![
+                                ManagedRowLink { label: "View code".into(), href: "https://git.home.arpa/".into(), new_tab: true },
+                                ManagedRowLink { label: "View build".into(), href: "https://ci.home.arpa/".into(), new_tab: true },
+                            ],
                             action: Button {
                                 tone: Some(ButtonTone::Secondary),
                                 size: Some(Size::Small),

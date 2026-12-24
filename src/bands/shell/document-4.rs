@@ -1370,12 +1370,28 @@ fn shell_document_4() -> &'static str {
     }
     const addTabDialogSelector = 'dialog.crown-dialog[data-add-tab-modal]';
     const addTabListRequests = new WeakMap();
+    function isSafeLocalRepoSlug(repo) {
+      if (typeof repo !== 'string' || repo.includes('..')) return false;
+      const parts = repo.split('/');
+      if (parts.length !== 2) return false;
+      return parts.every(part => /^[A-Za-z0-9._-]+$/.test(part) && part !== '.' && part !== '..');
+    }
+    function formatProvenanceAge(provedAt) {
+      if (typeof provedAt !== 'number' || !Number.isFinite(provedAt) || provedAt <= 0) return '';
+      const seconds = Math.floor(Date.now() / 1000 - provedAt);
+      if (seconds < 0) return '';
+      if (seconds < 60) return 'just now';
+      if (seconds < 3600) return `${Math.floor(seconds / 60)}m ago`;
+      if (seconds < 86400) return `${Math.floor(seconds / 3600)}h ago`;
+      return `${Math.floor(seconds / 86400)}d ago`;
+    }
     async function loadCartridgeManagement() {
       const modal = document.querySelector(addTabDialogSelector);
       if (!modal?.open) return;
       const list = modal.querySelector('[data-cartridge-management-list]');
       const status = modal.querySelector('[data-tab-list-status]');
       const rowTemplate = modal.querySelector('[data-add-tab-row-template]');
+      const linkedRowTemplate = modal.querySelector('template[data-add-tab-row-linked-template]');
       const emptyTemplate = modal.querySelector('[data-add-tab-empty-template]');
       const request = {};
       addTabListRequests.set(modal, request);
@@ -1389,15 +1405,27 @@ fn shell_document_4() -> &'static str {
       const rows = [];
       if (Array.isArray(webRows)) webRows.forEach(row => rows.push({ id: row.id, name: row.title || row.id, lane: 'web', source: 'Running service' }));
       else failures.push('Running service tabs could not be read.');
-      if (Array.isArray(madeRows)) madeRows.forEach(row => rows.push({ id: row.id, name: row.displayName || row.id, lane: 'made', source: 'Installed repo' }));
+      if (Array.isArray(madeRows)) madeRows.forEach(row => rows.push({ id: row.id, name: row.displayName || row.id, lane: 'made', repo: row.repo, ref: row.ref, provedAt: row.provedAt }));
       else failures.push('Installed repo tabs could not be read.');
 
       const content = document.createDocumentFragment();
       for (const row of rows) {
-        const clone = rowTemplate.content.cloneNode(true);
+        const linked = row.lane === 'made' && isSafeLocalRepoSlug(row.repo) && linkedRowTemplate;
+        const clone = (linked ? linkedRowTemplate : rowTemplate).content.cloneNode(true);
+        const age = formatProvenanceAge(row.provedAt);
+        const label = 'Built from ' + (row.ref || 'main') + (age ? ' · ' + age : '');
+        const sourceEl = clone.querySelector('[data-add-tab-row-source]');
+        if (linked) {
+          if (sourceEl.firstChild && sourceEl.firstChild.nodeType === Node.TEXT_NODE) {
+            sourceEl.firstChild.replaceData(0, 'Built from main'.length, label);
+          }
+          const codeLink = sourceEl.querySelector('a');
+          if (codeLink) codeLink.setAttribute('href', 'https://git.home.arpa/' + row.repo);
+        } else {
+          sourceEl.textContent = row.lane === 'made' ? (row.repo ? label : 'Installed repo') : 'Running service';
+        }
         clone.querySelector('[data-add-tab-row]').dataset.tabLane = row.lane;
         clone.querySelector('[data-add-tab-row-name]').textContent = row.name;
-        clone.querySelector('[data-add-tab-row-source]').textContent = row.source;
         const remove = clone.querySelector('[data-cartridge-remove]');
         remove.dataset.cartridgeRemove = row.id;
         remove.setAttribute('aria-label', `Remove ${row.name}`);

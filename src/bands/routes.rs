@@ -670,7 +670,18 @@ async fn xenia_tabs_list_route(headers: axum::http::HeaderMap) -> Response {
    if let Err(refusal) = admin_tab_attendance(&headers, "/api/v1/xenia-tabs") { return xenia_tab_refusal(refusal); }
    let tabs: Vec<_> = build_tab_contracts(&registry_config_value(), &xenia_status(true)).into_iter()
        .filter(|tab| tab.xenia_entry.is_some())
-       .map(|tab| serde_json::json!({"id": tab.id, "displayName": tab.display_name})).collect();
+       .map(|tab| {
+           let entry = tab.xenia_entry.as_ref();
+           let source = entry.and_then(|entry| entry.get("source"));
+           let repo = source.and_then(|source| source.get("release_repo")).and_then(serde_json::Value::as_str).map(str::trim).filter(|s| !s.is_empty());
+           let reference = source.and_then(|source| source.get("ref")).and_then(serde_json::Value::as_str).map(str::trim).filter(|s| !s.is_empty())
+               .or(if repo.is_some() { Some("main") } else { None });
+           let proved_at = tab.installed.as_ref().and_then(|installed| installed.get("proved_at"))
+               .and_then(serde_json::Value::as_u64)
+               .or_else(|| entry.and_then(|entry| entry.get("installed"))
+                   .and_then(|installed| installed.get("proved_at")).and_then(serde_json::Value::as_u64));
+           serde_json::json!({"id": tab.id, "displayName": tab.display_name, "repo": repo, "ref": reference, "provedAt": proved_at})
+       }).collect();
    (StatusCode::OK, Json(serde_json::json!({"tabs": tabs}))).into_response()
 }
 

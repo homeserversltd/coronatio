@@ -60,6 +60,7 @@ fn render_power_meter_modal(_ctx: IndicatorRenderContext) -> String {
                 label: "Power settings".into(),
                 rows: vec![ManagedRow {
                     name: "Settings".into(), source: Some("CPU ×1.00".into()),
+                    source_links: vec![],
                     action: Button { tone: Some(ButtonTone::Secondary), size: Some(Size::Small), button_type: true, ..Button::new("Open ›") },
                     seats: ManagedRowSeats {
                         source: vec![seat("data-power-settings-summary", None)],

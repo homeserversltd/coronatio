@@ -38,6 +38,7 @@ fn render_openvpn_modal(ctx: IndicatorRenderContext) -> String {
     let nav_row = |label: &str, view, summary| ManagedRow {
         name: label.into(),
         source: Some("Loading…".into()),
+        source_links: vec![],
         action: Button {
             tone: Some(ButtonTone::Secondary),
             size: Some(Size::Small),

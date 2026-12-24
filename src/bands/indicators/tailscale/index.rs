@@ -121,6 +121,7 @@ fn render_tailscale_modal(ctx: IndicatorRenderContext) -> String {
     let tailnet_row = ManagedRow {
         name: "Tailnet name".into(),
         source: Some("Checking…".into()),
+        source_links: vec![],
         action: Button {
             tone: Some(ButtonTone::Secondary),
             size: Some(Size::Small),
