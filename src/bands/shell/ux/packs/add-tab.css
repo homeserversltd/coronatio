@@ -8,10 +8,6 @@
   margin: 0 0 .75rem;
 }
 
-[data-add-tab-modal] .portal-form {
-  padding: 0;
-}
-
 [data-add-tab-modal] [data-add-tab-assistant] {
   margin-top: 1rem;
 }
