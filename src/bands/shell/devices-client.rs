@@ -110,9 +110,14 @@ fn shell_devices_client() -> &'static str {
     function deviceInternetReady(binding) { return deviceInternetCurrent(binding) && deviceInternet.observedReady && deviceInternet.childrenReady; }
     function deviceInternetRow(mac) {
       mac = firewallMac(mac);
+      if (!mac) return null;
       const observed = deviceInternet.observed.find(row => firewallMac(row) === mac);
       const child = deviceInternet.children.find(row => firewallMac(row) === mac);
-      return child ? { ...observed, ...child, registered: true } : observed ? { ...observed, registered: false } : null;
+      if (child) return { ...observed, ...child, registered: true };
+      if (observed) return { ...observed, registered: false };
+      const rosterRow = identityState.roster.find(row => firewallMac(row) === mac);
+      const reservation = rosterRow ? identityReservation(rosterRow) : null;
+      return reservation ? { mac, hostname: rosterRow.hostname || '', ip: reservation.ip || '', registered: false } : null;
     }
     function redrawInternet(binding) {
       if (!deviceInternetCurrent(binding)) return;
