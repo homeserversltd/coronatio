@@ -354,10 +354,28 @@ fn render_portals_elements_fragment_from_facts(session: Session, host: &str, fac
 }
 
 fn portal_access_is_remote(host: &str) -> bool {
-    // One-to-one with homeserver PortalCard.tsx isRemoteAccess().
-    let hostname = host.split(':').next().unwrap_or(host).trim().to_ascii_lowercase();
-    if hostname.is_empty() { return false; }
-    hostname.contains(".ts.net") || (!hostname.contains(".home.arpa") && hostname != "home.arpa" && hostname != "localhost" && hostname != "127.0.0.1")
+    use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+
+    let host = host.trim();
+    let hostname = if let Some(bracketed) = host.strip_prefix('[') {
+        match bracketed.split_once(']') {
+            Some((hostname, suffix)) if suffix.is_empty() || suffix.starts_with(':') => hostname,
+            _ => return true,
+        }
+    } else if host.matches(':').count() > 1 {
+        host
+    } else {
+        host.split(':').next().unwrap_or(host)
+    }.trim().to_ascii_lowercase();
+
+    if hostname.is_empty() || hostname == "home.arpa" || hostname.ends_with(".home.arpa") || hostname == "localhost" {
+        return false;
+    }
+    match hostname.parse::<IpAddr>() {
+        Ok(IpAddr::V4(v4)) => !(v4.is_private() || v4 == Ipv4Addr::LOCALHOST),
+        Ok(IpAddr::V6(v6)) => v6 != Ipv6Addr::LOCALHOST,
+        Err(_) => true,
+    }
 }
 
 fn construct_portal_destination(portal: &PortalEntry, host: &str) -> String {
