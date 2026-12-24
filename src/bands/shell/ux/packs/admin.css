@@ -140,11 +140,12 @@ Holding-pen drain: system/key/disk/admin-tablet selectors are owned here; sessio
 .disk-manager-container { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.75rem; margin-bottom: 20px; }
 .disk-column { flex: 1; min-width: 0; }
 .disk-list { display: flex; flex-direction: column; gap: 10px; }
-.admin-tablet .drive-card-content { display: flex; align-items: flex-start; }
+.admin-tablet .disk-item > .ui-card__body { padding: 0.75rem 1rem; }
+.admin-tablet .drive-card-content { display: flex; align-items: center; gap: 0.75rem; }
 .admin-tablet .disk-item > .drive-card-content { padding: 0; }
-.disk-icon { font-size: 1.5rem; margin-right: 15px; color: var(--text); }
-.disk-info { display: inline-block; vertical-align: top; }
-.disk-name { color: var(--text); font-weight: bold; font-size: 1.1rem; margin-bottom: 5px; display: flex; align-items: center; }
+.disk-icon { font-size: 1.25rem; margin-right: 0; flex: 0 0 auto; color: var(--text); }
+.disk-info { flex: 1 1 auto; min-width: 0; display: grid; gap: 0.2rem; }
+.disk-name { color: var(--text); font-weight: bold; font-size: 1rem; margin-bottom: 0; display: flex; align-items: center; }
 @media (max-width: 768px) {
   .disk-manager-container { flex-direction: column; gap: 1.5rem; }
 }
@@ -413,6 +414,11 @@ dialog#admin-appliance-logs td:nth-child(2) {
   gap: var(--theme-spacing-sm);
 }
 .update-schedule-row p { margin: 0; }
+.update-schedule-cadence-row {
+  border-top: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+  padding-top: 0.75rem;
+  margin-top: 0.25rem;
+}
 
 /* Hestia content inside the kit-owned dialog and tabs. */
 .crown-dialog [data-hestia-status],
@@ -503,8 +509,8 @@ dialog#admin-appliance-logs td:nth-child(2) {
 
 .disk-item.drive-card { cursor: pointer; }
 .disk-item.drive-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.drive-card-facts, .drive-card-status, .drive-card-hint, .drive-card-space { margin: 0.35rem 0 0; color: var(--text-secondary); font-size: 0.9rem; }
-.drive-space-bar { display: block; height: 8px; margin-top: 0.4rem; border-radius: 999px; background: var(--primaryHover); overflow: hidden; }
+.drive-card-facts, .drive-card-status, .drive-card-hint, .drive-card-space { margin: 0; color: var(--text-secondary); font-size: 0.85rem; }
+.drive-space-bar { display: block; height: 8px; margin-top: 0.25rem; width: 100%; max-width: 24rem; border-radius: 999px; background: var(--primaryHover); overflow: hidden; }
 .drive-space-fill { display: block; height: 100%; background: var(--accent); }
 
 .nas-setup-result {

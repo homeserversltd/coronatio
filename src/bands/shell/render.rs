@@ -574,14 +574,7 @@ fn update_manager_control_templates() -> maud::Markup {
                             div data-update-schedule-switch-slot {}
                         }
                         p data-update-schedule-unavailable hidden { "Automatic updates status unavailable" }
-                    },
-                    ..BubbleCard::default()
-                })
-                (BubbleCard {
-                    title: "".into(),
-                    seats: update_manager_seats("data-update-schedule-cadence-card"),
-                    body: html! {
-                        div class="update-schedule-row" {
+                        div class="update-schedule-row update-schedule-cadence-row" data-update-schedule-cadence-card {
                             p data-update-schedule-cadence {}
                             (Button {
                                 tone: Some(ButtonTone::Secondary),
