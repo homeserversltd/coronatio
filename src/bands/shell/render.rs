@@ -1157,7 +1157,7 @@ fn add_tab_modal() -> String {
                 (TextBox {
                     kind: TextBoxKind::Code,
                     title: Some("Prompt to copy".into()),
-                    content: "Build a custom HomeServer tab that shows ________. Follow this HomeServer's tab-building guide, publish its first release to this HomeServer's Git server, and give me the repository link so I can add it here.".into(),
+                    content: "Follow this HomeServer's tab-building guide, publish its first release to this HomeServer's Git server, and give me the repository link so I can add it here.\n\nBuild a custom HomeServer tab that shows ".into(),
                     copy_label: Some("Copy".into()),
                     copy_seats: seat("data-tab-copy"),
                     seats: seat("data-tab-request"),

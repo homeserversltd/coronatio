@@ -1478,7 +1478,7 @@ fn shell_document_4() -> &'static str {
           anchor.rel = 'noopener noreferrer';
           slot.replaceChildren(anchor);
           const content = modal.querySelector('[data-tab-request] .ui-text-box__content');
-          if (content) content.textContent = `Build a custom HomeServer tab that shows ________. Follow this HomeServer's tab-building guide at ${url}, publish its first release to this HomeServer's Git server, and give me the repository link so I can add it here.`;
+          if (content) content.textContent = `Follow this HomeServer's tab-building guide at ${url}, publish its first release to this HomeServer's Git server, and give me the repository link so I can add it here.\n\nBuild a custom HomeServer tab that shows `;
         }).catch(() => {});
       }
       listTab?.focus();
