@@ -481,7 +481,7 @@ fn update_manager_control_templates() -> maud::Markup {
     use xenia_kit::{
         composite::{BubbleCard, Switch, UpdateCard, UpdateCardSeats, UpdateCards},
         fragment::DataSeat,
-        ux::{ActionRow, ActionRowSeats, Badge, Button, ButtonTone, DialogId, Select, SelectOption, Size, Tone},
+        ux::{ActionRow, ActionRowSeats, Button, ButtonTone, DialogId, Select, SelectOption, Size},
     };
 
     let small = |label, tone, disabled, loading| Button {
@@ -572,7 +572,6 @@ fn update_manager_control_templates() -> maud::Markup {
                     body: html! {
                         div class="update-schedule-row" {
                             div data-update-schedule-switch-slot {}
-                            span data-update-schedule-badge-slot {}
                         }
                         p data-update-schedule-unavailable hidden { "Automatic updates status unavailable" }
                     },
@@ -596,11 +595,6 @@ fn update_manager_control_templates() -> maud::Markup {
                     },
                     ..BubbleCard::default()
                 })
-            }
-        }
-        @for (key, text, tone) in [("active", "Active", Tone::Success), ("inactive", "Inactive", Tone::Secondary), ("unavailable", "Unavailable", Tone::Warning)] {
-            template data-update-schedule-badge-template=(key) {
-                (Badge { text: text.into(), tone: Some(tone), pill: true, size: Some(Size::Small), outline: true, ..Badge::default() })
             }
         }
         template data-update-history-filter-template { (history_filter) }

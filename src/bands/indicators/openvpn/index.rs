@@ -146,7 +146,7 @@ fn render_openvpn_modal(ctx: IndicatorRenderContext) -> String {
                     row: true,
                     tiles: vec![
                         StatTile {
-                            label: "VPN & Transmission".into(),
+                            label: "Service".into(),
                             reading: String::new(),
                             detail: Some(String::new()),
                             tone: Some(ScaleTone::Muted),

@@ -448,8 +448,6 @@
           schedule.querySelector('[data-update-schedule]').checked = enabled === true;
           const stack = cloneTemplate('template[data-update-schedule-stack-template]');
           content.replaceChildren(stack);
-          const badge = service?.active === true ? 'active' : service?.active === false ? 'inactive' : 'unavailable';
-          content.querySelector('[data-update-schedule-badge-slot]').replaceChildren(cloneTemplate(`template[data-update-schedule-badge-template="${badge}"]`));
           content.querySelector('[data-update-schedule-switch-slot]').replaceChildren(schedule);
           content.querySelector('[data-update-schedule-unavailable]').hidden = known;
           content.querySelector('[data-update-schedule-cadence]').textContent = calendar ? (window.CrownScheduleModal?.format?.(calendar) || calendar) : 'Update schedule unavailable';
