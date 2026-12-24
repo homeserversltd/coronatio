@@ -92,8 +92,9 @@
 .backup-skip-chip--checking>span{color:var(--secondary)}
 .backup-skip-chip--unavailable>span{color:var(--secondary)}
 .backup-skip-chip small{grid-column:2 / -1;color:var(--warning)}
-.backup-table-wrap{min-width:0;max-width:100%;overflow:hidden}
+.backup-table-wrap{min-width:0;max-width:100%;min-height:12rem;max-height:min(24rem,42svh);overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain}
 .backup-table-wrap table{width:100%;table-layout:fixed;border-collapse:collapse}
+.backup-table-wrap thead th{position:sticky;top:0;z-index:1;background:var(--surface)}
 .backup-table-wrap td small{display:block;margin-top:.25rem;color:var(--secondary)}
 .backup-result--ok{color:var(--success)}
 .backup-result--failed{color:var(--error)}
