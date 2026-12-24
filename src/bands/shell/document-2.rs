@@ -881,7 +881,7 @@ fn render_key_manager_guide() -> maud::Markup {
 fn render_backups_dialogs() -> String {
     use maud::{html, Render};
     use xenia_kit::fragment::DataSeat;
-    use xenia_kit::ux::{ActionRow, Badge, Button, ButtonTone, Checkbox, Dialog, DialogId, DialogSeats, DialogSize, Form, Input, Select, SelectOption, Size};
+    use xenia_kit::ux::{ActionRow, Badge, Button, ButtonTone, Checkbox, Dialog, DialogId, DialogSeats, DialogSize, Form, Input, Select, SelectOption, Size, Table};
     use xenia_kit::composite::{DetailSheet, DetailSheetSeats, DriveOverviewCard, DriveOverviewCardSeats, ExplainedActionList, ExplainedActionRow, ExplainedActionRowSeats, MarkTone, StatusMark, StepItem, StepState, StepStrip, StepStripSeats};
 
     let dialog = |name: &str, title: &str, size, body| {
@@ -1071,12 +1071,17 @@ fn render_backups_dialogs() -> String {
         (select("Filter", "data-ledger-filter", &[
             ("all", "All"), ("drives", "Backup drives"), ("offsite", "Off-site"), ("problems", "Problems only"),
         ]))
-        div class="backup-table-wrap ui-table ui-table--ruled ui-table--stack-grid" {
-            table {
-                thead { tr { th { "When" } th { "What" } th { "Result" } th { "Took" } } }
-                tbody data-ledger-rows {}
-            }
-        }
+        (Table {
+            headers: ["When", "What", "Result", "Took"].map(str::to_owned).to_vec(),
+            rows: Vec::new(),
+            ruled: true,
+            stack_grid: true,
+            scroll_y: true,
+            region_label: Some("Backup history".into()),
+            unsortable_columns: vec![0, 1, 2, 3],
+            tbody_seats: vec![DataSeat::new("data-ledger-rows", None).expect("valid ledger rows seat")],
+            ..Table::default()
+        })
         div data-ledger-more-wrap hidden { (button("Show older", "data-ledger-more")) }
         div class="backup-note" {
             strong { "Checking your Backblaze cloud copies may incur a small fee" }

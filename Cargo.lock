@@ -1298,7 +1298,7 @@ dependencies = [
 [[package]]
 name = "xenia-kit"
 version = "0.17.3"
-source = "git+https://github.com/homeserversltd/xenia-kit?rev=2aa1997971c3b7f815a74c2101d06fee5f27ed1e#2aa1997971c3b7f815a74c2101d06fee5f27ed1e"
+source = "git+https://github.com/homeserversltd/xenia-kit?rev=38ef1ee9612564902b66e4c095b68d271ed313ff#38ef1ee9612564902b66e4c095b68d271ed313ff"
 dependencies = [
  "maud",
  "serde_json",
@@ -1308,7 +1308,7 @@ dependencies = [
 [[package]]
 name = "xenia-kit-explain-macros"
 version = "0.1.0"
-source = "git+https://github.com/homeserversltd/xenia-kit?rev=2aa1997971c3b7f815a74c2101d06fee5f27ed1e#2aa1997971c3b7f815a74c2101d06fee5f27ed1e"
+source = "git+https://github.com/homeserversltd/xenia-kit?rev=38ef1ee9612564902b66e4c095b68d271ed313ff#38ef1ee9612564902b66e4c095b68d271ed313ff"
 dependencies = [
  "proc-macro2",
  "quote",
