@@ -195,10 +195,6 @@ pub(crate) fn peek_caduceus_stats_sample() -> Option<CaduceusStatsReadback> {
     peek_stats_readback(StatsReadCacheKind::Current)
 }
 
-pub(crate) fn peek_caduceus_stats_history() -> Option<CaduceusStatsReadback> {
-    peek_stats_readback(StatsReadCacheKind::History)
-}
-
 fn peek_stats_readback(kind: StatsReadCacheKind) -> Option<CaduceusStatsReadback> {
     let lock = stats_read_cache();
     let cache = lock.try_lock().ok()?;
@@ -337,10 +333,6 @@ pub(crate) fn completed_stats_history_peek() -> Option<CaduceusStatsReadback> {
 
 pub(crate) async fn caduceus_stats_history() -> CaduceusStatsReadback {
     cached_caduceus_readback(StatsReadCacheKind::History, STATS_HISTORY_TTL, caduceus_http_json("POST", CADUCEUS_STATS_HISTORY_PATH, serde_json::json!({"limit": 60}), None)).await
-}
-
-pub(crate) async fn caduceus_stats_value() -> serde_json::Value {
-    caduceus_stats_sample().await.body
 }
 
 static PORTAL_METADATA_CACHE: OnceLock<Mutex<Option<(Instant, Result<PortalConfigResponse, String>)>>> = OnceLock::new();

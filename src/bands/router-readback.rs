@@ -28,7 +28,7 @@ use crate::bands::routes::{
 use crate::bands::shell::{
     admin_pane_body, backblaze_pane_body, CROWN_CONTENT_SECURITY_POLICY, devices_pane_body,
     is_safe_tab_id, linker_pane_body, portals_pane_body, render_admin_document_patch,
-    render_crown_shell, stats_pane_body, upload_pane_body,
+    stats_pane_body, upload_pane_body,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
@@ -52,24 +52,6 @@ pub(crate) async fn frontend_storage_route() -> impl IntoResponse {
 
 pub(crate) async fn boundary_route() -> impl IntoResponse {
     Json(boundary_readback())
-}
-
-async fn route_boundary_fallback(method: Method, uri: Uri) -> impl IntoResponse {
-    let normalized = uri.path().to_string();
-    if normalized.starts_with("/api/") {
-        return (
-            StatusCode::NOT_FOUND,
-            Json(serde_json::json!({
-                "schema": "coronatio.api.error.v1",
-                "error": "api route not found",
-                "path": normalized,
-                "method": method.as_str(),
-                "policy": "API clients receive JSON 404; website endpoints must be explicitly registered Rust routes"
-            })),
-        )
-            .into_response();
-    }
-    Html(render_crown_shell().await).into_response()
 }
 
 pub(crate) async fn pane_route(Path(pane_id): Path<String>) -> impl IntoResponse {
@@ -1010,12 +992,6 @@ async fn document_admission_projection(call: crate::bands::caduceus_access::Atte
     projection
 }
 
-fn session_response(status: StatusCode, projection: serde_json::Value, clear_cookie: bool) -> Response {
-    let mut response = (status, Json(projection)).into_response();
-    let _ = clear_cookie;
-    response
-}
-
 fn json_content_type(headers: &axum::http::HeaderMap) -> bool {
     headers
         .get(header::CONTENT_TYPE)
@@ -1073,7 +1049,7 @@ fn attendance_projection_response(
         "origin": origin,
         "documentId": document,
     }));
-    session_response(status, projection, false)
+    (status, Json(projection)).into_response()
 }
 
 pub(crate) async fn caduceus_attendance_open_route(headers: axum::http::HeaderMap, body: axum::body::Bytes) -> Response {

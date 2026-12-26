@@ -26,47 +26,6 @@ pub(crate) fn html_escape(value: &str) -> String {
         .replace('"', "&quot;")
 }
 
-fn format_admin_bytes(bytes: Option<u64>) -> String {
-    let Some(bytes) = bytes else { return "—".to_string(); };
-    let units = [(1_u64 << 40, "T"), (1_u64 << 30, "G"), (1_u64 << 20, "M"), (1_u64 << 10, "K")];
-    for (unit, label) in units {
-        if bytes >= unit {
-            let value = bytes as f64 / unit as f64;
-            return format!("{value:.1}{label}");
-        }
-    }
-    format!("{bytes}B")
-}
-
-fn format_space(used: Option<u64>, total: Option<u64>, free: Option<u64>, percent: Option<u8>) -> String {
-    format!(
-        "{}/{} ({}) - {} free",
-        format_admin_bytes(used),
-        format_admin_bytes(total),
-        percent.map(|value| format!("{value}%")).unwrap_or_else(|| "—".to_string()),
-        format_admin_bytes(free),
-    )
-}
-
-fn caduceus_service_bool(body: &serde_json::Value, keys: &[&str]) -> Option<bool> {
-    keys.iter().find_map(|key| body.get(*key).and_then(serde_json::Value::as_bool)
-        .or_else(|| body.get("status").and_then(|status| status.get(*key)).and_then(serde_json::Value::as_bool)))
-}
-
-fn caduceus_absent_units(body: &serde_json::Value) -> Vec<String> {
-    for key in ["absentUnits", "absent_units"] {
-        if let Some(units) = body.get(key).and_then(serde_json::Value::as_array) {
-            return units.iter().filter_map(serde_json::Value::as_str).map(str::to_string).collect();
-        }
-    }
-    body.get("units").and_then(serde_json::Value::as_array).map(|units| units.iter().filter_map(|unit| {
-        let name = unit.get("unit").or_else(|| unit.get("name")).and_then(serde_json::Value::as_str)?;
-        let absent = unit.get("present").and_then(serde_json::Value::as_bool) == Some(false)
-            || unit.get("loadState").or_else(|| unit.get("load_state")).and_then(serde_json::Value::as_str) == Some("not-found");
-        absent.then(|| name.to_string())
-    }).collect()).unwrap_or_default()
-}
-
 pub(crate) fn caduceus_admin_service_state(id: &str, readback: &CaduceusHttpReadback) -> AdminServiceStateReadback {
     let label = match id {
         "ssh-password-authentication" => "SSH Password Authentication",
@@ -355,8 +314,6 @@ pub(crate) async fn stats_kea_leases_cached() -> StatsKeaLeasesReadback {
     }
 }
 
-async fn stats_kea_leases() -> Vec<StatsKeaLease> { stats_kea_leases_cached().await.entries }
-
 async fn fetch_stats_kea_leases() -> Result<Vec<StatsKeaLease>, String> {
     let readback = caduceus_http_json("POST", "/api/v1/network/kea-dhcp/list-the-dhcp-leases-from-the-kea-lease-file", serde_json::json!({}), None).await;
     if !readback.ok { return Err(if readback.first_missing_signal.trim().is_empty() { "caduceus-lease-door-unavailable".to_owned() } else { readback.first_missing_signal }); }
@@ -371,10 +328,6 @@ async fn fetch_stats_kea_leases() -> Result<Vec<StatsKeaLease>, String> {
             note: String::new(),
         })
     }).collect()
-}
-
-fn at_unix_millis(at: std::time::Instant) -> u64 {
-    stats_tabbar_unix_millis_now().saturating_sub(at.elapsed().as_millis().min(u64::MAX as u128) as u64)
 }
 
 fn stats_tabbar_unix_millis_now() -> u64 {
@@ -602,10 +555,6 @@ async fn tab_admission_budgets_from_facts(facts: &IrisFacts) -> BTreeMap<String,
             Some((tab.id, timeout_ms))
         })
         .collect()
-}
-
-fn render_plan_tab_grant(grant: &TabGrant, names: &BTreeMap<String, String>, active_tab: &str, active_load_trigger: bool) -> String {
-    render_plan_tab_grant_with_admission_budget(grant, names, active_tab, active_load_trigger, None)
 }
 
 fn render_plan_tab_grant_with_admission_budget(

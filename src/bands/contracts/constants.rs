@@ -418,29 +418,6 @@ pub(crate) struct FallbackReadback {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct AdminSessionReadback {
-    pub(crate) schema: String,
-    pub(crate) pin_validation: String,
-    pub(crate) session_timeout_seconds: u64,
-    pub(crate) keepalive_route: String,
-    pub(crate) logout_route: String,
-    pub(crate) token_header: String,
-    pub(crate) token_policy: Vec<String>,
-    pub(crate) caduceus_membrane: CaduceusMembrane,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct CaduceusMembrane {
-    pub(crate) schema: String,
-    pub(crate) privileged_mutations: Vec<String>,
-    pub(crate) coronatio_role: String,
-    pub(crate) caduceus_role: String,
-    pub(crate) first_missing_signal: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
 pub(crate) struct TopicCatalogReadback {
     pub(crate) schema: String,
     pub(crate) transport: String,

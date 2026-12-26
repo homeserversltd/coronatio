@@ -10,7 +10,7 @@ mod core;
 mod registry;
 
 pub(crate) use constants::{
-    AdminSessionReadback, APPLIANCE_CONFIG_JSON, AppState, CaduceusMembrane, CoronatioRoot,
+    APPLIANCE_CONFIG_JSON, AppState, CoronatioRoot,
     CoronatioTabContract, CrownPane, DEFAULT_STATIC_ROOT, DEFAULT_TAB_ROOT, FallbackReadback,
     FavoriteManifest, FavoriteManifestResponse, FavoriteTabManifest, INSTALLED_STATIC_ROOT,
     InstallLanePolicy, InstallMode, LanePolicyReadback, LeaseRenewalReadback,

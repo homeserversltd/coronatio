@@ -1,6 +1,5 @@
 use axum::response::IntoResponse;
-use crate::bands::{indicators, pulse};
-use crate::bands::caduceus::caduceus_http;
+use crate::bands::pulse;
 use crate::bands::contracts::{
     BoundaryReadback, StatsConnectionCounts, StatsDrive, StatsIo, StatsIoDevice, StatsKeaLease,
     StatsKeaLeases, StatsLoad, StatsMemory, StatsNetwork, StatsNetworkInterface,
@@ -19,13 +18,6 @@ pub(crate) fn boundary_readback() -> BoundaryReadback {
     }
 }
 
-pub(crate) async fn caduceus_stats_value(path: &str) -> serde_json::Value {
-    if path == "/api/v1/appliance/stats" {
-        indicators::caduceus_stats_value().await
-    } else {
-        caduceus_http("GET", path).await.body
-    }
-}
 fn stats_number(value: Option<&serde_json::Value>) -> Option<f64> { value.and_then(|value| value.as_f64().or_else(|| value.as_u64().map(|value| value as f64))) }
 fn stats_u64(value: Option<&serde_json::Value>) -> Option<u64> { value.and_then(|value| value.as_u64().or_else(|| value.as_f64().and_then(|value| (value >= 0.0).then_some(value as u64)))) }
 fn stats_memory(memory: Option<&serde_json::Value>, total_key: &str, free_key: &str, used_key: Option<&str>) -> StatsMemory {

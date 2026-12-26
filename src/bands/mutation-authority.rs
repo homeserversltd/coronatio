@@ -182,16 +182,6 @@ pub(crate) async fn caduceus_actuate_json_with_timeout(
     }
 }
 
-fn mutation_task_failure_readback(path: &str) -> CaduceusHttpReadback {
-    mutation_refusal_readback(
-        path,
-        MutationRefusal {
-            code: "caduceus-mutation-task-failed".to_string(),
-            status: 503,
-        },
-    )
-}
-
 pub(crate) async fn caduceus_actuate(
     authority: &MutationAuthority,
     headers: &axum::http::HeaderMap,
@@ -285,36 +275,6 @@ pub(crate) fn translation_debt_readback(
         body,
         first_missing_signal: "coronatio-caduceus-route-translation-required".to_string(),
     }
-}
-
-async fn caduceus_translation_debt(
-    authority: &MutationAuthority,
-    headers: &axum::http::HeaderMap,
-    method: &str,
-    path: &str,
-    historical_target: Option<&str>,
-    current_candidate: Option<&str>,
-) -> CaduceusHttpReadback {
-    let context = MutationRequestContext::from_headers(headers);
-    match authority.authorize(&context).await {
-        Ok(_) => translation_debt_readback(method, path, historical_target, current_candidate),
-        Err(refusal) => mutation_refusal_readback(path, refusal),
-    }
-}
-
-async fn route_translation_debt(
-    authority: &MutationAuthority,
-    headers: &axum::http::HeaderMap,
-    method: &str,
-    path: &str,
-    historical_target: Option<&str>,
-    current_candidate: Option<&str>,
-) -> CaduceusHttpReadback {
-    match method {
-        "POST" | "PUT" | "DELETE" => {},
-        _ => return mutation_refusal_readback(path, MutationRefusal { code: "coronatio-mutation-method-unmapped".to_string(), status: 0 }),
-    }
-    caduceus_translation_debt(authority, headers, method, path, historical_target, current_candidate).await
 }
 
 async fn authorize_portal_mutation(

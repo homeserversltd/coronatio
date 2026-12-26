@@ -179,10 +179,6 @@ pub(crate) async fn portals_elements_fragment_route(headers: axum::http::HeaderM
     element_fragment_response_with_host(session_projection_from_headers(&headers).await, "portals", &host).await
 }
 
-fn element_refusal_fragment(reason: &str) -> Response {
-    (StatusCode::UNAUTHORIZED, Html(format!(r#"<div data-element-visibility-refusal="{}">{}</div>"#, html_escape(reason), html_escape(reason)))).into_response()
-}
-
 fn request_access_host(headers: &axum::http::HeaderMap) -> String {
     // Quarry PortalCard used window.location.hostname. Crown fragment uses request Host
     // (or X-Forwarded-Host) as the same access-context signal when reverse-proxied.

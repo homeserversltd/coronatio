@@ -8,7 +8,7 @@ use super::document_2::CROWN_VENDOR_HEAD;
 use super::document_4_tail::crown_drive_templates;
 use super::render::{
     crown_chrome_js, CROWN_CONTENT_SECURITY_POLICY, CROWN_HTMX_SCRIPT_PATH,
-    render_crown_face_body, render_crown_shell, shell_ux_css,
+    render_crown_face_body, shell_ux_css,
 };
 
 pub(crate) const CROWN_STAGE_SCRIPT_PATH: &str = "/static/crown/stage.js";
@@ -72,7 +72,12 @@ pub(crate) async fn face_stage_fallback(method: Method, uri: Uri) -> Response {
         )
             .into_response();
     }
-    face_stage_html_response(render_crown_shell().await)
+    (
+        StatusCode::NOT_FOUND,
+        [(header::CACHE_CONTROL, "no-store")],
+        "Not Found",
+    )
+        .into_response()
 }
 
 fn face_stage_exempts_gate(method: &Method, path: &str) -> bool {

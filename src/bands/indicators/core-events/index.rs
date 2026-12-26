@@ -950,28 +950,6 @@ fn mark_admin_degraded(mut sample: IndicatorTopicSample, signal: String) -> Indi
     sample
 }
 
-fn mark_sample_unavailable(
-    mut sample: IndicatorTopicSample,
-    signal: String,
-) -> IndicatorTopicSample {
-    if let Some(snapshot) = sample.snapshot.as_object_mut() {
-        let existing = snapshot
-            .get("firstMissingSignal")
-            .and_then(serde_json::Value::as_str);
-        if existing.is_none_or(|value| value.is_empty() || value == "none") {
-            snapshot.insert(
-                "firstMissingSignal".to_owned(),
-                serde_json::Value::String(signal.clone()),
-            );
-        }
-    }
-    sample.unavailable_signal = Some(signal);
-    if sample.indicator_state.is_some() {
-        sample.indicator_state = Some("unavailable");
-    }
-    sample
-}
-
 fn topic_block_name(topic_id: &str) -> Option<&'static str> {
     match topic_id {
         "power.status" => Some("power"),

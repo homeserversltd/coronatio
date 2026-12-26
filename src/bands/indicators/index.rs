@@ -26,7 +26,7 @@ pub(crate) use core_events::{
 pub(crate) use notifications::notifications_routes;
 pub(crate) use registry::{render_indicator_modal_registry, render_indicator_strip};
 pub(crate) use stats_cache::{
-    caduceus_stats_history, caduceus_stats_sample, caduceus_stats_value,
+    caduceus_stats_history, caduceus_stats_sample,
     invalidate_caduceus_stats_sample, invalidate_indicator_household_config,
     invalidate_indicator_metadata, invalidate_indicator_portal_metadata,
 };

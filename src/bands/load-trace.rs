@@ -4,7 +4,7 @@ use std::env;
 use axum::{
     body::Body,
     extract::Request,
-    http::{header, HeaderMap, HeaderName, HeaderValue, Method},
+    http::{header, HeaderMap, HeaderValue, Method},
     middleware::Next,
     response::Response,
 };
@@ -13,7 +13,6 @@ use base64::engine::general_purpose::{URL_SAFE, URL_SAFE_NO_PAD};
 use futures_util::{stream, StreamExt};
 use serde_json::{json, Map, Value};
 use std::{
-    cell::RefCell,
     collections::BTreeMap,
     sync::{Arc, Mutex, OnceLock},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
@@ -28,7 +27,6 @@ const MAX_CONTEXT_BYTES: usize = 16_384;
 const MAX_CONTEXT_HEADER_BYTES: usize = 24 * 1024;
 const MAX_CORRELATION_BYTES: usize = 256;
 const MAX_STAMPS: usize = 64;
-const MAX_STAMP_BYTES: usize = 2_048;
 const MAX_BENCHMARK_ROWS_PER_STAMP: usize = 1;
 const MAX_OBSERVED_RESPONSE_BYTES: usize = 1024 * 1024;
 const MAX_CACHE_LINKS: usize = 8;
@@ -47,11 +45,6 @@ tokio::task_local! {
     static ACTIVE_TRACE: TraceScope;
 }
 
-thread_local! {
-    // Set only for the duration of one explicitly captured blocking closure.
-    static BLOCKING_TRACE: RefCell<Option<TraceScope>> = const { RefCell::new(None) };
-}
-
 #[derive(Clone)]
 struct SchemaSeats {
     context_schema: Value,
@@ -60,8 +53,6 @@ struct SchemaSeats {
     stamps: usize,
     stamp_bytes: usize,
     benchmark_rows: usize,
-    context_required: Vec<String>,
-    stamp_required: Vec<String>,
 }
 
 static SCHEMA_SEATS: OnceLock<tokio::sync::OnceCell<Result<Arc<SchemaSeats>, String>>> =
@@ -142,8 +133,6 @@ async fn read_schema_seats() -> Result<SchemaSeats, String> {
         stamps,
         stamp_bytes,
         benchmark_rows,
-        context_required,
-        stamp_required,
     })
 }
 
@@ -204,7 +193,6 @@ struct StageRecord {
 }
 
 struct FinalSnapshot {
-    revision: u64,
     correlation_id: Option<String>,
     echo_id: Option<HeaderValue>,
     context: Option<Value>,
@@ -438,7 +426,6 @@ impl TraceScope {
             invocation.finalized = true;
             invocation.revision = invocation.revision.wrapping_add(1);
             FinalSnapshot {
-                revision: invocation.revision,
                 correlation_id: invocation.correlation_id.clone(),
                 echo_id: invocation.echo_id.clone(),
                 context: invocation.context.clone(),
@@ -1142,12 +1129,6 @@ pub(crate) fn record_stage(name: &str, elapsed: Duration, state: &'static str, s
     }
 }
 
-pub(crate) fn record_read_failure(signal: &str) {
-    if let Some(scope) = current() {
-        scope.set_outcome(if signal.contains("timeout") { "timeout" } else { "failed" });
-    }
-}
-
 pub(crate) fn record_cache_wait(started: Instant, state: &'static str, signal: Option<&str>) {
     record_stage("cache_wait", started.elapsed(), state, signal);
 }
@@ -1164,47 +1145,12 @@ pub(crate) fn record_cache_state(source: &str, state: &str, sample_id: Option<St
     }
 }
 
-// Retained for existing callers; queue time is measured at spawn_blocking entry.
-pub(crate) fn record_queue_wait(_enqueued: Instant) {}
-
 pub(crate) fn current() -> Option<TraceScope> {
     ACTIVE_TRACE.try_with(Clone::clone).ok()
-        .or_else(|| BLOCKING_TRACE.with(|scope| scope.borrow().clone()))
-}
-
-pub(crate) fn capture_current() -> Option<TraceScope> {
-    current()
 }
 
 pub(crate) async fn in_scope<F: std::future::Future>(scope: TraceScope, future: F) -> F::Output {
     ACTIVE_TRACE.scope(scope, future).await
-}
-
-pub(crate) async fn spawn_blocking_with_trace<T: Send + 'static>(
-    work: impl FnOnce() -> T + Send + 'static,
-) -> Result<T, tokio::task::JoinError> {
-    let scope = capture_current();
-    let enqueued = scope.as_ref().filter(|scope| scope.detail_requested()).map(|_| Instant::now());
-    tokio::task::spawn_blocking(move || {
-        with_blocking_context(scope, || {
-            if let (Some(scope), Some(enqueued)) = (current(), enqueued) {
-                scope.stage_elapsed("queue", enqueued.elapsed(), "completed", None);
-            }
-            work()
-        })
-    }).await
-}
-
-pub(crate) fn with_blocking_context<T>(scope: Option<TraceScope>, work: impl FnOnce() -> T) -> T {
-    struct Restore(Option<TraceScope>);
-    impl Drop for Restore {
-        fn drop(&mut self) {
-            BLOCKING_TRACE.with(|slot| *slot.borrow_mut() = self.0.take());
-        }
-    }
-    let previous = BLOCKING_TRACE.with(|slot| std::mem::replace(&mut *slot.borrow_mut(), scope));
-    let _restore = Restore(previous);
-    work()
 }
 
 fn known_json_observation_path(path: &str) -> bool {
@@ -1394,14 +1340,6 @@ pub(crate) async fn load_trace_middleware_fn(request: Request, next: Next) -> Re
         response.headers_mut().remove(header::CONTENT_LENGTH);
     }
     response
-}
-
-pub(crate) fn trace_header_names() -> (HeaderName, HeaderName) {
-    (HeaderName::from_static(CORRELATION_HEADER), HeaderName::from_static(CONTEXT_HEADER))
-}
-
-pub(crate) fn malformed_context_signal(scope: &TraceScope) -> Option<String> {
-    scope.0.lock().unwrap_or_else(|error| error.into_inner()).unavailable.clone()
 }
 
 struct TraceCompletionGuard(TraceScope);

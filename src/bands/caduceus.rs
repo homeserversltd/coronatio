@@ -121,13 +121,6 @@ pub(crate) async fn caduceus_update_service_toggle_route(
     )
 }
 
-async fn update_manager_read(headers: &axum::http::HeaderMap, path: &str) -> (StatusCode, Json<serde_json::Value>) {
-    let readback = admin_fragment_caduceus_request(headers, "GET", path).await;
-    let status = mutation_response_status(&readback);
-    let ok = readback.ok;
-    (status, Json(serde_json::json!({"ok": ok, "readback": readback})))
-}
-
 pub(crate) async fn update_manager_named_read(headers: &axum::http::HeaderMap, path: &str) -> (StatusCode, Json<serde_json::Value>) {
     update_manager_named_read_with_body(headers, path, serde_json::json!({})).await
 }
@@ -499,10 +492,6 @@ pub(crate) async fn caduceus_http_timeout(method: &str, path: &str, timeout: Dur
     caduceus_http_with_attendance_and_document_timeout(method, path, None, None, timeout).await
 }
 
-async fn caduceus_http_with_attendance(method: &str, path: &str, attendance: Option<&crate::bands::caduceus_access::AttendanceProof>) -> CaduceusHttpReadback {
-    caduceus_http_with_attendance_and_document(method, path, attendance, None).await
-}
-
 pub(crate) async fn caduceus_http_with_attendance_and_document(
     method: &str,
     path: &str,
@@ -840,17 +829,6 @@ fn failed_caduceus_call(path: &str, signal: &str, started: Instant, dispatch: Op
     }
 }
 
-fn caduceus_failure_readback(path: &str, signal: &str) -> CaduceusHttpReadback {
-    CaduceusHttpReadback {
-        ok: false,
-        status: StatusCode::SERVICE_UNAVAILABLE.as_u16(),
-        path: path.to_owned(),
-        body: serde_json::json!({"error": "caduceus-upstream-failed"}),
-        first_missing_signal: signal.to_owned(),
-    }
-}
-
-
 pub(crate) async fn hyalos_tail_readback(kind: Option<&str>, count: usize) -> CaduceusHttpReadback {
     let mut body = serde_json::json!({"count": count.clamp(1, 1000)});
     if let Some(kind) = kind { body["kind"] = serde_json::json!(kind); }
@@ -937,25 +915,6 @@ pub(crate) async fn hyalos_clear_upload_history(headers: &axum::http::HeaderMap)
         serde_json::json!({"kind": "change", "verb": "upload"}),
     ).await
 }
-
-fn hyalos_channel_clear_refusal_response(schema: &str, path: &str) -> Response {
-    (
-        StatusCode::GONE,
-        Json(serde_json::json!({
-            "schema": schema,
-            "ok": false,
-            "success": false,
-            "accepted": false,
-            "error": "hyalos-channel-append-only",
-            "message": "Hyalos channel is append-only; log truncation is not permitted.",
-            "path": path,
-            "authority": "Coronatio Hyalos consumer",
-            "firstMissingSignal": "hyalos-channel-append-only"
-        })),
-    )
-        .into_response()
-}
-
 
 #[derive(Debug, Clone)]
 pub(crate) struct AdminMutationResult {

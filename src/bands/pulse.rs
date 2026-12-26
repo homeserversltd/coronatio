@@ -22,7 +22,6 @@ use tokio::time::{interval, sleep_until, Instant as TokioInstant};
 
 pub(crate) const STATS_INTERVAL_SECONDS: u64 = 1;
 const PULSE_LEASE_SECONDS: u64 = 30;
-const STATS_HISTORY_ROW_LIMIT: usize = 60;
 const PULSE_KEEP_ALIVE_SECONDS: u64 = 10;
 static STATS_TICKER_STARTED: AtomicBool = AtomicBool::new(false);
 static STATS_REFRESH_IN_FLIGHT: AtomicBool = AtomicBool::new(false);
@@ -47,11 +46,8 @@ pub(crate) struct StatsCurrentObservation {
     pub(crate) sample_age_ms: Option<u64>,
     pub(crate) section_sample_age_ms: HashMap<String, u64>,
     pub(crate) stale_sections: Vec<String>,
-    pub(crate) stale: bool,
     pub(crate) first_missing_signal: String,
     pub(crate) last_missed_at: Option<u64>,
-    pub(crate) sample_id: Option<String>,
-    pub(crate) generation: u64,
 }
 static HELD_STATS: OnceLock<Arc<RwLock<Option<HeldStats>>>> = OnceLock::new();
 fn held_stats() -> &'static Arc<RwLock<Option<HeldStats>>> { HELD_STATS.get_or_init(|| Arc::new(RwLock::new(None))) }
@@ -177,18 +173,15 @@ pub(crate) fn stats_current_observation() -> StatsCurrentObservation {
             load_trace::record_cache_link("stats.held-current", held.stats_sample_id.clone(), age.map(Duration::from_millis));
             StatsCurrentObservation {
                 body: held.stats, sampled_at: held.sampled_at, sample_age_ms: age,
-                section_sample_age_ms: ages, stale_sections: held.stats_stale_sections.clone(),
-                stale: !held.stats_first_missing_signal.is_empty() || !held.stats_stale_sections.is_empty(),
+                section_sample_age_ms: ages, stale_sections: held.stats_stale_sections,
                 first_missing_signal: held.stats_first_missing_signal, last_missed_at: held.stats_last_missed_at,
-                sample_id: held.stats_sample_id, generation: held.stats_generation,
             }
         }
         None => StatsCurrentObservation {
             body: serde_json::Value::Null, sampled_at: 0, sample_age_ms: None,
             section_sample_age_ms: HashMap::new(),
             stale_sections: vec!["cpu".to_owned(), "memory".to_owned(), "network".to_owned(), "storage".to_owned(), "io".to_owned(), "processes".to_owned()],
-            stale: true, first_missing_signal: "caduceus-stats-not-sampled".to_owned(), last_missed_at: None,
-            sample_id: None, generation: 0,
+            first_missing_signal: "caduceus-stats-not-sampled".to_owned(), last_missed_at: None,
         },
     }
 }
@@ -212,10 +205,6 @@ pub(crate) async fn stats_snapshot() -> StatsSnapshot {
 pub(crate) async fn stats_history() -> impl IntoResponse {
     let readback = indicators::caduceus_stats_history().await;
     (StatusCode::from_u16(readback.status).unwrap_or(if readback.ok { StatusCode::OK } else { StatusCode::BAD_GATEWAY }), Json(readback.body))
-}
-pub(crate) async fn stats_current_route_observation() -> StatsCurrentObservation {
-    refresh_stats_pool().await;
-    stats_current_observation()
 }
 fn schedule_stats_collection() {
     if STATS_REFRESH_IN_FLIGHT.compare_exchange(false,true,Ordering::AcqRel,Ordering::Acquire).is_err() { return; }

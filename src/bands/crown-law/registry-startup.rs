@@ -1,6 +1,6 @@
 use crate::bands::iris;
 use crate::bands::contracts::{
-    AdminSessionReadback, CaduceusMembrane, CoronatioTabContract, CrownPane, FallbackReadback,
+    CoronatioTabContract, CrownPane, FallbackReadback,
     InstallLanePolicy, InstallMode, LanePolicyReadback, RegistryReadback, StartupReadback,
     TabManifest, TabTopicContract, TabVisibility, TopicCatalogReadback, ValidationRule,
 };
@@ -186,26 +186,6 @@ fn visible_tab_ids(tabs: &[CoronatioTabContract], is_admin: bool) -> Vec<String>
         .collect()
 }
 
-fn selectable_tab_ids(tabs: &[CoronatioTabContract], is_admin: bool) -> Vec<String> {
-    let facts = iris::from_coronatio_contracts(tabs, "stats");
-    iris::plan(&facts, registry_session(is_admin))
-        .tabs
-        .into_iter()
-        .filter(|grant| grant.tab_id != "fallback" && grant.state == RenderState::Visible)
-        .map(|grant| grant.tab_id)
-        .collect()
-}
-
-fn eligible_starred_tab_ids(tabs: &[CoronatioTabContract]) -> Vec<String> {
-    let facts = iris::from_coronatio_contracts(tabs, "stats");
-    iris::plan(&facts, Session::Admin)
-        .tabs
-        .into_iter()
-        .filter(|grant| grant.star_eligible)
-        .map(|grant| grant.tab_id)
-        .collect()
-}
-
 fn registry_session(is_admin: bool) -> Session {
     if is_admin {
         Session::Admin
@@ -312,35 +292,6 @@ pub(crate) fn fallback_readback() -> FallbackReadback {
 
 pub(crate) fn normalize_tab_id(tab_id: &str) -> String {
     tab_id.strip_prefix('@').unwrap_or(tab_id).to_string()
-}
-
-fn admin_session_readback() -> AdminSessionReadback {
-    AdminSessionReadback {
-        schema: "coronatio.admin.session.v1".to_string(),
-        pin_validation: "POST /api/v1/attendance/open proxies one PIN presentation to Caduceus for the current document".to_string(),
-        session_timeout_seconds: 30 * 60,
-        keepalive_route: "/api/v1/attendance/validate".to_string(),
-        logout_route: "/api/v1/attendance/invalidate".to_string(),
-        token_header: "x-caduceus-attendance document proof".to_string(),
-        token_policy: vec![
-            "tokens are generated from random bytes, timestamp, and uuid".to_string(),
-            "token expiry refreshes on validation".to_string(),
-            "logout invalidates the token".to_string(),
-            "PIN fallback compatibility is retired behind Caduceus before privileged mutation".to_string(),
-        ],
-        caduceus_membrane: CaduceusMembrane {
-            schema: "coronatio.caduceus.membrane.v1".to_string(),
-            privileged_mutations: vec![
-                "pin change".to_string(),
-                "service restart".to_string(),
-                "legacy-installer/source installation".to_string(),
-                "disk/vault/key operations".to_string(),
-            ],
-            coronatio_role: "session readback, capability request shaping, and non-secret UI state".to_string(),
-            caduceus_role: "privileged host mutation, token mint/refresh, command execution, and mutation receipts".to_string(),
-            first_missing_signal: "live Caduceus admin token minting endpoint not wired".to_string(),
-        },
-    }
 }
 
 pub(crate) fn topic_catalog_readback() -> TopicCatalogReadback {
