@@ -2975,18 +2975,34 @@
       return '❓'; }
     function renderUploadProgress() {
       const progressList = uploadProgressList();
-      if (!progressList) return;
-      const uploads = Array.from(uploadState.activeUploads.values());
-      progressList.hidden = uploads.length === 0;
-      progressList.innerHTML = uploads.map(upload => {
-        const filename = escapeHtml(upload.filename);
-        const displayName = upload.status === 'completed' && upload.renamed && upload.landedFilename ? `${filename} → ${escapeHtml(upload.landedFilename)}` : upload.status === 'completed' && upload.replaced ? `${filename} (replaced)` : filename;
-        return `
-        <div class="upload-progress ${upload.status}" data-upload-progress="${filename}">
-          <div class="upload-header"><span class="status-icon">${uploadStatusIcon(upload.status)}</span><span class="filename">${displayName}</span><button type="button" class="ui-icon-button ui-icon-button--small ui-icon-button--circle ui-icon-button--ghost ui-icon-button--danger" data-upload-remove="${filename}" aria-label="Remove upload">×</button></div>
-          <div class="progress-section"><div class="progress-bar-container" role="progressbar" aria-label="${filename}: ${upload.status}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${upload.progress.toFixed(1)}"><div class="progress-bar" style="width:${upload.progress}%"><span class="progress-text">${upload.progress.toFixed(1)}%</span></div></div><div class="upload-stats"><span class="size">${uploadFormatSize(upload.uploaded)} / ${uploadFormatSize(upload.total)}</span><span class="speed">${upload.speed ? uploadFormatSize(upload.speed) + '/s' : upload.status}</span></div>${upload.error ? `<div class="error-message" role="alert">${escapeHtml(upload.error)}</div>` : ''}</div>
-        </div>`;
-      }).join('');
+      const templateRow = document.querySelector('[data-upload-progress-template]')?.content.firstElementChild;
+      if (!progressList || !templateRow) return;
+      const rows = document.createDocumentFragment();
+      for (const upload of uploadState.activeUploads.values()) {
+        const { filename, status } = upload;
+        const row = templateRow.cloneNode(true);
+        row.classList.add(status);
+        row.dataset.uploadProgress = filename;
+        row.querySelector('.status-icon').textContent = uploadStatusIcon(status);
+        row.querySelector('.filename').textContent = status === 'completed' && upload.renamed && upload.landedFilename
+          ? `${filename} → ${upload.landedFilename}`
+          : status === 'completed' && upload.replaced ? `${filename} (replaced)` : filename;
+        row.querySelector('[data-upload-remove]').dataset.uploadRemove = filename;
+        const progress = row.querySelector('[role="progressbar"]');
+        const percent = upload.progress.toFixed(1);
+        progress.setAttribute('aria-label', `${filename}: ${status}`);
+        progress.setAttribute('aria-valuenow', percent);
+        progress.querySelector('.progress-bar').style.width = `${upload.progress}%`;
+        progress.querySelector('.progress-text').textContent = `${percent}%`;
+        row.querySelector('.size').textContent = `${uploadFormatSize(upload.uploaded)} / ${uploadFormatSize(upload.total)}`;
+        row.querySelector('.speed').textContent = upload.speed ? uploadFormatSize(upload.speed) + '/s' : status;
+        const error = row.querySelector('.error-message');
+        if (upload.error) error.textContent = upload.error;
+        else error.remove();
+        rows.append(row);
+      }
+      progressList.replaceChildren(rows);
+      progressList.hidden = uploadState.activeUploads.size === 0;
     }
     function setUpload(filename, update, binding = uploadState.binding) {
       if (!uploadCurrent(binding)) return;

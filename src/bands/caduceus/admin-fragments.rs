@@ -8,7 +8,7 @@ use axum::extract::{Form, Path};
 use axum::http::{header, HeaderValue, Method, StatusCode, Uri};
 use axum::response::{Html, IntoResponse, Response};
 use crate::bands::crown_law::{
-    caduceus_admin_service_state, html_escape, render_admin_service_card_result_html,
+    caduceus_admin_service_state, render_admin_service_card_result_html,
 };
 use crate::bands::mutation_authority::{
     admin_fragment_caduceus_json_request, admin_fragment_caduceus_request,
@@ -27,6 +27,7 @@ use crate::bands::shell::{face_stage_route_gate, CROWN_CONTENT_SECURITY_POLICY};
 use crate::bands::surfaces::{
     transmission_keys_presence, TRANSMISSION_KEYS_READ_TARGET, TRANSMISSION_KEYS_REPLACE_TARGET,
 };
+use maud::html;
 use serde::Deserialize;
 use std::time::Duration;
 
@@ -41,12 +42,14 @@ pub(crate) struct AdminMutationResult {
 
 
 fn admin_membrane_refusal_fragment(surface: &str, first_missing_signal: &str) -> String {
-    format!(
-        r#"<div class="update-status-container error" data-admin-membrane-refusal="true" data-cartridge-fault-kind="{}" data-og-affordance="toast-mapped-to-result-strip"><strong>Enter Admin Mode</strong><span>{}</span><code>{}</code></div>"#,
-        html_escape(first_missing_signal),
-        html_escape(surface),
-        html_escape(first_missing_signal),
-    )
+    html! {
+        div class="update-status-container error" data-admin-membrane-refusal="true"
+            data-cartridge-fault-kind=(first_missing_signal) data-og-affordance="toast-mapped-to-result-strip" {
+            strong { "Enter Admin Mode" }
+            span { (surface) }
+            code { (first_missing_signal) }
+        }
+    }.into_string()
 }
 
 fn admin_html_fragment_response(status: StatusCode, body: String) -> Response {
@@ -423,7 +426,6 @@ fn admin_log_pagination(uri: &Uri) -> (usize, usize, Option<&'static str>) {
 
 // Preserve the complete recorded row behind the activity disclosure.
 fn admin_logs_page_fragment(readback: &CaduceusHttpReadback, level: Option<u64>, offset: usize, limit: usize, kind: Option<&str>) -> String {
-    use maud::html;
     use xenia_kit::{composite::CollapsibleBubble, fragment::DataSeat, ux::{Badge, Button, ButtonTone, Cell, DialogId, Hx, Size, Swap, Table, Tone}};
 
     let rows = readback.body.get("rows").and_then(serde_json::Value::as_array);
@@ -515,9 +517,12 @@ fn admin_logs_page_fragment(readback: &CaduceusHttpReadback, level: Option<u64>,
         html! { p aria-live="polite" { "Showing the latest " span data-admin-log-shown { (visible) } " of " (total) " events · Detail: " (detail) }
             @if returned == 0 { p data-admin-log-empty { "No activity has been recorded." } }
             @else { (table) }
-        }.into_string()
-    } else if readback.ok { "<p class=\"error\" data-admin-log-error>The appliance did not return activity events.</p>".to_string() }
-    else { format!(r#"<p class="error" data-admin-log-error>Could not read activity: <code>{}</code></p>"#, html_escape(&readback.first_missing_signal)) };
+        }
+    } else if readback.ok {
+        html! { p class="error" data-admin-log-error { "The appliance did not return activity events." } }
+    } else {
+        html! { p class="error" data-admin-log-error { "Could not read activity: " code { (readback.first_missing_signal) } } }
+    };
     let pager = |caption: &str, direction: &str, page_offset, disabled| Button {
         tone: Some(ButtonTone::Secondary), button_type: true, disabled,
         hx: Hx { get: Some(format!("/admit/admin/action/view-logs?offset={page_offset}&limit={limit}{kind_query}")), target: Some("#admin-log-slot".into()), swap: Some(Swap::InnerHtml), ..Hx::default() },
@@ -530,7 +535,7 @@ fn admin_logs_page_fragment(readback: &CaduceusHttpReadback, level: Option<u64>,
     let clear = Button { tone: Some(ButtonTone::Secondary), button_type: true,
         crown_dialog_open: Some(DialogId::new("admin-appliance-logs-clear-confirm").expect("valid dialog id")),
         ..Button::new("Clear log…") };
-    html! { section data-dialog-form-fields data-admin-log-page tabindex="0" aria-label="Activity events" { (filters) (maud::PreEscaped(page)) }
+    html! { section data-dialog-form-fields data-admin-log-page tabindex="0" aria-label="Activity events" { (filters) (page) }
         div { div data-admin-log-clear-status role="status" {}
             div class="admin-log-footer" { div { (newer) (older) } div { (support) (clear) } }
         }
@@ -603,7 +608,7 @@ pub(crate) async fn admin_logs_clear_fragment_route(headers: axum::http::HeaderM
         status if status.is_client_error() => "The appliance refused to clear the log.",
         _ => "Could not clear the appliance log. Try again.",
     };
-    admin_html_fragment_response(status, format!(r#"<p data-admin-log-clear-refusal>{message}</p>"#))
+    admin_html_fragment_response(status, html! { p data-admin-log-clear-refusal { (message) } }.into_string())
 }
 
 fn admin_control_confirmed(readback: &CaduceusHttpReadback) -> bool {
@@ -624,8 +629,7 @@ fn admin_control_failure_signal(readback: &CaduceusHttpReadback, fallback: &str)
     .to_string()
 }
 
-fn admin_restart_row(row: &serde_json::Value) -> Option<String> {
-    use maud::html;
+fn admin_restart_row(row: &serde_json::Value) -> Option<maud::Markup> {
     use xenia_kit::fragment::DataSeat;
     use xenia_kit::ux::{Button, ButtonTone, Size};
 
@@ -637,7 +641,7 @@ fn admin_restart_row(row: &serde_json::Value) -> Option<String> {
         DataSeat::new("data-admin-restart-kind", Some(raw_kind.into())).expect("static restart kind seat"),
         DataSeat::new("data-admin-restart-control", Some(control.into())).expect("static restart control seat"),
     ];
-    let markup = html! {
+    Some(html! {
         li class="admin-restart-row" {
             div {
                 strong data-admin-restart-label { (raw_label) }
@@ -672,8 +676,7 @@ fn admin_restart_row(row: &serde_json::Value) -> Option<String> {
                 }
             }
         }
-    };
-    Some(markup.into_string())
+    })
 }
 
 pub(crate) async fn admin_restart_list_fragment_route(headers: axum::http::HeaderMap) -> Response {
@@ -684,17 +687,19 @@ pub(crate) async fn admin_restart_list_fragment_route(headers: axum::http::Heade
     let rows = readback.body.get("restartable").and_then(serde_json::Value::as_array)
         .filter(|_| admin_control_confirmed(&readback))
         .and_then(|rows| rows.iter().map(admin_restart_row).collect::<Option<Vec<_>>>());
-    let content = match rows {
-        Some(rows) if rows.is_empty() => "<p>Nothing to restart.</p>".to_string(),
-        Some(rows) => format!(r#"<ul class="admin-restart-rows" role="list">{}</ul>"#, rows.concat()),
-        None => {
-            let signal = admin_control_failure_signal(&readback, "caduceus-restartable-unconfirmed");
-            format!(r#"<p role="status">Could not load the restart list: <code>{}</code></p>"#, html_escape(&signal))
+    let body = html! {
+        section data-admin-restart-list aria-label="Restartable services" {
+            @match rows {
+                Some(rows) if rows.is_empty() => { p { "Nothing to restart." } }
+                Some(rows) => { ul class="admin-restart-rows" role="list" { @for row in rows { (row) } } }
+                None => { p role="status" {
+                    "Could not load the restart list: "
+                    code { (admin_control_failure_signal(&readback, "caduceus-restartable-unconfirmed")) }
+                } }
+            }
         }
     };
-    admin_html_fragment_response(StatusCode::OK, format!(
-        r#"<section data-admin-restart-list aria-label="Restartable services">{content}</section>"#,
-    ))
+    admin_html_fragment_response(StatusCode::OK, body.into_string())
 }
 
 pub(crate) async fn admin_restart_service_fragment_route(headers: axum::http::HeaderMap, Path(name): Path<String>) -> Response {
@@ -713,10 +718,9 @@ pub(crate) async fn admin_restart_service_fragment_route(headers: axum::http::He
             .unwrap_or(StatusCode::BAD_GATEWAY);
         (status, admin_control_failure_signal(&readback, "caduceus-restart-unconfirmed"))
     };
-    admin_html_fragment_response(status, format!(
-        r#"<span data-admin-restart-result data-ok="{ok}" data-first-missing-signal="{}"></span>"#,
-        html_escape(&signal),
-    ))
+    admin_html_fragment_response(status, html! {
+        span data-admin-restart-result data-ok=(ok.to_string()) data-first-missing-signal=(signal) {}
+    }.into_string())
 }
 
 async fn admin_ssh_service_toggle_fragment(headers: axum::http::HeaderMap) -> Response {
@@ -926,15 +930,16 @@ pub(crate) async fn admin_action_fragment_route(headers: axum::http::HeaderMap, 
     } else {
         "Readback route unavailable; no fabricated logs were rendered."
     };
-    let body = format!(
-        r#"<div class="update-status-container {class}" data-admin-action-result-fragment="{}" data-admin-action-route="{}" data-og-affordance="toast-mapped-to-result-strip"><strong>{}</strong><span>{}</span><code>{}</code></div>"#,
-        html_escape(&action_id),
-        html_escape(path),
-        html_escape(title),
-        html_escape(message),
-        html_escape(if readback.ok { "none" } else { &readback.first_missing_signal }),
-    );
-    admin_html_fragment_response(status, body)
+    let signal = if readback.ok { "none" } else { &readback.first_missing_signal };
+    let body = html! {
+        div class=(format!("update-status-container {class}")) data-admin-action-result-fragment=(action_id)
+            data-admin-action-route=(path) data-og-affordance="toast-mapped-to-result-strip" {
+            strong { (title) }
+            span { (message) }
+            code { (signal) }
+        }
+    };
+    admin_html_fragment_response(status, body.into_string())
 }
 
 fn log_admin_action_admission(headers: &axum::http::HeaderMap, route: &str, readback: &CaduceusHttpReadback, status: StatusCode) {

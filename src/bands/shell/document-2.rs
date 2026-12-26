@@ -482,8 +482,28 @@ pub(crate) fn linker_pane_body() -> &'static str {
 }
 
 fn upload_stats_client_templates() -> String {
-    use xenia_kit::ux::{Button, ButtonTone, Hx, Size};
+    use xenia_kit::ux::{Button, ButtonTone, Hx, Icon, IconButton, Shape, Size};
     maud::html! {
+        template data-upload-progress-template {
+            div class="upload-progress" data-upload-progress {
+                div class="upload-header" {
+                    span class="status-icon" {}
+                    span class="filename" {}
+                    (IconButton {
+                        icon: Icon::Text("×"), label: "Remove upload".into(), size: Size::Small,
+                        shape: Shape::Circle, ghost: true, danger: true, disabled: false,
+                        hx: Hx::default(), seats: shell_dialog_seats(&["data-upload-remove"]),
+                    })
+                }
+                div class="progress-section" {
+                    div class="progress-bar-container" role="progressbar" aria-valuemin="0" aria-valuemax="100" {
+                        div class="progress-bar" { span class="progress-text" {} }
+                    }
+                    div class="upload-stats" { span class="size" {} span class="speed" {} }
+                    div class="error-message" role="alert" {}
+                }
+            }
+        }
         template data-upload-retry-template { (Button { tone: Some(ButtonTone::Secondary), size: Some(Size::Small), button_type: true, ..Button::new("Retry") }) }
         template data-upload-breadcrumb-template { (Button { tone: Some(ButtonTone::Secondary), size: Some(Size::Small), button_type: true, ..Button::new("") }) }
         template data-stats-history-retry-template { (Button { tone: Some(ButtonTone::Secondary), size: Some(Size::Small), button_type: true, seats: shell_dialog_seats(&["data-stats-history-retry"]), ..Button::new("Retry history") }) }

@@ -36,18 +36,29 @@ pub(crate) struct ElementVisibilityRequest {
     visibility: Option<bool>,
 }
 
+fn element_visibility_refusal(
+    status: StatusCode,
+    reason: &str,
+    first_missing_signal: Option<&str>,
+    message: &str,
+) -> Response {
+    let body = maud::html! {
+        div data-element-visibility-refusal=(reason) data-first-missing-signal=[first_missing_signal] {
+            (message)
+        }
+    };
+    (status, Html(body.into_string())).into_response()
+}
+
 pub(crate) async fn element_visibility_route(headers: axum::http::HeaderMap, Json(request): Json<ElementVisibilityRequest>) -> impl IntoResponse {
     if let Some(refusal) = mutation_context_refusal(&headers) {
         let readback = mutation_refusal_readback("/api/v1/appliance/household-config/set-one-household-config-value-by-its-path", refusal);
-        return (
+        return element_visibility_refusal(
             mutation_response_status(&readback),
-            Html(format!(
-                r#"<div data-element-visibility-refusal="persist-failed" data-first-missing-signal="{}">{}</div>"#,
-                html_escape(&readback.first_missing_signal),
-                html_escape(&readback.first_missing_signal)
-            )),
-        )
-            .into_response();
+            "persist-failed",
+            Some(&readback.first_missing_signal),
+            &readback.first_missing_signal,
+        );
     }
     let tab = normalize_tab_id(&request.tab_id.or(request.tab).unwrap_or_default());
     let raw_element = request.element_id.or(request.element).or(request.id).unwrap_or_default();
@@ -65,12 +76,12 @@ pub(crate) async fn element_visibility_route(headers: axum::http::HeaderMap, Jso
         normalize_element_id_for_tab(&tab, &raw_element)
     };
     if tab.is_empty() || element.is_empty() || element != element.trim() || element.contains(['.', '/', '\\']) {
-        return (StatusCode::BAD_REQUEST, Html(r#"<div data-element-visibility-refusal="invalid-element-request">invalid-element-request</div>"#.to_string())).into_response();
+        return element_visibility_refusal(StatusCode::BAD_REQUEST, "invalid-element-request", None, "invalid-element-request");
     }
     let visible = request.visible.or(request.visibility).unwrap_or(true);
     let (_source, facts) = match load_iris_facts().await {
         Ok(value) => value,
-        Err(error) => return (StatusCode::INTERNAL_SERVER_ERROR, Html(format!(r#"<div data-element-visibility-refusal="load-failed">{}</div>"#, html_escape(&error)))).into_response(),
+        Err(error) => return element_visibility_refusal(StatusCode::INTERNAL_SERVER_ERROR, "load-failed", None, &error),
     };
     let element_bearing = matches!(tab.as_str(), "stats" | "portals");
     let target = facts.tabs.iter().find(|target| target.id == tab);
@@ -87,7 +98,7 @@ pub(crate) async fn element_visibility_route(headers: axum::http::HeaderMap, Jso
         }).cloned().collect()
     }).unwrap_or_default();
     if hide_others.iter().any(|id| id.is_empty() || id != id.trim() || id.contains(['.', '/', '\\'])) {
-        return (StatusCode::BAD_REQUEST, Html(r#"<div data-element-visibility-refusal="invalid-element-request">invalid-element-request</div>"#.to_string())).into_response();
+        return element_visibility_refusal(StatusCode::BAD_REQUEST, "invalid-element-request", None, "invalid-element-request");
     }
     if !visible && element_bearing && target.map(iris::effective_tab_visible).unwrap_or(false) {
         let after = iris::apply_element_visibility(&facts, &tab, &element, false);
@@ -100,24 +111,30 @@ pub(crate) async fn element_visibility_route(headers: axum::http::HeaderMap, Jso
         let path = format!("tabs.{tab}.visibility.elements.{other}");
         let persisted = caduceus_config_set(&headers, &path, serde_json::Value::Bool(false)).await;
         if !persisted.ok {
-            let status = mutation_response_status(&persisted);
-            return (status, Html(format!(r#"<div data-element-visibility-refusal="persist-failed" data-first-missing-signal="{}">{}</div>"#, html_escape(&persisted.first_missing_signal), html_escape(&persisted.first_missing_signal)))).into_response();
+            return element_visibility_refusal(
+                mutation_response_status(&persisted), "persist-failed",
+                Some(&persisted.first_missing_signal), &persisted.first_missing_signal,
+            );
         }
         next = iris::apply_element_visibility(&next, &tab, other, false);
     }
     let path = format!("tabs.{tab}.visibility.elements.{element}");
     let persisted = caduceus_config_set(&headers, &path, serde_json::Value::Bool(visible)).await;
     if !persisted.ok {
-        let status = mutation_response_status(&persisted);
-        return (status, Html(format!(r#"<div data-element-visibility-refusal="persist-failed" data-first-missing-signal="{}">{}</div>"#, html_escape(&persisted.first_missing_signal), html_escape(&persisted.first_missing_signal)))).into_response();
+        return element_visibility_refusal(
+            mutation_response_status(&persisted), "persist-failed",
+            Some(&persisted.first_missing_signal), &persisted.first_missing_signal,
+        );
     }
     next = iris::apply_element_visibility(&next, &tab, &element, visible);
     if wake_target.is_some() {
         let tab_path = format!("tabs.{tab}.visibility.tab");
         let persisted = caduceus_config_set(&headers, &tab_path, serde_json::Value::Bool(true)).await;
         if !persisted.ok {
-            let status = mutation_response_status(&persisted);
-            return (status, Html(format!(r#"<div data-element-visibility-refusal="persist-failed" data-first-missing-signal="{}">{}</div>"#, html_escape(&persisted.first_missing_signal), html_escape(&persisted.first_missing_signal)))).into_response();
+            return element_visibility_refusal(
+                mutation_response_status(&persisted), "persist-failed",
+                Some(&persisted.first_missing_signal), &persisted.first_missing_signal,
+            );
         }
         next = iris::apply_tab_visibility(&next, &tab, true);
     }
