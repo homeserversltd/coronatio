@@ -2324,7 +2324,7 @@
       const selected = currentActiveTabId();
       const bareFloor = immortalFloorShell?.dataset.immortalFloorState === 'BareFloor';
       const hidden = coronatioAttendanceRuntime.inactivityHeadless
-        || (!bareFloor && !headerState.isAdmin && (selected === fallbackTab || eligibleRegularTabs().length <= 2));
+        || (!bareFloor && !headerState.isAdmin && (selected === fallbackTab || eligibleRegularTabs().length <= 1));
       tabBar.classList.toggle('hidden', hidden);
       tabBar.dataset.hidden = String(hidden);
     }

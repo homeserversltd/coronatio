@@ -376,6 +376,7 @@ fn build_upload_pane_body(session: Session) -> String {
         tone: PaneTone::Accent,
         body: html! {
             div class="file-upload-section" data-upload-regular="file-ingress" data-upload-file-section {
+                @if session == Session::Guest { small data-upload-pin-hint hidden {} }
                 (upload_file)
                 (upload_submit)
             }
@@ -628,7 +629,7 @@ fn render_manager_dialogs() -> maud::Markup {
                 div data-keyman-device-password hidden { (password("Current Device Password:", "data-manager-current-password", "current-password", Some("Enter current device password"))) }
                 p data-keyman-slots aria-live="polite" hidden {}
                 div {
-                    (select("Key Management Strategy:", "data-manager-strategy", &[("replace_primary", "Replace sticker password"), ("safe_rotation", "Keep old password working too (recommended)"), ("flexible_addition", "Add another password")], "safe_rotation"))
+                    (select("Key Management Strategy:", "data-manager-strategy", &[("replace_primary", "Replace sticker password"), ("safe_rotation", "Keep sticker password working too (recommended)"), ("flexible_addition", "Add vault key if a slot is free")], "safe_rotation"))
                     p data-keyman-strategy-line hidden {}
                 }
             }

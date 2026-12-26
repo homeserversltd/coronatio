@@ -616,9 +616,9 @@
       flexible_addition: ['Adds another password. A drive with no room for another password is left unchanged.'],
     };
     const keymanStrategies = {
-      replace_primary: ['Replace sticker password', 'This makes the new password replace the sticker password on the selected targets.'],
-      safe_rotation: ['Keep old password working too (recommended)', 'Adds the new password while keeping the sticker password working on selected targets.'],
-      flexible_addition: ['Add another password', 'Adds another password to the selected targets. A drive that has no room for it is left unchanged.'],
+      replace_primary: ['Replace sticker password', 'Copies your current vault key onto this drive and removes the sticker password from it.'],
+      safe_rotation: ['Keep sticker password working too (recommended)', 'Copies your current vault key onto this drive while keeping the sticker password working.'],
+      flexible_addition: ['Add vault key if a slot is free', 'Copies your current vault key onto this drive if an unused slot is available, leaving existing keys unchanged.'],
     };
     const keymanAdminWarnings = [
       'Changing the administrator password also changes how you sign in to this HomeServer and use SSH password sign-in.',
@@ -794,7 +794,10 @@
           }
           if (target.value !== 'vault') {
             const drives = slotRows.filter(row => ['nas', 'nas_backup'].includes(row?.role) && keymanDeviceName(row?.device) && keymanSlotCounts(row));
-            drives.forEach(row => lines.push(`${keymanDeviceName(row.device)} key slots: ${keymanSlotCounts(row)}`));
+            drives.forEach(row => {
+              const shortName = keymanDeviceName(row.device);
+              lines.push(`${keymanDriveLabel(row, shortName)} key slots: ${keymanSlotCounts(row)}`);
+            });
             if (!drives.length) lines.push('No eligible encrypted devices found. Devices must be encrypted and unlocked.');
           }
         } else {
@@ -823,7 +826,7 @@
         paintSlots(); paintStrategy();
       };
       const paintStrategy = () => {
-        const choice = (create ? keymanOperations : keymanStrategies)[strategy.value];
+        const choice = create ? keymanOperations[strategy.value] : keymanStrategies[strategy.value]?.slice(1);
         const inline = field('[data-keyman-replace-inline]');
         if (create && strategy.value === 'replace_primary') {
           keymanLines(field('[data-keyman-strategy-line]'), []);
@@ -1332,9 +1335,21 @@
         partitionMetadata: device.partitionMetadata ? { ...device.partitionMetadata } : device.partitionMetadata
       }));
     }
+    function adminDiskCensusRank(device) {
+      const role = String(device.role ?? '').trim().toLowerCase();
+      if (role === 'nas' || role === 'primary') return 0;
+      if (role === 'nas_backup' || role === 'backup') return 1;
+      const label = String(device.label ?? '').trim().toLowerCase();
+      if (['nas', 'primary', 'homeserver-primary-nas'].includes(label) || attachedAt(device, 'primary')) return 0;
+      if (['nas_backup', 'backup', 'homeserver-backup-nas'].includes(label) || attachedAt(device, 'backup')) return 1;
+      return 2;
+    }
     function adminDiskCensusMarkup(owner) {
       const fragment = document.createDocumentFragment();
-      if (owner.devices.length) owner.devices.forEach(device => fragment.appendChild(renderDriveCard(device, owner)));
+      if (owner.devices.length) {
+        [...owner.devices].sort((a, b) => adminDiskCensusRank(a) - adminDiskCensusRank(b))
+          .forEach(device => fragment.appendChild(renderDriveCard(device, owner)));
+      }
       else {
         const template = owner.host.closest('[data-pane-panel="admin"]')?.querySelector('template[data-drive-empty-template]');
         const card = template?.content.firstElementChild?.cloneNode(true);

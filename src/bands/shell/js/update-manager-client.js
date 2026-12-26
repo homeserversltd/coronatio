@@ -435,7 +435,7 @@
             if (title) pill.setAttribute('aria-label', `Open update history: ${title}`);
             strip.append(pill);
           }
-          outcomes.replaceWith(strip);
+          outcomes.replaceWith(textElement('small', 'Last 10 runs · newest first'), strip);
           paintUpdate();
         } else if (selected === 'Modules') {
           paintModules(modules, modeState);
@@ -507,10 +507,15 @@
               const lines = row.diff.split(/\r?\n/);
               if (row.diff.endsWith('\n')) lines.pop();
               diff.replaceChildren();
+              let inHunk = false;
               lines.forEach((line, index) => {
-                const skin = line.startsWith('+++') || line.startsWith('---') ? context : line.startsWith('+') ? added : line.startsWith('-') ? removed : context;
+                if (line.startsWith('diff --git ')) inHunk = false;
+                if (line.startsWith('@@ ')) inHunk = true;
+                const newHeader = !inHunk && line.startsWith('+++ ') && lines[index - 1]?.startsWith('--- ');
+                const oldHeader = !inHunk && line.startsWith('--- ') && lines[index + 1]?.startsWith('+++ ');
+                const skin = newHeader || oldHeader ? context : line.startsWith('+') ? added : line.startsWith('-') ? removed : context;
                 const span = skin.cloneNode(false);
-                span.textContent = line;
+                span.textContent = newHeader ? line.replace(/ \(after Yes\)$/, ' (new default)') : line;
                 if (index) diff.append('\n');
                 diff.append(span);
               });

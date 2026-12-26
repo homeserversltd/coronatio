@@ -390,6 +390,8 @@
           if (nativePaneContracts[departedGuest]?.held) window.nativePaneSkeletonFloor?.reset(departedGuest, headerState.isAdmin ? 'admin' : 'guest');
         }
         activeGuest = id; crossingGuest = null; expose('Seated', detail); applyAdminDomState(); applyTabBarVisibility();
+        const tab = tabs.find(candidate => candidate.dataset.pane === id);
+        tab?.scrollIntoView?.({inline: 'nearest', block: 'nearest'});
         scaffoldRegistry.bind(id);
         if (id === 'linker' && headerState.isAdmin) adminClients?.refreshLinker(pane);
         if (id === 'admin' && window.htmx && adminDocumentPatchPendingHydration) {

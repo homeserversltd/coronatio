@@ -18,12 +18,14 @@
       if (!binding) return null;
       if (uploadState.binding !== binding) {
         uploadState.binding = binding; uploadState.policyReady = false; uploadState.policyStale = false; uploadState.historyReady = false; uploadState.historyStale = false; uploadState.blacklistReady = false; uploadState.blacklistStale = false;
+        paintUploadPinHint(binding.root);
         binding.root.querySelectorAll('[data-upload-submit], [data-upload-pin-toggle] input[type="checkbox"], [data-upload-clobber-toggle] input[type="checkbox"]').forEach(node => { node.disabled = true; });
         scaffoldRegistry.onRetire(binding, () => {
           if (uploadState.binding !== binding) return;
           if (uploadState.batch) uploadState.batch.pin = null;
           uploadState.batch = null; uploadState.resumeIndex = 0; uploadState.batchTally = null;
           uploadState.binding = null; uploadState.policyReady = false; uploadState.policyStale = true;
+          paintUploadPinHint(binding.root);
           uploadState.history = []; uploadState.historyReady = false; uploadState.historyStale = true; uploadState.blacklist = []; uploadState.blacklistReady = false; uploadState.blacklistStale = true;
           const root = binding.root; root?.querySelectorAll('[data-upload-submit], [data-upload-pin-toggle] input[type="checkbox"], [data-upload-clobber-toggle] input[type="checkbox"]').forEach(node => { node.disabled = true; });
           root?.querySelectorAll('[data-upload-history-backdrop], [data-upload-blacklist-backdrop], [data-upload-pin-backdrop]')
@@ -306,6 +308,13 @@
       uploadState.clobber = clobber;
       if (input) { input.checked = clobber; input.disabled = !headerState.isAdmin; }
     }
+    function paintUploadPinHint(root) {
+      const hint = root?.querySelector('[data-upload-pin-hint]');
+      if (!hint) return;
+      const show = !headerState.isAdmin && uploadState.policyReady && !uploadState.policyStale && uploadState.pinRequired;
+      hint.textContent = show ? 'PIN required to upload' : '';
+      hint.hidden = !show;
+    }
     async function hydrateUploadPolicy(binding = uploadBinding()) {
       if (!binding || !uploadCurrent(binding)) return false;
       const host = binding.root.querySelector('[data-upload-viewport]') || binding.root;
@@ -314,6 +323,7 @@
         if (!context.current() || !uploadCurrent(binding)) return false;
         if (!data || typeof data !== 'object' || Array.isArray(data) || data.ok === false || typeof data.isPinRequired !== 'boolean') throw new Error('Upload policy response is incomplete');
         uploadState.pinRequired = data.isPinRequired; uploadState.policyReady = true; uploadState.policyStale = false;
+        paintUploadPinHint(binding.root);
         const input = binding.root.querySelector('[data-upload-pin-toggle] input[type="checkbox"]');
         if (input) { input.checked = uploadState.pinRequired; input.disabled = !headerState.isAdmin || uploadState.policyStale; input.setAttribute('aria-label', `Toggle PIN requirement (currently ${uploadState.pinRequired ? 'enabled' : 'disabled'})`); }
         uploadReadStatus(host, 'upload-policy', '', 'ready');
@@ -325,6 +335,7 @@
         onFailure: ({ current, reason }) => {
           if (!current() || !uploadCurrent(binding)) return;
           uploadState.policyStale = true;
+          paintUploadPinHint(binding.root);
           binding.root.querySelector('[data-upload-pin-toggle] input[type="checkbox"]')?.setAttribute('disabled', '');
           uploadReadStatus(host, 'upload-policy', `Upload policy unavailable: ${reason || 'Read failed'}. ${uploadState.policyReady ? 'Showing last known policy.' : 'Uploads remain disabled.'}`, 'stale', true);
           setUploadSelection();

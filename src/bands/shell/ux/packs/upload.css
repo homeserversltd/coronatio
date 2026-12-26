@@ -796,6 +796,8 @@
 
 /* Hierarchical navigation styles */
 .expand-control {
+  box-sizing: border-box;
+  flex: 0 0 1.75rem;
   transition: all 0.2s ease;
   color: var(--secondary);
   background-color: transparent;
