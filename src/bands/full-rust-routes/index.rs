@@ -42,6 +42,7 @@ pub(crate) use transmission::{
     transmission_keys_presence, TRANSMISSION_KEYS_READ_TARGET,
     TRANSMISSION_KEYS_REPLACE_TARGET,
 };
+pub(crate) use unbound::{devices_dns_gate, devices_dns_get, devices_dns_post};
 pub(crate) use upload::{
     upload_display_root, upload_resolve_path, upload_root_path, upload_tree_fragment_route,
 };

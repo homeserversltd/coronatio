@@ -19,8 +19,8 @@ use crate::bands::contracts::{
     AppState, DEFAULT_STATIC_ROOT, DEFAULT_TAB_ROOT, INSTALLED_STATIC_ROOT,
 };
 use crate::bands::full_rust_routes::{
-    full_rust_route_table, linker_fragment_route, linker_transition_route,
-    upload_tree_fragment_route,
+    devices_dns_gate, devices_dns_get, devices_dns_post, full_rust_route_table,
+    linker_fragment_route, linker_transition_route, upload_tree_fragment_route,
 };
 use crate::bands::router_readback::{
     admit_tab_route, boundary_route, caduceus_agent_posture_route,
@@ -285,6 +285,16 @@ fn app(state: AppState) -> Router {
         ))
         .route("/admit/admin/action/{action_id}", post(admin_action_fragment_route).get(admin_action_fragment_route)
             .layer(axum::middleware::from_fn(admin_action_fragment_gate)))
+        .merge(Router::new()
+            .route("/admit/devices/ad-blocking", get(devices_dns_get))
+            .route("/admit/devices/ad-blocking/toggle", post(devices_dns_post))
+            .route("/admit/devices/ad-blocking/update", post(devices_dns_post))
+            .route("/admit/devices/ad-blocking/source-add", post(devices_dns_post))
+            .route("/admit/devices/ad-blocking/source-remove", post(devices_dns_post))
+            .route("/admit/devices/resolver", get(devices_dns_get))
+            .route("/admit/devices/resolver/save", post(devices_dns_post))
+            .route_layer(axum::middleware::from_fn(face_stage_route_gate))
+            .route_layer(axum::middleware::from_fn(devices_dns_gate)))
         .merge(admin_user_keys_routes())
         .with_state(state)
         .layer(axum::middleware::from_fn(load_trace::load_trace_middleware_fn))

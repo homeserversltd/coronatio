@@ -338,10 +338,20 @@
       const id = tab.dataset.tabId, panel = scope.querySelector(`[data-tab-panel="${id}"]`), read = ++deviceViewRead;
       // A timer, not a microtask: on a real press a microtask runs before the shell's switcher has shown the panel.
       if (id === 'names') { setTimeout(() => { if (identityCurrent(binding) && read === deviceViewRead) renderDeviceBuiltInNames(binding, true); }, 0); return; }
-      if (!['numbers', 'ad-blocking', 'resolver'].includes(id)) return;
+      const fragment = panel?.querySelector('[data-devices-dns]');
+      if (fragment) {
+        setTimeout(() => {
+          if (read !== deviceViewRead || !identityCurrent(binding) || !panel.classList.contains('active') || !panel.contains(fragment)) return;
+          // Admin patches are installed lazily. Process the actual host before its on-demand trigger.
+          window.htmx?.process(fragment);
+          window.htmx?.trigger(fragment, 'devices-view');
+        }, 0);
+        return;
+      }
+      if (id !== 'numbers') return;
       const error = panel?.querySelector('[data-devices-view-error]');
       if (error) { error.hidden = true; error.textContent = ''; }
-      const request = id === 'numbers' ? hydrateDhcpBoundary({binding, supersede:true}) : dnsAdopt(binding) ? dnsReadResolver(binding, {supersede:true}) : Promise.resolve(false);
+      const request = hydrateDhcpBoundary({binding, supersede:true});
       const showFailure = () => {
         if (read !== deviceViewRead || !identityCurrent(binding) || !error) return;
         error.textContent = 'Could not read this view. ';
@@ -353,6 +363,15 @@
         if (result === false || (Array.isArray(result) && result.some(value => !value))) showFailure();
       }, showFailure);
     }
+    document.body.addEventListener('htmx:afterRequest', event => {
+      const {elt, target, successful} = event.detail || {};
+      if (successful !== false || !target?.matches?.('[data-devices-dns]') || !target.contains(elt)
+          || !identityCurrent(identityState.binding) || !identityState.binding.root.contains(target)) return;
+      const status = target.querySelector('[data-devices-dns-status]');
+      if (status) status.textContent = 'Could not confirm the current DNS settings. Reopen this view to check again.';
+      const toggle = target.querySelector('[data-dns-adblock]');
+      if (toggle) toggle.checked = toggle.defaultChecked;
+    });
     document.addEventListener('coronatio:network-identity-failed', event => {
       const {binding, key} = event.detail || {};
       if (key === 'dns' && identityCurrent(binding) && binding.guest === 'devices') renderDeviceBuiltInNames(binding);
