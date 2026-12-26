@@ -1,7 +1,3 @@
-    const adminDiskSnapshotFamily = Object.freeze({ paneId: 'admin', topics: [], snapshotRoutes: ['/api/v1/storage/disk/census'], authClass: 'admin', timeoutMs: 15000 });
-    let adminDiskSnapshotOwner = null;
-    let adminDiskSnapshotLastGood = null;
-    let adminDiskPageHidden = false;
     function applyAdminDomState() {
       if (adminButton) {
         adminButton.dataset.adminState = headerState.isAdmin ? 'logged-in' : 'logged-out';
@@ -46,7 +42,7 @@
       headerState.isAdmin = Boolean(value);
       if (headerState.isAdmin) window.__coronatioPrivilegedStateRetired = false;
       if (!headerState.isAdmin) {
-        retireAdminDiskSnapshot();
+        adminClients?.retireAdminDiskSnapshot();
         if (previousAdmin) {
           retirePrivilegedClientState();
           invalidateAdminIndicatorModal();
@@ -108,11 +104,12 @@
           }
           try {
             adminClients = install({
-              caduceusReceiptMatchesPath, caduceusStaffReceiptSchema, canonicalNetworkNoteMac,
+              caduceusReceiptMatchesPath, canonicalNetworkNoteMac,
               closeCrownDialog, currentAttendance: () => coronatioAttendanceRuntime.currentAttendance,
               headerState: { get isAdmin() { return headerState.isAdmin; } }, morphLivePane,
-              identityLastActivityView, networkRosterPrivacy, networkRosterValue, openCrownDialog, openOwnedCrownDialog,
-              scaffoldReadProjectionAllowed, scaffoldRegistry, showCoronatioToast,
+              identityLastActivityView, immortalFloorGuestSlot, networkRosterPrivacy, networkRosterValue,
+              openCrownDialog, openOwnedCrownDialog, scaffoldReadProjectionAllowed, scaffoldRegistry,
+              sessionLawfulTab, showCoronatioToast,
               switchScopedTabs, viewportFamilyAdmitted,
             });
             resolve();
@@ -178,7 +175,7 @@
       return true;
     }
     function removeAdminDocumentPatch() {
-      retireAdminDiskSnapshot();
+      adminClients?.retireAdminDiskSnapshot();
       if (document.querySelector('[data-admin-document-patch-owned], [data-admin-document-patch="true"]')
           || window.immortalFloor?.activeGuest === 'admin' || headerState.isAdmin) retirePrivilegedClientState();
       document.querySelectorAll('[data-admin-document-patch-owned], [data-admin-document-patch="true"]').forEach(node => node.remove());
@@ -2417,7 +2414,7 @@ __NATIVE_HTMX_OWNER__
       return Promise.resolve(activePane);
     }
     function closeViewportStreamFamily(preserveDiskSnapshot = false) {
-      if (!preserveDiskSnapshot) retireAdminDiskSnapshot();
+      if (!preserveDiskSnapshot) adminClients?.retireAdminDiskSnapshot();
       clearPulseRenewal();
       if (pulseStaleTimer) window.clearTimeout(pulseStaleTimer);
       pulseStaleTimer = null;
@@ -2480,7 +2477,7 @@ __NATIVE_HTMX_OWNER__
       if (active === 'portals') connectPulseStream();
       if (active === 'admin') {
         if (adminDocumentPatchPendingHydration && window.htmx) adminDocumentPatchPendingHydration = false;
-        reconcileAdminDiskSnapshot();
+        adminClients?.reconcileAdminDiskSnapshot();
       }
     }
     function schedulePulseRenewal(renewRoute) {

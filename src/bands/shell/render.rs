@@ -176,6 +176,9 @@ fn build_crown_admin_js() -> String {
         .replace("__UNBOUND_CLIENT__", include_str!("js/unbound-client.js"))
         .replace("__BACKBLAZE_CLIENT__", include_str!("js/backblaze-client.js"))
         .replace("__DEVICES_CLIENT__", include_str!("js/devices-client.js"))
+        .replace("__ADMIN_PANE_CLIENT__", include_str!("js/admin-pane-client.js"))
+        .replace("__ADMIN_KEYMAN_CLIENT__", include_str!("js/admin-keyman-client.js"))
+        .replace("__ADMIN_DISK_CLIENT__", include_str!("js/admin-disk-client.js"))
 }
 
 fn build_crown_chrome_js() -> String {

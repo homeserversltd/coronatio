@@ -18,7 +18,7 @@
         const wasBareFloor = state === 'BareFloor';
         state = next;
         if (next === 'BareFloor') closeAllCoronatioModals();
-        if (next !== 'Seated') retireAdminDiskSnapshot();
+        if (next !== 'Seated') adminClients?.retireAdminDiskSnapshot();
         document.documentElement.dataset.immortalFloorState = next;
         const activePanes = next === 'GuestRevolution' ? panes.filter(pane => pane.classList.contains('active')) : [];
         const retainedPane = activeGuest && activePanes.length === 1 ? activePanes[0] : null;
