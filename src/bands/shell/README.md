@@ -4,7 +4,7 @@ Thin shell face; Rust-delivered document chunks recompose through `render.rs` wi
 
 ## Shell band law
 
-Coronatio shell documents SHALL stay chunked in document order, with `render.rs` recomposing the chunks, replacing pane `__PLACEHOLDER__` markers, and extracting inline chrome into `/static/crown/chrome.js` so the crown keeps its CSP posture.
+Coronatio shell documents SHALL stay chunked in document order. `render.rs` embeds and assembles the `js/` fragments in order, replaces their `__PLACEHOLDER__` markers, and serves the result as an external chrome asset to keep the crown's CSP posture. The separate vault-stage loader is embedded by `stage-gate.rs`.
 
 Delegated-chrome law: shell interactivity SHALL bind once through body-level delegated listeners keyed by stable `data-*` attributes. Pane fragments SHALL NOT attach init-time listeners, because HTMX swaps replace fragments and orphan those handlers; delegated listeners survive the swap boundary.
 

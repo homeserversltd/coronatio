@@ -1,5 +1,4 @@
-fn shell_dhcp_client() -> &'static str {
-    r####"    // One active binding owns this bounded last-good projection; reads stay independent.
+    // One active binding owns this bounded last-good projection; reads stay independent.
     const identityState = { roster: [], boundary: {}, dhcpBoundary: {}, dhcpBoundaryCommitted: null, dhcpBoundaryChoice: null, leases: [], reservations: [], dns: {}, notes: {}, anonymized: false, binding: null, ready: { roster: false, boundary: false, leases: false, reservations: false, dns: false }, dhcpReady: { statistics: false, pool: false }, statistics: null, writeBusy: false };
     const identityPerspective = Object.freeze({
       liveness: Object.freeze({ lead: ['MAC', 'Last activity', 'Observed IP'], emphasis: 'liveness' }),
@@ -253,5 +252,3 @@ fn shell_dhcp_client() -> &'static str {
     window.addEventListener('coronatio:privileged-state-retired', () => {
       identityState.roster=[];identityState.boundary={};identityState.dhcpBoundary={};identityState.dhcpBoundaryCommitted=null;identityState.dhcpBoundaryChoice=null;identityState.leases=[];identityState.reservations=[];identityState.dns={};identityState.notes={};identityState.statistics=null;identityState.ready={roster:false,boundary:false,leases:false,reservations:false,dns:false};identityState.dhcpReady={statistics:false,pool:false};identityState.binding=null;identityState.writeBusy=false;
     });
-"####
-}

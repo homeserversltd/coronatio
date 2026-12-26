@@ -1,5 +1,4 @@
-fn shell_unbound_client() -> &'static str {
-    r####"    const dnsUiState = { resolver: null, resolverReady: false, mutationBusy: false, binding: null, resolverDirty: new Set() };
+    const dnsUiState = { resolver: null, resolverReady: false, mutationBusy: false, binding: null, resolverDirty: new Set() };
     function dnsCurrent(binding = dnsUiState.binding) { return Boolean(binding && dnsUiState.binding === binding && headerState.isAdmin && binding.guest === 'devices' && window.scaffoldRegistry?.current(binding)); }
     const dnsArray = value => Array.isArray(value) ? value : [];
     const dnsAddress = row => row?.address || row?.ip || row?.target || row?.value || row?.declared_reservation?.ip || row?.declared_reservation?.['ip-address'] || row?.observed_lease?.ip || '—';
@@ -341,5 +340,3 @@ fn shell_unbound_client() -> &'static str {
         document.querySelectorAll('[data-pane-panel="devices"] [data-dns-adblock], [data-pane-panel="devices"] [data-dns-dot], [data-pane-panel="devices"] [data-dns-upstream-provider], [data-pane-panel="devices"] [data-dns-upstream-custom-toggle], [data-pane-panel="devices"] [data-dns-resolver-control]').forEach(node=>{if('checked'in node)node.checked=false;node.disabled=true;});
         });
 
-"####
-}

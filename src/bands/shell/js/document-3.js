@@ -1,5 +1,4 @@
-fn shell_document_3() -> &'static str {
-    r####"    const adminDiskSnapshotFamily = Object.freeze({ paneId: 'admin', topics: [], snapshotRoutes: ['/api/v1/storage/disk/census'], authClass: 'admin', timeoutMs: 15000 });
+    const adminDiskSnapshotFamily = Object.freeze({ paneId: 'admin', topics: [], snapshotRoutes: ['/api/v1/storage/disk/census'], authClass: 'admin', timeoutMs: 15000 });
     let adminDiskSnapshotOwner = null;
     let adminDiskSnapshotLastGood = null;
     let adminDiskPageHidden = false;
@@ -2590,5 +2589,4 @@ __IMMORTAL_FLOOR_OWNER__
     document.querySelector('[data-crown-headless-reload]')?.addEventListener('click', () => window.location.reload());
     document.querySelector('[data-immortal-floor-refresh]')?.addEventListener('click', () => window.location.reload());
     async function fetchInto(route, target, method = 'GET') {
-      const el = document.getElementById(target);"####
-}
+      const el = document.getElementById(target);

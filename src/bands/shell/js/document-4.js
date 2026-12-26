@@ -1,5 +1,4 @@
-fn shell_document_4() -> &'static str {
-    r####"      if (!el) return;
+      if (!el) return;
       el.textContent = 'Loading ' + route + '…'; try {
         const response = await fetch(route, { method }); const text = await response.text();
         try { el.textContent = JSON.stringify(JSON.parse(text), null, 2); }
@@ -2430,5 +2429,3 @@ fn shell_document_4() -> &'static str {
       const opener = uxModalDemoOpener; uxModalDemoOpener = null;
       if (!closingAllCoronatioModals && opener instanceof HTMLElement && document.contains(opener)) opener.focus();
     }
-"####
-}

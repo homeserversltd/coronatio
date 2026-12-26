@@ -1,5 +1,4 @@
-fn shell_native_htmx_owner_client() -> &'static str {
-    r####"    const nativeReadGuests = Object.keys(nativePaneContracts);
+    const nativeReadGuests = Object.keys(nativePaneContracts);
     nativeReadGuests.forEach(guest => scaffoldRegistry.registerGuest({
       guest,
       root: () => document.querySelector(`[data-pane-panel="${CSS.escape(guest)}"]`),
@@ -1244,5 +1243,3 @@ fn shell_native_htmx_owner_client() -> &'static str {
       document.body.addEventListener(name, reportNativeHtmxFailure);
       document.body.addEventListener(name, reportGuestSlotFailure);
     });
-"####
-}

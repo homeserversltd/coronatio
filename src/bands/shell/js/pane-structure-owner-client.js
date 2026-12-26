@@ -1,5 +1,4 @@
-fn shell_pane_structure_owner_client() -> &'static str {
-    r####"    const scaffoldSlotStructures = new WeakMap();
+    const scaffoldSlotStructures = new WeakMap();
     const scaffoldDynamicAttributes = new Set(['data-scaffold-state', 'data-scaffold-pending', 'data-scaffold-error', 'data-scaffold-updated-at', 'aria-busy', 'aria-invalid', 'aria-selected', 'aria-checked', 'aria-pressed', 'checked', 'selected', 'value', 'open']);
     const scaffoldLiveAttributes = new Set([...scaffoldDynamicAttributes, 'data-scaffold-status']);
     function scaffoldStructureSignature(node) {
@@ -699,5 +698,3 @@ fn shell_pane_structure_owner_client() -> &'static str {
         return root.childElementCount > 0 || Boolean(root.textContent.trim());
       });
     }
-"####
-}

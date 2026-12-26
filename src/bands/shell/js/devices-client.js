@@ -1,5 +1,4 @@
-fn shell_devices_client() -> &'static str {
-    r####"    function firewallRows(payload, key) {
+    function firewallRows(payload, key) {
       for (const item of [payload, payload?.payload?.result, payload?.payload, payload?.result, payload?.data, payload?.receipt]) if (Array.isArray(item?.[key])) return item[key];
       if (key === 'hostnames') return payload?.device?.whitelist || payload?.payload?.device?.whitelist || payload?.receipt?.device?.whitelist || null;
       return null;
@@ -834,5 +833,3 @@ fn shell_devices_client() -> &'static str {
       window.scaffoldRegistry?.retire('devices', 'Admin role retired');
       document.querySelectorAll('[data-pane-panel="devices"]').forEach(pane => { closeDevicesWindow(pane); resetDeviceViews(pane); pane.querySelector('[data-devices-tiles]')?.replaceChildren(); });
     });
-"####
-}

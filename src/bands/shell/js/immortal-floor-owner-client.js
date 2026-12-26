@@ -1,5 +1,4 @@
-fn shell_immortal_floor_owner_client() -> &'static str {
-    r####"    const immortalFloorStates = Object.freeze(['BootFloor', 'Seated', 'GuestRevolution', 'BareFloor']);
+    const immortalFloorStates = Object.freeze(['BootFloor', 'Seated', 'GuestRevolution', 'BareFloor']);
     const immortalFloor = (() => {
       let state = 'BootFloor'; let generation = 0; let activeGuest = null;
       let crossingGuest = null;
@@ -607,5 +606,3 @@ fn shell_immortal_floor_owner_client() -> &'static str {
     window.immortalFloor = immortalFloor;
     window.getImmortalFloorState = () => immortalFloor.state;
     function showPane(id, options) { return immortalFloor.activate(id, options); }
-"####
-}

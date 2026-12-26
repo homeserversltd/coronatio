@@ -149,33 +149,31 @@ fn crown_chrome_js() -> &'static CrownAsset {
 
 fn build_crown_chrome_js() -> String {
     let body = [
-        shell_document_2_js(),
-        shell_document_3(),
-        shell_document_4(),
-        SHELL_DOCUMENT_4_TAIL,
+        include_str!("js/document-2.js"),
+        include_str!("js/document-3.js"),
+        include_str!("js/document-4.js"),
+        include_str!("js/document-4-tail.js"),
     ]
     .concat()
-    .replace("__PANE_STRUCTURE_OWNER__", shell_pane_structure_owner_client())
-    .replace("__NATIVE_HTMX_OWNER__", shell_native_htmx_owner_client())
-    .replace("__IMMORTAL_FLOOR_OWNER__", shell_immortal_floor_owner_client())
-    .replace("__LINKER_CLIENT__", shell_linker_client())
+    .replace("__PANE_STRUCTURE_OWNER__", include_str!("js/pane-structure-owner-client.js"))
+    .replace("__NATIVE_HTMX_OWNER__", include_str!("js/native-htmx-owner-client.js"))
+    .replace("__IMMORTAL_FLOOR_OWNER__", include_str!("js/immortal-floor-owner-client.js"))
+    .replace("__LINKER_CLIENT__", include_str!("js/linker-client.js"))
     .replace(
         "__INDICATOR_MODAL_REGISTRY__",
         &render_indicator_modal_registry(Session::Guest),
     )
-    .replace("__UPDATE_MANAGER_CLIENT__", include_str!("update-manager-client.js"))
+    .replace("__UPDATE_MANAGER_CLIENT__", include_str!("js/update-manager-client.js"))
     .replace("__EXPLAIN_CLIENT__", xenia_kit::style::EXPLAIN_SCRIPT)
         .replace("__CHOICE_CLIENT__", xenia_kit::style::CHOICE_SCRIPT)
         .replace("__FOLDER_PICKER_CLIENT__", xenia_kit::style::FOLDER_PICKER_SCRIPT)
         .replace("__SCHEDULE_MODAL_CLIENT__", xenia_kit::style::SCHEDULE_MODAL_SCRIPT)
         .replace("__TABLE_SORT_CLIENT__", xenia_kit::style::TABLE_SORT_SCRIPT)
         .replace("__MODAL_DISMISS_CLIENT__", xenia_kit::style::MODAL_DISMISS_SCRIPT)
-    .replace("__DHCP_CLIENT__", shell_dhcp_client())
-    .replace("__UNBOUND_CLIENT__", shell_unbound_client())
-    .replace(
-        "__DEVICES_CLIENT__",
-        &format!("{}{}", shell_backblaze_client(), shell_devices_client()),
-    );
+    .replace("__DHCP_CLIENT__", include_str!("js/dhcp-client.js"))
+    .replace("__UNBOUND_CLIENT__", include_str!("js/unbound-client.js"))
+    .replace("__BACKBLAZE_CLIENT__", include_str!("js/backblaze-client.js"))
+    .replace("__DEVICES_CLIENT__", include_str!("js/devices-client.js"));
     let mut script = String::from(
         r#"window.initializeCoronatioFace = window.initializeCoronatioFace || function() {
   if (globalThis[Symbol.for('coronatio.face.initialized.v1')] || !document.querySelector('[data-product="Coronatio"]')) return false;

@@ -1,5 +1,4 @@
-fn shell_backblaze_client() -> &'static str {
-    r####"
+
     const state = {
       binding: null,
       data: null,
@@ -1825,5 +1824,3 @@ fn shell_backblaze_client() -> &'static str {
     });
 
     function scrubBackblazeProtectedState(pane) { scrubProtectedState(pane); }
-"####
-}

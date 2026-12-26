@@ -1,5 +1,4 @@
-fn shell_linker_client() -> &'static str {
-    r####"    const linkerCursorClient = (() => {
+    const linkerCursorClient = (() => {
       let currentPath = null;
       let pendingNextPath = null;
       let cursorIndex = 0;
@@ -203,5 +202,3 @@ fn shell_linker_client() -> &'static str {
       return Object.freeze({ refresh });
     })();
     window.linkerCursorClient = linkerCursorClient;
-"####
-}
