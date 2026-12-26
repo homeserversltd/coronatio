@@ -1,3 +1,5 @@
+use axum::extract::State;
+use crate::bands::contracts::AppState;
 use axum::Json;
 use axum::extract::Query;
 use axum::http::{header, HeaderValue, StatusCode};
@@ -295,9 +297,9 @@ pub(crate) async fn hestia_certificate_status_route() -> impl IntoResponse {
     (status, [(header::CACHE_CONTROL, "no-store")], Json(body))
 }
 
-pub(crate) async fn hestia_refresh_root_route(headers: axum::http::HeaderMap) -> impl IntoResponse {
+pub(crate) async fn hestia_refresh_root_route(State(state): State<AppState>, headers: axum::http::HeaderMap) -> impl IntoResponse {
     let readback = caduceus_actuate_json_with_timeout(
-            &mutation_authority(),
+            &mutation_authority(&state.attendance_cache),
             &headers,
             HESTIA_ROTATE_PATH,
             serde_json::json!({"i-understand-clients-reinstall": true}),

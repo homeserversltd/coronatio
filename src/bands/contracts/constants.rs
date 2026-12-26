@@ -1,3 +1,7 @@
+use crate::bands::caduceus_access::AttendanceCacheService;
+use crate::bands::indicators::CoreStreamService;
+use crate::bands::pulse::StatsPulseService;
+use crate::bands::xenia_discovery::XeniaStatusService;
 use crate::bands::crown_law::default_enabled;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -225,6 +229,10 @@ pub(crate) struct ThemeCatalogResponse {
 #[derive(Clone)]
 pub(crate) struct AppState {
     pub(crate) tab_root: Arc<PathBuf>,
+    pub(crate) stats_pulse: Arc<StatsPulseService>,
+    pub(crate) xenia_status: Arc<XeniaStatusService>,
+    pub(crate) attendance_cache: Arc<AttendanceCacheService>,
+    pub(crate) core_stream: Arc<CoreStreamService>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]

@@ -1,3 +1,7 @@
+use std::sync::Arc;
+use crate::bands::caduceus_access::AttendanceCacheService;
+use axum::extract::State;
+use crate::bands::contracts::AppState;
 use std::net::Ipv4Addr;
 
 use axum::{Form as UrlForm, Json};
@@ -111,9 +115,9 @@ fn dhcp_read_payload(path: &str, readback: CaduceusHttpReadback) -> serde_json::
     }
 }
 
-pub(super) async fn dhcp_read_route(headers: axum::http::HeaderMap, uri: Uri) -> Response {
+pub(super) async fn dhcp_read_route(State(state): State<AppState>, headers: axum::http::HeaderMap, uri: Uri) -> Response {
     let path = uri.path();
-    let session = session_projection_from_headers(&headers).await;
+    let session = session_projection_from_headers(&state.attendance_cache, &headers).await;
     if session == Session::Guest
         && matches!(
             path,
@@ -152,16 +156,17 @@ pub(super) async fn dhcp_read_route(headers: axum::http::HeaderMap, uri: Uri) ->
 }
 
 async fn dhcp_mutation_response(
+    attendance_cache: &Arc<AttendanceCacheService>,
     headers: &axum::http::HeaderMap,
     method: &str,
     path: &str,
     target: &str,
     metadata: serde_json::Value,
 ) -> Response {
-    if session_from_headers(headers).await != Session::Admin {
+    if session_from_headers(attendance_cache, headers).await != Session::Admin {
         return dhcp_guest_refusal(path);
     }
-    let readback = admin_fragment_caduceus_json_request(headers, "POST", target, metadata).await;
+    let readback = admin_fragment_caduceus_json_request(attendance_cache, headers, "POST", target, metadata).await;
     dhcp_mutation_result_response(method, path, readback)
 }
 
@@ -198,6 +203,7 @@ fn dhcp_mutation_result_response(
 }
 
 pub(super) async fn dhcp_reservation_create_route(
+    State(state): State<AppState>,
     headers: axum::http::HeaderMap,
     OptionalJson(payload): OptionalJson<serde_json::Value>,
 ) -> Response {
@@ -209,6 +215,7 @@ pub(super) async fn dhcp_reservation_create_route(
         }
     }
     dhcp_mutation_response(
+        &state.attendance_cache,
         &headers,
         "POST",
         "/api/dhcp/reservations",
@@ -218,6 +225,7 @@ pub(super) async fn dhcp_reservation_create_route(
 }
 
 pub(super) async fn dhcp_reservation_update_route(
+    State(state): State<AppState>,
     Path(reservation_id): Path<String>,
     headers: axum::http::HeaderMap,
     OptionalJson(payload): OptionalJson<serde_json::Value>,
@@ -230,18 +238,20 @@ pub(super) async fn dhcp_reservation_update_route(
     if let Some(ip) = input.get("ip") {
         body["new_ip"] = ip.clone();
     }
-    dhcp_mutation_response(&headers, "PUT", &path, "/api/v1/network/kea-dhcp/set-the-ip-of-one-reservation-by-its-identifier", body).await
+    dhcp_mutation_response(&state.attendance_cache, &headers, "PUT", &path, "/api/v1/network/kea-dhcp/set-the-ip-of-one-reservation-by-its-identifier", body).await
 }
 
 pub(super) async fn dhcp_reservation_delete_route(
+    State(state): State<AppState>,
     Path(reservation_id): Path<String>,
     headers: axum::http::HeaderMap,
 ) -> Response {
     let path = format!("/api/dhcp/reservations/{reservation_id}");
-    dhcp_mutation_response(&headers, "DELETE", &path, "/api/v1/network/kea-dhcp/remove-one-reservation-by-its-identifier", serde_json::json!({"identifier": reservation_id})).await
+    dhcp_mutation_response(&state.attendance_cache, &headers, "DELETE", &path, "/api/v1/network/kea-dhcp/remove-one-reservation-by-its-identifier", serde_json::json!({"identifier": reservation_id})).await
 }
 
 pub(super) async fn dhcp_pool_boundary_route(
+    State(state): State<AppState>,
     headers: axum::http::HeaderMap,
     OptionalJson(payload): OptionalJson<serde_json::Value>,
 ) -> Response {
@@ -251,6 +261,7 @@ pub(super) async fn dhcp_pool_boundary_route(
         body["max_reservations"] = value.clone();
     }
     dhcp_mutation_response(
+        &state.attendance_cache,
         &headers,
         "POST",
         "/api/dhcp/pool-boundary",
@@ -269,12 +280,14 @@ pub(crate) struct NumbersForm {
 }
 
 pub(crate) async fn devices_numbers_save(
+    State(state): State<AppState>,
     headers: HeaderMap,
     form: Result<UrlForm<NumbersForm>, FormRejection>,
 ) -> Response {
     let feedback = match form {
         Ok(UrlForm(form)) if (0..LAST_HOST).contains(&form.max_reservations) => {
             let reply = admin_fragment_caduceus_json_request(
+                &state.attendance_cache,
                 &headers, "POST", SET_POOL_BOUNDARY, json!({"max_reservations": form.max_reservations}),
             ).await;
             if reply.status == 401 {

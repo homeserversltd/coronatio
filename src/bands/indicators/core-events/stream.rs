@@ -1,6 +1,6 @@
 use crate::bands::iris::Session;
 use crate::bands::router_readback::session_projection_from_headers;
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use super::super::notifications::{notifications_snapshot, NOTIFICATIONS_TOPIC};
 use super::super::registry::catalog;
@@ -14,12 +14,15 @@ use super::collector::{
 };
 
 const CORE_LEASE_SECONDS: u64 = 30;
-static CORE_MEMBERSHIPS: OnceLock<Mutex<HashMap<String, CoreMembership>>> = OnceLock::new();
-fn lock_core_memberships() -> std::sync::MutexGuard<'static, HashMap<String, CoreMembership>> {
-    CORE_MEMBERSHIPS
-        .get_or_init(|| Mutex::new(HashMap::new()))
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
+#[derive(Default)]
+pub(crate) struct CoreStreamService {
+    memberships: Mutex<HashMap<String, CoreMembership>>,
+}
+
+impl CoreStreamService {
+    fn lock_memberships(&self) -> std::sync::MutexGuard<'_, HashMap<String, CoreMembership>> {
+        self.memberships.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
 }
 
 struct CoreMembership {
@@ -46,6 +49,7 @@ pub(crate) struct CoreRenewQuery {
 }
 
 struct CoreStreamState {
+    service: Arc<CoreStreamService>,
     stream_id: String,
     session: Session,
     generation: u64,
@@ -59,17 +63,18 @@ struct CoreStreamState {
 
 impl Drop for CoreStreamState {
     fn drop(&mut self) {
-        remove_core_membership(&self.stream_id, "stream-dropped");
+        remove_core_membership(&self.service, &self.stream_id, "stream-dropped");
     }
 }
 
 pub(crate) async fn subscribe_core_stream(
+    service: &Arc<CoreStreamService>,
     session: Session,
     lease: Duration,
 ) -> (String, stream::BoxStream<'static, (String, String, String)>) {
     let stream_id = format!("core-{}", uuid::Uuid::new_v4());
     let (control_tx, control_rx) = tokio::sync::mpsc::unbounded_channel();
-    lock_core_memberships().insert(
+    service.lock_memberships().insert(
         stream_id.clone(),
         CoreMembership {
             deadline: Instant::now() + lease,
@@ -84,6 +89,7 @@ pub(crate) async fn subscribe_core_stream(
         },
     );
     let state = CoreStreamState {
+        service: Arc::clone(service),
         stream_id: stream_id.clone(),
         session,
         generation: 0,
@@ -103,9 +109,9 @@ pub(crate) async fn subscribe_core_stream(
                 state.last_payload.clear();
             }
         }
-        let Some(live) = core_live_projection(&state.stream_id) else {
+        let Some(live) = core_live_projection(&state.service, &state.stream_id) else {
             let id = state.stream_id.clone();
-            remove_core_membership(&id, "lease-expired");
+            remove_core_membership(&state.service, &id, "lease-expired");
             return Some((
                 (
                     "core.expired".into(),
@@ -141,9 +147,9 @@ pub(crate) async fn subscribe_core_stream(
                 }
             }
         }
-        let Some(live) = core_live_projection(&state.stream_id) else {
+        let Some(live) = core_live_projection(&state.service, &state.stream_id) else {
             let id = state.stream_id.clone();
-            remove_core_membership(&id, "lease-expired");
+            remove_core_membership(&state.service, &id, "lease-expired");
             return Some((
                 (
                     "core.expired".into(),
@@ -193,7 +199,7 @@ pub(crate) async fn subscribe_core_stream(
                 envelope["firstMissingSignal"] = serde_json::Value::String(signal);
             }
             let payload = envelope.to_string();
-            if !core_live_projection(&state.stream_id).is_some_and(|current| current.generation == live.generation) {
+            if !core_live_projection(&state.service, &state.stream_id).is_some_and(|current| current.generation == live.generation) {
                 state.last_payload.clear();
                 state.pulse_batch = None;
                 return Some((("core.keepalive".to_owned(), format!("{}:{}", state.stream_id, state.index), "{}".to_owned()), Some(state)));
@@ -227,7 +233,7 @@ pub(crate) async fn subscribe_core_stream(
             let collected = if let Some(batch) = stats_batch.clone() {
                 Ok(project_core_stats_topic(topic_id, topic_session, batch).await)
             } else { Err("caduceus-stats-collector-task-failed".to_owned()) };
-            let still_current = core_live_projection(&state.stream_id)
+            let still_current = core_live_projection(&state.service, &state.stream_id)
                 .is_some_and(|current| current.generation == live.generation);
             let mut collected = collected;
             if !still_current {
@@ -253,10 +259,10 @@ pub(crate) async fn subscribe_core_stream(
                     Err("caduceus-attendance-session-transitioned".to_owned())
                 };
                 collected = guest;
-                if let Some(current) = core_live_projection(&state.stream_id) {
+                if let Some(current) = core_live_projection(&state.service, &state.stream_id) {
                     reconcile_core_stream_state(&mut state, &current);
                 } else {
-                    remove_core_membership(&state.stream_id, "lease-expired");
+                    remove_core_membership(&state.service, &state.stream_id, "lease-expired");
                     return None;
                 }
             }
@@ -300,11 +306,11 @@ pub(crate) async fn subscribe_core_stream(
             state.last_payload.insert(entry.topic_id, payload.clone());
             payload
         };
-        let Some(current) = core_live_projection(&state.stream_id) else {
+        let Some(current) = core_live_projection(&state.service, &state.stream_id) else {
             state.last_collected.clear();
             state.last_payload.clear();
             state.pulse_batch = None;
-            remove_core_membership_if_generation(&state.stream_id, state.generation, "lease-expired");
+            remove_core_membership_if_generation(&state.service, &state.stream_id, state.generation, "lease-expired");
             return None;
         };
         if current.generation != state.generation {
@@ -358,10 +364,10 @@ fn minimum_refresh_interval(topic_id: &str) -> Duration {
     }
 }
 
-pub(crate) fn renew_core_stream(stream_id: &str, lease: Duration) -> bool {
+pub(crate) fn renew_core_stream(service: &CoreStreamService, stream_id: &str, lease: Duration) -> bool {
     let now = Instant::now();
     {
-        let mut memberships = lock_core_memberships();
+        let mut memberships = service.lock_memberships();
         if memberships
             .get(stream_id)
             .is_some_and(|membership| membership.deadline > now)
@@ -377,11 +383,12 @@ pub(crate) fn renew_core_stream(stream_id: &str, lease: Duration) -> bool {
 }
 
 async fn upgrade_core_stream_attended(
+    service: &CoreStreamService,
     stream_id: &str,
     document: String,
     parent: crate::bands::caduceus_access::AttendanceProof,
 ) -> Result<(), String> {
-    let generation = match begin_core_upgrade(stream_id, &document, &parent)? {
+    let generation = match begin_core_upgrade(service, stream_id, &document, &parent)? {
         Some(generation) => generation,
         None => return Ok(()),
     };
@@ -390,10 +397,10 @@ async fn upgrade_core_stream_attended(
         .await;
     if !call.receipt.ok {
         let signal = call.receipt.code;
-        fail_core_upgrade(stream_id, generation, signal.clone());
+        fail_core_upgrade(service, stream_id, generation, signal.clone());
         return Err(signal);
     }
-    if finish_core_upgrade(stream_id, generation, document, parent) {
+    if finish_core_upgrade(service, stream_id, generation, document, parent) {
         Ok(())
     } else {
         Err("caduceus-attendance-session-transitioned".to_owned())
@@ -401,11 +408,12 @@ async fn upgrade_core_stream_attended(
 }
 
 fn begin_core_upgrade(
+    service: &CoreStreamService,
     stream_id: &str,
     document: &str,
     parent: &crate::bands::caduceus_access::AttendanceProof,
 ) -> Result<Option<u64>, String> {
-    let mut memberships = lock_core_memberships();
+    let mut memberships = service.lock_memberships();
     let Some(membership) = memberships.get_mut(stream_id) else {
         return Err("unknown-stream".to_owned());
     };
@@ -436,12 +444,13 @@ fn begin_core_upgrade(
 }
 
 fn finish_core_upgrade(
+    service: &CoreStreamService,
     stream_id: &str,
     generation: u64,
     document: String,
     parent: crate::bands::caduceus_access::AttendanceProof,
 ) -> bool {
-    let mut memberships = lock_core_memberships();
+    let mut memberships = service.lock_memberships();
     let Some(membership) = memberships.get_mut(stream_id) else {
         return false;
     };
@@ -461,8 +470,8 @@ fn finish_core_upgrade(
     true
 }
 
-fn fail_core_upgrade(stream_id: &str, generation: u64, signal: String) {
-    if let Some(membership) = lock_core_memberships().get_mut(stream_id) {
+fn fail_core_upgrade(service: &CoreStreamService, stream_id: &str, generation: u64, signal: String) {
+    if let Some(membership) = service.lock_memberships().get_mut(stream_id) {
         if membership.generation == generation {
             membership.session = Session::Guest;
             membership.document = None;
@@ -475,8 +484,8 @@ fn fail_core_upgrade(stream_id: &str, generation: u64, signal: String) {
     }
 }
 
-pub(crate) fn downgrade_core_stream(stream_id: &str, document: Option<&str>) -> bool {
-    let mut memberships = lock_core_memberships();
+pub(crate) fn downgrade_core_stream(service: &CoreStreamService, stream_id: &str, document: Option<&str>) -> bool {
+    let mut memberships = service.lock_memberships();
     let Some(membership) = memberships.get_mut(stream_id) else {
         return false;
     };
@@ -494,8 +503,8 @@ pub(crate) fn downgrade_core_stream(stream_id: &str, document: Option<&str>) -> 
     true
 }
 
-pub(crate) fn downgrade_core_document(document: &str) {
-    let mut memberships = lock_core_memberships();
+pub(crate) fn downgrade_core_document(service: &CoreStreamService, document: &str) {
+    let mut memberships = service.lock_memberships();
     for membership in memberships
         .values_mut()
         .filter(|membership| membership.document.as_deref() == Some(document))
@@ -511,8 +520,8 @@ pub(crate) fn downgrade_core_document(document: &str) {
     }
 }
 
-fn core_live_projection(stream_id: &str) -> Option<CoreLiveProjection> {
-    let memberships = lock_core_memberships();
+fn core_live_projection(service: &CoreStreamService, stream_id: &str) -> Option<CoreLiveProjection> {
+    let memberships = service.lock_memberships();
     let membership = memberships.get(stream_id)?;
     if membership.deadline <= Instant::now() {
         return None;
@@ -539,12 +548,12 @@ fn core_live_projection(stream_id: &str) -> Option<CoreLiveProjection> {
     })
 }
 
-fn remove_core_membership(stream_id: &str, _reason: &str) {
-    let _ = lock_core_memberships().remove(stream_id);
+fn remove_core_membership(service: &CoreStreamService, stream_id: &str, _reason: &str) {
+    let _ = service.lock_memberships().remove(stream_id);
 }
 
-fn remove_core_membership_if_generation(stream_id: &str, generation: u64, _reason: &str) {
-    let mut memberships = lock_core_memberships();
+fn remove_core_membership_if_generation(service: &CoreStreamService, stream_id: &str, generation: u64, _reason: &str) {
+    let mut memberships = service.lock_memberships();
     if memberships
         .get(stream_id)
         .is_some_and(|membership| membership.generation == generation)
@@ -554,14 +563,16 @@ fn remove_core_membership_if_generation(stream_id: &str, generation: u64, _reaso
 }
 
 async fn validate_core_host_membership(
+    service: &CoreStreamService,
+    attendance_cache: &Arc<crate::bands::caduceus_access::AttendanceCacheService>,
     stream_id: &str,
     headers: &axum::http::HeaderMap,
 ) -> bool {
-    let is_host = lock_core_memberships()
+    let is_host = service.lock_memberships()
         .get(stream_id)
         .is_some_and(|membership| membership.session == Session::Admin);
-    if is_host && session_projection_from_headers(headers).await != Session::Admin {
-        downgrade_core_stream(stream_id, None);
+    if is_host && session_projection_from_headers(attendance_cache, headers).await != Session::Admin {
+        downgrade_core_stream(service, stream_id, None);
         false
     } else {
         true
@@ -573,6 +584,8 @@ pub(crate) use routes::{
 };
 
 mod routes {
+    use crate::bands::contracts::AppState;
+    use axum::extract::State;
     use super::super::{downgrade_core_stream, renew_core_stream, subscribe_core_stream, CoreRenewQuery};
     use super::{upgrade_core_stream_attended, validate_core_host_membership, CORE_LEASE_SECONDS};
     use axum::extract::Query;
@@ -585,9 +598,10 @@ mod routes {
     use futures_util::StreamExt;
     use std::{convert::Infallible, time::Duration};
 
-    pub(crate) async fn core_pulse_route(headers: axum::http::HeaderMap) -> Response {
-        let session = session_projection_from_headers(&headers).await;
+    pub(crate) async fn core_pulse_route(State(state): State<AppState>, headers: axum::http::HeaderMap) -> Response {
+        let session = session_projection_from_headers(&state.attendance_cache, &headers).await;
         let (stream_id, frames) = subscribe_core_stream(
+            &state.core_stream,
             Session::Guest,
             Duration::from_secs(CORE_LEASE_SECONDS),
         ).await;
@@ -596,7 +610,7 @@ mod routes {
                 crate::bands::caduceus_access::document_incarnation_from_headers(&headers),
                 crate::bands::caduceus_access::attendance_from_headers(&headers),
             ) {
-                let _ = upgrade_core_stream_attended(&stream_id, document, parent).await;
+                let _ = upgrade_core_stream_attended(&state.core_stream, &stream_id, document, parent).await;
             }
         }
         Sse::new(frames.map(|frame| {
@@ -607,17 +621,18 @@ mod routes {
     }
 
     pub(crate) async fn core_pulse_renew_route(
+        State(state): State<AppState>,
         headers: axum::http::HeaderMap,
         Query(query): Query<CoreRenewQuery>,
     ) -> Response {
-        if !validate_core_host_membership(&query.stream_id, &headers).await {
+        if !validate_core_host_membership(&state.core_stream, &state.attendance_cache, &query.stream_id, &headers).await {
             return core_membership_response(
                 StatusCode::UNAUTHORIZED,
                 &query.stream_id,
                 "attendance-refused",
             );
         }
-        if renew_core_stream(&query.stream_id, Duration::from_secs(CORE_LEASE_SECONDS)) {
+        if renew_core_stream(&state.core_stream, &query.stream_id, Duration::from_secs(CORE_LEASE_SECONDS)) {
             Json(serde_json::json!({
                 "schema":"coronatio.core.events.renewal.v1",
                 "streamId":query.stream_id,
@@ -639,6 +654,7 @@ mod routes {
     }
 
     pub(crate) async fn core_pulse_upgrade_route(
+        State(state): State<AppState>,
         headers: axum::http::HeaderMap,
         Query(query): Query<CoreRenewQuery>,
     ) -> Response {
@@ -646,8 +662,8 @@ mod routes {
         else {
             return core_membership_response(StatusCode::BAD_REQUEST, &query.stream_id, "document-required");
         };
-        if session_projection_from_headers(&headers).await != Session::Admin {
-            downgrade_core_stream(&query.stream_id, None);
+        if session_projection_from_headers(&state.attendance_cache, &headers).await != Session::Admin {
+            downgrade_core_stream(&state.core_stream, &query.stream_id, None);
             return core_membership_response(
                 StatusCode::UNAUTHORIZED,
                 &query.stream_id,
@@ -655,14 +671,14 @@ mod routes {
             );
         }
         let Some(parent) = crate::bands::caduceus_access::attendance_from_headers(&headers) else {
-            downgrade_core_stream(&query.stream_id, Some(&document));
+            downgrade_core_stream(&state.core_stream, &query.stream_id, Some(&document));
             return core_membership_response(
                 StatusCode::UNAUTHORIZED,
                 &query.stream_id,
                 "attendance-refused",
             );
         };
-        match upgrade_core_stream_attended(&query.stream_id, document, parent).await {
+        match upgrade_core_stream_attended(&state.core_stream, &query.stream_id, document, parent).await {
             Ok(()) => core_membership_response(StatusCode::OK, &query.stream_id, "upgraded"),
             Err(signal) if signal == "unknown-stream" => {
                 core_membership_response(StatusCode::NOT_FOUND, &query.stream_id, "unknown-stream")
@@ -681,6 +697,7 @@ mod routes {
     }
 
     pub(crate) async fn core_pulse_downgrade_route(
+        State(state): State<AppState>,
         headers: axum::http::HeaderMap,
         Query(query): Query<CoreRenewQuery>,
     ) -> Response {
@@ -689,13 +706,13 @@ mod routes {
             return core_membership_response(StatusCode::BAD_REQUEST, &query.stream_id, "document-required");
         };
         if let Some(attendance) = crate::bands::caduceus_access::attendance_from_headers(&headers) {
-            crate::bands::caduceus_access::bust_attendance_projection(
+            state.attendance_cache.bust_attendance_projection(
                 &attendance,
                 &document,
                 "stream-downgraded",
             );
         }
-        if downgrade_core_stream(&query.stream_id, Some(&document)) {
+        if downgrade_core_stream(&state.core_stream, &query.stream_id, Some(&document)) {
             core_membership_response(StatusCode::OK, &query.stream_id, "downgraded")
         } else {
             core_membership_response(StatusCode::NOT_FOUND, &query.stream_id, "unknown-stream")

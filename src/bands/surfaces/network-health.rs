@@ -1,3 +1,5 @@
+use axum::extract::State;
+use crate::bands::contracts::AppState;
 use axum::Json;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
@@ -63,8 +65,8 @@ fn network_health_body(body: &serde_json::Value, seat: bool) -> serde_json::Valu
     })
 }
 
-pub(super) async fn network_health_route(headers: axum::http::HeaderMap) -> Response {
-    if let Some(refusal) = firewall_admin(&headers, "/api/network/health").await {
+pub(super) async fn network_health_route(State(state): State<AppState>, headers: axum::http::HeaderMap) -> Response {
+    if let Some(refusal) = firewall_admin(&state.attendance_cache, &headers, "/api/network/health").await {
         return refusal;
     }
     let asked_at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
@@ -126,9 +128,9 @@ fn network_health_failure(asked_at: u64, signal: &str) -> Response {
     }))).into_response()
 }
 
-pub(super) async fn internet_speedtest_route(headers: axum::http::HeaderMap) -> Response {
+pub(super) async fn internet_speedtest_route(State(state): State<AppState>, headers: axum::http::HeaderMap) -> Response {
     let path = "/api/status/internet/speedtest";
-    if let Some(refusal) = device_identity_admin(&headers, path).await {
+    if let Some(refusal) = device_identity_admin(&state.attendance_cache, &headers, path).await {
         return refusal;
     }
     // Caduceus answers the named POST speedtest door with caduceus.network.speedtest.v1:
@@ -140,7 +142,7 @@ pub(super) async fn internet_speedtest_route(headers: axum::http::HeaderMap) -> 
     let readback = async {
         let target = "/api/v1/network/seat-bandwidth/capture-a-speedtest-of-download-upload-and-latency-from-this-seat";
         let context = MutationRequestContext::from_headers(&headers);
-        match mutation_authority().authorize(&context).await {
+        match mutation_authority(&state.attendance_cache).authorize(&context).await {
             Ok(attendance) => caduceus_http_json_with_attendance_and_document_timeout(
                 "POST", target, serde_json::json!({}),
                 Some(&attendance.proof), Some(&attendance.document),

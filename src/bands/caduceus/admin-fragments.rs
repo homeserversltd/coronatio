@@ -1,3 +1,7 @@
+use std::sync::Arc;
+use crate::bands::caduceus_access::AttendanceCacheService;
+use axum::extract::State;
+use crate::bands::contracts::AppState;
 use super::transport::caduceus_mutation_readback;
 use super::{
     caduceus_http, caduceus_http_json_with_attendance_and_document,
@@ -65,15 +69,16 @@ const KEYMAN_USER_KEYS_DELETE: &str = "/api/v1/storage/keyman-vault/delete-a-use
 const VAULT_AUTO_UNLOCK_POSTURE: &str = "/api/v1/storage/vault-unlock/set-vault-auto-unlock-posture-on-or-off";
 
 pub(crate) async fn admin_user_keys_attendance_gate(
+    State(state): State<AppState>,
     mut request: axum::extract::Request,
     next: axum::middleware::Next,
 ) -> Response {
-    if let Some(response) = admin_admission_refusal(request.headers()).await { return response; }
+    if let Some(response) = admin_admission_refusal(&state.attendance_cache, request.headers()).await { return response; }
     let context = MutationRequestContext::attended_document_from_headers(request.headers());
     if context.document.is_none() || context.attendance.is_none() {
         return StatusCode::NOT_FOUND.into_response();
     }
-    match mutation_authority().authorize(&context).await {
+    match mutation_authority(&state.attendance_cache).authorize(&context).await {
         Ok(attendance) => {
             request.extensions_mut().insert(attendance);
             next.run(request).await
@@ -542,13 +547,13 @@ fn admin_logs_page_fragment(readback: &CaduceusHttpReadback, level: Option<u64>,
     }.into_string()
 }
 
-pub(crate) async fn admin_logs_fragment_route(headers: axum::http::HeaderMap, uri: Uri) -> Response {
-    if let Some(response) = admin_admission_refusal(&headers).await { return response; }
+pub(crate) async fn admin_logs_fragment_route(State(state): State<AppState>, headers: axum::http::HeaderMap, uri: Uri) -> Response {
+    if let Some(response) = admin_admission_refusal(&state.attendance_cache, &headers).await { return response; }
     let (offset, limit, kind) = admin_log_pagination(&uri);
     let path = "/api/v1/appliance/hyalos-appliance-log/list-one-page-of-the-appliance-log-by-its-offset-and-limit";
     let context = MutationRequestContext::attended_document_from_headers(&headers);
     let (readback, level) = async {
-        let attendance = match mutation_authority().authorize(&context).await {
+        let attendance = match mutation_authority(&state.attendance_cache).authorize(&context).await {
             Ok(attendance) => attendance,
             Err(refusal) => return (mutation_refusal_readback(path, refusal), None),
         };
@@ -573,11 +578,11 @@ pub(crate) async fn admin_logs_fragment_route(headers: axum::http::HeaderMap, ur
     admin_html_fragment_response(StatusCode::OK, admin_logs_page_fragment(&readback, level, offset, limit, kind))
 }
 
-pub(crate) async fn admin_logs_clear_fragment_route(headers: axum::http::HeaderMap) -> Response {
-    if let Some(response) = admin_admission_refusal(&headers).await { return response; }
+pub(crate) async fn admin_logs_clear_fragment_route(State(state): State<AppState>, headers: axum::http::HeaderMap) -> Response {
+    if let Some(response) = admin_admission_refusal(&state.attendance_cache, &headers).await { return response; }
     const PATH: &str = "/api/v1/log/clear";
     let attended_headers = headers.clone();
-    let mut readback = caduceus_actuate_json(&mutation_authority(), &attended_headers, PATH, serde_json::json!({})).await;
+    let mut readback = caduceus_actuate_json(&mutation_authority(&state.attendance_cache), &attended_headers, PATH, serde_json::json!({})).await;
     let cleared = readback.ok
         && (200..300).contains(&readback.status)
         && readback.body.get("ok").and_then(serde_json::Value::as_bool) == Some(true);
@@ -597,7 +602,7 @@ pub(crate) async fn admin_logs_clear_fragment_route(headers: axum::http::HeaderM
     log_admin_action_admission(&headers, "/admit/admin/action/view-logs-clear", &readback, status);
     if cleared {
         // Start the new page at the beginning of what is now in the log.
-        return admin_logs_fragment_route(headers, Uri::from_static("/admit/admin/action/view-logs")).await;
+        return admin_logs_fragment_route(State(state.clone()), headers, Uri::from_static("/admit/admin/action/view-logs")).await;
     }
     let message = match status {
         StatusCode::UNAUTHORIZED => "Enter Admin Mode to clear appliance logs.",
@@ -679,10 +684,10 @@ fn admin_restart_row(row: &serde_json::Value) -> Option<maud::Markup> {
     })
 }
 
-pub(crate) async fn admin_restart_list_fragment_route(headers: axum::http::HeaderMap) -> Response {
-    if let Some(response) = admin_admission_refusal(&headers).await { return response; }
+pub(crate) async fn admin_restart_list_fragment_route(State(state): State<AppState>, headers: axum::http::HeaderMap) -> Response {
+    if let Some(response) = admin_admission_refusal(&state.attendance_cache, &headers).await { return response; }
     const PATH: &str = "/api/v1/appliance/restartable";
-    let readback = admin_fragment_caduceus_request(&headers, "GET", PATH).await;
+    let readback = admin_fragment_caduceus_request(&state.attendance_cache, &headers, "GET", PATH).await;
     if readback.status == 401 { return expired_attendance_fragment_response(); }
     let rows = readback.body.get("restartable").and_then(serde_json::Value::as_array)
         .filter(|_| admin_control_confirmed(&readback))
@@ -702,11 +707,11 @@ pub(crate) async fn admin_restart_list_fragment_route(headers: axum::http::Heade
     admin_html_fragment_response(StatusCode::OK, body.into_string())
 }
 
-pub(crate) async fn admin_restart_service_fragment_route(headers: axum::http::HeaderMap, Path(name): Path<String>) -> Response {
-    if let Some(response) = admin_admission_refusal(&headers).await { return response; }
+pub(crate) async fn admin_restart_service_fragment_route(State(state): State<AppState>, headers: axum::http::HeaderMap, Path(name): Path<String>) -> Response {
+    if let Some(response) = admin_admission_refusal(&state.attendance_cache, &headers).await { return response; }
     const PATH: &str = "/api/v1/appliance/restartable-services/restart-one-listed-face-or-guest-service-by-its-restartable-name";
     let readback = caduceus_actuate_json_with_timeout(
-            &mutation_authority(), &headers, PATH, serde_json::json!({"name": name}), ADMIN_SERVICE_ACTION_TIMEOUT,
+            &mutation_authority(&state.attendance_cache), &headers, PATH, serde_json::json!({"name": name}), ADMIN_SERVICE_ACTION_TIMEOUT,
         ).await;
     if readback.status == 401 { return expired_attendance_fragment_response(); }
     let ok = admin_control_confirmed(&readback);
@@ -723,9 +728,9 @@ pub(crate) async fn admin_restart_service_fragment_route(headers: axum::http::He
     }.into_string())
 }
 
-async fn admin_ssh_service_toggle_fragment(headers: axum::http::HeaderMap) -> Response {
+async fn admin_ssh_service_toggle_fragment(attendance_cache: &Arc<AttendanceCacheService>, headers: axum::http::HeaderMap) -> Response {
     let (status_readback, ok, message, first_missing_signal) = async {
-        let read_status = || admin_fragment_caduceus_request(&headers, "GET", ADMIN_SSH_STATUS_PATH);
+        let read_status = || admin_fragment_caduceus_request(attendance_cache, &headers, "GET", ADMIN_SSH_STATUS_PATH);
         let before = read_status().await;
         let active = before.body.pointer("/readback/service/active")
             .and_then(serde_json::Value::as_bool)
@@ -733,7 +738,7 @@ async fn admin_ssh_service_toggle_fragment(headers: axum::http::HeaderMap) -> Re
         let (ok, message, signal) = if let Some(active) = active {
             let path = if active { "/api/v1/settings/ssh/off" } else { "/api/v1/settings/ssh/on" };
             let readback = caduceus_actuate_json_with_timeout(
-                &mutation_authority(), &headers, path, serde_json::json!({}), ADMIN_SERVICE_ACTION_TIMEOUT,
+                &mutation_authority(attendance_cache), &headers, path, serde_json::json!({}), ADMIN_SERVICE_ACTION_TIMEOUT,
             ).await;
             if admin_control_confirmed(&readback) {
                 (true, "Caduceus accepted the mutation; card re-read real state.", "none".to_string())
@@ -763,9 +768,9 @@ async fn admin_ssh_service_toggle_fragment(headers: axum::http::HeaderMap) -> Re
     )
 }
 
-pub(crate) async fn admin_toggle_fragment_route(headers: axum::http::HeaderMap, Path(toggle_id): Path<String>) -> impl IntoResponse {
+pub(crate) async fn admin_toggle_fragment_route(State(state): State<AppState>, headers: axum::http::HeaderMap, Path(toggle_id): Path<String>) -> impl IntoResponse {
     if admin_service_status_target(&toggle_id).is_some() {
-        if let Some(response) = admin_admission_refusal(&headers).await { return response; }
+        if let Some(response) = admin_admission_refusal(&state.attendance_cache, &headers).await { return response; }
     }
     if let Some(refusal) = admin_fragment_context_refusal(&headers) {
         let readback = mutation_refusal_readback("/api/v1/appliance/report", refusal);
@@ -775,7 +780,7 @@ pub(crate) async fn admin_toggle_fragment_route(headers: axum::http::HeaderMap, 
         );
     }
     if toggle_id == "ssh-service" {
-        return admin_ssh_service_toggle_fragment(headers).await;
+        return admin_ssh_service_toggle_fragment(&state.attendance_cache, headers).await;
     }
     let (label, status_path, on_path, off_path, unknown_signal) = match toggle_id.as_str() {
         "ssh-password-authentication" => (
@@ -801,19 +806,19 @@ pub(crate) async fn admin_toggle_fragment_route(headers: axum::http::HeaderMap, 
     };
     let read_id = toggle_id.clone();
     let (status_readback, ok, message, first_missing_signal) = async {
-        let read_status = || admin_fragment_caduceus_request(&headers, "GET", status_path);
+        let read_status = || admin_fragment_caduceus_request(&state.attendance_cache, &headers, "GET", status_path);
         let mut before = read_status().await;
-        let state = caduceus_admin_service_state(&read_id, &before);
+        let service_state = caduceus_admin_service_state(&read_id, &before);
         // An unavailable card also has enabled=false; that is not permission to ask for on.
-        if !admin_control_confirmed(&before) || state.state == "Unavailable" {
+        if !admin_control_confirmed(&before) || service_state.state == "Unavailable" {
             let signal = admin_control_failure_signal(&before, unknown_signal);
             before.ok = false;
             before.first_missing_signal = signal.clone();
             return (before, false, format!("Could not read {label} status; no change was requested."), signal);
         }
-        let path = if state.enabled { off_path } else { on_path };
+        let path = if service_state.enabled { off_path } else { on_path };
         let readback = caduceus_actuate_json_with_timeout(
-            &mutation_authority(), &headers, path, serde_json::json!({}), ADMIN_SERVICE_ACTION_TIMEOUT,
+            &mutation_authority(&state.attendance_cache), &headers, path, serde_json::json!({}), ADMIN_SERVICE_ACTION_TIMEOUT,
         ).await;
         let ok = admin_control_confirmed(&readback);
         let (message, signal) = if ok {
@@ -834,9 +839,9 @@ pub(crate) async fn admin_toggle_fragment_route(headers: axum::http::HeaderMap, 
     admin_html_fragment_response(StatusCode::OK, render_admin_service_card_result_html(&toggle_id, Some(&status_readback), Some(&result)))
 }
 
-pub(crate) async fn admin_service_card_fragment_route(headers: axum::http::HeaderMap, Path(toggle_id): Path<String>) -> impl IntoResponse {
+pub(crate) async fn admin_service_card_fragment_route(State(state): State<AppState>, headers: axum::http::HeaderMap, Path(toggle_id): Path<String>) -> impl IntoResponse {
     if admin_service_status_target(&toggle_id).is_some() {
-        if let Some(response) = admin_admission_refusal(&headers).await { return response; }
+        if let Some(response) = admin_admission_refusal(&state.attendance_cache, &headers).await { return response; }
     }
     if let Some(refusal) = admin_fragment_context_refusal(&headers) {
         let readback = mutation_refusal_readback("/api/v1/appliance/report", refusal);
@@ -856,9 +861,9 @@ pub(crate) async fn admin_service_card_fragment_route(headers: axum::http::Heade
         );
     };
     let readback = if matches!(toggle_id.as_str(), "ssh-password-authentication" | "ssh-service" | "samba-file-sharing") {
-        admin_fragment_caduceus_request(&headers, "GET", path).await
+        admin_fragment_caduceus_request(&state.attendance_cache, &headers, "GET", path).await
     } else {
-        admin_fragment_caduceus_json_request(&headers, "POST", path, serde_json::json!({})).await
+        admin_fragment_caduceus_json_request(&state.attendance_cache, &headers, "POST", path, serde_json::json!({})).await
     };
     if readback.status == 401 { return expired_attendance_fragment_response(); }
     admin_html_fragment_response(StatusCode::OK, render_admin_service_card_result_html(&toggle_id, Some(&readback), None))
@@ -876,14 +881,14 @@ pub(crate) async fn admin_action_fragment_gate(
     face_stage_route_gate(request, next).await
 }
 
-pub(crate) async fn admin_action_fragment_route(headers: axum::http::HeaderMap, Path(action_id): Path<String>, request_method: Method) -> impl IntoResponse {
+pub(crate) async fn admin_action_fragment_route(State(state): State<AppState>, headers: axum::http::HeaderMap, Path(action_id): Path<String>, request_method: Method) -> impl IntoResponse {
     let power = matches!(action_id.as_str(), "restart" | "shutdown");
     // This shared fragment route also accepts GET; a read must never send a power action.
     if power && request_method != Method::POST {
         return (StatusCode::METHOD_NOT_ALLOWED, [(header::ALLOW, "POST")]).into_response();
     }
     if admin_action_target(&action_id).is_some() {
-        if let Some(response) = admin_admission_refusal(&headers).await { return response; }
+        if let Some(response) = admin_admission_refusal(&state.attendance_cache, &headers).await { return response; }
     }
     let route = format!("/admit/admin/action/{action_id}");
     if let Some(refusal) = admin_fragment_context_refusal(&headers) {
@@ -905,7 +910,7 @@ pub(crate) async fn admin_action_fragment_route(headers: axum::http::HeaderMap, 
     let readback = if power {
         let attended_headers = headers.clone();
         let mut readback = caduceus_actuate_json_with_timeout(
-                &mutation_authority(), &attended_headers, path, serde_json::json!({}), ADMIN_SERVICE_ACTION_TIMEOUT,
+                &mutation_authority(&state.attendance_cache), &attended_headers, path, serde_json::json!({}), ADMIN_SERVICE_ACTION_TIMEOUT,
             ).await;
         readback.ok = admin_control_confirmed(&readback);
         if !readback.ok {
@@ -913,9 +918,9 @@ pub(crate) async fn admin_action_fragment_route(headers: axum::http::HeaderMap, 
         }
         readback
     } else if action_id == "update" {
-        caduceus_mutation_readback(&headers, path).await
+        caduceus_mutation_readback(&state.attendance_cache, &headers, path).await
     } else {
-        admin_fragment_caduceus_request(&headers, method, path).await
+        admin_fragment_caduceus_request(&state.attendance_cache, &headers, method, path).await
     };
     if readback.status == 401 { return expired_attendance_fragment_response(); }
     let status = if mutation { mutation_response_status(&readback) } else { StatusCode::OK };

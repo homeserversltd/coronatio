@@ -1,3 +1,4 @@
+use crate::bands::xenia_discovery::XeniaStatusService;
 use crate::bands::iris;
 use crate::bands::contracts::{
     CoronatioTabContract, CrownPane, FallbackReadback,
@@ -6,7 +7,7 @@ use crate::bands::contracts::{
 };
 use crate::bands::iris::{RenderState, Session};
 use crate::bands::routes::{
-    build_tab_contracts, registry_config_value, registry_starred, xenia_status,
+    build_tab_contracts, registry_config_value, registry_starred,
 };
 use crate::bands::shell::is_safe_tab_id;
 use super::session_topics_frontend::{admin_topic_contracts, core_topic_contracts};
@@ -129,9 +130,9 @@ pub(crate) fn validate_tab_manifest(manifest: &TabManifest) -> Result<(), String
     Ok(())
 }
 
-pub(crate) async fn registry_readback() -> RegistryReadback {
+pub(crate) async fn registry_readback(xenia_status: &XeniaStatusService) -> RegistryReadback {
     let value = registry_config_value().await;
-    let native_tab_contracts = build_tab_contracts(&value, &xenia_status(true).await).await;
+    let native_tab_contracts = build_tab_contracts(&value, &xenia_status.status(true).await).await;
     let facts = iris::from_coronatio_contracts(&native_tab_contracts, registry_starred(&value));
     RegistryReadback {
         schema: "coronatio.registry.v1".to_string(),
@@ -205,11 +206,11 @@ fn registry_validation_rules() -> Vec<ValidationRule> {
     ]
 }
 
-pub(crate) async fn initial_tab(connection_ok: bool, forced_tab: Option<&str>, is_admin: bool) -> String {
+pub(crate) async fn initial_tab(xenia_status: &XeniaStatusService, connection_ok: bool, forced_tab: Option<&str>, is_admin: bool) -> String {
     if !connection_ok {
         return "fallback".to_string();
     }
-    let facts = load_iris_facts_sync().await;
+    let facts = load_iris_facts_sync(xenia_status).await;
     let plan = iris::plan(&facts, registry_session(is_admin));
     let selectable = plan.tabs.iter().filter(|grant| grant.state == RenderState::Visible).map(|grant| grant.tab_id.clone()).collect::<Vec<_>>();
     if let Some(tab) = forced_tab {
@@ -221,7 +222,7 @@ pub(crate) async fn initial_tab(connection_ok: bool, forced_tab: Option<&str>, i
     iris::initial_tab(&plan)
 }
 
-pub(crate) async fn startup_readback() -> StartupReadback {
+pub(crate) async fn startup_readback(xenia_status: &XeniaStatusService) -> StartupReadback {
     StartupReadback {
         schema: "coronatio.startup.v1".to_string(),
         phases: vec!["idle", "loading-config", "connecting-events", "app-ready", "fallback", "error"]
@@ -230,7 +231,7 @@ pub(crate) async fn startup_readback() -> StartupReadback {
             .collect(),
         current_phase: "app-ready".to_string(),
         connection_status: "snapshot-only-ready".to_string(),
-        initial_tab: initial_tab(true, None, false).await,
+        initial_tab: initial_tab(xenia_status, true, None, false).await,
         default_route_law: "forced tab wins; failed connection uses fallback; valid visible starred tab wins; else first visible tab by order; else fallback".to_string(),
         fallback_tab: "fallback".to_string(),
         tab_bar_law: "admin sessions show the tab bar; regular sessions show it when more than two tabs are visible unless forceTabBarVisibility overrides".to_string(),

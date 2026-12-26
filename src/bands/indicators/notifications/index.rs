@@ -1,3 +1,6 @@
+use std::sync::Arc;
+use crate::bands::caduceus_access::AttendanceCacheService;
+use axum::extract::State;
 use axum::Router;
 use axum::body::Bytes;
 use axum::extract::Path;
@@ -388,14 +391,14 @@ async fn notifications_badge_route() -> Response {
     notification_html_response(notifications_badge(&view))
 }
 
-async fn notifications_modal_route(headers: axum::http::HeaderMap) -> Response {
-    let session = session_projection_from_headers(&headers).await;
+async fn notifications_modal_route(State(state): State<AppState>, headers: axum::http::HeaderMap) -> Response {
+    let session = session_projection_from_headers(&state.attendance_cache, &headers).await;
     let (view, _) = notifications_snapshot(false).await;
     notification_html_response(notifications_modal_html(&view, session, None, None, false, None))
 }
 
-async fn notifications_hidden_route(headers: axum::http::HeaderMap) -> Response {
-    let session = session_projection_from_headers(&headers).await;
+async fn notifications_hidden_route(State(state): State<AppState>, headers: axum::http::HeaderMap) -> Response {
+    let session = session_projection_from_headers(&state.attendance_cache, &headers).await;
     let (view, _) = notifications_snapshot(false).await;
     notification_html_response(notifications_modal_html(&view, session, None, None, true, None))
 }
@@ -419,13 +422,14 @@ fn notification_update_row<'a>(view: &'a NotificationsView, id: &str, ask: bool)
 }
 
 async fn notifications_ask_route(
+    State(state): State<AppState>,
     headers: axum::http::HeaderMap,
     Path((id, action)): Path<(String, String)>,
     axum::extract::Query(query): axum::extract::Query<std::collections::HashMap<String, String>>,
 ) -> Response {
     if action != "update-now" { return StatusCode::NOT_FOUND.into_response(); }
     let hidden = query.get("view").is_some_and(|value| value == "hidden");
-    let session = session_projection_from_headers(&headers).await;
+    let session = session_projection_from_headers(&state.attendance_cache, &headers).await;
     let (view, _) = notifications_snapshot(false).await;
     let result = if session != Session::Admin { Err(UPDATE_ADMIN) } else { notification_update_row(&view, &id, true).map(|_| ()) };
     let notice = result.as_ref().err().map(|message| (*message, false));
@@ -447,10 +451,10 @@ fn notification_update_pin(headers: &axum::http::HeaderMap, body: &[u8]) -> Resu
     }
 }
 
-async fn notifications_update_route(headers: axum::http::HeaderMap, id: String, query: std::collections::HashMap<String, String>, body: Bytes) -> Response {
+async fn notifications_update_route(attendance_cache: &Arc<AttendanceCacheService>, headers: axum::http::HeaderMap, id: String, query: std::collections::HashMap<String, String>, body: Bytes) -> Response {
     let started = Instant::now();
     let hidden = query.get("view").is_some_and(|value| value == "hidden");
-    let session = session_projection_from_headers(&headers).await;
+    let session = session_projection_from_headers(attendance_cache, &headers).await;
     let pin = if session == Session::Admin { notification_update_pin(&headers, &body).and_then(|pin| if pin.len() <= 512 { Ok(pin) } else { Err(()) }) } else { Err(()) };
     drop(body);
     let (mut view, _) = notifications_snapshot(false).await;
@@ -467,7 +471,7 @@ async fn notifications_update_route(headers: axum::http::HeaderMap, id: String, 
             let readback = async {
                 let mut payload = serde_json::json!({"target": target});
                 if !pin.is_empty() { payload["flags"] = serde_json::json!({"exousia":{"pin":pin}}); }
-                caduceus_actuate_json_with_timeout(&mutation_authority(), &request_headers, path, payload, Duration::from_secs(8)).await
+                caduceus_actuate_json_with_timeout(&mutation_authority(attendance_cache), &request_headers, path, payload, Duration::from_secs(8)).await
             }.await;
             let signal = readback.body.get("signal").and_then(serde_json::Value::as_str)
                 .unwrap_or(&readback.first_missing_signal).to_owned();
@@ -492,9 +496,9 @@ async fn notifications_update_route(headers: axum::http::HeaderMap, id: String, 
     notification_html_response(notifications_modal_html(&view, session, Some((&message, success)), None, hidden, show_pin.then_some(id.as_str())))
 }
 
-async fn notifications_copy_route(headers: axum::http::HeaderMap, id: String, query: std::collections::HashMap<String, String>) -> Response {
+async fn notifications_copy_route(attendance_cache: &Arc<AttendanceCacheService>, headers: axum::http::HeaderMap, id: String, query: std::collections::HashMap<String, String>) -> Response {
     let hidden = query.get("view").is_some_and(|value| value == "hidden");
-    let session = session_projection_from_headers(&headers).await;
+    let session = session_projection_from_headers(attendance_cache, &headers).await;
     let (view, _) = notifications_snapshot(true).await;
     let item = view.items.iter().find(|item| item.id == id && item.act.as_ref().is_some_and(|act| act.verb == "copy-now"));
     let (message, ok) = if session != Session::Admin { (UPDATE_ADMIN.to_owned(), false) }
@@ -504,7 +508,7 @@ async fn notifications_copy_route(headers: axum::http::HeaderMap, id: String, qu
         let mac = item.act.as_ref().unwrap().target_mac.clone();
         const PATH: &str = "/api/v1/storage/backup/pair/copy-now";
         let reply = caduceus_actuate_json_with_timeout(
-            &mutation_authority(), &headers, PATH, serde_json::json!({"mac":mac}), Duration::from_secs(45)
+            &mutation_authority(attendance_cache), &headers, PATH, serde_json::json!({"mac":mac}), Duration::from_secs(45)
         ).await;
         let signal = reply.body.get("signal").or_else(|| reply.body.get("firstMissingSignal")).and_then(serde_json::Value::as_str).unwrap_or(&reply.first_missing_signal);
         let ok = reply.ok && reply.body.get("ok").and_then(serde_json::Value::as_bool) == Some(true) && reply.body.get("state").and_then(serde_json::Value::as_str) == Some("Queued");
@@ -522,14 +526,15 @@ async fn notifications_copy_route(headers: axum::http::HeaderMap, id: String, qu
 }
 
 async fn notifications_action_route(
+    State(state): State<AppState>,
     headers: axum::http::HeaderMap,
     Path((id, action)): Path<(String, String)>,
     axum::extract::Query(query): axum::extract::Query<std::collections::HashMap<String, String>>,
     body: Bytes,
 ) -> Response {
     if !matches!(action.as_str(), "accept" | "dismiss" | "hide" | "unhide" | "update-now" | "copy-now") { return StatusCode::NOT_FOUND.into_response(); }
-    if action == "copy-now" { return notifications_copy_route(headers, id, query).await; }
-    if action == "update-now" { return notifications_update_route(headers, id, query, body).await; }
+    if action == "copy-now" { return notifications_copy_route(&state.attendance_cache, headers, id, query).await; }
+    if action == "update-now" { return notifications_update_route(&state.attendance_cache, headers, id, query, body).await; }
     let started = Instant::now();
     let (names, child_pin) = if action != "accept" {
         (Vec::new(), None)
@@ -574,7 +579,7 @@ async fn notifications_action_route(
     let unattended = matches!(action.as_str(), "hide" | "unhide");
     let readback = async {
         if unattended { caduceus_http_json("POST", &request_path, request_body, None).await }
-        else { caduceus_actuate_json(&mutation_authority(), &request_headers, &request_path, request_body).await }
+        else { caduceus_actuate_json(&mutation_authority(&state.attendance_cache), &request_headers, &request_path, request_body).await }
     }.await;
     let ok = readback.ok && readback.body.get("ok").and_then(serde_json::Value::as_bool) == Some(true)
         && readback.body.get("converged").and_then(serde_json::Value::as_bool) != Some(false)
@@ -599,7 +604,7 @@ async fn notifications_action_route(
         "durationMs":started.elapsed().as_millis(),"signal":deed_signal,
         "firstMissingField":if matches!(signal, "link-up-name-invalid" | "link-up-name-taken") { Some("names") } else { None }}));
     let (view, _) = notifications_snapshot(ok || unattended).await;
-    let session = session_projection_from_headers(&headers).await;
+    let session = session_projection_from_headers(&state.attendance_cache, &headers).await;
     let mut response = notification_html_response(notifications_modal_html(
         &view, session, Some((message, ok)), (!ok && action == "accept").then_some((id.as_str(), names.as_slice())),
         query.get("view").is_some_and(|value| value == "hidden"), None,

@@ -1,3 +1,8 @@
+use std::sync::Arc;
+use crate::bands::xenia_discovery::XeniaStatusService;
+use crate::bands::caduceus_access::AttendanceCacheService;
+use axum::extract::State;
+use crate::bands::contracts::AppState;
 use axum::Json;
 use axum::body::{Body, Bytes};
 use axum::extract::{Path, Query};
@@ -22,7 +27,6 @@ use crate::bands::routes::{
     load_appliance_cartridges,
     registry_config_value,
     safe_cartridge_url,
-    xenia_status,
 };
 use crate::bands::shell::{
     admin_pane_body,
@@ -563,9 +567,9 @@ fn xenia_static_admission(tab: &CoronatioTabContract, static_dir: &str, client_c
     }
 }
 
-async fn paired_xenos(tab_id: &str) -> Option<CoronatioTabContract> {
+async fn paired_xenos(xenia_status: &XeniaStatusService, tab_id: &str) -> Option<CoronatioTabContract> {
     let value = registry_config_value().await;
-    let status = xenia_status(true).await;
+    let status = xenia_status.status(true).await;
     build_tab_contracts(&value, &status).await.into_iter()
         .find(|tab| tab.id == tab_id && tab.xenia_entry.is_some())
 }
@@ -632,8 +636,8 @@ fn hidden_admission_response(headers: &axum::http::HeaderMap, session: Session, 
     }
 }
 
-pub(crate) async fn admin_admission_refusal(headers: &axum::http::HeaderMap) -> Option<Response> {
-    if session_projection_from_headers(headers).await != Session::Guest { return None; }
+pub(crate) async fn admin_admission_refusal(attendance_cache: &Arc<AttendanceCacheService>, headers: &axum::http::HeaderMap) -> Option<Response> {
+    if session_projection_from_headers(attendance_cache, headers).await != Session::Guest { return None; }
     Some(if crate::bands::caduceus_access::attendance_from_headers(headers).is_some() {
         expired_attendance_fragment_response()
     } else {
@@ -641,27 +645,27 @@ pub(crate) async fn admin_admission_refusal(headers: &axum::http::HeaderMap) -> 
     })
 }
 
-pub(crate) async fn admit_tab_route(headers: axum::http::HeaderMap, Path(tab_id): Path<String>) -> impl IntoResponse {
-    let session = session_projection_from_headers(&headers).await;
+pub(crate) async fn admit_tab_route(State(state): State<AppState>, headers: axum::http::HeaderMap, Path(tab_id): Path<String>) -> impl IntoResponse {
+    let session = session_projection_from_headers(&state.attendance_cache, &headers).await;
     let mut response = if !is_safe_tab_id(&tab_id) {
         fragment_fault(StatusCode::BAD_REQUEST, &tab_id, CartridgeFaultKind::UpstreamError)
     } else if tab_id == "linker" {
-        let facts = load_iris_facts_sync().await;
+        let facts = load_iris_facts_sync(&state.xenia_status).await;
         let visible = iris::plan(&facts, session).tabs.into_iter().any(|grant| grant.tab_id == tab_id && grant.state != RenderState::Absent);
-        if visible { linker_fragment_route(headers.clone(), Query(LinkerQuery::default())).await }
+        if visible { linker_fragment_route(State(state.clone()), headers.clone(), Query(LinkerQuery::default())).await }
         else { hidden_admission_response(&headers, session, &tab_id) }
     } else if let Some(cartridge) = appliance_cartridge(&tab_id).await {
-        let facts = load_iris_facts_sync().await;
+        let facts = load_iris_facts_sync(&state.xenia_status).await;
         let visible = iris::plan(&facts, session).tabs.into_iter().any(|grant| grant.tab_id == tab_id && grant.state != RenderState::Absent);
         if !visible { hidden_admission_response(&headers, session, &tab_id) }
         else { Html(render_cartridge_iframe_fragment(&cartridge)).into_response() }
     } else if let Some(pane) = native_crown_panes().into_iter().find(|pane| pane.id == tab_id) {
-        let facts = load_iris_facts_sync().await;
+        let facts = load_iris_facts_sync(&state.xenia_status).await;
         let visible = iris::plan(&facts, session).tabs.into_iter().any(|grant| grant.tab_id == pane.id && grant.state != RenderState::Absent);
-        if visible { Html(render_og_pane_fragment(&tab_id, session).await).into_response() }
+        if visible { Html(render_og_pane_fragment(&state.xenia_status, &tab_id, session).await).into_response() }
         else { hidden_admission_response(&headers, session, &tab_id) }
-    } else if let Some(xenos) = paired_xenos(&tab_id).await {
-        let facts = load_iris_facts_sync().await;
+    } else if let Some(xenos) = paired_xenos(&state.xenia_status, &tab_id).await {
+        let facts = load_iris_facts_sync(&state.xenia_status).await;
         let visible = iris::plan(&facts, session).tabs.into_iter().any(|grant| grant.tab_id == tab_id && grant.state != RenderState::Absent);
         if visible { admit_xenos(xenos).await } else { hidden_admission_response(&headers, session, &tab_id) }
     } else {
@@ -673,18 +677,18 @@ pub(crate) async fn admit_tab_route(headers: axum::http::HeaderMap, Path(tab_id)
     response
 }
 
-async fn xenia_proxy_response(tab_id: String, path: String, method: Method, uri: Uri, headers: axum::http::HeaderMap, body: Body) -> Response {
+async fn xenia_proxy_response(state: &AppState, tab_id: String, path: String, method: Method, uri: Uri, headers: axum::http::HeaderMap, body: Body) -> Response {
     if !is_safe_tab_id(&tab_id) {
         return fragment_fault(StatusCode::BAD_REQUEST, &tab_id, CartridgeFaultKind::UpstreamError);
     }
     if let Err(signal) = xenia_discovery::validate_proxy_path(&path) {
         return xenia_visible_recovery(&tab_id, signal, "The guest path is not valid for the crown proxy.");
     }
-    let Some(tab) = paired_xenos(&tab_id).await else {
+    let Some(tab) = paired_xenos(&state.xenia_status, &tab_id).await else {
         return fragment_fault(StatusCode::NOT_FOUND, &tab_id, CartridgeFaultKind::TabNotFound);
     };
-    let session = session_projection_from_headers(&headers).await;
-    let facts = load_iris_facts_sync().await;
+    let session = session_projection_from_headers(&state.attendance_cache, &headers).await;
+    let facts = load_iris_facts_sync(&state.xenia_status).await;
     if !iris::plan(&facts, session).tabs.into_iter().any(|grant| grant.tab_id == tab_id && grant.state != RenderState::Absent) {
         return hidden_admission_response(&headers, session, &tab_id);
     }
@@ -718,18 +722,18 @@ async fn xenia_proxy_response(tab_id: String, path: String, method: Method, uri:
     }
 }
 
-pub(crate) async fn xenia_proxy_default_route(Path(tab_id): Path<String>, method: Method, uri: Uri, headers: axum::http::HeaderMap, body: Body) -> Response {
-    let path = paired_xenos(&tab_id).await
+pub(crate) async fn xenia_proxy_default_route(State(state): State<AppState>, Path(tab_id): Path<String>, method: Method, uri: Uri, headers: axum::http::HeaderMap, body: Body) -> Response {
+    let path = paired_xenos(&state.xenia_status, &tab_id).await
         .and_then(|tab| xenia_text(&tab, "fragment_path").or_else(|| xenia_text(&tab, "fragmentPath")))
         .unwrap_or_else(|| "/fragment".to_string());
-    xenia_proxy_response(tab_id, path, method, uri, headers, body).await
+    xenia_proxy_response(&state, tab_id, path, method, uri, headers, body).await
 }
 
-pub(crate) async fn xenia_proxy_root_route(Path(tab_id): Path<String>, method: Method, uri: Uri, headers: axum::http::HeaderMap, body: Body) -> Response {
-    xenia_proxy_response(tab_id, "/".to_string(), method, uri, headers, body).await
+pub(crate) async fn xenia_proxy_root_route(State(state): State<AppState>, Path(tab_id): Path<String>, method: Method, uri: Uri, headers: axum::http::HeaderMap, body: Body) -> Response {
+    xenia_proxy_response(&state, tab_id, "/".to_string(), method, uri, headers, body).await
 }
 
-pub(crate) async fn xenia_proxy_path_route(Path((tab_id, _path)): Path<(String, String)>, method: Method, uri: Uri, headers: axum::http::HeaderMap, body: Body) -> Response {
+pub(crate) async fn xenia_proxy_path_route(State(state): State<AppState>, Path((tab_id, _path)): Path<(String, String)>, method: Method, uri: Uri, headers: axum::http::HeaderMap, body: Body) -> Response {
     let prefix = format!("/api/tabs/{tab_id}");
     let path = uri
         .path()
@@ -737,7 +741,7 @@ pub(crate) async fn xenia_proxy_path_route(Path((tab_id, _path)): Path<(String, 
         .filter(|suffix| suffix.starts_with('/'))
         .unwrap_or("")
         .to_string();
-    xenia_proxy_response(tab_id, path, method, uri, headers, body).await
+    xenia_proxy_response(&state, tab_id, path, method, uri, headers, body).await
 }
 
 pub(crate) async fn render_cartridge_pane_hosts() -> String {
@@ -815,7 +819,7 @@ fn tab_not_found_fault(tab_id: &str) -> String {
     .into_string()
 }
 
-async fn render_og_pane_fragment(tab_id: &str, session: Session) -> String {
+async fn render_og_pane_fragment(xenia_status: &XeniaStatusService, tab_id: &str, session: Session) -> String {
     let Some(pane) = native_crown_panes().into_iter().find(|pane| pane.id == tab_id) else {
         record_cartridge_fault(tab_id, CartridgeFaultKind::TabNotFound);
         return tab_not_found_fault(tab_id);
@@ -832,7 +836,7 @@ async fn render_og_pane_fragment(tab_id: &str, session: Session) -> String {
             r#"data-portals-fragment="/api/portals/elements" hx-get="/api/portals/elements" hx-trigger="portals-admitted" hx-target="this" hx-swap="innerHTML" hx-request='{"timeout":8000}'"#,
         ),
         "upload" => format!("\n{}      ", upload_pane_body(Session::Admin)),
-        "stats" => format!("\n{}      ", stats_pane_body(&render_stats_elements_fragment(session).await)),
+        "stats" => format!("\n{}      ", stats_pane_body(&render_stats_elements_fragment(xenia_status, session).await)),
         "backblaze" => backblaze_pane_body().to_owned(),
         "linker" => linker_pane_body().to_owned(),
         "devices" => devices_pane_body(),

@@ -1,3 +1,6 @@
+use crate::bands::xenia_discovery::XeniaStatusService;
+use axum::extract::State;
+use crate::bands::contracts::AppState;
 use axum::Json;
 use axum::body::Body;
 use axum::http::{header, HeaderValue, Method, StatusCode, Uri};
@@ -117,10 +120,10 @@ pub(crate) fn face_stage_html_response(markup: String) -> Response {
     response
 }
 
-pub(crate) async fn crown_stage_route() -> Response {
+pub(crate) async fn crown_stage_route(State(state): State<AppState>) -> Response {
     let markup = match face_stage().await {
         FaceStage::Vault => render_stage_fragment(),
-        FaceStage::Face => render_crown_face_fragment().await,
+        FaceStage::Face => render_crown_face_fragment(&state.xenia_status).await,
     };
     let mut response = face_stage_html_response(markup);
     // A document may have been locked since the previous binary was running.
@@ -257,8 +260,8 @@ pub(crate) fn render_stage_document() -> String {
     document
 }
 
-async fn render_crown_face_fragment() -> String {
-    let body = render_crown_face_body().await;
+async fn render_crown_face_fragment(xenia_status: &XeniaStatusService) -> String {
+    let body = render_crown_face_body(xenia_status).await;
     let drive_templates = crown_drive_templates();
     format!("{}\n  {drive_templates}", body.trim())
 }

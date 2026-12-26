@@ -1,3 +1,7 @@
+use std::sync::Arc;
+use crate::bands::caduceus_access::AttendanceCacheService;
+use axum::extract::State;
+use crate::bands::contracts::AppState;
 use axum::Json;
 use axum::body::Bytes;
 use axum::http::{Method, StatusCode, Uri};
@@ -29,9 +33,9 @@ where
     }
 }
 
-pub(super) async fn homeserver_logs_hyalos_route(headers: axum::http::HeaderMap, method: Method, uri: Uri) -> Response {
+pub(super) async fn homeserver_logs_hyalos_route(State(state): State<AppState>, headers: axum::http::HeaderMap, method: Method, uri: Uri) -> Response {
     let path = uri.path();
-    match session_projection_from_headers(&headers).await {
+    match session_projection_from_headers(&state.attendance_cache, &headers).await {
         Session::Admin => {
             let readback = hyalos_tail_readback(None, 100).await;
             let events = readback
@@ -77,7 +81,7 @@ pub(super) async fn homeserver_logs_hyalos_route(headers: axum::http::HeaderMap,
     }
 }
 
-pub(super) async fn indicator_legacy_read_route(headers: axum::http::HeaderMap, uri: Uri) -> Response {
+pub(super) async fn indicator_legacy_read_route(State(state): State<AppState>, headers: axum::http::HeaderMap, uri: Uri) -> Response {
     let path = uri.path();
     let topic = match path {
         "/api/status/services" => "services.status",
@@ -85,12 +89,12 @@ pub(super) async fn indicator_legacy_read_route(headers: axum::http::HeaderMap, 
         "/api/status/vpn/pia" | "/api/status/vpn/transmission" => "vpn.status",
         _ => return (StatusCode::NOT_FOUND, Json(serde_json::json!({"firstMissingSignal":"coronatio-indicator-route-unknown"}))).into_response(),
     };
-    let (session, sample) = collect_indicator_topic_for_request(topic, &headers).await;
+    let (session, sample) = collect_indicator_topic_for_request(&state.attendance_cache, topic, &headers).await;
     indicator_projection_response(path, topic, session, sample)
 }
 
-pub(super) async fn internet_status_route(headers: axum::http::HeaderMap) -> Response {
-    let (session, sample) = collect_indicator_topic_for_request("internet.status", &headers).await;
+pub(super) async fn internet_status_route(State(state): State<AppState>, headers: axum::http::HeaderMap) -> Response {
+    let (session, sample) = collect_indicator_topic_for_request(&state.attendance_cache, "internet.status", &headers).await;
     indicator_projection_response("/api/status", "internet.status", session, sample)
 }
 
@@ -132,12 +136,12 @@ fn indicator_projection_response(path: &str, topic: &str, session: Session, samp
     ).into_response()
 }
 
-pub(super) async fn tailscale_config_route(headers: axum::http::HeaderMap) -> Response {
-    tailscale_config_read_response(&headers).await
+pub(super) async fn tailscale_config_route(State(state): State<AppState>, headers: axum::http::HeaderMap) -> Response {
+    tailscale_config_read_response(&state.attendance_cache, &headers).await
 }
 
-async fn tailscale_config_read_response(headers: &axum::http::HeaderMap) -> Response {
-    let (session, sample) = collect_indicator_topic_for_request("tailscale.status", headers).await;
+async fn tailscale_config_read_response(attendance_cache: &Arc<AttendanceCacheService>, headers: &axum::http::HeaderMap) -> Response {
+    let (session, sample) = collect_indicator_topic_for_request(attendance_cache, "tailscale.status", headers).await;
     if session != Session::Admin {
         return (StatusCode::UNAUTHORIZED, Json(serde_json::json!({
             "schema":"coronatio.tailscale.config.v1","ok":false,"tailnet":null,
@@ -156,7 +160,7 @@ async fn tailscale_config_read_response(headers: &axum::http::HeaderMap) -> Resp
     ).into_response()
 }
 
-pub(super) async fn tailscale_mutation_route(headers: axum::http::HeaderMap, uri: Uri, body: Bytes) -> Response {
+pub(super) async fn tailscale_mutation_route(State(state): State<AppState>, headers: axum::http::HeaderMap, uri: Uri, body: Bytes) -> Response {
     let mut authkey_for_redaction = None;
     let (action, caduceus_path, request_body) = match uri.path() {
         "/api/status/tailscale/connect" => ("connect", "/api/v1/network/tailscaled/on-the-tailscaled-link-and-offer-the-home-network-route", None),
@@ -197,7 +201,7 @@ pub(super) async fn tailscale_mutation_route(headers: axum::http::HeaderMap, uri
     let headers = headers.clone();
     let caduceus_path = caduceus_path.to_owned();
     let readback = {
-        let authority = mutation_authority();
+        let authority = mutation_authority(&state.attendance_cache);
         match request_body {
             Some(request_body) => caduceus_actuate_json_with_timeout(
                 &authority, &headers, &caduceus_path, request_body, timeout,

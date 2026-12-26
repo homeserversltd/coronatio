@@ -94,56 +94,56 @@ struct XeniaStatusCache {
     stale: bool,
     invalidation_generation: u64,
 }
-static XENIA_STATUS_CACHE: OnceLock<Mutex<XeniaStatusCache>> = OnceLock::new();
-static XENIA_STATUS_REFRESH: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
-
-fn xenia_status_cache() -> &'static Mutex<XeniaStatusCache> {
-    XENIA_STATUS_CACHE.get_or_init(|| Mutex::new(XeniaStatusCache::default()))
+#[derive(Default)]
+pub(crate) struct XeniaStatusService {
+    cache: Mutex<XeniaStatusCache>,
+    refresh: tokio::sync::Mutex<()>,
 }
 
-
-pub(crate) fn invalidate_xenia_status_cache() {
-    let mut cache = xenia_status_cache().lock().unwrap_or_else(|error| error.into_inner());
-    cache.stale = true;
-    cache.invalidation_generation = cache.invalidation_generation.wrapping_add(1);
-}
-
-pub(crate) async fn xenia_status(refresh: bool) -> serde_json::Value {
-    if !refresh {
-        return xenia_status_cache().lock().unwrap_or_else(|error| error.into_inner())
-            .last_good.as_ref().map(|(_, value)| value.clone())
-            .unwrap_or(serde_json::Value::Null);
-    }
-
-    // Coalesce concurrent pane entries across the bounded Caduceus UDS read.
-    let _refresh = XENIA_STATUS_REFRESH.lock().await;
-    let generation = {
-        let cache = xenia_status_cache().lock().unwrap_or_else(|error| error.into_inner());
-        if let Some((at, value)) = cache.last_good.as_ref() {
-            if !cache.stale && at.elapsed() < XENIA_STATUS_TTL { return value.clone(); }
-        }
-        cache.invalidation_generation
-    };
-
-    let readback = caduceus_http_json("POST", "/api/v1/appliance/xenia-guest-register/list-all-guest-xenoi-with-runtime-status", serde_json::json!({}), None).await;
-    let mut cache = xenia_status_cache().lock().unwrap_or_else(|error| error.into_inner());
-    if !readback.ok {
+impl XeniaStatusService {
+    pub(crate) fn invalidate(&self) {
+        let mut cache = self.cache.lock().unwrap_or_else(|error| error.into_inner());
         cache.stale = true;
-        eprintln!("{}", serde_json::json!({
-            "event": "coronatio.xenia.status.refresh.failed",
-            "method": "POST",
-            "route": "/api/v1/appliance/xenia-guest-register/list-all-guest-xenoi-with-runtime-status",
-            "status": readback.status,
-            "first_missing_signal": crate::bands::caduceus_access::safe_access_code(&readback.first_missing_signal),
-        }));
-        return cache.last_good.as_ref().map(|(_, value)| value.clone())
-            .unwrap_or(serde_json::Value::Null);
+        cache.invalidation_generation = cache.invalidation_generation.wrapping_add(1);
     }
 
-    let value = readback.body;
-    cache.last_good = Some((std::time::Instant::now(), value.clone()));
-    cache.stale = cache.invalidation_generation != generation;
-    value
+    pub(crate) async fn status(&self, refresh: bool) -> serde_json::Value {
+        if !refresh {
+            return self.cache.lock().unwrap_or_else(|error| error.into_inner())
+                .last_good.as_ref().map(|(_, value)| value.clone())
+                .unwrap_or(serde_json::Value::Null);
+        }
+
+        // Coalesce concurrent pane entries across the bounded Caduceus UDS read.
+        let _refresh = self.refresh.lock().await;
+        let generation = {
+            let cache = self.cache.lock().unwrap_or_else(|error| error.into_inner());
+            if let Some((at, value)) = cache.last_good.as_ref() {
+                if !cache.stale && at.elapsed() < XENIA_STATUS_TTL { return value.clone(); }
+            }
+            cache.invalidation_generation
+        };
+
+        let readback = caduceus_http_json("POST", "/api/v1/appliance/xenia-guest-register/list-all-guest-xenoi-with-runtime-status", serde_json::json!({}), None).await;
+        let mut cache = self.cache.lock().unwrap_or_else(|error| error.into_inner());
+        if !readback.ok {
+            cache.stale = true;
+            eprintln!("{}", serde_json::json!({
+                "event": "coronatio.xenia.status.refresh.failed",
+                "method": "POST",
+                "route": "/api/v1/appliance/xenia-guest-register/list-all-guest-xenoi-with-runtime-status",
+                "status": readback.status,
+                "first_missing_signal": crate::bands::caduceus_access::safe_access_code(&readback.first_missing_signal),
+            }));
+            return cache.last_good.as_ref().map(|(_, value)| value.clone())
+                .unwrap_or(serde_json::Value::Null);
+        }
+
+        let value = readback.body;
+        cache.last_good = Some((std::time::Instant::now(), value.clone()));
+        cache.stale = cache.invalidation_generation != generation;
+        value
+    }
 }
 
 fn string_field<'a>(value: &'a serde_json::Value, names: &[&str]) -> Option<&'a str> {

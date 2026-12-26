@@ -1,3 +1,5 @@
+use axum::extract::State;
+use crate::bands::contracts::AppState;
 use axum::Json;
 use axum::extract::Form;
 use axum::http::{header, StatusCode};
@@ -37,7 +39,7 @@ fn wake_on_lan_fragment(sent: bool, signal: &str) -> Response {
     Html(maud::html! { span data-wake-result=(result) data-wake-signal=(signal) { (text) } }.into_string()).into_response()
 }
 
-pub(super) async fn wake_on_lan_wake_route(request: axum::extract::Request) -> Response {
+pub(super) async fn wake_on_lan_wake_route(State(state): State<AppState>, request: axum::extract::Request) -> Response {
     use axum::extract::FromRequest;
     let headers = request.headers().clone();
     let htmx = headers.get("HX-Request").and_then(|v| v.to_str().ok())
@@ -60,7 +62,7 @@ pub(super) async fn wake_on_lan_wake_route(request: axum::extract::Request) -> R
         };
     }
     let readback = caduceus_actuate_json(
-        &mutation_authority(), &headers, "/api/v1/network/wake-on-lan/send-a-wake-on-lan-magic-packet-to-one-lan-device-by-its-mac-and-broadcast",
+        &mutation_authority(&state.attendance_cache), &headers, "/api/v1/network/wake-on-lan/send-a-wake-on-lan-magic-packet-to-one-lan-device-by-its-mac-and-broadcast",
         serde_json::json!({ "mac": mac, "broadcast": broadcast }),
     ).await;
     if htmx {

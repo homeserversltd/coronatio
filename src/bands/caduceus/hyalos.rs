@@ -1,3 +1,5 @@
+use std::sync::Arc;
+use crate::bands::caduceus_access::AttendanceCacheService;
 use super::{
     caduceus_http_json, caduceus_http_json_with_attendance_and_document_timeout,
     CaduceusHttpReadback,
@@ -134,8 +136,9 @@ fn hyalos_upload_history_size(bytes: u64) -> String {
     format!("{:.1} {unit}", bytes as f64 / scale as f64)
 }
 
-pub(crate) async fn hyalos_clear_upload_history(headers: &axum::http::HeaderMap) -> CaduceusHttpReadback {
+pub(crate) async fn hyalos_clear_upload_history(attendance_cache: &Arc<AttendanceCacheService>, headers: &axum::http::HeaderMap) -> CaduceusHttpReadback {
     admin_fragment_caduceus_json_request(
+        attendance_cache,
         headers,
         "POST",
         "/api/v1/log/clear",

@@ -1,3 +1,4 @@
+use crate::bands::xenia_discovery::XeniaStatusService;
 use crate::bands::iris;
 use crate::bands::caduceus::{
     AdminMutationResult, caduceus_http_json,
@@ -11,7 +12,7 @@ use crate::bands::surfaces::{canonical_network_note_mac, device_identity_payload
 use crate::bands::iris::{IrisFacts, RenderState, Session, TabGrant};
 use crate::bands::routes::{
     build_tab_contracts, iris_facts_from_homeserver_value, registry_config_value,
-    registry_starred, xenia_status,
+    registry_starred,
 };
 use std::collections::BTreeMap;
 use std::sync::{Mutex, OnceLock};
@@ -483,32 +484,32 @@ pub(super) fn storage_posture_summary(storage: &[StatsDrive]) -> String {
 
 
 
-pub(crate) async fn render_plan_tabbar(session: Session) -> String {
-    render_plan_tabbar_with_active(session, None).await
+pub(crate) async fn render_plan_tabbar(xenia_status: &XeniaStatusService, session: Session) -> String {
+    render_plan_tabbar_with_active(xenia_status, session, None).await
 }
 
-async fn render_plan_tabbar_with_active(session: Session, active: Option<&str>) -> String {
-    render_plan_tabbar_projection(session, active, true).await
+async fn render_plan_tabbar_with_active(xenia_status: &XeniaStatusService, session: Session, active: Option<&str>) -> String {
+    render_plan_tabbar_projection(xenia_status, session, active, true).await
 }
 
-pub(crate) async fn render_plan_tabbar_fragment_with_active(session: Session, active: Option<&str>) -> String {
-    render_plan_tabbar_projection(session, active, false).await
+pub(crate) async fn render_plan_tabbar_fragment_with_active(xenia_status: &XeniaStatusService, session: Session, active: Option<&str>) -> String {
+    render_plan_tabbar_projection(xenia_status, session, active, false).await
 }
 
-async fn render_plan_tabbar_projection(session: Session, active: Option<&str>, active_load_trigger: bool) -> String {
-    let facts = load_iris_facts_sync().await;
-    render_plan_tabbar_projection_from_facts(&facts, session, active, active_load_trigger).await
+async fn render_plan_tabbar_projection(xenia_status: &XeniaStatusService, session: Session, active: Option<&str>, active_load_trigger: bool) -> String {
+    let facts = load_iris_facts_sync(xenia_status).await;
+    render_plan_tabbar_projection_from_facts(xenia_status, &facts, session, active, active_load_trigger).await
 }
 
-pub(crate) async fn render_plan_tabbar_projection_from_facts(facts: &IrisFacts, session: Session, active: Option<&str>, active_load_trigger: bool) -> String {
+pub(crate) async fn render_plan_tabbar_projection_from_facts(xenia_status: &XeniaStatusService, facts: &IrisFacts, session: Session, active: Option<&str>, active_load_trigger: bool) -> String {
     let plan = iris::plan(facts, session);
     let active_tab = active
         .map(normalize_tab_id)
         .filter(|tab| !tab.is_empty())
         .map(|tab| iris::landing_after_session_change(&plan, &plan, &tab))
         .unwrap_or_else(|| iris::initial_tab(&plan));
-    let names = tab_display_names_from_facts(facts).await;
-    let admission_budgets = tab_admission_budgets_from_facts(facts).await;
+    let names = tab_display_names_from_facts(xenia_status, facts).await;
+    let admission_budgets = tab_admission_budgets_from_facts(xenia_status, facts).await;
     plan.tabs
         .into_iter()
         .filter(|grant| grant.tab_id != "fallback")
@@ -526,24 +527,24 @@ pub(crate) async fn render_plan_tabbar_projection_from_facts(facts: &IrisFacts, 
         .join("")
 }
 
-pub(crate) async fn load_iris_facts_sync() -> IrisFacts {
-    iris_facts_from_homeserver_value(&registry_config_value().await).await
+pub(crate) async fn load_iris_facts_sync(xenia_status: &XeniaStatusService) -> IrisFacts {
+    iris_facts_from_homeserver_value(xenia_status, &registry_config_value().await).await
 }
 
-pub(crate) async fn load_iris_facts_cached_status_sync() -> IrisFacts {
+pub(crate) async fn load_iris_facts_cached_status_sync(xenia_status: &XeniaStatusService) -> IrisFacts {
     // Preserve local presentation reads, but never refresh status on a stats pull.
     let value = registry_config_value().await;
-    iris::from_coronatio_contracts(&build_tab_contracts(&value, &xenia_status(false).await).await, registry_starred(&value))
+    iris::from_coronatio_contracts(&build_tab_contracts(&value, &xenia_status.status(false).await).await, registry_starred(&value))
 }
 
-async fn tab_display_names_from_facts(facts: &IrisFacts) -> BTreeMap<String, String> {
-    build_tab_contracts(&registry_config_value().await, &xenia_status(false).await).await.into_iter()
+async fn tab_display_names_from_facts(xenia_status: &XeniaStatusService, facts: &IrisFacts) -> BTreeMap<String, String> {
+    build_tab_contracts(&registry_config_value().await, &xenia_status.status(false).await).await.into_iter()
         .filter(|tab| facts.tabs.iter().any(|fact| fact.id == tab.id))
         .map(|tab| (tab.id, tab.display_name)).collect()
 }
 
-async fn tab_admission_budgets_from_facts(facts: &IrisFacts) -> BTreeMap<String, u64> {
-    build_tab_contracts(&registry_config_value().await, &xenia_status(false).await).await.into_iter()
+async fn tab_admission_budgets_from_facts(xenia_status: &XeniaStatusService, facts: &IrisFacts) -> BTreeMap<String, u64> {
+    build_tab_contracts(&registry_config_value().await, &xenia_status.status(false).await).await.into_iter()
         .filter(|tab| facts.tabs.iter().any(|fact| fact.id == tab.id))
         .filter_map(|tab| {
             let entry = tab.xenia_entry?;

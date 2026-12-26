@@ -1,3 +1,7 @@
+use std::sync::Arc;
+use crate::bands::caduceus_access::AttendanceCacheService;
+use axum::extract::State;
+use crate::bands::contracts::AppState;
 use axum::Json;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
@@ -20,8 +24,8 @@ fn device_identity_refusal(path: &str) -> Response {
     }))).into_response()
 }
 
-pub(super) async fn device_identity_admin(headers: &axum::http::HeaderMap, path: &str) -> Option<Response> {
-    (session_from_headers(headers).await != Session::Admin).then(|| device_identity_refusal(path))
+pub(super) async fn device_identity_admin(attendance_cache: &Arc<AttendanceCacheService>, headers: &axum::http::HeaderMap, path: &str) -> Option<Response> {
+    (session_from_headers(attendance_cache, headers).await != Session::Admin).then(|| device_identity_refusal(path))
 }
 
 // Caduceus recast routes carry successful results in the actuator envelope.
@@ -37,8 +41,8 @@ pub(crate) fn device_identity_payload(body: serde_json::Value) -> serde_json::Va
         .unwrap_or(body)
 }
 
-async fn device_identity_read(path: &str, target: Option<&str>, headers: &axum::http::HeaderMap) -> Response {
-    if let Some(refusal) = device_identity_admin(headers, path).await {
+async fn device_identity_read(attendance_cache: &Arc<AttendanceCacheService>, path: &str, target: Option<&str>, headers: &axum::http::HeaderMap) -> Response {
+    if let Some(refusal) = device_identity_admin(attendance_cache, headers, path).await {
         return refusal;
     }
     let verbatim = matches!(path, "/api/network/device" | "/api/network/dhcp/boundary" | "/api/network/dns/read");
@@ -86,29 +90,30 @@ async fn device_identity_read(path: &str, target: Option<&str>, headers: &axum::
     }))).into_response()
 }
 
-pub(super) async fn device_roster_route(headers: axum::http::HeaderMap) -> Response {
-    device_identity_read("/api/network/device", Some("/api/v1/network/identity/device/list"), &headers).await
+pub(super) async fn device_roster_route(State(state): State<AppState>, headers: axum::http::HeaderMap) -> Response {
+    device_identity_read(&state.attendance_cache, "/api/network/device", Some("/api/v1/network/identity/device/list"), &headers).await
 }
-pub(super) async fn device_boundary_route(headers: axum::http::HeaderMap) -> Response {
-    device_identity_read("/api/network/dhcp/boundary", Some("/api/v1/network/kea-dhcp/read-the-pool-boundary-of-the-kea-dhcp4-subnet"), &headers).await
+pub(super) async fn device_boundary_route(State(state): State<AppState>, headers: axum::http::HeaderMap) -> Response {
+    device_identity_read(&state.attendance_cache, "/api/network/dhcp/boundary", Some("/api/v1/network/kea-dhcp/read-the-pool-boundary-of-the-kea-dhcp4-subnet"), &headers).await
 }
-pub(super) async fn device_leases_route(headers: axum::http::HeaderMap) -> Response {
-    device_identity_read("/api/network/dhcp/leases", Some("/api/v1/network/kea-dhcp/list-the-dhcp-leases-from-the-kea-lease-file"), &headers).await
+pub(super) async fn device_leases_route(State(state): State<AppState>, headers: axum::http::HeaderMap) -> Response {
+    device_identity_read(&state.attendance_cache, "/api/network/dhcp/leases", Some("/api/v1/network/kea-dhcp/list-the-dhcp-leases-from-the-kea-lease-file"), &headers).await
 }
-pub(super) async fn device_reservations_route(headers: axum::http::HeaderMap) -> Response {
-    device_identity_read("/api/network/dhcp/reservations", Some("/api/v1/network/kea-dhcp/list-the-dhcp-reservations-from-the-kea-configuration"), &headers).await
+pub(super) async fn device_reservations_route(State(state): State<AppState>, headers: axum::http::HeaderMap) -> Response {
+    device_identity_read(&state.attendance_cache, "/api/network/dhcp/reservations", Some("/api/v1/network/kea-dhcp/list-the-dhcp-reservations-from-the-kea-configuration"), &headers).await
 }
-pub(super) async fn device_dns_read_route(headers: axum::http::HeaderMap) -> Response {
-    device_identity_read("/api/network/dns/read", Some("/api/v1/network/unbound-dns-records/list-every-local-dns-record-with-where-it-is-declared"), &headers).await
+pub(super) async fn device_dns_read_route(State(state): State<AppState>, headers: axum::http::HeaderMap) -> Response {
+    device_identity_read(&state.attendance_cache, "/api/network/dns/read", Some("/api/v1/network/unbound-dns-records/list-every-local-dns-record-with-where-it-is-declared"), &headers).await
 }
 
 pub(super) async fn device_claim_route(
+    State(state): State<AppState>,
     headers: axum::http::HeaderMap,
     OptionalJson(payload): OptionalJson<serde_json::Value>,
 ) -> Response {
     let path = "/api/network/device/claim";
     let direct_path = "/api/v1/network/identity/claim";
-    if let Some(refusal) = device_identity_admin(&headers, path).await {
+    if let Some(refusal) = device_identity_admin(&state.attendance_cache, &headers, path).await {
         return refusal;
     }
     let page = payload.map(|Json(v)| v).unwrap_or_else(|| serde_json::json!({}));
@@ -125,7 +130,7 @@ pub(super) async fn device_claim_route(
         claim.insert("auto-ip".to_owned(), serde_json::json!(true));
     }
     let readback = caduceus_actuate_json(
-        &mutation_authority(),
+        &mutation_authority(&state.attendance_cache),
         &headers,
         direct_path,
         serde_json::Value::Object(claim),

@@ -136,8 +136,13 @@ pub(crate) async fn run() {
     let tab_root = env::var("CORONATIO_TAB_ROOT").unwrap_or_else(|_| DEFAULT_TAB_ROOT.to_string());
     let state = AppState {
         tab_root: Arc::new(PathBuf::from(tab_root)),
+        stats_pulse: Arc::new(pulse::StatsPulseService::new()),
+        xenia_status: Arc::new(crate::bands::xenia_discovery::XeniaStatusService::default()),
+        attendance_cache: Arc::new(crate::bands::caduceus_access::AttendanceCacheService::default()),
+        core_stream: Arc::new(indicators::CoreStreamService::default()),
     };
 
+    pulse::start_stats_ticker(Arc::clone(&state.stats_pulse));
     let app = app(state);
     let host = match env::var("CORONATIO_HOST") {
         Ok(raw) => raw.parse::<std::net::IpAddr>().expect("invalid CORONATIO_HOST"),
@@ -160,14 +165,13 @@ pub(crate) async fn run() {
 }
 
 fn app(state: AppState) -> Router {
-    pulse::ensure_stats_ticker_started();
     load_trace::start_schema_initialization();
     Router::new()
         .merge(face_stage_gated_routes(&state))
         .merge(stage_bypass_update_routes())
-        .merge(attended_admin_action_routes())
-        .merge(attended_devices_routes())
-        .merge(admin_user_keys_routes())
+        .merge(attended_admin_action_routes(&state))
+        .merge(attended_devices_routes(&state))
+        .merge(admin_user_keys_routes(&state))
         .fallback(face_stage_fallback)
         .with_state(state)
         .layer(axum::middleware::from_fn(load_trace::load_trace_middleware_fn))
@@ -225,7 +229,7 @@ fn face_stage_gated_routes(state: &AppState) -> Router<AppState> {
         .route("/api/caduceus/interactables/{id}/{action}", post(update_manager_interactable))
         .route(
             "/api/caduceus/keyman/create-key",
-            post::<_, (_, _, Json<KeymanDoorRequest>), _>(caduceus_keyman_create_key_route),
+            post::<_, (_, _, _, Json<KeymanDoorRequest>), _>(caduceus_keyman_create_key_route),
         )
         .route("/api/caduceus/keyman/update-key", post(caduceus_keyman_update_key_route))
         .route("/api/caduceus/keyman/admin-password", post(caduceus_keyman_admin_password_route))
@@ -288,13 +292,13 @@ fn face_stage_gated_routes(state: &AppState) -> Router<AppState> {
         .route_layer(axum::middleware::from_fn(face_stage_route_gate))
 }
 
-fn attended_admin_action_routes() -> Router<AppState> {
+fn attended_admin_action_routes(state: &AppState) -> Router<AppState> {
     Router::new()
         .route("/admit/admin/action/{action_id}", post(admin_action_fragment_route).get(admin_action_fragment_route)
-            .layer(axum::middleware::from_fn(admin_action_fragment_gate)))
+            .layer(axum::middleware::from_fn_with_state(state.clone(), admin_action_fragment_gate)))
 }
 
-fn attended_devices_routes() -> Router<AppState> {
+fn attended_devices_routes(state: &AppState) -> Router<AppState> {
     Router::new()
         .route(DEVICES_NUMBERS, get(devices_numbers_get))
         .route(DEVICES_NUMBERS_SAVE, post(devices_numbers_save))
@@ -306,7 +310,7 @@ fn attended_devices_routes() -> Router<AppState> {
         .route("/admit/devices/resolver", get(devices_dns_get))
         .route("/admit/devices/resolver/save", post(devices_dns_post))
         .route_layer(axum::middleware::from_fn(face_stage_route_gate))
-        .route_layer(axum::middleware::from_fn(devices_dns_gate))
+        .route_layer(axum::middleware::from_fn_with_state(state.clone(), devices_dns_gate))
 }
 
 fn static_root() -> PathBuf {

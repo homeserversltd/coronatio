@@ -1,3 +1,7 @@
+use std::sync::Arc;
+use crate::bands::caduceus_access::AttendanceCacheService;
+use axum::extract::State;
+use crate::bands::contracts::AppState;
 use axum::extract::{Form, Path, Query};
 use axum::http::{header, HeaderValue, StatusCode};
 use axum::response::{Html, IntoResponse, Response};
@@ -315,12 +319,13 @@ fn linker_response(
     x
 }
 async fn linker_call(
+    attendance_cache: &Arc<AttendanceCacheService>,
     h: &axum::http::HeaderMap,
     p: &str,
     b: serde_json::Value,
 ) -> CaduceusHttpReadback {
     caduceus_actuate_json(
-        &mutation_authority(),
+        &mutation_authority(attendance_cache),
         h,
         p,
         b,
@@ -395,9 +400,9 @@ async fn linker_delete_check(h: &axum::http::HeaderMap, target: &str) -> Result<
         Some(_) => Ok(Some("kept: last copy".into())),
     }
 }
-pub(crate) async fn linker_fragment_route(h: axum::http::HeaderMap, Query(q): Query<LinkerQuery>) -> Response {
-    let session = session_projection_from_headers(&h).await;
-    let facts = load_iris_facts_sync().await;
+pub(crate) async fn linker_fragment_route(State(state): State<AppState>, h: axum::http::HeaderMap, Query(q): Query<LinkerQuery>) -> Response {
+    let session = session_projection_from_headers(&state.attendance_cache, &h).await;
+    let facts = load_iris_facts_sync(&state.xenia_status).await;
     let visible = iris::plan(&facts, session).tabs.into_iter().any(|grant| grant.tab_id == "linker" && grant.state != RenderState::Absent);
     if !visible {
         return if session == Session::Guest && crate::bands::caduceus_access::attendance_from_headers(&h).is_some() {
@@ -465,8 +470,8 @@ fn linker_local_refusal(s: &mut LinkerState, message: &str) -> Response {
     s.feedback = message.into();
     linker_response(s, None, StatusCode::OK)
 }
-pub(crate) async fn linker_transition_route(h: axum::http::HeaderMap, Path(action): Path<String>, Form(f): Form<LinkerForm>) -> Response {
-    if let Some(response) = admin_admission_refusal(&h).await { return response; }
+pub(crate) async fn linker_transition_route(State(state): State<AppState>, h: axum::http::HeaderMap, Path(action): Path<String>, Form(f): Form<LinkerForm>) -> Response {
+    if let Some(response) = admin_admission_refusal(&state.attendance_cache, &h).await { return response; }
     let k = linker_key(&h);
     let mut all = linker_states().lock().await;
     let s = all.entry(k).or_default();
@@ -502,7 +507,7 @@ pub(crate) async fn linker_transition_route(h: axum::http::HeaderMap, Path(actio
         "mkdir" => {
             let name = f.new_dir_name.unwrap_or_default();
             if name.trim().is_empty() { s.mode = LinkerMode::Naming; s.naming_refused = true; s.feedback = "Folder name is required.".into(); return linker_response(s, None, StatusCode::OK); }
-            let r = linker_call(&h, "/api/v1/linker/mkdir", serde_json::json!({"path":s.path,"new_dir_name":name})).await;
+            let r = linker_call(&state.attendance_cache, &h, "/api/v1/linker/mkdir", serde_json::json!({"path":s.path,"new_dir_name":name})).await;
             linker_finish(&h, s, r, "New directory", false).await
         }
         "rename" => {
@@ -515,7 +520,7 @@ pub(crate) async fn linker_transition_route(h: axum::http::HeaderMap, Path(actio
             let Some(target) = s.rename_target.clone() else { return linker_local_refusal(s, "No folder named for rename."); };
             let name = f.new_name.unwrap_or_default();
             if name.trim().is_empty() { s.mode = LinkerMode::Naming; s.naming_refused = true; s.feedback = "New name is required.".into(); return linker_response(s, None, StatusCode::OK); }
-            let r = linker_call(&h, "/api/v1/linker/rename", serde_json::json!({"path":target,"new_name":name})).await;
+            let r = linker_call(&state.attendance_cache, &h, "/api/v1/linker/rename", serde_json::json!({"path":target,"new_name":name})).await;
             linker_finish(&h, s, r, "Rename", true).await
         }
         "delete" => {
@@ -556,7 +561,7 @@ pub(crate) async fn linker_transition_route(h: axum::http::HeaderMap, Path(actio
                     },
                 };
                 if let Some(note) = fresh_note.or(review_note) { outcomes.push(format!("{path}: {note}")); continue; }
-                let r = linker_call(&h, "/api/v1/linker/delete", serde_json::json!({"path":path})).await;
+                let r = linker_call(&state.attendance_cache, &h, "/api/v1/linker/delete", serde_json::json!({"path":path})).await;
                 if !r.ok && !r.first_missing_signal.starts_with("linker-") { return linker_response(s, Some(&r), mutation_response_status(&r)); }
                 if matches!(r.first_missing_signal.as_str(), "linker-deploy-outcome-unknown" | "linker-mutation-outcome-unknown") {
                     s.selected = original_selected;
@@ -574,7 +579,7 @@ pub(crate) async fn linker_transition_route(h: axum::http::HeaderMap, Path(actio
         "deploy" => {
             if s.selected.is_empty() { return linker_local_refusal(s, "Pocket is empty"); }
             let selected = s.selected.clone();
-            let r = linker_call(&h, "/api/v1/linker/deploy", serde_json::json!({"sources":selected,"destination":s.path,"conflict_strategy":"rename"})).await;
+            let r = linker_call(&state.attendance_cache, &h, "/api/v1/linker/deploy", serde_json::json!({"sources":selected,"destination":s.path,"conflict_strategy":"rename"})).await;
             if !r.ok && !r.first_missing_signal.starts_with("linker-") { return linker_response(s, Some(&r), mutation_response_status(&r)); }
             let unknown = matches!(r.first_missing_signal.as_str(), "linker-deploy-outcome-unknown" | "linker-mutation-outcome-unknown");
             if unknown { return linker_finish(&h, s, r, "Drop", false).await; }

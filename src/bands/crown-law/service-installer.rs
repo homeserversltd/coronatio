@@ -1,3 +1,4 @@
+use crate::bands::pulse::StatsPulseService;
 use axum::response::IntoResponse;
 use crate::bands::pulse;
 use crate::bands::contracts::{
@@ -34,5 +35,5 @@ pub(crate) fn stats_caduceus_snapshot(body: serde_json::Value, roster: StatsKeaL
     let network=StatsNetwork{interfaces,connections:StatsConnectionCounts{established,listening,total}}; let services=stats_services();
     StatsSnapshot{schema:"coronatio.stats.snapshot.v1".to_string(),pane_id:"stats".to_string(),product:"Coronatio".to_string(),sampled_at,doctrine:StatsViewportDoctrine{preserved_sections:vec!["cpu-chart".to_string(),"network".to_string(),"io-section".to_string(),"memory".to_string(),"disk-usage".to_string(),"kea-leases".to_string(),"process-usage".to_string()],refresh_seconds:5,authority:"read-only Caduceus appliance stats snapshot".to_string()},transport:StatsTransport{snapshot_route:"/api/stats".to_string(),event_route:"/api/stats/pulse".to_string(),renew_route:"/api/stats/pulse/renew".to_string(),stream_status:"available".to_string(),stream_reason:"persistent SSE pulse stream and renewal route are registered; pokes carry no stats payload".to_string()},resources,storage:storage.clone(),network,io,leases:raw_leases,kea_leases:roster,processes,services:services.clone(),telemetry:StatsTelemetry{load1:stats_number(load.and_then(|v|v.get("one"))),cpu_temperature_celsius:stats_number(temperature),service_health:Some(service_health_summary(&services)),storage_posture:Some(storage_posture_summary(&storage)),first_missing_signal:String::new(),sample_age_ms:None,last_missed_at:None,roster_sample_age_ms:None,roster_last_missed_at:None,roster_first_missing_signal:String::new(),section_stale:StatsSectionStale::default(),section_sample_age_ms:std::collections::HashMap::new(),stale_sections:Vec::new()},next_routes:StatsNextRoutes{snapshot:"/api/stats".to_string(),events:"/api/stats/pulse".to_string(),renew:"/api/stats/pulse/renew".to_string()}}
 }
-pub(crate) async fn stats_snapshot() -> StatsSnapshot { pulse::stats_snapshot().await }
+pub(crate) async fn stats_snapshot(stats_pulse: &StatsPulseService) -> StatsSnapshot { pulse::stats_snapshot(stats_pulse).await }
 pub(crate) async fn stats_history() -> impl IntoResponse { pulse::stats_history().await }

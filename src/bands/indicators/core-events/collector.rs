@@ -1,3 +1,5 @@
+use std::sync::Arc;
+use crate::bands::caduceus_access::AttendanceCacheService;
 use axum::http::StatusCode;
 use crate::bands::caduceus::{caduceus_http_with_attendance_and_document, CaduceusHttpReadback};
 use crate::bands::iris::Session;
@@ -98,10 +100,11 @@ pub(super) async fn project_core_stats_topic(
 }
 
 pub(crate) async fn collect_indicator_topic_for_request(
+    attendance_cache: &Arc<AttendanceCacheService>,
     topic_id: &str,
     headers: &axum::http::HeaderMap,
 ) -> (Session, IndicatorTopicSample) {
-    let session = session_projection_from_headers(headers).await;
+    let session = session_projection_from_headers(attendance_cache, headers).await;
     if session != Session::Admin {
         let sample = collect_stats_indicator_topic_from_readbacks(
             topic_id, Session::Guest, caduceus_stats_sample().await, None, None, None,

@@ -20,7 +20,7 @@ mod notifications;
 pub(crate) use core_events::{
     collect_indicator_topic_for_request, completed_current_indicator_projections,
     core_pulse_downgrade_route, core_pulse_renew_route, core_pulse_route,
-    core_pulse_upgrade_route, downgrade_core_document, IndicatorTopicSample,
+    CoreStreamService, core_pulse_upgrade_route, downgrade_core_document, IndicatorTopicSample,
     read_scoped_admin_stats_sample,
 };
 pub(crate) use notifications::notifications_routes;

@@ -1,3 +1,7 @@
+use std::sync::Arc;
+use crate::bands::caduceus_access::AttendanceCacheService;
+use axum::extract::State;
+use crate::bands::contracts::AppState;
 use axum::Json;
 use axum::body::Bytes;
 use axum::http::{Method, StatusCode, Uri};
@@ -9,13 +13,13 @@ use crate::bands::mutation_authority::{caduceus_actuate_json_with_timeout, mutat
 use crate::bands::router_readback::session_projection_from_headers;
 use super::read::caduceus_source_status;
 
-pub(super) async fn power_usage_route(headers: axum::http::HeaderMap, method: Method, uri: Uri) -> Response {
+pub(super) async fn power_usage_route(State(state): State<AppState>, headers: axum::http::HeaderMap, method: Method, uri: Uri) -> Response {
     let method = method.to_string();
-    power_usage_response(&headers, &method, uri.path()).await
+    power_usage_response(&state.attendance_cache, &headers, &method, uri.path()).await
 }
 
-async fn power_usage_response(headers: &axum::http::HeaderMap, method: &str, path: &str) -> Response {
-    let (_, sample) = indicators::collect_indicator_topic_for_request("power.status", headers).await;
+async fn power_usage_response(attendance_cache: &Arc<AttendanceCacheService>, headers: &axum::http::HeaderMap, method: &str, path: &str) -> Response {
+    let (_, sample) = indicators::collect_indicator_topic_for_request(attendance_cache, "power.status", headers).await;
     let unavailable = sample.unavailable_signal;
     let mut body = sample.snapshot;
     if let Some(object) = body.as_object_mut() {
@@ -95,22 +99,24 @@ pub(super) async fn power_calibration_get_route() -> Response {
 static POWER_CALIBRATION_WRITE_TURN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 async fn actuate_power_calibration_write(
+    attendance_cache: &Arc<AttendanceCacheService>,
     headers: axum::http::HeaderMap,
     path: &'static str,
     payload: serde_json::Value,
 ) -> Result<CaduceusHttpReadback, tokio::task::JoinError> {
     let turn = POWER_CALIBRATION_WRITE_TURN.lock().await;
+    let authority = mutation_authority(attendance_cache);
     tokio::spawn(async move {
         // Keep the turn through staff readback even if the browser drops its request.
         let _turn = turn;
         caduceus_actuate_json_with_timeout(
-            &mutation_authority(), &headers, path, payload, std::time::Duration::from_secs(30),
+            &authority, &headers, path, payload, std::time::Duration::from_secs(30),
         ).await
     }).await
 }
 
-pub(super) async fn power_calibration_post_route(headers: axum::http::HeaderMap, body: Bytes) -> Response {
-    if session_projection_from_headers(&headers).await != Session::Admin {
+pub(super) async fn power_calibration_post_route(State(state): State<AppState>, headers: axum::http::HeaderMap, body: Bytes) -> Response {
+    if session_projection_from_headers(&state.attendance_cache, &headers).await != Session::Admin {
         return (StatusCode::UNAUTHORIZED, Json(serde_json::json!({
             "schema":"coronatio.power.calibration.v1","ok":false,"accepted":false,
             "firstMissingSignal":"admin-session-required"
@@ -128,6 +134,7 @@ pub(super) async fn power_calibration_post_route(headers: axum::http::HeaderMap,
         None => payload,
     };
     let readback = actuate_power_calibration_write(
+        &state.attendance_cache,
         headers,
         "/api/v1/appliance/power-calibration/set-the-power-calibration-factor-by-its-value",
         door_payload,
@@ -144,14 +151,15 @@ pub(super) async fn power_calibration_post_route(headers: axum::http::HeaderMap,
     (status, Json(readback.body)).into_response()
 }
 
-pub(super) async fn power_calibration_reset_route(headers: axum::http::HeaderMap) -> Response {
-    if session_projection_from_headers(&headers).await != Session::Admin {
+pub(super) async fn power_calibration_reset_route(State(state): State<AppState>, headers: axum::http::HeaderMap) -> Response {
+    if session_projection_from_headers(&state.attendance_cache, &headers).await != Session::Admin {
         return (StatusCode::UNAUTHORIZED, Json(serde_json::json!({
             "schema":"coronatio.power.calibration.v1","ok":false,"accepted":false,
             "firstMissingSignal":"admin-session-required"
         }))).into_response();
     }
     let readback = actuate_power_calibration_write(
+        &state.attendance_cache,
         headers,
         "/api/v1/appliance/power-calibration/reset-the-power-calibration-factor-to-the-processor-default",
         serde_json::json!({}),

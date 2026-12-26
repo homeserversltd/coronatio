@@ -61,7 +61,7 @@ pub(crate) async fn tabs_route(State(state): State<AppState>) -> impl IntoRespon
             tab_root: state.tab_root.display().to_string(),
             native_panes: native_crown_panes(),
             tabs,
-            native_tab_contracts: registry_readback().await.native_tab_contracts,
+            native_tab_contracts: registry_readback(&state.xenia_status).await.native_tab_contracts,
         })
         .into_response(),
         Err(error) => (

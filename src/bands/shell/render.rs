@@ -1,3 +1,4 @@
+use crate::bands::xenia_discovery::XeniaStatusService;
 use axum::body::Bytes;
 use maud::{html, Markup, PreEscaped};
 use crate::bands::crown_law::{
@@ -226,10 +227,10 @@ fn crown_kit_factory() -> String {
     .join("\n")
 }
 
-pub(crate) async fn render_crown_shell() -> String {
+pub(crate) async fn render_crown_shell(xenia_status: &XeniaStatusService) -> String {
     let css = &shell_ux_css().path;
     let chrome = &crown_chrome_js().path;
-    let face = crown_face_markup().await;
+    let face = crown_face_markup(xenia_status).await;
     html! {
         // The stage gate shares this document prefix, including its open head.
         (PreEscaped(shell_document_1()))
@@ -247,7 +248,7 @@ pub(crate) async fn render_crown_shell() -> String {
     }.into_string()
 }
 
-pub(crate) async fn render_admin_document_patch() -> String {
+pub(crate) async fn render_admin_document_patch(xenia_status: &XeniaStatusService) -> String {
     static PANES: OnceLock<String> = OnceLock::new();
     let panes = PANES.get_or_init(|| {
         let admin = admin_pane_body();
@@ -263,7 +264,7 @@ pub(crate) async fn render_admin_document_patch() -> String {
 {upload}      </template>"#)
     });
     // Stats visibility is appliance state, not a per-binary constant.
-    let stats = stats_pane_body(&render_stats_elements_fragment(Session::Admin).await);
+    let stats = stats_pane_body(&render_stats_elements_fragment(xenia_status, Session::Admin).await);
     format!(r#"{panes}
 <template data-admin-document-patch-owned="true" data-native-role-skeleton="stats" data-role="admin">
 {stats}      </template>"#)
@@ -1248,16 +1249,16 @@ pub(super) fn headless_disconnect_pane() -> String {
     .into_string()
 }
 
-pub(super) async fn render_crown_face_body() -> String {
-    crown_face_markup().await.into_string()
+pub(super) async fn render_crown_face_body(xenia_status: &XeniaStatusService) -> String {
+    crown_face_markup(xenia_status).await.into_string()
 }
 
-async fn crown_face_markup() -> Markup {
+async fn crown_face_markup(xenia_status: &XeniaStatusService) -> Markup {
     // Every root document is born guest. Only these slots depend on appliance state.
     shell_document_2(
         PreEscaped(render_indicator_strip(Session::Guest)),
-        PreEscaped(render_plan_tabbar(Session::Guest).await),
-        stats_pane_markup(PreEscaped(&render_guest_shell_stats_elements().await)),
+        PreEscaped(render_plan_tabbar(xenia_status, Session::Guest).await),
+        stats_pane_markup(PreEscaped(&render_guest_shell_stats_elements(xenia_status).await)),
         PreEscaped(render_cartridge_pane_hosts().await),
     )
 }

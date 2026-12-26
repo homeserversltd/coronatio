@@ -1,3 +1,5 @@
+use axum::extract::State;
+use crate::bands::contracts::AppState;
 use axum::Json;
 use axum::body::{Body, Bytes};
 use axum::http::{header, Method, StatusCode};
@@ -62,8 +64,8 @@ async fn relay_transmission_vpn_look() -> Result<Response, &'static str> {
         .map_err(|_| "caduceus-vpn-look-transport-failed")
 }
 
-pub(super) async fn transmission_vpn_settings_get_route(headers: axum::http::HeaderMap) -> Response {
-    if session_projection_from_headers(&headers).await != Session::Admin {
+pub(super) async fn transmission_vpn_settings_get_route(State(state): State<AppState>, headers: axum::http::HeaderMap) -> Response {
+    if session_projection_from_headers(&state.attendance_cache, &headers).await != Session::Admin {
         return (
             StatusCode::UNAUTHORIZED,
             Json(serde_json::json!({
@@ -83,7 +85,7 @@ pub(super) async fn transmission_vpn_settings_get_route(headers: axum::http::Hea
     (status, Json(readback.body)).into_response()
 }
 
-pub(super) async fn transmission_vpn_settings_post_route(headers: axum::http::HeaderMap, body: Bytes) -> Response {
+pub(super) async fn transmission_vpn_settings_post_route(State(state): State<AppState>, headers: axum::http::HeaderMap, body: Bytes) -> Response {
     let payload: serde_json::Value = match serde_json::from_slice(&body) {
         Ok(value) => value,
         Err(_) => return transmission_vpn_settings_invalid_request_response(),
@@ -93,7 +95,7 @@ pub(super) async fn transmission_vpn_settings_post_route(headers: axum::http::He
     }
     let request_headers = headers.clone();
     let readback = caduceus_actuate_json_with_timeout(
-            &mutation_authority(),
+            &mutation_authority(&state.attendance_cache),
             &request_headers,
             TRANSMISSION_VPN_SETTINGS_SET_TARGET,
             payload,
@@ -209,7 +211,7 @@ fn transmission_key_present(value: Option<&serde_json::Value>) -> Option<bool> {
     }
 }
 
-pub(super) async fn transmission_keys_replace_route(headers: axum::http::HeaderMap, body: Bytes) -> Response {
+pub(super) async fn transmission_keys_replace_route(State(state): State<AppState>, headers: axum::http::HeaderMap, body: Bytes) -> Response {
     let payload: serde_json::Value = match serde_json::from_slice(&body) {
         Ok(value) => value,
         Err(_) => return transmission_keys_invalid_request_response(),
@@ -226,7 +228,7 @@ pub(super) async fn transmission_keys_replace_route(headers: axum::http::HeaderM
 
     let downstream = serde_json::json!({"service":service,"username":username,"password":password});
     let readback = caduceus_actuate_json_with_timeout(
-            &mutation_authority(),
+            &mutation_authority(&state.attendance_cache),
             &headers,
             TRANSMISSION_KEYS_REPLACE_TARGET,
             downstream,
@@ -235,9 +237,9 @@ pub(super) async fn transmission_keys_replace_route(headers: axum::http::HeaderM
     transmission_keys_mutation_response(readback, &[username, password])
 }
 
-pub(super) async fn transmission_keys_rotate_route(headers: axum::http::HeaderMap, _body: Bytes) -> Response {
+pub(super) async fn transmission_keys_rotate_route(State(state): State<AppState>, headers: axum::http::HeaderMap, _body: Bytes) -> Response {
     let readback = caduceus_actuate_json_with_timeout(
-            &mutation_authority(),
+            &mutation_authority(&state.attendance_cache),
             &headers,
             TRANSMISSION_KEYS_ROTATE_TARGET,
             serde_json::json!({"service":"transmission"}),

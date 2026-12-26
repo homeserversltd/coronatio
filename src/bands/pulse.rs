@@ -1,3 +1,5 @@
+use axum::extract::State;
+use crate::bands::contracts::AppState;
 use axum::Json;
 use axum::extract::Query;
 use axum::http::StatusCode;
@@ -15,15 +17,13 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use axum::response::sse::{Event, KeepAlive, Sse};
 use futures_util::{stream, StreamExt};
-use std::{collections::HashMap, convert::Infallible, sync::{atomic::{AtomicBool, Ordering}, Arc, OnceLock, RwLock}, time::Instant};
+use std::{collections::HashMap, convert::Infallible, sync::{atomic::{AtomicBool, Ordering}, Arc, RwLock}, time::Instant};
 use tokio::sync::{broadcast, mpsc};
 use tokio::time::{interval, sleep_until, Instant as TokioInstant};
 
 pub(crate) const STATS_INTERVAL_SECONDS: u64 = 1;
 const PULSE_LEASE_SECONDS: u64 = 30;
 const PULSE_KEEP_ALIVE_SECONDS: u64 = 10;
-static STATS_TICKER_STARTED: AtomicBool = AtomicBool::new(false);
-static STATS_REFRESH_IN_FLIGHT: AtomicBool = AtomicBool::new(false);
 
 #[derive(Clone)]
 pub(crate) struct HeldStats {
@@ -48,8 +48,6 @@ pub(crate) struct StatsCurrentObservation {
     pub(crate) first_missing_signal: String,
     pub(crate) last_missed_at: Option<u64>,
 }
-static HELD_STATS: OnceLock<Arc<RwLock<Option<HeldStats>>>> = OnceLock::new();
-fn held_stats() -> &'static Arc<RwLock<Option<HeldStats>>> { HELD_STATS.get_or_init(|| Arc::new(RwLock::new(None))) }
 fn unix_millis_now() -> u64 { SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis().min(u64::MAX as u128) as u64 }
 fn has_caduceus_stats_fields(body: &serde_json::Value) -> bool {
     fn has_value(value: Option<&serde_json::Value>, keys: &[&str]) -> bool {
@@ -92,11 +90,11 @@ fn normalized_miss_signal(signal: &str, fallback: &str) -> String {
     let signal = signal.trim();
     if signal.is_empty() || signal.eq_ignore_ascii_case("none") { fallback.to_string() } else { signal.to_string() }
 }
-async fn refresh_stats_pool() {
+async fn refresh_stats_pool(service: &StatsPulseService) {
     let stats = indicators::caduceus_stats_sample().await;
     let sections = ["cpu", "memory", "network", "storage", "io", "processes"];
     for _ in 0..8 {
-        let previous = held_stats().read().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
+        let previous = service.held_stats.read().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
         let revision = previous.as_ref().map(|held| held.revision).unwrap_or(0);
         if previous.as_ref().is_some_and(|held| stats.generation < held.stats_generation) { return; }
         let same_sample = previous.as_ref().is_some_and(|held| held.stats_sample_id == stats.sample_id && stats.sample_id.is_some());
@@ -114,7 +112,7 @@ async fn refresh_stats_pool() {
                 }
                 next.stats_first_missing_signal = signal;
                 next.stats_stale_sections = sections.iter().map(|section| (*section).to_owned()).collect();
-                let mut held = held_stats().write().unwrap_or_else(std::sync::PoisonError::into_inner);
+                let mut held = service.held_stats.write().unwrap_or_else(std::sync::PoisonError::into_inner);
                 if held.as_ref().map(|value| value.revision).unwrap_or(0) != revision { continue; }
                 next.revision = revision.wrapping_add(1);
                 *held = Some(next);
@@ -154,7 +152,7 @@ async fn refresh_stats_pool() {
             next.stats_last_missed_at.get_or_insert_with(unix_millis_now);
             next.stats_stale_sections = sections.iter().map(|section| (*section).to_owned()).collect();
         }
-        let mut held = held_stats().write().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut held = service.held_stats.write().unwrap_or_else(std::sync::PoisonError::into_inner);
         if held.as_ref().map(|value| value.revision).unwrap_or(0) != revision { continue; }
         if held.as_ref().is_some_and(|value| stats.generation < value.stats_generation) { return; }
         next.revision = revision.wrapping_add(1);
@@ -162,8 +160,8 @@ async fn refresh_stats_pool() {
         return;
     }
 }
-pub(crate) fn stats_current_observation() -> StatsCurrentObservation {
-    let held = held_stats().read().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
+pub(crate) fn stats_current_observation(service: &StatsPulseService) -> StatsCurrentObservation {
+    let held = service.held_stats.read().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
     match held {
         Some(held) => {
             let now = Instant::now();
@@ -184,9 +182,9 @@ pub(crate) fn stats_current_observation() -> StatsCurrentObservation {
         },
     }
 }
-pub(crate) async fn stats_snapshot() -> StatsSnapshot {
-    refresh_stats_pool().await;
-    let current=stats_current_observation();
+pub(crate) async fn stats_snapshot(service: &StatsPulseService) -> StatsSnapshot {
+    refresh_stats_pool(service).await;
+    let current=stats_current_observation(service);
     let (roster_at,roster,roster_signal)=stats_identity_roster_cached().await;
     let leases=stats_kea_leases_cached().await;
     let mut snapshot=stats_caduceus_snapshot(current.body,roster,leases.entries,current.sampled_at);
@@ -205,11 +203,12 @@ pub(crate) async fn stats_history() -> impl IntoResponse {
     let readback = indicators::caduceus_stats_history().await;
     (StatusCode::from_u16(readback.status).unwrap_or(if readback.ok { StatusCode::OK } else { StatusCode::BAD_GATEWAY }), Json(readback.body))
 }
-fn schedule_stats_collection() {
-    if STATS_REFRESH_IN_FLIGHT.compare_exchange(false,true,Ordering::AcqRel,Ordering::Acquire).is_err() { return; }
-    tokio::spawn(async {
-        refresh_stats_pool().await;
-        STATS_REFRESH_IN_FLIGHT.store(false,Ordering::Release);
+fn schedule_stats_collection(service: &Arc<StatsPulseService>) {
+    if service.refresh_in_flight.compare_exchange(false,true,Ordering::AcqRel,Ordering::Acquire).is_err() { return; }
+    let service = Arc::clone(service);
+    tokio::spawn(async move {
+        refresh_stats_pool(&service).await;
+        service.refresh_in_flight.store(false,Ordering::Release);
     });
 }
 
@@ -249,7 +248,11 @@ enum PulseControl {
     Guest,
 }
 
-static PULSE_BUS: OnceLock<PulseBus> = OnceLock::new();
+pub(crate) struct StatsPulseService {
+    held_stats: RwLock<Option<HeldStats>>,
+    bus: PulseBus,
+    refresh_in_flight: AtomicBool,
+}
 
 fn lock_memberships(
     memberships: &Mutex<HashMap<String, PulseMembership>>,
@@ -257,46 +260,42 @@ fn lock_memberships(
     memberships.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-fn bus() -> &'static PulseBus {
-    PULSE_BUS.get_or_init(|| {
+impl StatsPulseService {
+    pub(crate) fn new() -> Self {
         let (public_tx, _) = broadcast::channel(64);
         let (admin_tx, _) = broadcast::channel(64);
-        PulseBus {
-            public_tx,
-            admin_tx,
-            memberships: Arc::new(Mutex::new(HashMap::new())),
+        Self {
+            held_stats: RwLock::new(None),
+            bus: PulseBus {
+                public_tx,
+                admin_tx,
+                memberships: Arc::new(Mutex::new(HashMap::new())),
+            },
+            refresh_in_flight: AtomicBool::new(false),
         }
-    })
+    }
 }
 
-pub(crate) fn poke(topic: PokeTopic) {
+pub(crate) fn poke(service: &StatsPulseService, xenia: &xenia_discovery::XeniaStatusService, topic: PokeTopic) {
     if matches!(topic, PokeTopic::TabsChanged) {
-        xenia_discovery::invalidate_xenia_status_cache();
+        xenia.invalidate();
         xenia_discovery::invalidate();
     }
-    let bus = bus();
-    let _ = bus.public_tx.send(topic);
+    let _ = service.bus.public_tx.send(topic);
 }
 
-pub(crate) fn ensure_stats_ticker_started() {
-    if STATS_TICKER_STARTED
-        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
-        .is_err()
-    {
-        return;
-    }
-    let Ok(handle) = tokio::runtime::Handle::try_current() else {
-        STATS_TICKER_STARTED.store(false, Ordering::SeqCst);
-        return;
-    };
-    handle.spawn(async {
+pub(crate) fn start_stats_ticker(service: Arc<StatsPulseService>) {
+    tokio::spawn(async move {
         let mut ticker = interval(Duration::from_secs(STATS_INTERVAL_SECONDS));
         ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         ticker.tick().await;
         loop {
             ticker.tick().await;
-            let live=lock_memberships(&bus().memberships).values().any(|m|m.deadline>Instant::now());
-            if live { poke(PokeTopic::StatsTick); schedule_stats_collection(); }
+            let live = lock_memberships(&service.bus.memberships).values().any(|m| m.deadline > Instant::now());
+            if live {
+                let _ = service.bus.public_tx.send(PokeTopic::StatsTick);
+                schedule_stats_collection(&service);
+            }
         }
     });
 }
@@ -341,9 +340,9 @@ impl Drop for PulseSubscription {
     }
 }
 
-pub(crate) async fn stats_pulse_route(headers: axum::http::HeaderMap) -> impl IntoResponse {
-    let session = session_projection_from_headers(&headers).await;
-    let (_stream_id, frames) = subscribe_stream(session, Duration::from_secs(PULSE_LEASE_SECONDS));
+pub(crate) async fn stats_pulse_route(State(state): State<AppState>, headers: axum::http::HeaderMap) -> impl IntoResponse {
+    let session = session_projection_from_headers(&state.attendance_cache, &headers).await;
+    let (_stream_id, frames) = subscribe_stream(&state.stats_pulse, session, Duration::from_secs(PULSE_LEASE_SECONDS));
     Sse::new(frames.map(|frame| Ok::<Event, Infallible>(frame.into_event())))
         .keep_alive(
             KeepAlive::new()
@@ -353,11 +352,11 @@ pub(crate) async fn stats_pulse_route(headers: axum::http::HeaderMap) -> impl In
         .into_response()
 }
 
-pub(crate) async fn stats_pulse_renew_route(headers: axum::http::HeaderMap, Query(query): Query<PulseRenewQuery>) -> impl IntoResponse {
-    if !validate_host_membership(&query.stream_id, &headers).await {
+pub(crate) async fn stats_pulse_renew_route(State(state): State<AppState>, headers: axum::http::HeaderMap, Query(query): Query<PulseRenewQuery>) -> impl IntoResponse {
+    if !validate_host_membership(&state.stats_pulse, &state.attendance_cache, &query.stream_id, &headers).await {
         return membership_response(StatusCode::UNAUTHORIZED, &query.stream_id, "attendance-refused");
     }
-    if renew_stream(&query.stream_id, Duration::from_secs(PULSE_LEASE_SECONDS)) {
+    if renew_stream(&state.stats_pulse, &query.stream_id, Duration::from_secs(PULSE_LEASE_SECONDS)) {
         Json(LeaseRenewalReadback {
             schema: "coronatio.stats.events.renewal.v1".to_string(),
             stream_id: query.stream_id,
@@ -380,27 +379,27 @@ pub(crate) async fn stats_pulse_renew_route(headers: axum::http::HeaderMap, Quer
     }
 }
 
-pub(crate) async fn stats_pulse_upgrade_route(headers: axum::http::HeaderMap, Query(query): Query<PulseRenewQuery>) -> Response {
+pub(crate) async fn stats_pulse_upgrade_route(State(state): State<AppState>, headers: axum::http::HeaderMap, Query(query): Query<PulseRenewQuery>) -> Response {
     let Some(document) = crate::bands::caduceus_access::document_incarnation_from_headers(&headers) else {
         return membership_response(StatusCode::BAD_REQUEST, &query.stream_id, "document-required");
     };
-    if session_projection_from_headers(&headers).await != Session::Admin {
-        downgrade_stream(&query.stream_id, None);
+    if session_projection_from_headers(&state.attendance_cache, &headers).await != Session::Admin {
+        downgrade_stream(&state.stats_pulse, &query.stream_id, None);
         return membership_response(StatusCode::UNAUTHORIZED, &query.stream_id, "attendance-refused");
     }
-    if upgrade_stream(&query.stream_id, document) {
+    if upgrade_stream(&state.stats_pulse, &query.stream_id, document) {
         membership_response(StatusCode::OK, &query.stream_id, "upgraded")
     } else {
         membership_response(StatusCode::NOT_FOUND, &query.stream_id, "unknown-stream")
     }
 }
 
-pub(crate) async fn stats_pulse_downgrade_route(headers: axum::http::HeaderMap, Query(query): Query<PulseRenewQuery>) -> Response {
+pub(crate) async fn stats_pulse_downgrade_route(State(state): State<AppState>, headers: axum::http::HeaderMap, Query(query): Query<PulseRenewQuery>) -> Response {
     let Some(document) = crate::bands::caduceus_access::document_incarnation_from_headers(&headers) else {
         return membership_response(StatusCode::BAD_REQUEST, &query.stream_id, "document-required");
     };
-    if let Some(attendance) = crate::bands::caduceus_access::attendance_from_headers(&headers) { crate::bands::caduceus_access::bust_attendance_projection(&attendance, &document, "stream-downgraded"); }
-    if downgrade_stream(&query.stream_id, Some(&document)) {
+    if let Some(attendance) = crate::bands::caduceus_access::attendance_from_headers(&headers) { state.attendance_cache.bust_attendance_projection(&attendance, &document, "stream-downgraded"); }
+    if downgrade_stream(&state.stats_pulse, &query.stream_id, Some(&document)) {
         membership_response(StatusCode::OK, &query.stream_id, "downgraded")
     } else {
         membership_response(StatusCode::NOT_FOUND, &query.stream_id, "unknown-stream")
@@ -416,10 +415,11 @@ fn membership_response(status: StatusCode, stream_id: &str, membership_status: &
 }
 
 pub(crate) fn subscribe_stream(
+    service: &StatsPulseService,
     session: Session,
     lease_duration: Duration,
 ) -> (String, stream::BoxStream<'static, PulseWireFrame>) {
-    let bus = bus();
+    let bus = &service.bus;
     let stream_id = format!("pulse-{}", uuid::Uuid::new_v4());
     let deadline = Instant::now() + lease_duration;
     let (control_tx, control_rx) = mpsc::unbounded_channel();
@@ -450,8 +450,8 @@ pub(crate) fn subscribe_stream(
     (stream_id, frames)
 }
 
-pub(crate) fn renew_stream(stream_id: &str, lease_duration: Duration) -> bool {
-    let mut memberships = lock_memberships(&bus().memberships);
+pub(crate) fn renew_stream(service: &StatsPulseService, stream_id: &str, lease_duration: Duration) -> bool {
+    let mut memberships = lock_memberships(&service.bus.memberships);
     if let Some(membership) = memberships.get_mut(stream_id) {
         membership.deadline = Instant::now() + lease_duration;
         true
@@ -460,8 +460,8 @@ pub(crate) fn renew_stream(stream_id: &str, lease_duration: Duration) -> bool {
     }
 }
 
-pub(crate) fn upgrade_stream(stream_id: &str, document: String) -> bool {
-    let bus = bus();
+pub(crate) fn upgrade_stream(service: &StatsPulseService, stream_id: &str, document: String) -> bool {
+    let bus = &service.bus;
     let mut memberships = lock_memberships(&bus.memberships);
     let Some(membership) = memberships.get_mut(stream_id) else { return false; };
     let admin_rx = bus.admin_tx.subscribe();
@@ -470,8 +470,8 @@ pub(crate) fn upgrade_stream(stream_id: &str, document: String) -> bool {
     membership.control_tx.send(PulseControl::Host(admin_rx)).is_ok()
 }
 
-pub(crate) fn downgrade_stream(stream_id: &str, document: Option<&str>) -> bool {
-    let mut memberships = lock_memberships(&bus().memberships);
+pub(crate) fn downgrade_stream(service: &StatsPulseService, stream_id: &str, document: Option<&str>) -> bool {
+    let mut memberships = lock_memberships(&service.bus.memberships);
     let Some(membership) = memberships.get_mut(stream_id) else { return false; };
     if document.is_some() && membership.document.as_deref() != document { return false; }
     membership.session = Session::Guest;
@@ -479,8 +479,8 @@ pub(crate) fn downgrade_stream(stream_id: &str, document: Option<&str>) -> bool 
     membership.control_tx.send(PulseControl::Guest).is_ok()
 }
 
-pub(crate) fn downgrade_document(document: &str) {
-    let mut memberships = lock_memberships(&bus().memberships);
+pub(crate) fn downgrade_document(service: &StatsPulseService, document: &str) {
+    let mut memberships = lock_memberships(&service.bus.memberships);
     for membership in memberships.values_mut().filter(|membership| membership.document.as_deref() == Some(document)) {
         membership.session = Session::Guest;
         membership.document = None;
@@ -488,10 +488,10 @@ pub(crate) fn downgrade_document(document: &str) {
     }
 }
 
-async fn validate_host_membership(stream_id: &str, headers: &axum::http::HeaderMap) -> bool {
-    let is_host = lock_memberships(&bus().memberships).get(stream_id).is_some_and(|membership| membership.session == Session::Admin);
-    if is_host && session_projection_from_headers(headers).await != Session::Admin {
-        downgrade_stream(stream_id, None);
+async fn validate_host_membership(service: &StatsPulseService, attendance_cache: &Arc<crate::bands::caduceus_access::AttendanceCacheService>, stream_id: &str, headers: &axum::http::HeaderMap) -> bool {
+    let is_host = lock_memberships(&service.bus.memberships).get(stream_id).is_some_and(|membership| membership.session == Session::Admin);
+    if is_host && session_projection_from_headers(attendance_cache, headers).await != Session::Admin {
+        downgrade_stream(service, stream_id, None);
         false
     } else {
         true
@@ -514,7 +514,7 @@ async fn next_frame(subscription: &mut PulseSubscription, lease_duration: Durati
         tokio::pin!(sleep);
         if subscription.session == Session::Admin {
             let Some(admin_rx) = subscription.admin_rx.as_mut() else {
-                return expired_frame(&subscription.stream_id);
+                return expired_frame(subscription);
             };
             tokio::select! {
                 Some(control) = subscription.control_rx.recv() => {
@@ -574,7 +574,7 @@ fn current_deadline(subscription: &PulseSubscription) -> Instant {
 }
 
 fn expired_frame_if_current_deadline_elapsed(subscription: &PulseSubscription) -> Option<PulseWireFrame> {
-    (Instant::now() >= current_deadline(subscription)).then(|| expired_frame(&subscription.stream_id))
+    (Instant::now() >= current_deadline(subscription)).then(|| expired_frame(subscription))
 }
 
 fn open_frame(subscription: &mut PulseSubscription, _lease_duration: Duration) -> Option<PulseWireFrame> {
@@ -605,8 +605,9 @@ fn poke_frame(topic: PokeTopic) -> PulseWireFrame {
     }
 }
 
-fn expired_frame(stream_id: &str) -> PulseWireFrame {
-    lock_memberships(&bus().memberships).remove(stream_id);
+fn expired_frame(subscription: &PulseSubscription) -> PulseWireFrame {
+    let stream_id = &subscription.stream_id;
+    lock_memberships(&subscription.memberships).remove(stream_id);
     PulseWireFrame {
         event: "pulse.expired".to_string(),
         id: Some(stream_id.to_string()),

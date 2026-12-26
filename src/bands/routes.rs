@@ -1,3 +1,6 @@
+use std::sync::Arc;
+use crate::bands::xenia_discovery::XeniaStatusService;
+use crate::bands::caduceus_access::AttendanceCacheService;
 use axum::{Json, Router};
 use axum::body::Bytes;
 use axum::extract::rejection::{FormRejection, JsonRejection};
@@ -6,7 +9,6 @@ use axum::http::{header, HeaderValue, StatusCode};
 use axum::response::{Html, IntoResponse, Response};
 use axum::routing::{get, post};
 use crate::bands::{indicators, iris, pulse, xenia_discovery};
-pub(crate) use crate::bands::xenia_discovery::xenia_status;
 use crate::bands::caduceus::{
     admin_user_keys_attendance_gate, admin_user_keys_auto_unlock_route,
     admin_user_keys_delete_route, admin_user_keys_fragment_route, admin_user_keys_put_route,
@@ -46,10 +48,10 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
-pub(crate) async fn crown_shell_route() -> Response {
+pub(crate) async fn crown_shell_route(State(state): State<AppState>) -> Response {
     let markup = match face_stage().await {
         FaceStage::Vault => render_stage_document(),
-        FaceStage::Face => render_crown_shell().await,
+        FaceStage::Face => render_crown_shell(&state.xenia_status).await,
     };
     face_stage_html_response(markup)
 }
@@ -142,7 +144,7 @@ pub(crate) const ADMIN_USER_KEYS_DELETE: &str = "/admit/admin/user-keys/delete";
 pub(crate) const ADMIN_USER_KEYS_SERVICE: &str = "/admit/admin/user-keys/service";
 pub(crate) const ADMIN_USER_KEYS_AUTO_UNLOCK: &str = "/admit/admin/user-keys/vault-auto-unlock";
 
-pub(crate) fn admin_user_keys_routes() -> Router<AppState> {
+pub(crate) fn admin_user_keys_routes(state: &AppState) -> Router<AppState> {
     Router::new()
         .route("/admit/admin/user-keys", get(admin_user_keys_fragment_route))
         .route(
@@ -163,7 +165,7 @@ pub(crate) fn admin_user_keys_routes() -> Router<AppState> {
         )
         .route_layer(axum::extract::DefaultBodyLimit::max(8 * 1024))
         .route_layer(axum::middleware::from_fn(face_stage_route_gate))
-        .route_layer(axum::middleware::from_fn(admin_user_keys_attendance_gate))
+        .route_layer(axum::middleware::from_fn_with_state(state.clone(), admin_user_keys_attendance_gate))
 }
 
 const CORONATIO_SOURCE_SHA: &str = match option_env!("CORONATIO_SOURCE_SHA") {
@@ -196,8 +198,8 @@ pub(crate) async fn health_route() -> impl IntoResponse {
     (status, Json(payload))
 }
 
-pub(crate) async fn update_manager_appliance_stats(headers: axum::http::HeaderMap) -> impl IntoResponse {
-    update_manager_named_read(&headers, "/api/v1/appliance/appliance-stats-sampler/read-the-latest-appliance-stats-sample-with-model-lanes-and-last-update-check").await
+pub(crate) async fn update_manager_appliance_stats(State(state): State<AppState>, headers: axum::http::HeaderMap) -> impl IntoResponse {
+    update_manager_named_read(&state.attendance_cache, &headers, "/api/v1/appliance/appliance-stats-sampler/read-the-latest-appliance-stats-sample-with-model-lanes-and-last-update-check").await
 }
 
 pub(crate) async fn api_root_route(State(state): State<AppState>) -> impl IntoResponse {
@@ -362,8 +364,8 @@ pub(crate) async fn stats_roster_route() -> Response {
     (status, Json(payload)).into_response()
 }
 
-pub(crate) async fn indicator_admin_route(headers: axum::http::HeaderMap) -> Response {
-    if session_projection_from_headers(&headers).await != Session::Admin {
+pub(crate) async fn indicator_admin_route(State(state): State<AppState>, headers: axum::http::HeaderMap) -> Response {
+    if session_projection_from_headers(&state.attendance_cache, &headers).await != Session::Admin {
         return (StatusCode::UNAUTHORIZED, Json(serde_json::json!({
             "ok": false,
             "firstMissingSignal": "caduceus-attendance-required",
@@ -405,23 +407,23 @@ pub(crate) async fn indicator_admin_route(headers: axum::http::HeaderMap) -> Res
     }))).into_response()
 }
 
-pub(crate) async fn stats_route(headers: axum::http::HeaderMap) -> Response {
-    let raw = stats_snapshot().await;
-    match session_projection_from_headers(&headers).await {
+pub(crate) async fn stats_route(State(state): State<AppState>, headers: axum::http::HeaderMap) -> Response {
+    let raw = stats_snapshot(&state.stats_pulse).await;
+    match session_projection_from_headers(&state.attendance_cache, &headers).await {
         Session::Admin => Json(project_system_stats_admin(&raw)).into_response(),
         Session::Guest => {
-            let facts = load_iris_facts_cached_status_sync().await;
+            let facts = load_iris_facts_cached_status_sync(&state.xenia_status).await;
             Json(project_system_stats_guest(&raw, &facts)).into_response()
         }
     }
 }
 
-pub(crate) async fn registry_route() -> impl IntoResponse {
-    Json(registry_readback().await)
+pub(crate) async fn registry_route(State(state): State<AppState>) -> impl IntoResponse {
+    Json(registry_readback(&state.xenia_status).await)
 }
 
-pub(crate) async fn startup_route() -> impl IntoResponse {
-    Json(startup_readback().await)
+pub(crate) async fn startup_route(State(state): State<AppState>) -> impl IntoResponse {
+    Json(startup_readback(&state.xenia_status).await)
 }
 
 pub(crate) async fn lane_policy_route() -> impl IntoResponse {
@@ -434,8 +436,8 @@ pub(crate) async fn fallback_route() -> impl IntoResponse {
 
 
 
-pub(crate) async fn favorites_route() -> impl IntoResponse {
-    match load_favorite_manifest().await {
+pub(crate) async fn favorites_route(State(state): State<AppState>) -> impl IntoResponse {
+    match load_favorite_manifest(&state.xenia_status).await {
         Ok((source, manifest)) => Json(FavoriteManifestResponse {
             schema: "coronatio.favorite-manifest.response.v1".to_string(),
             source,
@@ -457,8 +459,8 @@ pub(crate) async fn favorites_route() -> impl IntoResponse {
     }
 }
 
-pub(crate) async fn get_starred_tab_route() -> impl IntoResponse {
-    match load_favorite_manifest().await {
+pub(crate) async fn get_starred_tab_route(State(state): State<AppState>) -> impl IntoResponse {
+    match load_favorite_manifest(&state.xenia_status).await {
         Ok((source, manifest)) => Json(StarredTabResponse {
             schema: "coronatio.starred-tab.response.v1".to_string(),
             success: true,
@@ -478,9 +480,9 @@ pub(crate) async fn get_starred_tab_route() -> impl IntoResponse {
     }
 }
 
-pub(crate) async fn set_starred_tab_route(headers: axum::http::HeaderMap, Json(request): Json<SetStarredTabRequest>) -> impl IntoResponse {
+pub(crate) async fn set_starred_tab_route(State(state): State<AppState>, headers: axum::http::HeaderMap, Json(request): Json<SetStarredTabRequest>) -> impl IntoResponse {
     let requested = normalize_tab_id(&request.tab_name.or(request.tab).unwrap_or_default());
-    let (source, facts) = match load_iris_facts().await {
+    let (source, facts) = match load_iris_facts(&state.xenia_status).await {
         Ok(value) => value,
         Err(error) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"success": false, "error": error}))).into_response(),
     };
@@ -504,12 +506,12 @@ pub(crate) async fn set_starred_tab_route(headers: axum::http::HeaderMap, Json(r
             "source": source,
         }))).into_response(),
     };
-    let persisted = caduceus_guest_star_set(&headers, serde_json::Value::String(next.starred.clone())).await;
+    let persisted = caduceus_guest_star_set(&state.attendance_cache, &headers, serde_json::Value::String(next.starred.clone())).await;
     if !persisted.ok {
         return caduceus_config_failure_response(persisted);
     }
-    pulse::poke(pulse::PokeTopic::TabsChanged);
-    tab_bar_html_response_from_facts(session_from_headers(&headers).await, &next).await
+    pulse::poke(&state.stats_pulse, &state.xenia_status, pulse::PokeTopic::TabsChanged);
+    tab_bar_html_response_from_facts(&state.xenia_status, session_from_headers(&state.attendance_cache, &headers).await, &next).await
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -522,13 +524,13 @@ pub(crate) struct TabVisibilityRequest {
     visibility: Option<bool>,
 }
 
-pub(crate) async fn tab_visibility_route(headers: axum::http::HeaderMap, Json(request): Json<TabVisibilityRequest>) -> impl IntoResponse {
+pub(crate) async fn tab_visibility_route(State(state): State<AppState>, headers: axum::http::HeaderMap, Json(request): Json<TabVisibilityRequest>) -> impl IntoResponse {
     if let Some(refusal) = mutation_context_refusal(&headers) {
         return caduceus_config_failure_response(mutation_refusal_readback("/api/v1/appliance/household-config/set-one-household-config-value-by-its-path", refusal));
     }
     let tab = normalize_tab_id(&request.tab.or(request.tab_id).or(request.id).unwrap_or_default());
     let visible = request.visible.or(request.visibility).unwrap_or(true);
-    let (_source, facts) = match load_iris_facts().await {
+    let (_source, facts) = match load_iris_facts(&state.xenia_status).await {
         Ok(value) => value,
         Err(error) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"success": false, "error": error}))).into_response(),
     };
@@ -557,7 +559,7 @@ pub(crate) async fn tab_visibility_route(headers: axum::http::HeaderMap, Json(re
             } else if iris::effective_tab_visible(target) {
                 let prior_visible: Vec<String> = target.element_roster.iter().filter(|id| is_visible(id)).cloned().collect();
                 if !prior_visible.is_empty() {
-                    caduceus_tab_visibility_lkg_set(&headers, &tab, &prior_visible).await;
+                    caduceus_tab_visibility_lkg_set(&state.attendance_cache, &headers, &tab, &prior_visible).await;
                 }
             }
         }
@@ -572,7 +574,7 @@ pub(crate) async fn tab_visibility_route(headers: axum::http::HeaderMap, Json(re
     for (elements, element_visible) in [(&to_hide, false), (&to_show, true)] {
         for element in elements {
             let path = format!("tabs.{tab}.visibility.elements.{element}");
-            let persisted = caduceus_config_set(&headers, &path, serde_json::Value::Bool(element_visible)).await;
+            let persisted = caduceus_config_set(&state.attendance_cache, &headers, &path, serde_json::Value::Bool(element_visible)).await;
             if !persisted.ok {
                 return caduceus_config_failure_response(persisted);
             }
@@ -580,25 +582,25 @@ pub(crate) async fn tab_visibility_route(headers: axum::http::HeaderMap, Json(re
         }
     }
     let visibility_path = format!("tabs.{tab}.visibility.tab");
-    let persisted = caduceus_config_set(&headers, &visibility_path, serde_json::Value::Bool(visible)).await;
+    let persisted = caduceus_config_set(&state.attendance_cache, &headers, &visibility_path, serde_json::Value::Bool(visible)).await;
     if !persisted.ok {
         return caduceus_config_failure_response(persisted);
     }
     next = iris::apply_tab_visibility(&next, &tab, visible);
     if visible && element_bearing {
-        caduceus_tab_visibility_lkg_clear(&headers, &tab).await;
+        caduceus_tab_visibility_lkg_clear(&state.attendance_cache, &headers, &tab).await;
     }
     if next.starred != facts.starred {
-        let starred = caduceus_config_set(&headers, "tabs.starred", serde_json::Value::String(next.starred.clone())).await;
+        let starred = caduceus_config_set(&state.attendance_cache, &headers, "tabs.starred", serde_json::Value::String(next.starred.clone())).await;
         if !starred.ok {
             return caduceus_config_failure_response(starred);
         }
     }
-    pulse::poke(pulse::PokeTopic::TabsChanged);
+    pulse::poke(&state.stats_pulse, &state.xenia_status, pulse::PokeTopic::TabsChanged);
     if matches!(tab.as_str(), "stats" | "portals") {
-        pulse::poke(pulse::PokeTopic::ElementsChanged);
+        pulse::poke(&state.stats_pulse, &state.xenia_status, pulse::PokeTopic::ElementsChanged);
     }
-    tab_bar_html_response_from_facts(Session::Admin, &next).await
+    tab_bar_html_response_from_facts(&state.xenia_status, Session::Admin, &next).await
 }
 
 
@@ -608,10 +610,11 @@ pub(crate) struct TabBarFragmentQuery {
 }
 
 pub(crate) async fn tab_bar_fragment_route(
+    State(state): State<AppState>,
     headers: axum::http::HeaderMap,
     Query(query): Query<TabBarFragmentQuery>,
 ) -> impl IntoResponse {
-    tab_bar_html_response_with_active(session_projection_from_headers(&headers).await, query.active.as_deref()).await
+    tab_bar_html_response_with_active(&state.xenia_status, session_projection_from_headers(&state.attendance_cache, &headers).await, query.active.as_deref()).await
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -655,11 +658,11 @@ fn cartridge_name_slug(name: &str) -> String {
    slug.trim_end_matches('-').to_string()
 }
 
-async fn admin_tab_attendance(headers: &axum::http::HeaderMap, route: &str) -> Result<MutationAttendance, CaduceusHttpReadback> {
-   if session_from_headers(headers).await != Session::Admin {
+async fn admin_tab_attendance(attendance_cache: &Arc<AttendanceCacheService>, headers: &axum::http::HeaderMap, route: &str) -> Result<MutationAttendance, CaduceusHttpReadback> {
+   if session_from_headers(attendance_cache, headers).await != Session::Admin {
        return Err(mutation_refusal_readback(route, MutationRefusal { code: "caduceus-attendance-required".to_string(), status: 401 }));
    }
-   mutation_authority().authorize(&MutationRequestContext::from_headers(headers)).await
+   mutation_authority(attendance_cache).authorize(&MutationRequestContext::from_headers(headers)).await
        .map_err(|refusal| mutation_refusal_readback(route, refusal))
 }
 
@@ -722,9 +725,9 @@ fn reduce_xenia_repo(input: &str) -> Result<String, (&'static str, &'static str)
    if valid_xenia_repo(&repo) { Ok(repo) } else { Err(invalid) }
 }
 
-pub(crate) async fn xenia_tabs_list_route(headers: axum::http::HeaderMap) -> Response {
-   if let Err(refusal) = admin_tab_attendance(&headers, "/api/v1/xenia-tabs").await { return xenia_tab_refusal(refusal); }
-   let tabs: Vec<_> = build_tab_contracts(&registry_config_value().await, &xenia_status(true).await).await.into_iter()
+pub(crate) async fn xenia_tabs_list_route(State(state): State<AppState>, headers: axum::http::HeaderMap) -> Response {
+   if let Err(refusal) = admin_tab_attendance(&state.attendance_cache, &headers, "/api/v1/xenia-tabs").await { return xenia_tab_refusal(refusal); }
+   let tabs: Vec<_> = build_tab_contracts(&registry_config_value().await, &state.xenia_status.status(true).await).await.into_iter()
        .filter(|tab| tab.xenia_entry.is_some())
        .map(|tab| {
            let entry = tab.xenia_entry.as_ref();
@@ -741,16 +744,16 @@ pub(crate) async fn xenia_tabs_list_route(headers: axum::http::HeaderMap) -> Res
    (StatusCode::OK, Json(serde_json::json!({"tabs": tabs}))).into_response()
 }
 
-pub(crate) async fn xenia_tabs_validate_route(headers: axum::http::HeaderMap, Json(request): Json<XeniaTabRepoRequest>) -> Response {
-   xenia_repo_mutation(headers, request, "/api/v1/xenia/validate", false).await
+pub(crate) async fn xenia_tabs_validate_route(State(state): State<AppState>, headers: axum::http::HeaderMap, Json(request): Json<XeniaTabRepoRequest>) -> Response {
+   xenia_repo_mutation(&state, headers, request, "/api/v1/xenia/validate", false).await
 }
 
-pub(crate) async fn xenia_tabs_admit_route(headers: axum::http::HeaderMap, Json(request): Json<XeniaTabRepoRequest>) -> Response {
-   xenia_repo_mutation(headers, request, "/api/v1/xenia/admit", true).await
+pub(crate) async fn xenia_tabs_admit_route(State(state): State<AppState>, headers: axum::http::HeaderMap, Json(request): Json<XeniaTabRepoRequest>) -> Response {
+   xenia_repo_mutation(&state, headers, request, "/api/v1/xenia/admit", true).await
 }
 
-async fn xenia_repo_mutation(headers: axum::http::HeaderMap, request: XeniaTabRepoRequest, route: &str, poke: bool) -> Response {
-   let attendance = match admin_tab_attendance(&headers, route).await { Ok(attendance) => attendance, Err(refusal) => return xenia_tab_refusal(refusal) };
+async fn xenia_repo_mutation(state: &AppState, headers: axum::http::HeaderMap, request: XeniaTabRepoRequest, route: &str, poke: bool) -> Response {
+   let attendance = match admin_tab_attendance(&state.attendance_cache, &headers, route).await { Ok(attendance) => attendance, Err(refusal) => return xenia_tab_refusal(refusal) };
    let repo = match reduce_xenia_repo(&request.repo) {
        Ok(repo) => repo,
        Err((message, suggestion)) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"ok": false, "firstMissingSignal": "xenia-tab-repo-invalid", "message": message, "suggestion": suggestion}))).into_response(),
@@ -760,23 +763,23 @@ async fn xenia_repo_mutation(headers: axum::http::HeaderMap, request: XeniaTabRe
        body["admin_only"] = serde_json::json!(admin_only);
    }
    let readback = forward_tab_mutation(route, body, &attendance).await;
-   if poke && readback.ok { pulse::poke(pulse::PokeTopic::TabsChanged); }
+   if poke && readback.ok { pulse::poke(&state.stats_pulse, &state.xenia_status, pulse::PokeTopic::TabsChanged); }
    if readback.status == 0 { return xenia_tab_refusal(readback); }
    xenia_tab_response(readback)
 }
 
-pub(crate) async fn xenia_tabs_remove_route(headers: axum::http::HeaderMap, Json(request): Json<XeniaTabRemoveRequest>) -> Response {
-   xenia_remove_mutation(headers, request).await
+pub(crate) async fn xenia_tabs_remove_route(State(state): State<AppState>, headers: axum::http::HeaderMap, Json(request): Json<XeniaTabRemoveRequest>) -> Response {
+   xenia_remove_mutation(&state, headers, request).await
 }
 
-async fn xenia_remove_mutation(headers: axum::http::HeaderMap, request: XeniaTabRemoveRequest) -> Response {
+async fn xenia_remove_mutation(state: &AppState, headers: axum::http::HeaderMap, request: XeniaTabRemoveRequest) -> Response {
    let route = "/api/v1/xenia/remove";
-   let attendance = match admin_tab_attendance(&headers, route).await { Ok(attendance) => attendance, Err(refusal) => return xenia_tab_refusal(refusal) };
+   let attendance = match admin_tab_attendance(&state.attendance_cache, &headers, route).await { Ok(attendance) => attendance, Err(refusal) => return xenia_tab_refusal(refusal) };
    if !is_safe_tab_id(&request.id) {
        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"ok": false, "firstMissingSignal": "xenia-tab-id-invalid"}))).into_response();
    }
    let readback = forward_tab_mutation(route, serde_json::json!({"id": request.id}), &attendance).await;
-   if readback.ok { pulse::poke(pulse::PokeTopic::TabsChanged); }
+   if readback.ok { pulse::poke(&state.stats_pulse, &state.xenia_status, pulse::PokeTopic::TabsChanged); }
    if readback.status == 0 { return xenia_tab_refusal(readback); }
    xenia_tab_response(readback)
 }
@@ -841,16 +844,16 @@ pub(crate) async fn cartridges_read_proxy_route() -> Response {
     cartridge_proxy_response(readback)
 }
 
-pub(crate) async fn cartridges_admit_proxy_route(headers: axum::http::HeaderMap, Json(request): Json<CartridgeMutationRequest>) -> Response {
-    cartridge_mutation_proxy_response(headers, "/api/v1/cartridges/admit", request, true).await
+pub(crate) async fn cartridges_admit_proxy_route(State(state): State<AppState>, headers: axum::http::HeaderMap, Json(request): Json<CartridgeMutationRequest>) -> Response {
+    cartridge_mutation_proxy_response(&state, headers, "/api/v1/cartridges/admit", request, true).await
 }
 
-pub(crate) async fn cartridges_remove_proxy_route(headers: axum::http::HeaderMap, Json(request): Json<CartridgeMutationRequest>) -> Response {
-    cartridge_mutation_proxy_response(headers, "/api/v1/cartridges/remove", request, false).await
+pub(crate) async fn cartridges_remove_proxy_route(State(state): State<AppState>, headers: axum::http::HeaderMap, Json(request): Json<CartridgeMutationRequest>) -> Response {
+    cartridge_mutation_proxy_response(&state, headers, "/api/v1/cartridges/remove", request, false).await
 }
 
-async fn cartridge_mutation_proxy_response(headers: axum::http::HeaderMap, route: &str, request: CartridgeMutationRequest, admitting: bool) -> Response {
-    let attendance = match admin_tab_attendance(&headers, route).await {
+async fn cartridge_mutation_proxy_response(state: &AppState, headers: axum::http::HeaderMap, route: &str, request: CartridgeMutationRequest, admitting: bool) -> Response {
+    let attendance = match admin_tab_attendance(&state.attendance_cache, &headers, route).await {
         Ok(attendance) => attendance,
         Err(refusal) => return cartridge_proxy_response(refusal),
     };
@@ -873,20 +876,20 @@ async fn cartridge_mutation_proxy_response(headers: axum::http::HeaderMap, route
         body["admin_only"] = serde_json::json!(request.admin_only);
     }
     let readback = forward_tab_mutation(route, body, &attendance).await;
-    if readback.ok { pulse::poke(pulse::PokeTopic::TabsChanged); }
+    if readback.ok { pulse::poke(&state.stats_pulse, &state.xenia_status, pulse::PokeTopic::TabsChanged); }
     cartridge_proxy_response(readback)
 }
 
-async fn tab_bar_html_response_from_facts(session: Session, facts: &IrisFacts) -> Response {
-    let body = render_plan_tabbar_projection_from_facts(facts, session, None, false).await;
+async fn tab_bar_html_response_from_facts(xenia_status: &XeniaStatusService, session: Session, facts: &IrisFacts) -> Response {
+    let body = render_plan_tabbar_projection_from_facts(xenia_status, facts, session, None, false).await;
     let mut response = (StatusCode::OK, Html(body)).into_response();
     response.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     response.headers_mut().insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static(CROWN_CONTENT_SECURITY_POLICY));
     response
 }
 
-async fn tab_bar_html_response_with_active(session: Session, active: Option<&str>) -> Response {
-    let body = render_plan_tabbar_fragment_with_active(session, active).await;
+async fn tab_bar_html_response_with_active(xenia_status: &XeniaStatusService, session: Session, active: Option<&str>) -> Response {
+    let body = render_plan_tabbar_fragment_with_active(xenia_status, session, active).await;
     let mut response = (StatusCode::OK, Html(body)).into_response();
     response.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     response.headers_mut().insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static(CROWN_CONTENT_SECURITY_POLICY));
@@ -1039,12 +1042,12 @@ pub(crate) async fn build_tab_contracts(value: &serde_json::Value, status: &serd
     tabs
 }
 
-async fn favorite_manifest_from_homeserver(value: &serde_json::Value) -> Result<FavoriteManifest, String> {
+async fn favorite_manifest_from_homeserver(xenia_status: &XeniaStatusService, value: &serde_json::Value) -> Result<FavoriteManifest, String> {
     let tabs_obj = value
         .get("tabs")
         .and_then(serde_json::Value::as_object)
         .ok_or_else(|| "/etc/appliance/config.json missing tabs object".to_string())?;
-    let facts = iris_facts_from_homeserver_value(value).await;
+    let facts = iris_facts_from_homeserver_value(xenia_status, value).await;
     let starred_tab = match iris::plan(&facts, Session::Guest).starred {
         StarTarget::Tab(id) => id,
         StarTarget::Fallback => "fallback".to_string(),
@@ -1093,9 +1096,9 @@ async fn favorite_manifest_from_homeserver(value: &serde_json::Value) -> Result<
     Ok(manifest)
 }
 
-async fn load_favorite_manifest() -> Result<(String, FavoriteManifest), String> {
+async fn load_favorite_manifest(xenia_status: &XeniaStatusService) -> Result<(String, FavoriteManifest), String> {
     let (source, value) = load_homeserver_json().await?;
-    let manifest = favorite_manifest_from_homeserver(&value).await?;
+    let manifest = favorite_manifest_from_homeserver(xenia_status, &value).await?;
     Ok((source, manifest))
 }
 
@@ -1111,9 +1114,9 @@ fn validate_favorite_manifest(manifest: &FavoriteManifest) -> Result<(), String>
     Ok(())
 }
 
-pub(crate) async fn load_iris_facts() -> Result<(String, IrisFacts), String> {
+pub(crate) async fn load_iris_facts(xenia_status: &XeniaStatusService) -> Result<(String, IrisFacts), String> {
     let (source, value) = load_homeserver_json().await?;
-    Ok((source, iris_facts_from_homeserver_value(&value).await))
+    Ok((source, iris_facts_from_homeserver_value(xenia_status, &value).await))
 }
 
 pub(crate) fn canonical_stats_element_id(id: &str) -> &str {
@@ -1125,8 +1128,8 @@ pub(crate) fn canonical_stats_element_id(id: &str) -> &str {
     }
 }
 
-pub(crate) async fn iris_facts_from_homeserver_value(value: &serde_json::Value) -> IrisFacts {
-    iris::from_coronatio_contracts(&build_tab_contracts(value, &xenia_status(true).await).await, registry_starred(value))
+pub(crate) async fn iris_facts_from_homeserver_value(xenia_status: &XeniaStatusService, value: &serde_json::Value) -> IrisFacts {
+    iris::from_coronatio_contracts(&build_tab_contracts(value, &xenia_status.status(true).await).await, registry_starred(value))
 }
 
 pub(crate) fn caduceus_config_failure_response(readback: CaduceusHttpReadback) -> Response {

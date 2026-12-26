@@ -1,3 +1,7 @@
+use std::sync::Arc;
+use crate::bands::caduceus_access::AttendanceCacheService;
+use axum::extract::State;
+use crate::bands::contracts::AppState;
 use axum::Json;
 use axum::body::Body;
 use axum::http::StatusCode;
@@ -111,9 +115,9 @@ fn storage_project_local_mutation_refusal(readback: &mut CaduceusHttpReadback) {
     }
 }
 
-pub(super) async fn storage_disk_census_route(headers: axum::http::HeaderMap) -> Response {
+pub(super) async fn storage_disk_census_route(State(state): State<AppState>, headers: axum::http::HeaderMap) -> Response {
     let path = "/api/v1/storage/disk-census/read-the-filtered-block-device-census-of-this-body-with-its-space-usage";
-    let authority = mutation_authority();
+    let authority = mutation_authority(&state.attendance_cache);
     let context = MutationRequestContext::attended_document_from_headers(&headers);
     let mut readback = match authority.authorize(&context).await {
         Ok(attendance) => caduceus_http_json_with_attendance_and_document_timeout(
@@ -161,6 +165,7 @@ fn storage_operation_response(mut readback: CaduceusHttpReadback, receipt_ok: bo
 }
 
 pub(super) async fn storage_vault_unlock_route(
+    State(state): State<AppState>,
     headers: axum::http::HeaderMap,
     Json(request): Json<StorageVaultUnlockRequest>,
 ) -> Response {
@@ -187,7 +192,7 @@ pub(super) async fn storage_vault_unlock_route(
             VAULT_UNLOCK_UPSTREAM_TIMEOUT,
         ).await,
         FaceStage::Face => storage_actuate_json_timeout(
-            &mutation_authority(),
+            &mutation_authority(&state.attendance_cache),
             &headers,
             path,
             serde_json::json!({ "password": password }),
@@ -279,6 +284,7 @@ async fn storage_actuate_json_timeout(
 }
 
 pub(super) async fn storage_nas_setup_route(
+    State(state): State<AppState>,
     headers: axum::http::HeaderMap,
     Json(request): Json<StorageNasSetupRequest>,
 ) -> Response {
@@ -319,7 +325,7 @@ pub(super) async fn storage_nas_setup_route(
     let path = NAS_SETUP_PATH;
     let body = serde_json::json!({ "device": device, "role": request.role, "flash": request.flash });
     let readback = storage_actuate_json_timeout(
-        &mutation_authority(),
+        &mutation_authority(&state.attendance_cache),
         &headers,
         path,
         body,
@@ -338,12 +344,13 @@ fn storage_drive_refusal(signal: &str) -> Response {
 }
 
 async fn storage_forward_staff_door(
+    attendance_cache: &Arc<AttendanceCacheService>,
     headers: axum::http::HeaderMap,
     path: &'static str,
     body: serde_json::Value,
     timeout: Duration,
 ) -> Response {
-    let readback = storage_actuate_json_timeout(&mutation_authority(), &headers, path, body, timeout).await;
+    let readback = storage_actuate_json_timeout(&mutation_authority(attendance_cache), &headers, path, body, timeout).await;
     match readback {
         readback if matches!(readback.status, 404 | 405) => (
             StatusCode::NOT_IMPLEMENTED,
@@ -376,8 +383,8 @@ fn storage_strip_envelopes(value: &mut serde_json::Value) {
     }
 }
 
-async fn storage_forward_secret_door(headers: axum::http::HeaderMap, path: &'static str, body: serde_json::Value) -> Response {
-    let readback = storage_actuate_json_timeout(&mutation_authority(), &headers, path, body, VAULT_UNLOCK_UPSTREAM_TIMEOUT).await;
+async fn storage_forward_secret_door(attendance_cache: &Arc<AttendanceCacheService>, headers: axum::http::HeaderMap, path: &'static str, body: serde_json::Value) -> Response {
+    let readback = storage_actuate_json_timeout(&mutation_authority(attendance_cache), &headers, path, body, VAULT_UNLOCK_UPSTREAM_TIMEOUT).await;
     match readback {
         readback if matches!(readback.status, 404 | 405) => (StatusCode::NOT_IMPLEMENTED, Json(serde_json::json!({"ok":false,"firstMissingSignal":"coronatio-caduceus-route-translation-required","path":path}))).into_response(),
         mut readback => {
@@ -389,48 +396,48 @@ async fn storage_forward_secret_door(headers: axum::http::HeaderMap, path: &'sta
     }
 }
 
-pub(super) async fn storage_key_probe_route(headers: axum::http::HeaderMap, request: Result<Json<StorageKeyProbeRequest>, axum::extract::rejection::JsonRejection>) -> Response {
+pub(super) async fn storage_key_probe_route(State(state): State<AppState>, headers: axum::http::HeaderMap, request: Result<Json<StorageKeyProbeRequest>, axum::extract::rejection::JsonRejection>) -> Response {
     let Ok(Json(request)) = request else { return storage_drive_refusal("drive-request-invalid"); };
-    storage_forward_staff_door(headers, "/api/v1/storage/nas/key/probe", serde_json::json!({"key_role":request.key_role,"partition":request.partition}), DRIVE_STAFF_UPSTREAM_TIMEOUT).await
+    storage_forward_staff_door(&state.attendance_cache, headers, "/api/v1/storage/nas/key/probe", serde_json::json!({"key_role":request.key_role,"partition":request.partition}), DRIVE_STAFF_UPSTREAM_TIMEOUT).await
 }
 
-pub(super) async fn storage_key_rekey_route(headers: axum::http::HeaderMap, request: Result<Json<StorageKeyRekeyRequest>, axum::extract::rejection::JsonRejection>) -> Response {
+pub(super) async fn storage_key_rekey_route(State(state): State<AppState>, headers: axum::http::HeaderMap, request: Result<Json<StorageKeyRekeyRequest>, axum::extract::rejection::JsonRejection>) -> Response {
     let Ok(Json(request)) = request else { return storage_drive_refusal("drive-request-invalid"); };
     if request.old_password.is_empty() { return storage_drive_refusal("nas-rekey-password-required"); }
-    storage_forward_secret_door(headers, "/api/v1/storage/nas/key/rekey", serde_json::json!({"key_role":request.key_role,"partition":request.partition,"oldPassword":request.old_password,"keepOld":request.keep_old})).await
+    storage_forward_secret_door(&state.attendance_cache, headers, "/api/v1/storage/nas/key/rekey", serde_json::json!({"key_role":request.key_role,"partition":request.partition,"oldPassword":request.old_password,"keepOld":request.keep_old})).await
 }
 
-pub(super) async fn storage_partlabel_assign_route(headers: axum::http::HeaderMap, request: Result<Json<StoragePartlabelRequest>, axum::extract::rejection::JsonRejection>) -> Response {
+pub(super) async fn storage_partlabel_assign_route(State(state): State<AppState>, headers: axum::http::HeaderMap, request: Result<Json<StoragePartlabelRequest>, axum::extract::rejection::JsonRejection>) -> Response {
     let Ok(Json(request)) = request else { return storage_drive_refusal("drive-request-invalid"); };
-    storage_forward_staff_door(headers, "/api/v1/storage/disk/partlabel/assign", serde_json::json!({"current_label":request.current_label,"label":request.label}), DRIVE_STAFF_UPSTREAM_TIMEOUT).await
+    storage_forward_staff_door(&state.attendance_cache, headers, "/api/v1/storage/disk/partlabel/assign", serde_json::json!({"current_label":request.current_label,"label":request.label}), DRIVE_STAFF_UPSTREAM_TIMEOUT).await
 }
 
-pub(super) async fn storage_partlabel_unassign_route(headers: axum::http::HeaderMap, request: Result<Json<StoragePartlabelUnassignRequest>, axum::extract::rejection::JsonRejection>) -> Response {
+pub(super) async fn storage_partlabel_unassign_route(State(state): State<AppState>, headers: axum::http::HeaderMap, request: Result<Json<StoragePartlabelUnassignRequest>, axum::extract::rejection::JsonRejection>) -> Response {
     let Ok(Json(request)) = request else { return storage_drive_refusal("drive-request-invalid"); };
     if !matches!(request.current_label.as_str(), "homeserver-primary-nas" | "homeserver-backup-nas") { return storage_drive_refusal("drive-role-invalid"); }
-    storage_forward_staff_door(headers, "/api/v1/storage/disk/partlabel/unassign", serde_json::json!({"current_label":request.current_label}), DRIVE_STAFF_UPSTREAM_TIMEOUT).await
+    storage_forward_staff_door(&state.attendance_cache, headers, "/api/v1/storage/disk/partlabel/unassign", serde_json::json!({"current_label":request.current_label}), DRIVE_STAFF_UPSTREAM_TIMEOUT).await
 }
 
-pub(super) async fn storage_disk_health_route(headers: axum::http::HeaderMap, request: Result<Json<StorageDeviceRequest>, axum::extract::rejection::JsonRejection>) -> Response {
+pub(super) async fn storage_disk_health_route(State(state): State<AppState>, headers: axum::http::HeaderMap, request: Result<Json<StorageDeviceRequest>, axum::extract::rejection::JsonRejection>) -> Response {
     let Ok(Json(request)) = request else { return storage_drive_refusal("drive-request-invalid"); };
     let Some(device) = normalized_storage_device(&request.device) else { return storage_drive_refusal("drive-device-name-invalid"); };
-    storage_forward_staff_door(headers, "/api/v1/storage/disk/health", serde_json::json!({"device":device}), DRIVE_STAFF_UPSTREAM_TIMEOUT).await
+    storage_forward_staff_door(&state.attendance_cache, headers, "/api/v1/storage/disk/health", serde_json::json!({"device":device}), DRIVE_STAFF_UPSTREAM_TIMEOUT).await
 }
 
-pub(super) async fn storage_disk_wipe_route(headers: axum::http::HeaderMap, request: Result<Json<StorageDeviceRequest>, axum::extract::rejection::JsonRejection>) -> Response {
+pub(super) async fn storage_disk_wipe_route(State(state): State<AppState>, headers: axum::http::HeaderMap, request: Result<Json<StorageDeviceRequest>, axum::extract::rejection::JsonRejection>) -> Response {
     let Ok(Json(request)) = request else { return storage_drive_refusal("drive-request-invalid"); };
     let Some(device) = normalized_storage_device(&request.device) else { return storage_drive_refusal("drive-device-name-invalid"); };
-    storage_forward_staff_door(headers, "/api/v1/storage/disk/wipe", serde_json::json!({"device":device,"dry-run":false}), DRIVE_STAFF_UPSTREAM_TIMEOUT).await
+    storage_forward_staff_door(&state.attendance_cache, headers, "/api/v1/storage/disk/wipe", serde_json::json!({"device":device,"dry-run":false}), DRIVE_STAFF_UPSTREAM_TIMEOUT).await
 }
 
-pub(super) async fn storage_nas_role_swap_route(headers: axum::http::HeaderMap, request: Result<Json<StorageRebuildRequest>, axum::extract::rejection::JsonRejection>) -> Response {
+pub(super) async fn storage_nas_role_swap_route(State(state): State<AppState>, headers: axum::http::HeaderMap, request: Result<Json<StorageRebuildRequest>, axum::extract::rejection::JsonRejection>) -> Response {
     let Ok(Json(_)) = request else { return storage_drive_refusal("drive-request-invalid"); };
-    storage_forward_staff_door(headers, "/api/v1/storage/nas/role/swap", serde_json::json!({}), NAS_SWAP_UPSTREAM_TIMEOUT).await
+    storage_forward_staff_door(&state.attendance_cache, headers, "/api/v1/storage/nas/role/swap", serde_json::json!({}), NAS_SWAP_UPSTREAM_TIMEOUT).await
 }
 
-pub(super) async fn storage_forge_restore_route(headers: axum::http::HeaderMap, request: Result<Json<StorageRebuildRequest>, axum::extract::rejection::JsonRejection>) -> Response {
+pub(super) async fn storage_forge_restore_route(State(state): State<AppState>, headers: axum::http::HeaderMap, request: Result<Json<StorageRebuildRequest>, axum::extract::rejection::JsonRejection>) -> Response {
     let Ok(Json(_)) = request else { return storage_drive_refusal("drive-request-invalid"); };
-    storage_forward_secret_door(headers, "/api/v1/storage/backup/forgejo/nas-restore", serde_json::json!({})).await
+    storage_forward_secret_door(&state.attendance_cache, headers, "/api/v1/storage/backup/forgejo/nas-restore", serde_json::json!({})).await
 }
 
 pub(super) async fn storage_pin_verify_route(mut headers: axum::http::HeaderMap, request: Result<Json<StoragePinVerifyRequest>, axum::extract::rejection::JsonRejection>) -> Response {
@@ -464,37 +471,37 @@ pub(super) async fn storage_pin_verify_route(mut headers: axum::http::HeaderMap,
     }
 }
 
-pub(super) async fn storage_drive_add_route(headers: axum::http::HeaderMap, request: Result<Json<StorageDeviceRequest>, axum::extract::rejection::JsonRejection>) -> Response {
+pub(super) async fn storage_drive_add_route(State(state): State<AppState>, headers: axum::http::HeaderMap, request: Result<Json<StorageDeviceRequest>, axum::extract::rejection::JsonRejection>) -> Response {
     let Ok(Json(request)) = request else { return storage_drive_refusal("drive-request-invalid"); };
     let Some(device) = normalized_storage_device(&request.device) else { return storage_drive_refusal("drive-device-name-invalid"); };
-    storage_forward_staff_door(headers, "/api/v1/storage/drive/add", serde_json::json!({"device": device}), DRIVE_STAFF_UPSTREAM_TIMEOUT).await
+    storage_forward_staff_door(&state.attendance_cache, headers, "/api/v1/storage/drive/add", serde_json::json!({"device": device}), DRIVE_STAFF_UPSTREAM_TIMEOUT).await
 }
 
-pub(super) async fn storage_drive_remove_route(headers: axum::http::HeaderMap, request: Result<Json<StorageDeviceRequest>, axum::extract::rejection::JsonRejection>) -> Response {
+pub(super) async fn storage_drive_remove_route(State(state): State<AppState>, headers: axum::http::HeaderMap, request: Result<Json<StorageDeviceRequest>, axum::extract::rejection::JsonRejection>) -> Response {
     let Ok(Json(request)) = request else { return storage_drive_refusal("drive-request-invalid"); };
     let Some(device) = normalized_storage_device(&request.device) else { return storage_drive_refusal("drive-device-name-invalid"); };
-    storage_forward_staff_door(headers, "/api/v1/storage/drive/remove", serde_json::json!({"device": device}), DRIVE_STAFF_UPSTREAM_TIMEOUT).await
+    storage_forward_staff_door(&state.attendance_cache, headers, "/api/v1/storage/drive/remove", serde_json::json!({"device": device}), DRIVE_STAFF_UPSTREAM_TIMEOUT).await
 }
 
-pub(super) async fn storage_nas_import_run_route(headers: axum::http::HeaderMap, request: Result<Json<StorageDeviceRequest>, axum::extract::rejection::JsonRejection>) -> Response {
+pub(super) async fn storage_nas_import_run_route(State(state): State<AppState>, headers: axum::http::HeaderMap, request: Result<Json<StorageDeviceRequest>, axum::extract::rejection::JsonRejection>) -> Response {
     let Ok(Json(request)) = request else { return storage_drive_refusal("drive-request-invalid"); };
     let Some(device) = normalized_storage_device(&request.device) else { return storage_drive_refusal("drive-device-name-invalid"); };
-    storage_forward_staff_door(headers, "/api/v1/storage/nas-import/run", serde_json::json!({"device": device}), DRIVE_STAFF_UPSTREAM_TIMEOUT).await
+    storage_forward_staff_door(&state.attendance_cache, headers, "/api/v1/storage/nas-import/run", serde_json::json!({"device": device}), DRIVE_STAFF_UPSTREAM_TIMEOUT).await
 }
 
-pub(super) async fn storage_shares_converge_route(headers: axum::http::HeaderMap, request: Result<Json<StorageRebuildRequest>, axum::extract::rejection::JsonRejection>) -> Response {
+pub(super) async fn storage_shares_converge_route(State(state): State<AppState>, headers: axum::http::HeaderMap, request: Result<Json<StorageRebuildRequest>, axum::extract::rejection::JsonRejection>) -> Response {
     let Ok(Json(_request)) = request else { return storage_drive_refusal("drive-request-invalid"); };
-    storage_forward_staff_door(headers, "/api/v1/storage/shares/converge", serde_json::json!({}), DRIVE_STAFF_UPSTREAM_TIMEOUT).await
+    storage_forward_staff_door(&state.attendance_cache, headers, "/api/v1/storage/shares/converge", serde_json::json!({}), DRIVE_STAFF_UPSTREAM_TIMEOUT).await
 }
 
-pub(super) async fn storage_nas_attach_route(headers: axum::http::HeaderMap, request: Result<Json<StorageRoleRequest>, axum::extract::rejection::JsonRejection>) -> Response {
+pub(super) async fn storage_nas_attach_route(State(state): State<AppState>, headers: axum::http::HeaderMap, request: Result<Json<StorageRoleRequest>, axum::extract::rejection::JsonRejection>) -> Response {
     let Ok(Json(request)) = request else { return storage_drive_refusal("drive-request-invalid"); };
     if !matches!(request.role.as_str(), "primary" | "backup") { return storage_drive_refusal("drive-role-invalid"); }
-    storage_forward_staff_door(headers, "/api/v1/storage/nas/attach", serde_json::json!({"role": request.role}), DRIVE_STAFF_UPSTREAM_TIMEOUT).await
+    storage_forward_staff_door(&state.attendance_cache, headers, "/api/v1/storage/nas/attach", serde_json::json!({"role": request.role}), DRIVE_STAFF_UPSTREAM_TIMEOUT).await
 }
 
-pub(super) async fn storage_nas_detach_route(headers: axum::http::HeaderMap, request: Result<Json<StorageRoleRequest>, axum::extract::rejection::JsonRejection>) -> Response {
+pub(super) async fn storage_nas_detach_route(State(state): State<AppState>, headers: axum::http::HeaderMap, request: Result<Json<StorageRoleRequest>, axum::extract::rejection::JsonRejection>) -> Response {
     let Ok(Json(request)) = request else { return storage_drive_refusal("drive-request-invalid"); };
     if !matches!(request.role.as_str(), "primary" | "backup") { return storage_drive_refusal("drive-role-invalid"); }
-    storage_forward_staff_door(headers, "/api/v1/storage/nas/detach", serde_json::json!({"role": request.role}), DRIVE_STAFF_UPSTREAM_TIMEOUT).await
+    storage_forward_staff_door(&state.attendance_cache, headers, "/api/v1/storage/nas/detach", serde_json::json!({"role": request.role}), DRIVE_STAFF_UPSTREAM_TIMEOUT).await
 }

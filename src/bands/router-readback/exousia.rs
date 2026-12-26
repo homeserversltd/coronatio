@@ -1,3 +1,5 @@
+use axum::extract::State;
+use crate::bands::contracts::AppState;
 use axum::Json;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
@@ -84,6 +86,7 @@ fn agent_service_peer_allowed(connect_info: axum::extract::ConnectInfo<SocketAdd
 }
 
 pub(crate) async fn caduceus_agent_service_route(
+    State(state): State<AppState>,
     connect_info: axum::extract::ConnectInfo<SocketAddr>,
     headers: axum::http::HeaderMap,
     body: axum::body::Bytes,
@@ -185,7 +188,7 @@ pub(crate) async fn caduceus_agent_service_route(
         // This is deliberately unconditional: action refusal is not permission to
         // retain the scoped attendance opened for the sibling agent lane.
         let invalidation = access.attendance_invalidate(&attendance, &document).await;
-        crate::bands::caduceus_access::bust_attendance_projection(&attendance, &document, "attendance-invalidated");
+        state.attendance_cache.bust_attendance_projection(&attendance, &document, "attendance-invalidated");
         agent_service_response(&service, &action, action_readback, invalidation)
     };
     tokio::spawn(async move {

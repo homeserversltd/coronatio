@@ -1,3 +1,5 @@
+use std::sync::Arc;
+use crate::bands::caduceus_access::AttendanceCacheService;
 use axum::Json;
 use axum::body::Bytes;
 use axum::http::{header, HeaderValue, StatusCode};
@@ -43,17 +45,17 @@ pub(crate) async fn caduceus_status_route(_headers: axum::http::HeaderMap) -> im
     )
 }
 
-pub(super) async fn caduceus_mutation_readback(headers: &axum::http::HeaderMap, path: &str) -> CaduceusHttpReadback {
+pub(super) async fn caduceus_mutation_readback(attendance_cache: &Arc<AttendanceCacheService>, headers: &axum::http::HeaderMap, path: &str) -> CaduceusHttpReadback {
     caduceus_actuate(
-        &mutation_authority(),
+        &mutation_authority(attendance_cache),
         &headers,
         path,
     ).await
 }
 
-pub(crate) async fn caduceus_config_set(headers: &axum::http::HeaderMap, path: &str, value: serde_json::Value) -> CaduceusHttpReadback {
+pub(crate) async fn caduceus_config_set(attendance_cache: &Arc<AttendanceCacheService>, headers: &axum::http::HeaderMap, path: &str, value: serde_json::Value) -> CaduceusHttpReadback {
     mutation_config_set(
-        &mutation_authority(),
+        &mutation_authority(attendance_cache),
         &headers,
         path,
         value,
@@ -74,9 +76,9 @@ pub(crate) async fn caduceus_tab_visibility_lkg_read(tab: &str) -> Option<Vec<St
     serde_json::from_value(readback.body.get("elements")?.clone()).ok()
 }
 
-pub(crate) async fn caduceus_tab_visibility_lkg_set(headers: &axum::http::HeaderMap, tab: &str, elements: &[String]) {
+pub(crate) async fn caduceus_tab_visibility_lkg_set(attendance_cache: &Arc<AttendanceCacheService>, headers: &axum::http::HeaderMap, tab: &str, elements: &[String]) {
     let readback = caduceus_actuate_json(
-        &mutation_authority(), headers,
+        &mutation_authority(attendance_cache), headers,
         "/api/v1/appliance/tab-visibility-lkg/set-the-last-known-good-visible-elements-of-one-tab",
         serde_json::json!({"tab": tab, "elements": elements}),
     ).await;
@@ -85,9 +87,9 @@ pub(crate) async fn caduceus_tab_visibility_lkg_set(headers: &axum::http::Header
     }
 }
 
-pub(crate) async fn caduceus_tab_visibility_lkg_clear(headers: &axum::http::HeaderMap, tab: &str) {
+pub(crate) async fn caduceus_tab_visibility_lkg_clear(attendance_cache: &Arc<AttendanceCacheService>, headers: &axum::http::HeaderMap, tab: &str) {
     let readback = caduceus_actuate_json(
-        &mutation_authority(), headers,
+        &mutation_authority(attendance_cache), headers,
         "/api/v1/appliance/tab-visibility-lkg/clear-the-last-known-good-visible-elements-of-one-tab",
         serde_json::json!({"tab": tab}),
     ).await;
@@ -99,9 +101,9 @@ pub(crate) async fn caduceus_tab_visibility_lkg_clear(headers: &axum::http::Head
 // IRIS T01/T02 permits a guest to choose an already guest-visible regular tab.
 // This is deliberately separate from caduceus_config_set: every other config
 // mutation remains bound to the Coronatio attendance authority.
-pub(crate) async fn caduceus_guest_star_set(headers: &axum::http::HeaderMap, value: serde_json::Value) -> CaduceusHttpReadback {
+pub(crate) async fn caduceus_guest_star_set(attendance_cache: &Arc<AttendanceCacheService>, headers: &axum::http::HeaderMap, value: serde_json::Value) -> CaduceusHttpReadback {
     if crate::bands::caduceus_access::attendance_from_headers(headers).is_some() {
-        return caduceus_config_set(headers, "tabs.starred", value).await;
+        return caduceus_config_set(attendance_cache, headers, "tabs.starred", value).await;
     }
     caduceus_http_json(
         "POST",

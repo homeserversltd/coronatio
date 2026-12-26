@@ -1,3 +1,5 @@
+use axum::extract::State;
+use crate::bands::contracts::AppState;
 use axum::Json;
 use axum::body::Bytes;
 use axum::http::StatusCode;
@@ -75,7 +77,7 @@ pub(super) async fn network_notes_read_route() -> Response {
     }
 }
 
-pub(super) async fn network_notes_write_route(headers: axum::http::HeaderMap, body: Bytes) -> Response {
+pub(super) async fn network_notes_write_route(State(state): State<AppState>, headers: axum::http::HeaderMap, body: Bytes) -> Response {
     let payload: NetworkNoteWrite = match serde_json::from_slice::<NetworkNoteWrite>(&body) {
         Ok(payload) => payload,
         _ => return network_note_invalid_payload_response(),
@@ -84,7 +86,7 @@ pub(super) async fn network_notes_write_route(headers: axum::http::HeaderMap, bo
         Some(mac) => mac,
         None => return network_note_invalid_payload_response(),
     };
-    let authority = mutation_authority();
+    let authority = mutation_authority(&state.attendance_cache);
     let attendance = match authority.authorize(
         &MutationRequestContext::from_headers(&headers),
     ).await {

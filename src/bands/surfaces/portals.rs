@@ -1,3 +1,5 @@
+use axum::extract::State;
+use crate::bands::contracts::AppState;
 use axum::Json;
 use axum::extract::Path;
 use axum::http::{header, StatusCode};
@@ -249,7 +251,7 @@ fn extract_portals(value: &serde_json::Value) -> Vec<PortalEntry> {
 }
 
 
-pub(super) async fn portal_service_control_route(headers: axum::http::HeaderMap, Json(payload): Json<serde_json::Value>) -> Response {
+pub(super) async fn portal_service_control_route(State(state): State<AppState>, headers: axum::http::HeaderMap, Json(payload): Json<serde_json::Value>) -> Response {
     let service = match payload.get("service").and_then(serde_json::Value::as_str).map(str::trim) {
         Some(service) if is_safe_service_name(service) => service.to_string(),
         _ => {
@@ -306,7 +308,7 @@ pub(super) async fn portal_service_control_route(headers: axum::http::HeaderMap,
         _ => std::time::Duration::from_secs(4),
     };
     let caduceus = caduceus_actuate_json_with_timeout(
-            &mutation_authority(),
+            &mutation_authority(&state.attendance_cache),
             &headers,
             &path,
             serde_json::json!({}),
