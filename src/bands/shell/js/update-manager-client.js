@@ -285,7 +285,7 @@
         info?.setAttribute('aria-label', 'Compare Safe mode and Developer mode');
         info?.addEventListener('click', () => void openModeDialog(info), {signal});
         const summary = !safeKnown ? 'Safe mode status unavailable.' : safeOn
-          ? 'Holding core updates to the signed Fire Seal with automatic rollback.'
+          ? 'Holding core appliance updates to verified releases with automatic rollback.'
           : 'Taking newest module releases right away with no automatic rollback.';
         const summaryNode = breaker.querySelector(':scope > p');
         summaryNode.id = 'update-safe-breaker-summary';

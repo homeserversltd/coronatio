@@ -180,6 +180,11 @@ fn render_stage_fragment() -> String {
         title: Some("Unlock encrypted storage".into()),
         body: html! {
             p { "Unlock the vault to continue to HOMESERVER." }
+            p { small {
+                "On your first boot, enter your Appliance Skeleton Key passphrase or see the "
+                a href="https://docs.home.arpa/" target="_blank" rel="noopener noreferrer" { "local manual" }
+                "."
+            } }
             (form)
             p class="vault-unlock-result" data-stage-vault-result aria-live="polite" {}
         },
