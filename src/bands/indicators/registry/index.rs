@@ -1,3 +1,11 @@
+use crate::bands::iris::Session;
+use super::internet::internet_manifest;
+use super::notifications::{notifications_manifest, NOTIFICATIONS_TOPIC};
+use super::openvpn::openvpn_manifest;
+use super::power_meter::power_meter_manifest;
+use super::services::services_manifest;
+use super::tailscale::tailscale_manifest;
+
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct IndicatorRenderContext {
     pub(crate) session: Session,
@@ -5,11 +13,11 @@ pub(crate) struct IndicatorRenderContext {
 
 pub(crate) type IndicatorRenderer = fn(IndicatorRenderContext) -> String;
 
-fn indicator_seat(name: &str, value: Option<&str>) -> xenia_kit::fragment::DataSeat {
+pub(super) fn indicator_seat(name: &str, value: Option<&str>) -> xenia_kit::fragment::DataSeat {
     xenia_kit::fragment::DataSeat::new(name, value.map(str::to_owned)).expect("valid indicator data seat")
 }
 
-fn indicator_chip_seats(kind: &str, title: &str) -> Vec<xenia_kit::fragment::DataSeat> {
+pub(super) fn indicator_chip_seats(kind: &str, title: &str) -> Vec<xenia_kit::fragment::DataSeat> {
     vec![
         indicator_seat("data-indicator", Some(kind)),
         indicator_seat("data-modal-kind", Some(kind)),
@@ -22,7 +30,7 @@ fn indicator_template_string(markup: maud::Markup) -> String {
     serde_json::to_string(&markup.into_string()).expect("indicator markup serializes as a string")
 }
 
-fn indicator_drilldown_by_role(guest: maud::Markup, admin: maud::Markup) -> maud::Markup {
+pub(super) fn indicator_drilldown_by_role(guest: maud::Markup, admin: maud::Markup) -> maud::Markup {
     let guest = indicator_template_string(guest);
     let admin = indicator_template_string(admin);
     maud::PreEscaped(format!("${{headerState.isAdmin ? indicatorAdminSection({admin}) : {guest}}}"))

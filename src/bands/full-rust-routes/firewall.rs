@@ -1,3 +1,18 @@
+use axum::Json;
+use axum::extract::Path;
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use crate::bands::caduceus::{
+    caduceus_http_json, caduceus_http_json_with_attendance_and_document_timeout,
+    caduceus_http_with_attendance_and_document_timeout, CaduceusHttpReadback,
+};
+use crate::bands::iris::Session;
+use crate::bands::mutation_authority::{
+    mutation_authority, mutation_refusal_readback, MutationRequestContext,
+};
+use crate::bands::router_readback::session_from_headers;
+use super::OptionalJson;
+
 fn firewall_guest_refusal(path: &str) -> Response {
     (
         StatusCode::UNAUTHORIZED,
@@ -105,11 +120,11 @@ fn firewall_staff_response(readback: CaduceusHttpReadback, path: &str) -> Respon
         .into_response()
 }
 
-async fn firewall_admin(headers: &axum::http::HeaderMap, path: &str) -> Option<Response> {
+pub(super) async fn firewall_admin(headers: &axum::http::HeaderMap, path: &str) -> Option<Response> {
     (session_from_headers(headers).await != Session::Admin).then(|| firewall_guest_refusal(path))
 }
 
-async fn firewall_observed_route(headers: axum::http::HeaderMap) -> Response {
+pub(super) async fn firewall_observed_route(headers: axum::http::HeaderMap) -> Response {
     let crown_path = "/api/firewall/observed";
     if let Some(refusal) = firewall_admin(&headers, crown_path).await {
         return refusal;
@@ -120,7 +135,7 @@ async fn firewall_observed_route(headers: axum::http::HeaderMap) -> Response {
     )
 }
 
-async fn firewall_children_route(headers: axum::http::HeaderMap) -> Response {
+pub(super) async fn firewall_children_route(headers: axum::http::HeaderMap) -> Response {
     let crown_path = "/api/firewall/children";
     if let Some(refusal) = firewall_admin(&headers, crown_path).await {
         return refusal;
@@ -131,7 +146,7 @@ async fn firewall_children_route(headers: axum::http::HeaderMap) -> Response {
     )
 }
 
-async fn firewall_register_route(
+pub(super) async fn firewall_register_route(
     headers: axum::http::HeaderMap,
     OptionalJson(payload): OptionalJson<serde_json::Value>,
 ) -> Response {
@@ -154,7 +169,7 @@ async fn firewall_register_route(
     )
 }
 
-async fn firewall_way_route(
+pub(super) async fn firewall_way_route(
     headers: axum::http::HeaderMap,
     OptionalJson(payload): OptionalJson<serde_json::Value>,
 ) -> Response {
@@ -172,7 +187,7 @@ async fn firewall_way_route(
     )
 }
 
-async fn firewall_unregister_route(
+pub(super) async fn firewall_unregister_route(
     headers: axum::http::HeaderMap,
     Path(mac): Path<String>,
 ) -> Response {
@@ -186,7 +201,7 @@ async fn firewall_unregister_route(
     )
 }
 
-async fn firewall_whitelist_get_route(
+pub(super) async fn firewall_whitelist_get_route(
     headers: axum::http::HeaderMap,
     Path(mac): Path<String>,
 ) -> Response {
@@ -197,7 +212,7 @@ async fn firewall_whitelist_get_route(
     firewall_staff_response(firewall_seated_read("/api/v1/network/nftables-child-filter/read-the-hostname-whitelist-of-one-filtered-child-device-by-its-mac", serde_json::json!({"mac": mac})).await, &crown_path)
 }
 
-async fn firewall_whitelist_set_route(
+pub(super) async fn firewall_whitelist_set_route(
     headers: axum::http::HeaderMap,
     Path(mac): Path<String>,
     OptionalJson(payload): OptionalJson<serde_json::Value>,

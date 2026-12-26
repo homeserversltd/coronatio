@@ -1,3 +1,17 @@
+use axum::Json;
+use axum::body::Bytes;
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use crate::bands::caduceus::{
+    caduceus_http, caduceus_http_json_with_attendance_and_document, CaduceusHttpReadback,
+};
+use crate::bands::crown_law::invalidate_stats_identity_roster_cache;
+use crate::bands::mutation_authority::{
+    mutation_authority, mutation_refusal_readback, mutation_response_status,
+    MutationRequestContext,
+};
+use serde::Deserialize;
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct NetworkNoteWrite {
@@ -5,7 +19,7 @@ struct NetworkNoteWrite {
     note: String,
 }
 
-fn canonical_network_note_mac(raw: &str) -> Option<String> {
+pub(crate) fn canonical_network_note_mac(raw: &str) -> Option<String> {
     let bytes = raw.as_bytes();
     if bytes.len() != 17 {
         return None;
@@ -32,7 +46,7 @@ fn canonical_network_note_mac(raw: &str) -> Option<String> {
     Some(canonical)
 }
 
-async fn network_notes_read_route() -> Response {
+pub(super) async fn network_notes_read_route() -> Response {
     let readback = caduceus_http("POST", "/api/v1/network/lan-device-notes/read-the-free-text-notes-of-network-devices-from-the-state-file").await;
     let notes = readback.body.get("notes").cloned();
     match (readback.ok, notes) {
@@ -61,7 +75,7 @@ async fn network_notes_read_route() -> Response {
     }
 }
 
-async fn network_notes_write_route(headers: axum::http::HeaderMap, body: Bytes) -> Response {
+pub(super) async fn network_notes_write_route(headers: axum::http::HeaderMap, body: Bytes) -> Response {
     let payload: NetworkNoteWrite = match serde_json::from_slice::<NetworkNoteWrite>(&body) {
         Ok(payload) => payload,
         _ => return network_note_invalid_payload_response(),

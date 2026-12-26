@@ -1,11 +1,18 @@
+use crate::bands::crown_law::default_element_grant_from_facts;
+use crate::bands::iris::{IrisFacts, RenderState, Session};
+use serde::{Deserialize, Serialize};
+use super::registry::{
+    DebounceLaw, PersistedFieldLaw, PersistedStoreLaw, StaleStateLaw, StateOwnershipLaw,
+};
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
-struct BoundaryReadback {
-    schema: String,
-    api_unknown_path_policy: String,
-    static_shell_policy: String,
-    cartridge_static_policy: String,
-    cors_source: String,
+pub(crate) struct BoundaryReadback {
+    pub(crate) schema: String,
+    pub(crate) api_unknown_path_policy: String,
+    pub(crate) static_shell_policy: String,
+    pub(crate) cartridge_static_policy: String,
+    pub(crate) cors_source: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -74,28 +81,28 @@ fn project_internet_status_admin(raw: &InternetStatusSnapshot) -> InternetStatus
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
-struct StatsSnapshot {
-    schema: String,
-    pane_id: String,
-    product: String,
-    sampled_at: u64,
-    doctrine: StatsViewportDoctrine,
-    transport: StatsTransport,
-    resources: StatsResources,
-    storage: Vec<StatsDrive>,
-    network: StatsNetwork,
-    io: StatsIo,
-    leases: Vec<StatsKeaLease>,
-    kea_leases: StatsKeaLeases,
-    processes: Vec<StatsProcess>,
-    services: Vec<StatsService>,
-    telemetry: StatsTelemetry,
-    next_routes: StatsNextRoutes,
+pub(crate) struct StatsSnapshot {
+    pub(crate) schema: String,
+    pub(crate) pane_id: String,
+    pub(crate) product: String,
+    pub(crate) sampled_at: u64,
+    pub(crate) doctrine: StatsViewportDoctrine,
+    pub(crate) transport: StatsTransport,
+    pub(crate) resources: StatsResources,
+    pub(crate) storage: Vec<StatsDrive>,
+    pub(crate) network: StatsNetwork,
+    pub(crate) io: StatsIo,
+    pub(crate) leases: Vec<StatsKeaLease>,
+    pub(crate) kea_leases: StatsKeaLeases,
+    pub(crate) processes: Vec<StatsProcess>,
+    pub(crate) services: Vec<StatsService>,
+    pub(crate) telemetry: StatsTelemetry,
+    pub(crate) next_routes: StatsNextRoutes,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
-struct SystemStatsGuestProjection {
+pub(crate) struct SystemStatsGuestProjection {
     schema: String,
     topic: String,
     sampled_at: u64,
@@ -118,14 +125,14 @@ struct SystemStatsGuestProjection {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
-struct StatsKeaLeases {
-    status: String,
-    entries: Vec<serde_json::Value>,
+pub(crate) struct StatsKeaLeases {
+    pub(crate) status: String,
+    pub(crate) entries: Vec<serde_json::Value>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
-struct SystemStatsAdminProjection {
+pub(crate) struct SystemStatsAdminProjection {
     schema: String,
     topic: String,
     sampled_at: u64,
@@ -145,7 +152,7 @@ struct SystemStatsAdminProjection {
     next_routes: StatsNextRoutes,
 }
 
-fn project_system_stats_guest(raw: &StatsSnapshot, facts: &IrisFacts) -> SystemStatsGuestProjection {
+pub(crate) fn project_system_stats_guest(raw: &StatsSnapshot, facts: &IrisFacts) -> SystemStatsGuestProjection {
     let cpu_visible = stats_element_visible(facts, "cpu-chart");
     let network_visible = stats_element_visible(facts, "network-chart");
     let io_visible = stats_element_visible(facts, "io-section");
@@ -181,7 +188,7 @@ fn stats_element_visible(facts: &IrisFacts, element_id: &str) -> bool {
     default_element_grant_from_facts(facts, Session::Guest, "stats", element_id).state == RenderState::Visible
 }
 
-fn project_system_stats_admin(raw: &StatsSnapshot) -> SystemStatsAdminProjection {
+pub(crate) fn project_system_stats_admin(raw: &StatsSnapshot) -> SystemStatsAdminProjection {
     SystemStatsAdminProjection {
         schema: raw.schema.clone(),
         topic: "system.stats".to_string(),
@@ -219,217 +226,217 @@ fn project_system_stats_admin(raw: &StatsSnapshot) -> SystemStatsAdminProjection
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
-struct StatsTransport {
-    snapshot_route: String,
-    event_route: String,
-    renew_route: String,
-    stream_status: String,
-    stream_reason: String,
+pub(crate) struct StatsTransport {
+    pub(crate) snapshot_route: String,
+    pub(crate) event_route: String,
+    pub(crate) renew_route: String,
+    pub(crate) stream_status: String,
+    pub(crate) stream_reason: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
-struct StatsViewportDoctrine {
-    preserved_sections: Vec<String>,
-    refresh_seconds: u64,
-    authority: String,
+pub(crate) struct StatsViewportDoctrine {
+    pub(crate) preserved_sections: Vec<String>,
+    pub(crate) refresh_seconds: u64,
+    pub(crate) authority: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
-struct StatsResources {
-    load: StatsLoad,
-    memory: StatsMemory,
-    swap: StatsMemory,
+pub(crate) struct StatsResources {
+    pub(crate) load: StatsLoad,
+    pub(crate) memory: StatsMemory,
+    pub(crate) swap: StatsMemory,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
-struct StatsLoad {
-    one: Option<f64>,
-    five: Option<f64>,
-    fifteen: Option<f64>,
-    cpu_temperature_celsius: Option<f64>,
+pub(crate) struct StatsLoad {
+    pub(crate) one: Option<f64>,
+    pub(crate) five: Option<f64>,
+    pub(crate) fifteen: Option<f64>,
+    pub(crate) cpu_temperature_celsius: Option<f64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
-struct StatsMemory {
-    total_bytes: Option<u64>,
-    used_bytes: Option<u64>,
-    free_bytes: Option<u64>,
-    percent: Option<u8>,
+pub(crate) struct StatsMemory {
+    pub(crate) total_bytes: Option<u64>,
+    pub(crate) used_bytes: Option<u64>,
+    pub(crate) free_bytes: Option<u64>,
+    pub(crate) percent: Option<u8>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
-struct StatsDrive {
-    name: String,
-    mount: String,
-    total_bytes: Option<u64>,
-    used_bytes: Option<u64>,
-    free_bytes: Option<u64>,
-    usage_percent: Option<u8>,
-    source: String,
+pub(crate) struct StatsDrive {
+    pub(crate) name: String,
+    pub(crate) mount: String,
+    pub(crate) total_bytes: Option<u64>,
+    pub(crate) used_bytes: Option<u64>,
+    pub(crate) free_bytes: Option<u64>,
+    pub(crate) usage_percent: Option<u8>,
+    pub(crate) source: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
-struct StatsNetwork {
-    interfaces: Vec<StatsNetworkInterface>,
-    connections: StatsConnectionCounts,
+pub(crate) struct StatsNetwork {
+    pub(crate) interfaces: Vec<StatsNetworkInterface>,
+    pub(crate) connections: StatsConnectionCounts,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
-struct StatsNetworkInterface {
-    name: String,
-    status: String,
-    rx_bytes: u64,
-    tx_bytes: u64,
+pub(crate) struct StatsNetworkInterface {
+    pub(crate) name: String,
+    pub(crate) status: String,
+    pub(crate) rx_bytes: u64,
+    pub(crate) tx_bytes: u64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
-struct StatsConnectionCounts {
-    established: u64,
-    listening: u64,
-    total: u64,
-}
-
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-struct StatsIo {
-    devices: Vec<StatsIoDevice>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-struct StatsIoDevice {
-    device: String,
-    mount: String,
-    read_bytes: u64,
-    write_bytes: u64,
+pub(crate) struct StatsConnectionCounts {
+    pub(crate) established: u64,
+    pub(crate) listening: u64,
+    pub(crate) total: u64,
 }
 
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
-struct StatsKeaLease {
-    hostname: String,
-    ip: String,
-    mac: String,
-    note: String,
+pub(crate) struct StatsIo {
+    pub(crate) devices: Vec<StatsIoDevice>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct StatsIoDevice {
+    pub(crate) device: String,
+    pub(crate) mount: String,
+    pub(crate) read_bytes: u64,
+    pub(crate) write_bytes: u64,
+}
+
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct StatsKeaLease {
+    pub(crate) hostname: String,
+    pub(crate) ip: String,
+    pub(crate) mac: String,
+    pub(crate) note: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
-struct StatsProcess {
-    name: String,
-    cpu_percent: f64,
-    memory_bytes: u64,
-    process_count: u64,
+pub(crate) struct StatsProcess {
+    pub(crate) name: String,
+    pub(crate) cpu_percent: f64,
+    pub(crate) memory_bytes: u64,
+    pub(crate) process_count: u64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
-struct StatsService {
-    name: String,
-    status: String,
-    details: String,
-    route: String,
+pub(crate) struct StatsService {
+    pub(crate) name: String,
+    pub(crate) status: String,
+    pub(crate) details: String,
+    pub(crate) route: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
-struct StatsTelemetry {
-    load1: Option<f64>,
-    cpu_temperature_celsius: Option<f64>,
-    service_health: Option<String>,
-    storage_posture: Option<String>,
-    first_missing_signal: String,
+pub(crate) struct StatsTelemetry {
+    pub(crate) load1: Option<f64>,
+    pub(crate) cpu_temperature_celsius: Option<f64>,
+    pub(crate) service_health: Option<String>,
+    pub(crate) storage_posture: Option<String>,
+    pub(crate) first_missing_signal: String,
     #[serde(default)]
-    sample_age_ms: Option<u64>,
+    pub(crate) sample_age_ms: Option<u64>,
     #[serde(default)]
-    last_missed_at: Option<u64>,
+    pub(crate) last_missed_at: Option<u64>,
     #[serde(default)]
-    roster_sample_age_ms: Option<u64>,
+    pub(crate) roster_sample_age_ms: Option<u64>,
     #[serde(default)]
-    roster_last_missed_at: Option<u64>,
+    pub(crate) roster_last_missed_at: Option<u64>,
     #[serde(default)]
-    roster_first_missing_signal: String,
+    pub(crate) roster_first_missing_signal: String,
     #[serde(default)]
-    section_stale: StatsSectionStale,
+    pub(crate) section_stale: StatsSectionStale,
     #[serde(default)]
-    section_sample_age_ms: std::collections::HashMap<String, u64>,
+    pub(crate) section_sample_age_ms: std::collections::HashMap<String, u64>,
     #[serde(default)]
-    stale_sections: Vec<String>,
+    pub(crate) stale_sections: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "camelCase", default)]
-struct StatsSectionStale {
-    cpu: bool,
-    memory: bool,
-    network: bool,
-    storage: bool,
-    io: bool,
-    processes: bool,
-    kea_leases: bool,
+pub(crate) struct StatsSectionStale {
+    pub(crate) cpu: bool,
+    pub(crate) memory: bool,
+    pub(crate) network: bool,
+    pub(crate) storage: bool,
+    pub(crate) io: bool,
+    pub(crate) processes: bool,
+    pub(crate) kea_leases: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
-struct StatsNextRoutes {
-    snapshot: String,
-    events: String,
-    renew: String,
+pub(crate) struct StatsNextRoutes {
+    pub(crate) snapshot: String,
+    pub(crate) events: String,
+    pub(crate) renew: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
-struct PortalConfigResponse {
-    schema: String,
-    route: String,
-    success: bool,
-    source: String,
-    factory_source: Option<String>,
-    portals: Vec<PortalEntry>,
-    factory_portals: Vec<String>,
-    first_missing_signal: String,
+pub(crate) struct PortalConfigResponse {
+    pub(crate) schema: String,
+    pub(crate) route: String,
+    pub(crate) success: bool,
+    pub(crate) source: String,
+    pub(crate) factory_source: Option<String>,
+    pub(crate) portals: Vec<PortalEntry>,
+    pub(crate) factory_portals: Vec<String>,
+    pub(crate) first_missing_signal: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
-struct PortalFactoryResponse {
-    schema: String,
-    success: bool,
-    source: Option<String>,
-    factory_portals: Vec<String>,
-    first_missing_signal: String,
+pub(crate) struct PortalFactoryResponse {
+    pub(crate) schema: String,
+    pub(crate) success: bool,
+    pub(crate) source: Option<String>,
+    pub(crate) factory_portals: Vec<String>,
+    pub(crate) first_missing_signal: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
-struct PortalEntry {
-    name: String,
+pub(crate) struct PortalEntry {
+    pub(crate) name: String,
     #[serde(default)]
-    description: String,
+    pub(crate) description: String,
     #[serde(default)]
-    services: Vec<String>,
+    pub(crate) services: Vec<String>,
     #[serde(default = "default_portal_type")]
-    r#type: String,
+    pub(crate) r#type: String,
     #[serde(default)]
-    port: Option<u16>,
+    pub(crate) port: Option<u16>,
     #[serde(default, rename = "localURL")]
-    local_url: String,
+    pub(crate) local_url: String,
     #[serde(default, rename = "remoteURL")]
     remote_url: Option<String>,
     #[serde(default)]
     status: Option<String>,
     #[serde(default = "default_true")]
-    visible: bool,
+    pub(crate) visible: bool,
 }
 
 fn default_true() -> bool {
@@ -442,28 +449,26 @@ fn default_portal_type() -> String {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
-struct AdminServiceStateReadback {
-    id: String,
-    label: String,
-    enabled: bool,
-    state: String,
-    source: String,
+pub(crate) struct AdminServiceStateReadback {
+    pub(crate) id: String,
+    pub(crate) label: String,
+    pub(crate) enabled: bool,
+    pub(crate) state: String,
+    pub(crate) source: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
-struct FrontendStorageReadback {
-    schema: String,
-    status: String,
-    route: String,
-    persisted_stores: Vec<PersistedStoreLaw>,
-    persistence_fields: Vec<PersistedFieldLaw>,
-    debounce_law: Vec<DebounceLaw>,
-    stale_state_law: Vec<StaleStateLaw>,
-    coronatio_ownership: Vec<StateOwnershipLaw>,
-    migration_path: Vec<String>,
-    forbidden_persistence: Vec<String>,
-    first_missing_live_signal: String,
+pub(crate) struct FrontendStorageReadback {
+    pub(crate) schema: String,
+    pub(crate) status: String,
+    pub(crate) route: String,
+    pub(crate) persisted_stores: Vec<PersistedStoreLaw>,
+    pub(crate) persistence_fields: Vec<PersistedFieldLaw>,
+    pub(crate) debounce_law: Vec<DebounceLaw>,
+    pub(crate) stale_state_law: Vec<StaleStateLaw>,
+    pub(crate) coronatio_ownership: Vec<StateOwnershipLaw>,
+    pub(crate) migration_path: Vec<String>,
+    pub(crate) forbidden_persistence: Vec<String>,
+    pub(crate) first_missing_live_signal: String,
 }
-
-

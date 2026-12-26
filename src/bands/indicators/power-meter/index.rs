@@ -1,3 +1,8 @@
+use super::registry::{
+    indicator_chip_seats, indicator_drilldown_by_role, indicator_seat, IndicatorManifest,
+    IndicatorRenderContext,
+};
+
 pub(crate) fn power_meter_manifest() -> IndicatorManifest {
     IndicatorManifest { id: "power-meter", topic_id: "power.status", order: 50, render_indicator: render_power_meter_indicator, render_modal: render_power_meter_modal }
 }

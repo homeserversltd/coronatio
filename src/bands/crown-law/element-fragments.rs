@@ -1,6 +1,32 @@
+use axum::Json;
+use axum::extract::Path;
+use axum::http::{header, HeaderValue, StatusCode};
+use axum::response::{Html, IntoResponse, Response};
+use crate::bands::{iris, pulse};
+use crate::bands::caduceus::{
+    caduceus_config_set, caduceus_http_json, caduceus_tab_visibility_lkg_clear,
+    caduceus_tab_visibility_lkg_set,
+};
+use crate::bands::contracts::PortalEntry;
+use crate::bands::full_rust_routes::read_portals_config;
+use crate::bands::iris::{
+    ElementGrant, IrisFacts, RenderPlan, RenderState, Session, STATS_ELEMENT_IDS,
+};
+use crate::bands::mutation_authority::{
+    mutation_context_refusal, mutation_refusal_readback, mutation_response_status,
+};
+use crate::bands::router_readback::{no_store, session_projection_from_headers};
+use crate::bands::routes::{
+    caduceus_config_failure_response, canonical_stats_element_id, load_iris_facts,
+};
+use crate::bands::shell::{CROWN_CONTENT_SECURITY_POLICY, portal_kind_dot};
+use serde::Deserialize;
+use super::registry_startup::normalize_tab_id;
+use super::stats_tabbar::{html_escape, load_iris_facts_cached_status_sync};
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct ElementVisibilityRequest {
+pub(crate) struct ElementVisibilityRequest {
     tab_id: Option<String>,
     tab: Option<String>,
     element_id: Option<String>,
@@ -10,7 +36,7 @@ struct ElementVisibilityRequest {
     visibility: Option<bool>,
 }
 
-async fn element_visibility_route(headers: axum::http::HeaderMap, Json(request): Json<ElementVisibilityRequest>) -> impl IntoResponse {
+pub(crate) async fn element_visibility_route(headers: axum::http::HeaderMap, Json(request): Json<ElementVisibilityRequest>) -> impl IntoResponse {
     if let Some(refusal) = mutation_context_refusal(&headers) {
         let readback = mutation_refusal_readback("/api/v1/appliance/household-config/set-one-household-config-value-by-its-path", refusal);
         return (
@@ -109,11 +135,11 @@ async fn element_visibility_route(headers: axum::http::HeaderMap, Json(request):
     element_fragment_response_from_facts(Session::Admin, &tab, &next).await
 }
 
-async fn element_fragment_route(headers: axum::http::HeaderMap, Path(tab_id): Path<String>) -> impl IntoResponse {
+pub(crate) async fn element_fragment_route(headers: axum::http::HeaderMap, Path(tab_id): Path<String>) -> impl IntoResponse {
     element_fragment_response(session_projection_from_headers(&headers).await, &normalize_tab_id(&tab_id)).await
 }
 
-async fn stats_elements_fragment_route(headers: axum::http::HeaderMap) -> impl IntoResponse {
+pub(crate) async fn stats_elements_fragment_route(headers: axum::http::HeaderMap) -> impl IntoResponse {
     element_fragment_response(session_projection_from_headers(&headers).await, "stats").await
 }
 
@@ -126,7 +152,7 @@ async fn manual_page_url(page: &str) -> Option<String> {
         .find(|url| !url.is_empty()).map(str::to_owned)
 }
 
-async fn portal_kind_explain_route() -> Response {
+pub(crate) async fn portal_kind_explain_route() -> Response {
     let body = async {
         let url = manual_page_url("admin/portals.md").await;
         portal_kind_dot(url.as_deref(), true)
@@ -134,7 +160,7 @@ async fn portal_kind_explain_route() -> Response {
     no_store(Html(body).into_response())
 }
 
-async fn your_own_tab_link_route() -> Response {
+pub(crate) async fn your_own_tab_link_route() -> Response {
     let body = async {
         manual_page_url("services/your-own-tab.md").await
             .map(|url| format!(r#"<a href="{}" target="_blank" rel="noopener noreferrer">Read the guide</a>"#, html_escape(&url)))
@@ -143,12 +169,12 @@ async fn your_own_tab_link_route() -> Response {
     no_store(Html(body).into_response())
 }
 
-async fn update_mode_guide_route() -> Response {
+pub(crate) async fn update_mode_guide_route() -> Response {
     let url = manual_page_url("how/update-modes.md").await;
     no_store(Json(serde_json::json!({ "url": url })).into_response())
 }
 
-async fn portals_elements_fragment_route(headers: axum::http::HeaderMap) -> impl IntoResponse {
+pub(crate) async fn portals_elements_fragment_route(headers: axum::http::HeaderMap) -> impl IntoResponse {
     let host = request_access_host(&headers);
     element_fragment_response_with_host(session_projection_from_headers(&headers).await, "portals", &host).await
 }
@@ -206,12 +232,12 @@ fn normalize_element_id_for_tab(tab: &str, raw: &str) -> String {
     }
 }
 
-async fn render_stats_elements_fragment(session: Session) -> String {
+pub(crate) async fn render_stats_elements_fragment(session: Session) -> String {
     let facts = load_iris_facts_cached_status_sync().await;
     render_stats_elements_fragment_from_facts(session, &facts)
 }
 
-async fn render_guest_shell_stats_elements() -> String {
+pub(crate) async fn render_guest_shell_stats_elements() -> String {
     let facts = load_iris_facts_cached_status_sync().await;
     render_stats_elements(Session::Guest, &facts, false)
 }
@@ -491,7 +517,7 @@ fn render_add_portal_card_fragment() -> String {
     }.render().into_string()
 }
 
-fn default_element_grant_from_facts(facts: &IrisFacts, session: Session, tab_id: &str, element_id: &str) -> ElementGrant {
+pub(crate) fn default_element_grant_from_facts(facts: &IrisFacts, session: Session, tab_id: &str, element_id: &str) -> ElementGrant {
     let tab = facts.tabs.iter().find(|tab| tab.id == tab_id);
     let tab_visible = tab.and_then(|tab| tab.visibility_tab).unwrap_or(false);
     let element_visible = tab

@@ -1,6 +1,7 @@
+
 // Attendance is the sole content-admission event for this document. This fragment
 // is never part of a fresh crown shell.
-fn shell_admin_pane_body() -> String {
+pub(super) fn shell_admin_pane_body() -> String {
     use maud::{html, PreEscaped, Render};
     use xenia_kit::{
         composite::{InformedBoolean, PaneFrame, PaneTone, ScaleTone},

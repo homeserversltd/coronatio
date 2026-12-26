@@ -1,9 +1,15 @@
-const DEFAULT_TAB_ROOT: &str = "/var/lib/coronatio/tabs";
-const APPLIANCE_CONFIG_JSON: &str = "/etc/appliance/config.json";
+use crate::bands::crown_law::default_enabled;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::sync::Arc;
 
-const INSTALLED_STATIC_ROOT: &str = "/opt/coronatio/source/static";
-const DEFAULT_STATIC_ROOT: &str = "static";
-const PRIMARY_TABS: [&str; 6] = [
+pub(crate) const DEFAULT_TAB_ROOT: &str = "/var/lib/coronatio/tabs";
+pub(crate) const APPLIANCE_CONFIG_JSON: &str = "/etc/appliance/config.json";
+
+pub(crate) const INSTALLED_STATIC_ROOT: &str = "/opt/coronatio/source/static";
+pub(crate) const DEFAULT_STATIC_ROOT: &str = "static";
+pub(crate) const PRIMARY_TABS: [&str; 6] = [
     "admin",
     "portals",
     "upload",
@@ -13,7 +19,7 @@ const PRIMARY_TABS: [&str; 6] = [
     "devices",
 ];
 
-const REQUIRED_THEME_KEYS: &[&str] = &[
+pub(crate) const REQUIRED_THEME_KEYS: &[&str] = &[
     "color-primary",
     "color-secondary",
     "bg-primary",
@@ -158,100 +164,100 @@ const REQUIRED_THEME_KEYS: &[&str] = &[
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct FavoriteManifest {
-    schema: String,
-    starred_tab: String,
-    tabs: Vec<FavoriteTabManifest>,
+pub(crate) struct FavoriteManifest {
+    pub(crate) schema: String,
+    pub(crate) starred_tab: String,
+    pub(crate) tabs: Vec<FavoriteTabManifest>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct FavoriteTabManifest {
-    id: String,
-    display_name: String,
-    starred: bool,
-    visible: bool,
-    admin_only: bool,
+pub(crate) struct FavoriteTabManifest {
+    pub(crate) id: String,
+    pub(crate) display_name: String,
+    pub(crate) starred: bool,
+    pub(crate) visible: bool,
+    pub(crate) admin_only: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct FavoriteManifestResponse {
-    schema: String,
-    source: String,
-    starred_tab: String,
-    tabs: Vec<FavoriteTabManifest>,
-    first_load_law: String,
+pub(crate) struct FavoriteManifestResponse {
+    pub(crate) schema: String,
+    pub(crate) source: String,
+    pub(crate) starred_tab: String,
+    pub(crate) tabs: Vec<FavoriteTabManifest>,
+    pub(crate) first_load_law: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
-struct StarredTabResponse {
-    schema: String,
-    success: bool,
-    starred_tab: String,
-    source: String,
+pub(crate) struct StarredTabResponse {
+    pub(crate) schema: String,
+    pub(crate) success: bool,
+    pub(crate) starred_tab: String,
+    pub(crate) source: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct SetStarredTabRequest {
-    tab_name: Option<String>,
-    tab: Option<String>,
-    is_starred: Option<bool>,
+pub(crate) struct SetStarredTabRequest {
+    pub(crate) tab_name: Option<String>,
+    pub(crate) tab: Option<String>,
+    pub(crate) is_starred: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-struct ThemeCatalog {
-    schema: String,
-    default: String,
-    themes: BTreeMap<String, BTreeMap<String, String>>,
+pub(crate) struct ThemeCatalog {
+    pub(crate) schema: String,
+    pub(crate) default: String,
+    pub(crate) themes: BTreeMap<String, BTreeMap<String, String>>,
 }
 
 #[derive(Debug, Clone, Serialize)]
-struct ThemeCatalogResponse {
-    schema: String,
-    source: String,
-    default: String,
-    required: Vec<String>,
-    themes: BTreeMap<String, BTreeMap<String, String>>,
+pub(crate) struct ThemeCatalogResponse {
+    pub(crate) schema: String,
+    pub(crate) source: String,
+    pub(crate) default: String,
+    pub(crate) required: Vec<String>,
+    pub(crate) themes: BTreeMap<String, BTreeMap<String, String>>,
 }
 
 #[derive(Clone)]
-struct AppState {
-    tab_root: Arc<PathBuf>,
+pub(crate) struct AppState {
+    pub(crate) tab_root: Arc<PathBuf>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
-struct CoronatioRoot {
-    schema: String,
-    kind: String,
-    product: String,
-    routes: Vec<String>,
-    tab_root: String,
-    primary_tabs: Vec<String>,
-    first_party_panes: Vec<CrownPane>,
+pub(crate) struct CoronatioRoot {
+    pub(crate) schema: String,
+    pub(crate) kind: String,
+    pub(crate) product: String,
+    pub(crate) routes: Vec<String>,
+    pub(crate) tab_root: String,
+    pub(crate) primary_tabs: Vec<String>,
+    pub(crate) first_party_panes: Vec<CrownPane>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
-struct CrownPane {
-    id: String,
-    title: String,
-    role: String,
-    summary: String,
-    order: i64,
-    admin_only: bool,
-    install_mode: InstallMode,
-    route: String,
-    state_route: String,
+pub(crate) struct CrownPane {
+    pub(crate) id: String,
+    pub(crate) title: String,
+    pub(crate) role: String,
+    pub(crate) summary: String,
+    pub(crate) order: i64,
+    pub(crate) admin_only: bool,
+    pub(crate) install_mode: InstallMode,
+    pub(crate) route: String,
+    pub(crate) state_route: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
-struct TabManifest {
-    id: String,
-    title: String,
+pub(crate) struct TabManifest {
+    pub(crate) id: String,
+    pub(crate) title: String,
     #[serde(default)]
     description: String,
     #[serde(default)]
@@ -259,7 +265,7 @@ struct TabManifest {
     #[serde(default)]
     display_name: String,
     #[serde(default)]
-    order: i64,
+    pub(crate) order: i64,
     #[serde(default = "default_enabled")]
     enabled: bool,
     #[serde(default)]
@@ -269,20 +275,20 @@ struct TabManifest {
     #[serde(default)]
     data: serde_json::Value,
     #[serde(default)]
-    route_prefix: String,
+    pub(crate) route_prefix: String,
     #[serde(default)]
-    static_dir: String,
+    pub(crate) static_dir: String,
     #[serde(default)]
     service_url: Option<String>,
     #[serde(default)]
     health_route: Option<String>,
     #[serde(default)]
-    install_mode: InstallMode,
+    pub(crate) install_mode: InstallMode,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "kebab-case")]
-enum InstallMode {
+pub(crate) enum InstallMode {
     #[default]
     DynamicCartridge,
     SourceInjectionRecompile,
@@ -291,20 +297,20 @@ enum InstallMode {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
-struct TabList {
-    schema: String,
-    tab_root: String,
-    native_panes: Vec<CrownPane>,
-    tabs: Vec<TabManifest>,
+pub(crate) struct TabList {
+    pub(crate) schema: String,
+    pub(crate) tab_root: String,
+    pub(crate) native_panes: Vec<CrownPane>,
+    pub(crate) tabs: Vec<TabManifest>,
     #[serde(default)]
-    native_tab_contracts: Vec<CoronatioTabContract>,
+    pub(crate) native_tab_contracts: Vec<CoronatioTabContract>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
-struct TabVisibility {
-    tab: bool,
-    elements: BTreeMap<String, bool>,
+pub(crate) struct TabVisibility {
+    pub(crate) tab: bool,
+    pub(crate) elements: BTreeMap<String, bool>,
 }
 
 impl Default for TabVisibility {
@@ -318,185 +324,184 @@ impl Default for TabVisibility {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
-struct RegistryReadback {
-    schema: String,
-    source_contract: String,
-    starred_tab: String,
-    default_route_tab: String,
-    force_tab_bar_visibility: bool,
-    visible_tabs_user: Vec<String>,
-    visible_tabs_admin: Vec<String>,
-    validation_rules: Vec<ValidationRule>,
-    native_tab_contracts: Vec<CoronatioTabContract>,
+pub(crate) struct RegistryReadback {
+    pub(crate) schema: String,
+    pub(crate) source_contract: String,
+    pub(crate) starred_tab: String,
+    pub(crate) default_route_tab: String,
+    pub(crate) force_tab_bar_visibility: bool,
+    pub(crate) visible_tabs_user: Vec<String>,
+    pub(crate) visible_tabs_admin: Vec<String>,
+    pub(crate) validation_rules: Vec<ValidationRule>,
+    pub(crate) native_tab_contracts: Vec<CoronatioTabContract>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
-struct ValidationRule {
-    field: String,
-    rule: String,
+pub(crate) struct ValidationRule {
+    pub(crate) field: String,
+    pub(crate) rule: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
-struct CoronatioTabContract {
-    id: String,
-    display_name: String,
-    order: i64,
-    enabled: bool,
-    admin_only: bool,
-    visibility: TabVisibility,
-    install_mode: InstallMode,
-    route: String,
-    state_route: String,
+pub(crate) struct CoronatioTabContract {
+    pub(crate) id: String,
+    pub(crate) display_name: String,
+    pub(crate) order: i64,
+    pub(crate) enabled: bool,
+    pub(crate) admin_only: bool,
+    pub(crate) visibility: TabVisibility,
+    pub(crate) install_mode: InstallMode,
+    pub(crate) route: String,
+    pub(crate) state_route: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    data: Option<serde_json::Value>,
+    pub(crate) data: Option<serde_json::Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    kind: Option<serde_json::Value>,
+    pub(crate) kind: Option<serde_json::Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    client_class: Option<serde_json::Value>,
+    pub(crate) client_class: Option<serde_json::Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    transport: Option<serde_json::Value>,
+    pub(crate) transport: Option<serde_json::Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    granted: Option<serde_json::Value>,
+    pub(crate) granted: Option<serde_json::Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    installed: Option<serde_json::Value>,
+    pub(crate) installed: Option<serde_json::Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    discovered: Option<serde_json::Value>,
+    pub(crate) discovered: Option<serde_json::Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    listeners: Option<serde_json::Value>,
+    pub(crate) listeners: Option<serde_json::Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    runtime: Option<serde_json::Value>,
+    pub(crate) runtime: Option<serde_json::Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    xenia_entry: Option<serde_json::Value>,
+    pub(crate) xenia_entry: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
-struct StartupReadback {
-    schema: String,
-    phases: Vec<String>,
-    current_phase: String,
-    connection_status: String,
-    initial_tab: String,
-    default_route_law: String,
-    fallback_tab: String,
-    tab_bar_law: String,
+pub(crate) struct StartupReadback {
+    pub(crate) schema: String,
+    pub(crate) phases: Vec<String>,
+    pub(crate) current_phase: String,
+    pub(crate) connection_status: String,
+    pub(crate) initial_tab: String,
+    pub(crate) default_route_law: String,
+    pub(crate) fallback_tab: String,
+    pub(crate) tab_bar_law: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
-struct LanePolicyReadback {
-    schema: String,
-    policies: Vec<InstallLanePolicy>,
+pub(crate) struct LanePolicyReadback {
+    pub(crate) schema: String,
+    pub(crate) policies: Vec<InstallLanePolicy>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
-struct InstallLanePolicy {
-    install_mode: InstallMode,
-    success_contract: String,
-    failure_contract: String,
-    recovery_contract: String,
+pub(crate) struct InstallLanePolicy {
+    pub(crate) install_mode: InstallMode,
+    pub(crate) success_contract: String,
+    pub(crate) failure_contract: String,
+    pub(crate) recovery_contract: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
-struct FallbackReadback {
-    schema: String,
-    safe_pane: String,
-    activation_reasons: Vec<String>,
-    recovery_sequence: Vec<String>,
-    receipt_fields: Vec<String>,
+pub(crate) struct FallbackReadback {
+    pub(crate) schema: String,
+    pub(crate) safe_pane: String,
+    pub(crate) activation_reasons: Vec<String>,
+    pub(crate) recovery_sequence: Vec<String>,
+    pub(crate) receipt_fields: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
-struct AdminSessionReadback {
-    schema: String,
-    pin_validation: String,
-    session_timeout_seconds: u64,
-    keepalive_route: String,
-    logout_route: String,
-    token_header: String,
-    token_policy: Vec<String>,
-    caduceus_membrane: CaduceusMembrane,
+pub(crate) struct AdminSessionReadback {
+    pub(crate) schema: String,
+    pub(crate) pin_validation: String,
+    pub(crate) session_timeout_seconds: u64,
+    pub(crate) keepalive_route: String,
+    pub(crate) logout_route: String,
+    pub(crate) token_header: String,
+    pub(crate) token_policy: Vec<String>,
+    pub(crate) caduceus_membrane: CaduceusMembrane,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
-struct CaduceusMembrane {
-    schema: String,
-    privileged_mutations: Vec<String>,
-    coronatio_role: String,
-    caduceus_role: String,
-    first_missing_signal: String,
+pub(crate) struct CaduceusMembrane {
+    pub(crate) schema: String,
+    pub(crate) privileged_mutations: Vec<String>,
+    pub(crate) coronatio_role: String,
+    pub(crate) caduceus_role: String,
+    pub(crate) first_missing_signal: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
-struct TopicCatalogReadback {
-    schema: String,
-    transport: String,
-    stream_policy: String,
-    renew_policy: String,
-    core_topics: Vec<TopicContract>,
-    admin_topics: Vec<TopicContract>,
-    tab_topics: Vec<TabTopicContract>,
+pub(crate) struct TopicCatalogReadback {
+    pub(crate) schema: String,
+    pub(crate) transport: String,
+    pub(crate) stream_policy: String,
+    pub(crate) renew_policy: String,
+    pub(crate) core_topics: Vec<TopicContract>,
+    pub(crate) admin_topics: Vec<TopicContract>,
+    pub(crate) tab_topics: Vec<TabTopicContract>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
-struct TabTopicContract {
-    pane_id: String,
-    topics: Vec<String>,
-    event_route: String,
-    renew_route: String,
-    lifecycle: String,
+pub(crate) struct TabTopicContract {
+    pub(crate) pane_id: String,
+    pub(crate) topics: Vec<String>,
+    pub(crate) event_route: String,
+    pub(crate) renew_route: String,
+    pub(crate) lifecycle: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
-struct TopicContract {
-    id: String,
-    scope: String,
-    cadence_seconds: u64,
-    admin_only: bool,
-    admin_fields: Vec<String>,
-    payload_schema: String,
-    changed_rule: String,
+pub(crate) struct TopicContract {
+    pub(crate) id: String,
+    pub(crate) scope: String,
+    pub(crate) cadence_seconds: u64,
+    pub(crate) admin_only: bool,
+    pub(crate) admin_fields: Vec<String>,
+    pub(crate) payload_schema: String,
+    pub(crate) changed_rule: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
-struct MonitorPulseReadback {
-    schema: String,
-    topic: TopicContract,
-    snapshot_route: String,
-    event_route: String,
-    renew_route: String,
-    stream_contract: PulseStreamContract,
-    proof_policy: Vec<String>,
+pub(crate) struct MonitorPulseReadback {
+    pub(crate) schema: String,
+    pub(crate) topic: TopicContract,
+    pub(crate) snapshot_route: String,
+    pub(crate) event_route: String,
+    pub(crate) renew_route: String,
+    pub(crate) stream_contract: PulseStreamContract,
+    pub(crate) proof_policy: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
-struct PulseStreamContract {
-    schema: String,
-    first_event: String,
-    poke_data: String,
-    lease_seconds: u64,
-    identity: String,
+pub(crate) struct PulseStreamContract {
+    pub(crate) schema: String,
+    pub(crate) first_event: String,
+    pub(crate) poke_data: String,
+    pub(crate) lease_seconds: u64,
+    pub(crate) identity: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
-struct LeaseRenewalReadback {
-    schema: String,
-    stream_id: String,
-    route: String,
-    lease_seconds: u64,
-    status: String,
-    next_renewal_before_seconds: u64,
+pub(crate) struct LeaseRenewalReadback {
+    pub(crate) schema: String,
+    pub(crate) stream_id: String,
+    pub(crate) route: String,
+    pub(crate) lease_seconds: u64,
+    pub(crate) status: String,
+    pub(crate) next_renewal_before_seconds: u64,
 }
-

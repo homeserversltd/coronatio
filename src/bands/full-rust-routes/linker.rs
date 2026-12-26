@@ -1,10 +1,32 @@
+use axum::extract::{Form, Path, Query};
+use axum::http::{header, HeaderValue, StatusCode};
+use axum::response::{Html, IntoResponse, Response};
+use crate::bands::iris;
+use crate::bands::caduceus::{
+    caduceus_http_json_with_attendance_and_document, CaduceusHttpReadback,
+};
+use crate::bands::caduceus_access::{attendance_from_headers, document_incarnation_from_headers};
+use crate::bands::crown_law::load_iris_facts_sync;
+use crate::bands::iris::{RenderState, Session};
+use crate::bands::mutation_authority::{
+    caduceus_actuate_json, mutation_authority, mutation_context_refusal,
+    mutation_response_status,
+};
+use crate::bands::router_readback::{
+    admin_admission_refusal, expired_attendance_fragment_response,
+    session_projection_from_headers,
+};
+use serde::Deserialize;
+use std::collections::BTreeMap;
+use std::sync::OnceLock;
+
 #[derive(Debug, Clone, Default, Deserialize)]
-struct LinkerQuery {
+pub(crate) struct LinkerQuery {
     path: Option<String>,
     filter: Option<String>,
 }
 #[derive(Debug, Clone, Default, Deserialize)]
-struct LinkerForm {
+pub(crate) struct LinkerForm {
     path: Option<String>,
     checked: Option<String>,
     new_dir_name: Option<String>,
@@ -373,12 +395,12 @@ async fn linker_delete_check(h: &axum::http::HeaderMap, target: &str) -> Result<
         Some(_) => Ok(Some("kept: last copy".into())),
     }
 }
-async fn linker_fragment_route(h: axum::http::HeaderMap, Query(q): Query<LinkerQuery>) -> Response {
+pub(crate) async fn linker_fragment_route(h: axum::http::HeaderMap, Query(q): Query<LinkerQuery>) -> Response {
     let session = session_projection_from_headers(&h).await;
     let facts = load_iris_facts_sync().await;
     let visible = iris::plan(&facts, session).tabs.into_iter().any(|grant| grant.tab_id == "linker" && grant.state != RenderState::Absent);
     if !visible {
-        return if session == Session::Guest && crate::caduceus_access::attendance_from_headers(&h).is_some() {
+        return if session == Session::Guest && crate::bands::caduceus_access::attendance_from_headers(&h).is_some() {
             expired_attendance_fragment_response()
         } else {
             (StatusCode::NOT_FOUND, Html(String::new())).into_response()
@@ -443,7 +465,7 @@ fn linker_local_refusal(s: &mut LinkerState, message: &str) -> Response {
     s.feedback = message.into();
     linker_response(s, None, StatusCode::OK)
 }
-async fn linker_transition_route(h: axum::http::HeaderMap, Path(action): Path<String>, Form(f): Form<LinkerForm>) -> Response {
+pub(crate) async fn linker_transition_route(h: axum::http::HeaderMap, Path(action): Path<String>, Form(f): Form<LinkerForm>) -> Response {
     if let Some(response) = admin_admission_refusal(&h).await { return response; }
     let k = linker_key(&h);
     let mut all = linker_states().lock().await;

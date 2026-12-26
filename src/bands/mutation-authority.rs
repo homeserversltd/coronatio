@@ -1,42 +1,55 @@
+use axum::Json;
+use axum::body::Bytes;
+use axum::extract::Path;
+use axum::http::{StatusCode, Uri};
+use axum::response::{IntoResponse, Response};
+use crate::bands::caduceus::{
+    caduceus_http_json, caduceus_http_json_with_attendance_and_document,
+    caduceus_http_json_with_attendance_and_document_timeout,
+    caduceus_http_with_attendance_and_document,
+    caduceus_http_with_attendance_and_document_timeout, CaduceusHttpReadback,
+};
+use crate::bands::full_rust_routes::homeserver_route_family;
+
 // Single successor authority and actuator seam for all Coronatio state changes.
 // The current document incarnation and its opaque attendance proof are carried only by that document.
-use crate::caduceus_access::{attendance_from_headers, document_incarnation_from_headers, safe_access_code, AttendanceProof, CaduceusAccessClient};
+use crate::bands::caduceus_access::{attendance_from_headers, document_incarnation_from_headers, safe_access_code, AttendanceProof, CaduceusAccessClient};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-struct MutationRequestContext {
-    document: Option<String>,
-    attendance: Option<AttendanceProof>,
+pub(crate) struct MutationRequestContext {
+    pub(crate) document: Option<String>,
+    pub(crate) attendance: Option<AttendanceProof>,
 }
 
 impl MutationRequestContext {
-    fn from_headers(headers: &axum::http::HeaderMap) -> Self {
+    pub(crate) fn from_headers(headers: &axum::http::HeaderMap) -> Self {
         Self::attended_document_from_headers(headers)
     }
 
-    fn attended_document_from_headers(headers: &axum::http::HeaderMap) -> Self {
+    pub(crate) fn attended_document_from_headers(headers: &axum::http::HeaderMap) -> Self {
         Self { document: document_incarnation_from_headers(headers), attendance: attendance_from_headers(headers) }
     }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-struct MutationAttendance { proof: AttendanceProof, document: String }
+pub(crate) struct MutationAttendance { pub(crate) proof: AttendanceProof, pub(crate) document: String }
 
 
 #[derive(Clone, Debug)]
-struct MutationRefusal {
-    code: String,
-    status: u16,
+pub(crate) struct MutationRefusal {
+    pub(crate) code: String,
+    pub(crate) status: u16,
 }
 
 #[derive(Clone)]
-struct MutationAuthority { access: CaduceusAccessClient }
+pub(crate) struct MutationAuthority { access: CaduceusAccessClient }
 
 impl Default for MutationAuthority {
     fn default() -> Self { Self { access: CaduceusAccessClient::default() } }
 }
 
 impl MutationAuthority {
-    async fn authorize(
+    pub(crate) async fn authorize(
         &self,
         context: &MutationRequestContext,
     ) -> Result<MutationAttendance, MutationRefusal> {
@@ -48,16 +61,16 @@ impl MutationAuthority {
         };
         let call = self.access.attendance_validate(attendance, document).await;
         if !call.receipt.ok {
-            crate::caduceus_access::bust_attendance_projection(attendance, document, "validation-refused");
+            crate::bands::caduceus_access::bust_attendance_projection(attendance, document, "validation-refused");
             return Err(MutationRefusal { code: call.receipt.code, status: call.receipt.status });
         }
         Ok(MutationAttendance { proof: attendance.clone(), document: document.clone() })
     }
 }
 
-fn mutation_authority() -> MutationAuthority { MutationAuthority::default() }
+pub(crate) fn mutation_authority() -> MutationAuthority { MutationAuthority::default() }
 
-fn mutation_context_refusal(headers: &axum::http::HeaderMap) -> Option<MutationRefusal> {
+pub(crate) fn mutation_context_refusal(headers: &axum::http::HeaderMap) -> Option<MutationRefusal> {
     let context = MutationRequestContext::from_headers(headers);
     if context.document.is_none() {
         Some(MutationRefusal { code: "caduceus-attendance-document-required".to_string(), status: 400 })
@@ -68,7 +81,7 @@ fn mutation_context_refusal(headers: &axum::http::HeaderMap) -> Option<MutationR
     }
 }
 
-fn admin_fragment_context_refusal(headers: &axum::http::HeaderMap) -> Option<MutationRefusal> {
+pub(crate) fn admin_fragment_context_refusal(headers: &axum::http::HeaderMap) -> Option<MutationRefusal> {
     let context = MutationRequestContext::from_headers(headers);
     if context.document.is_none() {
         Some(MutationRefusal { code: "caduceus-attendance-document-required".to_string(), status: 400 })
@@ -79,7 +92,7 @@ fn admin_fragment_context_refusal(headers: &axum::http::HeaderMap) -> Option<Mut
     }
 }
 
-fn mutation_refusal_readback(path: &str, refusal: MutationRefusal) -> CaduceusHttpReadback {
+pub(crate) fn mutation_refusal_readback(path: &str, refusal: MutationRefusal) -> CaduceusHttpReadback {
     CaduceusHttpReadback {
         ok: false,
         status: refusal.status,
@@ -89,7 +102,7 @@ fn mutation_refusal_readback(path: &str, refusal: MutationRefusal) -> CaduceusHt
     }
 }
 
-fn mutation_response_status(readback: &CaduceusHttpReadback) -> axum::http::StatusCode {
+pub(crate) fn mutation_response_status(readback: &CaduceusHttpReadback) -> axum::http::StatusCode {
     if readback.ok {
         return axum::http::StatusCode::OK;
     }
@@ -133,7 +146,7 @@ fn mutation_response_status(readback: &CaduceusHttpReadback) -> axum::http::Stat
     }
 }
 
-async fn caduceus_actuate_json(
+pub(crate) async fn caduceus_actuate_json(
     authority: &MutationAuthority,
     headers: &axum::http::HeaderMap,
     path: &str,
@@ -148,7 +161,7 @@ async fn caduceus_actuate_json(
     ).await
 }
 
-async fn caduceus_actuate_json_with_timeout(
+pub(crate) async fn caduceus_actuate_json_with_timeout(
     authority: &MutationAuthority,
     headers: &axum::http::HeaderMap,
     path: &str,
@@ -179,7 +192,7 @@ fn mutation_task_failure_readback(path: &str) -> CaduceusHttpReadback {
     )
 }
 
-async fn caduceus_actuate(
+pub(crate) async fn caduceus_actuate(
     authority: &MutationAuthority,
     headers: &axum::http::HeaderMap,
     path: &str,
@@ -192,7 +205,7 @@ async fn caduceus_actuate(
     ).await
 }
 
-async fn caduceus_actuate_with_timeout(
+pub(crate) async fn caduceus_actuate_with_timeout(
     authority: &MutationAuthority,
     headers: &axum::http::HeaderMap,
     path: &str,
@@ -211,7 +224,7 @@ async fn caduceus_actuate_with_timeout(
     }
 }
 
-async fn admin_fragment_caduceus_request(headers: &axum::http::HeaderMap, method: &str, path: &str) -> CaduceusHttpReadback {
+pub(crate) async fn admin_fragment_caduceus_request(headers: &axum::http::HeaderMap, method: &str, path: &str) -> CaduceusHttpReadback {
     let authority = mutation_authority();
     match authority.authorize(
         &MutationRequestContext::attended_document_from_headers(headers),
@@ -226,7 +239,7 @@ async fn admin_fragment_caduceus_request(headers: &axum::http::HeaderMap, method
     }
 }
 
-async fn admin_fragment_caduceus_json_request(
+pub(crate) async fn admin_fragment_caduceus_json_request(
     headers: &axum::http::HeaderMap,
     method: &str,
     path: &str,
@@ -247,7 +260,7 @@ async fn admin_fragment_caduceus_json_request(
     }
 }
 
-fn translation_debt_readback(
+pub(crate) fn translation_debt_readback(
     method: &str,
     path: &str,
     historical_target: Option<&str>,
@@ -340,7 +353,7 @@ fn portal_mutation_error(status: StatusCode, signal: &str) -> Response {
 
 fn portal_mutation_readback_response(readback: CaduceusHttpReadback) -> Response {
     if readback.ok && readback.body.get("ok").and_then(serde_json::Value::as_bool) == Some(true) {
-        crate::indicators::invalidate_indicator_portal_metadata();
+        crate::bands::indicators::invalidate_indicator_portal_metadata();
     }
     let status = if !readback.ok && (400..=599).contains(&readback.status) {
         StatusCode::from_u16(readback.status).unwrap_or_else(|_| mutation_response_status(&readback))
@@ -372,7 +385,7 @@ async fn portal_slug_from_list(name: &str) -> Result<String, Response> {
     }
 }
 
-async fn portal_add_mutation_route(headers: axum::http::HeaderMap, uri: Uri, body: Bytes) -> Response {
+pub(crate) async fn portal_add_mutation_route(headers: axum::http::HeaderMap, uri: Uri, body: Bytes) -> Response {
     async {
         let attendance = match authorize_portal_mutation(&headers, "POST", uri.path()).await {
             Ok(attendance) => attendance,
@@ -392,7 +405,7 @@ async fn portal_add_mutation_route(headers: axum::http::HeaderMap, uri: Uri, bod
     }.await
 }
 
-async fn portal_edit_mutation_route(
+pub(crate) async fn portal_edit_mutation_route(
     headers: axum::http::HeaderMap,
     uri: Uri,
     decoded_name: Result<Path<String>, axum::extract::rejection::PathRejection>,
@@ -430,7 +443,7 @@ async fn portal_edit_mutation_route(
     }.await
 }
 
-async fn portal_delete_mutation_route(
+pub(crate) async fn portal_delete_mutation_route(
     headers: axum::http::HeaderMap,
     uri: Uri,
     decoded_name: Result<Path<String>, axum::extract::rejection::PathRejection>,
@@ -455,7 +468,7 @@ async fn portal_delete_mutation_route(
     }.await
 }
 
-async fn mutation_config_set(
+pub(crate) async fn mutation_config_set(
     authority: &MutationAuthority,
     headers: &axum::http::HeaderMap,
     path: &str,
@@ -468,7 +481,7 @@ async fn mutation_config_set(
         serde_json::json!({"path": path, "value": value}),
     ).await;
     if readback.ok && path.starts_with("tabs.portals.visibility.") {
-        crate::indicators::invalidate_indicator_portal_metadata();
+        crate::bands::indicators::invalidate_indicator_portal_metadata();
     }
     readback
 }

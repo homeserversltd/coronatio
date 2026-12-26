@@ -1,4 +1,9 @@
-fn core_topic_contracts() -> Vec<TopicContract> {
+use crate::bands::contracts::{
+    DebounceLaw, FrontendStorageReadback, MonitorPulseReadback, PersistedFieldLaw,
+    PersistedStoreLaw, PulseStreamContract, StaleStateLaw, StateOwnershipLaw, TopicContract,
+};
+
+pub(super) fn core_topic_contracts() -> Vec<TopicContract> {
     vec![
         topic_contract(
             "notifications.status",
@@ -58,7 +63,7 @@ fn core_topic_contracts() -> Vec<TopicContract> {
     ]
 }
 
-fn admin_topic_contracts() -> Vec<TopicContract> {
+pub(super) fn admin_topic_contracts() -> Vec<TopicContract> {
     vec![
         topic_contract(
             "admin.disk.info",
@@ -122,7 +127,7 @@ fn stats_topic_contract() -> TopicContract {
     )
 }
 
-fn monitor_pulse_readback() -> MonitorPulseReadback {
+pub(crate) fn monitor_pulse_readback() -> MonitorPulseReadback {
     MonitorPulseReadback {
         schema: "coronatio.monitor-pulse.v1".to_string(),
         topic: stats_topic_contract(),
@@ -151,7 +156,7 @@ fn pulse_stream_contract() -> PulseStreamContract {
     }
 }
 
-fn frontend_storage_readback() -> FrontendStorageReadback {
+pub(crate) fn frontend_storage_readback() -> FrontendStorageReadback {
     FrontendStorageReadback {
         schema: "coronatio.frontend-storage.contract.v1".to_string(),
         status: "contract-only".to_string(),

@@ -1,3 +1,20 @@
+use axum::Json;
+use axum::extract::{Path, Query};
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use crate::bands::caduceus::{
+    caduceus_http, caduceus_http_json, caduceus_http_json_with_attendance_and_document_timeout,
+    CaduceusHttpReadback,
+};
+use crate::bands::mutation_authority::{
+    admin_fragment_caduceus_json_request, caduceus_actuate_json,
+    caduceus_actuate_json_with_timeout, mutation_authority, mutation_response_status,
+};
+use crate::bands::routes::load_homeserver_json_sync;
+use serde::Deserialize;
+use std::sync::OnceLock;
+use std::time::{Duration, Instant};
+
 // Backblaze is a face for the Caduceus doors; the config seat is read-only here.
 const BACKBLAZE_DOOR: &str = "/api/v1/storage/backup/backblaze";
 const BACKBLAZE_CACHE_TTL: std::time::Duration = std::time::Duration::from_secs(10);
@@ -16,10 +33,10 @@ const BACKUP_SCHEDULE_REGISTER: &str = "/api/v1/appliance/caduceus-pid2-schedule
 const BACKUP_SCHEDULE_UPDATE: &str = "/api/v1/appliance/caduceus-pid2-schedules/set-one-schedule-calendar-and-enabled-state-from-a-patch-by-its-schedule-id";
 const BACKUP_SCHEDULE_RUN: &str = "/api/v1/appliance/caduceus-pid2-schedules/run-one-schedule-by-queuing-one-fire-by-its-schedule-id";
 
-async fn backups_ledger_route(Json(body): Json<serde_json::Value>) -> Response {
+pub(super) async fn backups_ledger_route(Json(body): Json<serde_json::Value>) -> Response {
     backblaze_readback_response(caduceus_http_json("POST", "/api/v1/storage/backup/ledger", body, None).await)
 }
-async fn backups_drives_route() -> Response {
+pub(super) async fn backups_drives_route() -> Response {
     const PATH: &str = "/api/v1/storage/nas/drives";
     let reply = caduceus_http_json_with_attendance_and_document_timeout(
         "POST", PATH, serde_json::json!({}), None, None, Duration::from_secs(28)
@@ -41,7 +58,7 @@ fn backups_scrub(value: &mut serde_json::Value) {
         _ => {}
     }
 }
-fn backups_pair_response(mut reply: CaduceusHttpReadback) -> Response {
+pub(super) fn backups_pair_response(mut reply: CaduceusHttpReadback) -> Response {
     backups_scrub(&mut reply.body);
     let status = StatusCode::from_u16(reply.status).unwrap_or(StatusCode::SERVICE_UNAVAILABLE);
     if !reply.ok && reply.body.get("signal").is_none() && reply.body.get("firstMissingSignal").is_none() {
@@ -64,17 +81,17 @@ async fn backups_pair_forward(headers: axum::http::HeaderMap, path: &'static str
     if act { eprintln!("coronatio {path} {}", if reply.ok { "ok" } else { "refused" }); }
     backups_pair_response(reply)
 }
-async fn backups_pairs_route(headers: axum::http::HeaderMap) -> Response {
+pub(super) async fn backups_pairs_route(headers: axum::http::HeaderMap) -> Response {
     backups_pair_forward(headers, "/api/v1/storage/backup/pair/list", serde_json::json!({}), 20, false).await
 }
-async fn backups_pair_accept_route(headers: axum::http::HeaderMap, Json(body): Json<serde_json::Value>) -> Response {
+pub(super) async fn backups_pair_accept_route(headers: axum::http::HeaderMap, Json(body): Json<serde_json::Value>) -> Response {
     let pin = body.get("pin").and_then(serde_json::Value::as_str).unwrap_or("");
     let box_pin = body.get("boxPin").and_then(serde_json::Value::as_str).unwrap_or("");
     if pin.is_empty() || box_pin.is_empty() { return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"ok":false,"signal":"pin-required"}))).into_response(); }
     let request = serde_json::json!({"mac":body.get("mac"),"flags":{"exousia":{"pin":pin},"inlet":{"pin":box_pin}}});
     backups_pair_forward(headers, "/api/v1/storage/backup/pair/accept", request, 20, true).await
 }
-async fn backups_pair_ask_route(headers: axum::http::HeaderMap, Json(body): Json<serde_json::Value>) -> Response {
+pub(super) async fn backups_pair_ask_route(headers: axum::http::HeaderMap, Json(body): Json<serde_json::Value>) -> Response {
     let mac = body.get("mac").and_then(serde_json::Value::as_str).unwrap_or("");
     if mac.is_empty() { return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"ok":false,"signal":"backup-pair-invalid"}))).into_response(); }
     let box_pin = body.get("boxPin").and_then(serde_json::Value::as_str).unwrap_or("");
@@ -82,35 +99,35 @@ async fn backups_pair_ask_route(headers: axum::http::HeaderMap, Json(body): Json
     let request = serde_json::json!({"mac":mac,"flags":{"inlet":{"pin":box_pin}}});
     backups_pair_forward(headers, "/api/v1/storage/backup-box-pairing/ask-one-lan-box-by-its-mac-to-hold-a-backup-drive-checking-its-pin", request, 30, true).await
 }
-async fn backups_pair_revoke_route(headers: axum::http::HeaderMap, Json(body): Json<serde_json::Value>) -> Response {
+pub(super) async fn backups_pair_revoke_route(headers: axum::http::HeaderMap, Json(body): Json<serde_json::Value>) -> Response {
     let request = serde_json::json!({"mac":body.get("mac")});
     backups_pair_forward(headers, "/api/v1/storage/backup/pair/revoke", request, 20, true).await
 }
-async fn backups_pair_copy_route(headers: axum::http::HeaderMap, Json(body): Json<serde_json::Value>) -> Response {
+pub(super) async fn backups_pair_copy_route(headers: axum::http::HeaderMap, Json(body): Json<serde_json::Value>) -> Response {
     let request = serde_json::json!({"mac":body.get("mac")});
     backups_pair_forward(headers, "/api/v1/storage/backup/pair/copy-now", request, 45, true).await
 }
-async fn backups_box_drives_eject_route(headers: axum::http::HeaderMap, Json(body): Json<serde_json::Value>) -> Response {
+pub(super) async fn backups_box_drives_eject_route(headers: axum::http::HeaderMap, Json(body): Json<serde_json::Value>) -> Response {
     backups_pair_forward(headers, "/api/v1/network/ruyi-road-relay/eject-the-backup-drive-of-one-ruyi-seat-by-its-mac", serde_json::json!({"mac":body.get("mac")}), 60, true).await
 }
-async fn backups_box_drives_route() -> Response {
+pub(super) async fn backups_box_drives_route() -> Response {
     const PATH: &str = "/api/v1/network/ruyi-road-relay/read-the-backup-drive-card-of-one-ruyi-seat-or-of-every-seat-by-its-mac-or-every";
     let reply = caduceus_http_json_with_attendance_and_document_timeout(
         "POST", PATH, serde_json::json!({"target": "every"}), None, None, Duration::from_secs(75)
     ).await;
     backups_pair_response(reply)
 }
-async fn backups_box_drives_verify_route() -> Response {
+pub(super) async fn backups_box_drives_verify_route() -> Response {
     const PATH: &str = "/api/v1/network/ruyi-road-relay/verify-the-backup-drive-legitimacy-of-one-ruyi-seat-or-of-every-seat-by-its-mac-or-every";
     let reply = caduceus_http_json_with_attendance_and_document_timeout(
         "POST", PATH, serde_json::json!({"target": "every"}), None, None, Duration::from_secs(45)
     ).await;
     backups_pair_response(reply)
 }
-async fn backups_folders_route(headers: axum::http::HeaderMap, Json(body): Json<serde_json::Value>) -> Response {
+pub(super) async fn backups_folders_route(headers: axum::http::HeaderMap, Json(body): Json<serde_json::Value>) -> Response {
     backblaze_readback_response(admin_fragment_caduceus_json_request(&headers, "POST", "/api/v1/storage/nas/list", body).await)
 }
-async fn backups_skip_check_route(headers: axum::http::HeaderMap, Json(body): Json<serde_json::Value>) -> Response {
+pub(super) async fn backups_skip_check_route(headers: axum::http::HeaderMap, Json(body): Json<serde_json::Value>) -> Response {
     backblaze_readback_response(admin_fragment_caduceus_json_request(&headers, "POST", "/api/v1/storage/backup/forgejo/skip-check", body).await)
 }
 
@@ -325,15 +342,15 @@ async fn backblaze_config_response() -> Response {
         Err(reason) => backblaze_error(StatusCode::SERVICE_UNAVAILABLE, &reason),
     }
 }
-async fn backblaze_buckets_get_route() -> Response { backblaze_config_response().await }
-async fn backblaze_config_get_route() -> Response { backblaze_config_response().await }
-async fn backblaze_items_get_route(Path(bucket): Path<String>) -> Response {
+pub(super) async fn backblaze_buckets_get_route() -> Response { backblaze_config_response().await }
+pub(super) async fn backblaze_config_get_route() -> Response { backblaze_config_response().await }
+pub(super) async fn backblaze_items_get_route(Path(bucket): Path<String>) -> Response {
     match backblaze_config_value().await {
         Ok(config) => match backblaze_bucket(&config, &bucket) { Some(row) => (StatusCode::OK, Json(row)).into_response(), None => backblaze_error(StatusCode::NOT_FOUND, "bucket not configured") },
         Err(reason) => backblaze_error(StatusCode::SERVICE_UNAVAILABLE, &reason),
     }
 }
-async fn backblaze_bucket_post_route(headers: axum::http::HeaderMap, Json(body): Json<serde_json::Value>) -> Response {
+pub(super) async fn backblaze_bucket_post_route(headers: axum::http::HeaderMap, Json(body): Json<serde_json::Value>) -> Response {
     let bucket = match backblaze_bucket_identifier(&body) { Ok(v) => v.to_owned(), Err(e) => return backblaze_error(StatusCode::BAD_REQUEST, &e) };
     let config = match backblaze_config_value().await { Ok(v) => v, Err(e) => return backblaze_error(StatusCode::SERVICE_UNAVAILABLE, &e) };
     let verb = if backblaze_bucket(&config, &bucket).is_some() { "bucket-credentials" } else { "bucket-add" };
@@ -346,19 +363,19 @@ async fn backblaze_bucket_post_route(headers: axum::http::HeaderMap, Json(body):
     receipt.first_missing_signal = receipt.first_missing_signal.replace(secret.unwrap_or_default(), "[redacted]").replace(key.unwrap_or_default(), "[redacted]");
     backblaze_readback_response(receipt)
 }
-async fn backblaze_bucket_verify_route(headers: axum::http::HeaderMap, Path(bucket): Path<String>) -> Response {
+pub(super) async fn backblaze_bucket_verify_route(headers: axum::http::HeaderMap, Path(bucket): Path<String>) -> Response {
     backblaze_readback_response(backblaze_act(&headers, &format!("{BACKBLAZE_DOOR}/bucket-verify"), serde_json::json!({"actuator":"backblaze-bucket-verify","metadata":{"bucket":bucket}})).await)
 }
-async fn backblaze_bucket_delete_route(headers: axum::http::HeaderMap, Path(bucket): Path<String>) -> Response {
+pub(super) async fn backblaze_bucket_delete_route(headers: axum::http::HeaderMap, Path(bucket): Path<String>) -> Response {
     backblaze_readback_response(backblaze_act(&headers, &format!("{BACKBLAZE_DOOR}/bucket-remove"), serde_json::json!({"actuator":"backblaze-bucket-remove","metadata":{"bucket":bucket}})).await)
 }
-async fn backblaze_item_post_route(headers: axum::http::HeaderMap, Path(bucket): Path<String>, Json(item): Json<serde_json::Value>) -> Response { backblaze_item_mutate(headers, bucket, item, "add").await }
-async fn backblaze_item_delete_route(headers: axum::http::HeaderMap, Path(bucket): Path<String>, Json(item): Json<serde_json::Value>) -> Response { backblaze_item_mutate(headers, bucket, item, "remove").await }
+pub(super) async fn backblaze_item_post_route(headers: axum::http::HeaderMap, Path(bucket): Path<String>, Json(item): Json<serde_json::Value>) -> Response { backblaze_item_mutate(headers, bucket, item, "add").await }
+pub(super) async fn backblaze_item_delete_route(headers: axum::http::HeaderMap, Path(bucket): Path<String>, Json(item): Json<serde_json::Value>) -> Response { backblaze_item_mutate(headers, bucket, item, "remove").await }
 async fn backblaze_item_mutate(headers: axum::http::HeaderMap, bucket: String, item: serde_json::Value, op: &str) -> Response {
     let Some(path) = item.get("path").and_then(serde_json::Value::as_str).filter(|p| p.trim() == *p && p.starts_with('/')) else { return backblaze_error(StatusCode::BAD_REQUEST, "path must be absolute"); };
     backblaze_readback_response(backblaze_act(&headers, &format!("{BACKBLAZE_DOOR}/bucket-items/{op}"), serde_json::json!({"bucket":bucket,"path":path})).await)
 }
-async fn backblaze_config_post_route(headers: axum::http::HeaderMap, Json(body): Json<serde_json::Value>) -> Response {
+pub(super) async fn backblaze_config_post_route(headers: axum::http::HeaderMap, Json(body): Json<serde_json::Value>) -> Response {
     let Some(rows) = body.get("buckets").and_then(serde_json::Value::as_array) else { return backblaze_error(StatusCode::BAD_REQUEST, "buckets must be an array"); };
     let expected_rows = match body.get("expected") { None | Some(serde_json::Value::Null) => None, Some(value) => match value.as_array() { Some(values) => Some(values), _ => return backblaze_error(StatusCode::BAD_REQUEST, "expected bucket state is incomplete") } };
     let mut changes = Vec::new(); let mut names = std::collections::HashSet::new();
@@ -388,7 +405,7 @@ async fn backblaze_config_post_route(headers: axum::http::HeaderMap, Json(body):
     }
     match last { Some(receipt) => backblaze_readback_response(receipt), None => (StatusCode::OK, Json(serde_json::json!({"ok":true}))).into_response() }
 }
-async fn backblaze_run_bucket_route(headers: axum::http::HeaderMap, Path(bucket): Path<String>) -> Response {
+pub(super) async fn backblaze_run_bucket_route(headers: axum::http::HeaderMap, Path(bucket): Path<String>) -> Response {
     backup_run(&headers, &backup_id(&bucket), Some(&bucket)).await
 }
 async fn backup_run(headers: &axum::http::HeaderMap, id: &str, bucket: Option<&str>) -> Response {
@@ -398,7 +415,7 @@ async fn backup_run(headers: &axum::http::HeaderMap, id: &str, bucket: Option<&s
         Err(e) => backblaze_readback_response(e),
     }
 }
-async fn backblaze_run_route(headers: axum::http::HeaderMap, Json(body): Json<serde_json::Value>) -> Response {
+pub(super) async fn backblaze_run_route(headers: axum::http::HeaderMap, Json(body): Json<serde_json::Value>) -> Response {
     if body.get("action").and_then(serde_json::Value::as_str) == Some("schedule-save") { return backup_schedule_save(&headers, &body).await; }
     if body.get("schedule_id").and_then(serde_json::Value::as_str) == Some("nas-sync") { return backup_run(&headers, "nas-sync", None).await; }
     let bucket = match body.get("bucket") {
@@ -425,7 +442,7 @@ async fn backblaze_status_rows() -> Result<Vec<BackblazeStatusRow>, CaduceusHttp
     }
     *cache = Some((Instant::now(),rows.clone())); Ok(rows)
 }
-async fn backblaze_status_route() -> Response {
+pub(super) async fn backblaze_status_route() -> Response {
     let config = match backblaze_config_value().await { Ok(v) => v, Err(e) => return backblaze_error(StatusCode::SERVICE_UNAVAILABLE, &e) };
     let statuses = match backblaze_status_rows().await { Ok(v) => v, Err(e) => return backblaze_readback_response(e) };
     let mut buckets = match backblaze_bucket_rows(&config) { Ok(v) => v.to_vec(), Err(e) => return backblaze_error(StatusCode::SERVICE_UNAVAILABLE, &e) };
@@ -450,8 +467,8 @@ async fn backblaze_status_route() -> Response {
     (StatusCode::OK, Json(serde_json::json!({"ok":true,"buckets":buckets,"jobs":jobs,"running":running,"last_run_at":last.and_then(|s|s.last_run_at.clone()),"last_run_ok":last.and_then(|s|s.last_run_ok)}))).into_response()
 }
 #[derive(Debug, Deserialize)]
-struct BackblazeSnapshotsQuery { bucket: Option<String> }
-async fn backblaze_snapshots_route(Query(query): Query<BackblazeSnapshotsQuery>) -> Response {
+pub(super) struct BackblazeSnapshotsQuery { bucket: Option<String> }
+pub(super) async fn backblaze_snapshots_route(Query(query): Query<BackblazeSnapshotsQuery>) -> Response {
     let Some(bucket) = query.bucket.filter(|b| !b.is_empty()) else { return backblaze_error(StatusCode::BAD_REQUEST, "bucket is required"); };
     let mut cache = BACKBLAZE_SNAPSHOT_CACHE.get_or_init(|| tokio::sync::Mutex::new(None)).lock().await;
     let cached = cache.as_ref().filter(|(time,name,_,_)| *name == bucket && time.elapsed() < BACKBLAZE_CACHE_TTL).map(|(_,_,rows,errors)| (rows.clone(),errors.clone()));

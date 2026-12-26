@@ -1,6 +1,41 @@
+use axum::Json;
+use axum::body::Bytes;
+use axum::extract::{Form, Path};
+use axum::http::{header, HeaderValue, Method, StatusCode, Uri};
+use axum::response::{Html, IntoResponse, Response};
+use crate::bands::load_trace;
+use crate::bands::crown_law::{
+    caduceus_admin_service_state, html_escape, render_admin_service_card_result_html,
+};
+use crate::bands::full_rust_routes::{
+    transmission_keys_presence, TRANSMISSION_KEYS_READ_TARGET,
+    TRANSMISSION_KEYS_REPLACE_TARGET, upload_display_root, upload_resolve_path,
+    upload_root_path,
+};
+use crate::bands::mutation_authority::{
+    admin_fragment_caduceus_json_request, admin_fragment_caduceus_request,
+    admin_fragment_context_refusal, caduceus_actuate, caduceus_actuate_json,
+    caduceus_actuate_json_with_timeout, mutation_authority, mutation_config_set,
+    mutation_refusal_readback, mutation_response_status, MutationAttendance, MutationRefusal,
+    MutationRequestContext,
+};
+use crate::bands::router_readback::{
+    admin_admission_refusal, expired_attendance_fragment_response,
+};
+use crate::bands::routes::{
+    ADMIN_USER_KEYS_AUTO_UNLOCK, ADMIN_USER_KEYS_DELETE, ADMIN_USER_KEYS_PUT,
+    ADMIN_USER_KEYS_SERVICE,
+};
+use crate::bands::shell::{
+    CROWN_CONTENT_SECURITY_POLICY, face_stage_async, face_stage_route_gate, FaceStage,
+};
+use serde::{Deserialize, Serialize};
+use std::sync::OnceLock;
+use std::time::Duration;
+
 use std::time::Instant;
 
-async fn caduceus_status_route(_headers: axum::http::HeaderMap) -> impl IntoResponse {
+pub(crate) async fn caduceus_status_route(_headers: axum::http::HeaderMap) -> impl IntoResponse {
     let (health, update, staff) = async { (
         caduceus_http("GET", "/health").await,
         caduceus_http("POST", "/api/v1/appliance/harmonia-update-engine/read-the-harmonia-update-profile-state-and-route-presence").await,
@@ -34,15 +69,15 @@ async fn caduceus_status_route(_headers: axum::http::HeaderMap) -> impl IntoResp
     )
 }
 
-async fn caduceus_update_check_route(headers: axum::http::HeaderMap) -> impl IntoResponse {
+pub(crate) async fn caduceus_update_check_route(headers: axum::http::HeaderMap) -> impl IntoResponse {
     caduceus_mutation_route(&headers, "update_check", "/api/v1/appliance/harmonia-update-engine/verify-whether-a-harmonia-update-is-available-and-record-the-check").await
 }
 
-async fn caduceus_update_now_route(headers: axum::http::HeaderMap) -> impl IntoResponse {
+pub(crate) async fn caduceus_update_now_route(headers: axum::http::HeaderMap) -> impl IntoResponse {
     caduceus_mutation_route(&headers, "update_now", "/api/v1/appliance/harmonia-update-engine/converge-this-appliance-to-the-latest-harmonia-sources-now").await
 }
 
-async fn caduceus_update_service_status_route(headers: axum::http::HeaderMap) -> impl IntoResponse {
+pub(crate) async fn caduceus_update_service_status_route(headers: axum::http::HeaderMap) -> impl IntoResponse {
     let path = "/api/v1/update/service/status";
     let readback = admin_fragment_caduceus_request(&headers, "GET", path).await;
     let status = mutation_response_status(&readback);
@@ -59,7 +94,7 @@ async fn caduceus_update_service_status_route(headers: axum::http::HeaderMap) ->
     )
 }
 
-async fn caduceus_update_service_toggle_route(
+pub(crate) async fn caduceus_update_service_toggle_route(
     headers: axum::http::HeaderMap,
     Json(body): Json<serde_json::Value>,
 ) -> impl IntoResponse {
@@ -93,7 +128,7 @@ async fn update_manager_read(headers: &axum::http::HeaderMap, path: &str) -> (St
     (status, Json(serde_json::json!({"ok": ok, "readback": readback})))
 }
 
-async fn update_manager_named_read(headers: &axum::http::HeaderMap, path: &str) -> (StatusCode, Json<serde_json::Value>) {
+pub(crate) async fn update_manager_named_read(headers: &axum::http::HeaderMap, path: &str) -> (StatusCode, Json<serde_json::Value>) {
     update_manager_named_read_with_body(headers, path, serde_json::json!({})).await
 }
 
@@ -108,10 +143,10 @@ async fn update_manager_named_read_with_body(
     (status, Json(serde_json::json!({"ok": ok, "readback": readback})))
 }
 
-async fn update_manager_status(headers: axum::http::HeaderMap) -> impl IntoResponse { update_manager_named_read(&headers, "/api/v1/appliance/harmonia-update-engine/read-the-harmonia-update-profile-state-and-route-presence").await }
-async fn update_manager_modules(headers: axum::http::HeaderMap) -> impl IntoResponse { update_manager_named_read(&headers, "/api/v1/appliance/harmonia-module-profile/list-all-modules-with-enabled-state-and-metadata").await }
-async fn update_manager_history(headers: axum::http::HeaderMap) -> impl IntoResponse { update_manager_named_read(&headers, "/api/v1/appliance/harmonia-update-engine/list-every-harmonia-update-history-entry").await }
-async fn update_manager_interactables(headers: axum::http::HeaderMap) -> impl IntoResponse { update_manager_named_read(&headers, "/api/v1/appliance/harmonia-pending-interactables/list-every-pending-harmonia-interactable").await }
+pub(crate) async fn update_manager_status(headers: axum::http::HeaderMap) -> impl IntoResponse { update_manager_named_read(&headers, "/api/v1/appliance/harmonia-update-engine/read-the-harmonia-update-profile-state-and-route-presence").await }
+pub(crate) async fn update_manager_modules(headers: axum::http::HeaderMap) -> impl IntoResponse { update_manager_named_read(&headers, "/api/v1/appliance/harmonia-module-profile/list-all-modules-with-enabled-state-and-metadata").await }
+pub(crate) async fn update_manager_history(headers: axum::http::HeaderMap) -> impl IntoResponse { update_manager_named_read(&headers, "/api/v1/appliance/harmonia-update-engine/list-every-harmonia-update-history-entry").await }
+pub(crate) async fn update_manager_interactables(headers: axum::http::HeaderMap) -> impl IntoResponse { update_manager_named_read(&headers, "/api/v1/appliance/harmonia-pending-interactables/list-every-pending-harmonia-interactable").await }
 
 fn update_manager_segment(id: &str) -> Option<String> {
     if id.is_empty() || id.len() > 512 || id.chars().any(char::is_control) { return None; }
@@ -134,13 +169,13 @@ async fn update_manager_mutation(headers: &axum::http::HeaderMap, path: &str, bo
     (status, Json(serde_json::json!({"ok": ok, "accepted": ok, "readback": readback})))
 }
 
-async fn update_manager_module(headers: axum::http::HeaderMap, Path(id): Path<String>, Json(body): Json<serde_json::Value>) -> (StatusCode, Json<serde_json::Value>) {
+pub(crate) async fn update_manager_module(headers: axum::http::HeaderMap, Path(id): Path<String>, Json(body): Json<serde_json::Value>) -> (StatusCode, Json<serde_json::Value>) {
     let Some(_) = update_manager_segment(&id) else { return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"ok":false}))); };
     let Some(enabled) = body.get("enabled").and_then(serde_json::Value::as_bool) else { return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"ok":false}))); };
     update_manager_mutation(&headers, "/api/v1/appliance/harmonia-module-profile/set-one-module-enabled-state-by-its-id", Some(serde_json::json!({"id":id,"state":if enabled { "on" } else { "off" }}))).await
 }
 
-async fn update_manager_module_mode(
+pub(crate) async fn update_manager_module_mode(
     headers: axum::http::HeaderMap,
     Json(body): Json<serde_json::Value>,
 ) -> (StatusCode, Json<serde_json::Value>) {
@@ -167,7 +202,7 @@ async fn update_manager_module_mode(
     update_manager_mutation(&headers, "/api/v1/update/module-mode", Some(body)).await
 }
 
-async fn update_manager_schedule(
+pub(crate) async fn update_manager_schedule(
     headers: axum::http::HeaderMap,
     body: Bytes,
 ) -> (StatusCode, Json<serde_json::Value>) {
@@ -191,7 +226,7 @@ async fn update_manager_schedule(
     update_manager_mutation(&headers, "/api/v1/update/schedule", Some(body)).await
 }
 
-async fn update_manager_interactable(headers: axum::http::HeaderMap, Path((id, action)): Path<(String, String)>) -> (StatusCode, Json<serde_json::Value>) {
+pub(crate) async fn update_manager_interactable(headers: axum::http::HeaderMap, Path((id, action)): Path<(String, String)>) -> (StatusCode, Json<serde_json::Value>) {
     let Some(_) = update_manager_segment(&id) else { return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"ok":false}))); };
     if !matches!(action.as_str(), "run" | "silence" | "unsilence") { return (StatusCode::NOT_FOUND, Json(serde_json::json!({"ok":false}))); }
     let path = match action.as_str() {
@@ -205,7 +240,7 @@ async fn update_manager_interactable(headers: axum::http::HeaderMap, Path((id, a
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct KeymanDoorRequest {
+pub(crate) struct KeymanDoorRequest {
     #[serde(default)]
     target: Option<String>,
     #[serde(default)]
@@ -230,7 +265,7 @@ fn keyman_text(value: Option<String>) -> Option<String> {
     value.filter(|value| !value.trim().is_empty()).map(|value| value.trim().to_string())
 }
 
-fn redact_keyman_receipt(value: serde_json::Value) -> serde_json::Value {
+pub(crate) fn redact_keyman_receipt(value: serde_json::Value) -> serde_json::Value {
     match value {
         serde_json::Value::Array(values) => serde_json::Value::Array(values.into_iter().map(redact_keyman_receipt).collect()),
         serde_json::Value::Object(values) => {
@@ -286,7 +321,7 @@ async fn keyman_mutation_readback(
     caduceus_actuate_json_with_timeout(&mutation_authority(), &headers, path, body, KEYMAN_MUTATION_TIMEOUT).await
 }
 
-async fn caduceus_keyman_create_key_route(headers: axum::http::HeaderMap, Json(request): Json<KeymanDoorRequest>) -> impl IntoResponse {
+pub(crate) async fn caduceus_keyman_create_key_route(headers: axum::http::HeaderMap, Json(request): Json<KeymanDoorRequest>) -> impl IntoResponse {
     let (Some(target), Some(strategy), Some(password)) = (keyman_text(request.target), keyman_text(request.strategy), request.password.filter(|value| !value.is_empty())) else {
         return keyman_input_error("keyman-create-fields-required");
     };
@@ -314,7 +349,7 @@ async fn caduceus_keyman_create_key_route(headers: axum::http::HeaderMap, Json(r
     ).await)
 }
 
-async fn caduceus_keyman_update_key_route(headers: axum::http::HeaderMap, Json(request): Json<KeymanDoorRequest>) -> impl IntoResponse {
+pub(crate) async fn caduceus_keyman_update_key_route(headers: axum::http::HeaderMap, Json(request): Json<KeymanDoorRequest>) -> impl IntoResponse {
     let (Some(device), Some(strategy), Some(current_password)) = (keyman_text(request.device), keyman_text(request.strategy), request.current_password.filter(|value| !value.is_empty())) else {
         return keyman_input_error("keyman-update-fields-required");
     };
@@ -325,7 +360,7 @@ async fn caduceus_keyman_update_key_route(headers: axum::http::HeaderMap, Json(r
     ).await)
 }
 
-async fn caduceus_keyman_admin_password_route(headers: axum::http::HeaderMap, Json(request): Json<KeymanDoorRequest>) -> impl IntoResponse {
+pub(crate) async fn caduceus_keyman_admin_password_route(headers: axum::http::HeaderMap, Json(request): Json<KeymanDoorRequest>) -> impl IntoResponse {
     let (Some(old_password), Some(new_password)) = (request.old_password.filter(|value| !value.is_empty()), request.new_password.filter(|value| !value.is_empty())) else {
         return keyman_input_error("keyman-admin-password-fields-required");
     };
@@ -336,7 +371,7 @@ async fn caduceus_keyman_admin_password_route(headers: axum::http::HeaderMap, Js
     ).await)
 }
 
-async fn caduceus_keyman_key_status_route(headers: axum::http::HeaderMap, Json(_): Json<KeymanDoorRequest>) -> impl IntoResponse {
+pub(crate) async fn caduceus_keyman_key_status_route(headers: axum::http::HeaderMap, Json(_): Json<KeymanDoorRequest>) -> impl IntoResponse {
     keyman_response(caduceus_actuate_json(
         &mutation_authority(), &headers,
         "/api/v1/storage/keyman-vault/status-the-keyman-vault-key-state",
@@ -367,7 +402,7 @@ async fn caduceus_mutation_route(headers: &axum::http::HeaderMap, route: &str, p
     )
 }
 
-async fn caduceus_config_set(headers: &axum::http::HeaderMap, path: &str, value: serde_json::Value) -> CaduceusHttpReadback {
+pub(crate) async fn caduceus_config_set(headers: &axum::http::HeaderMap, path: &str, value: serde_json::Value) -> CaduceusHttpReadback {
     mutation_config_set(
         &mutation_authority(),
         &headers,
@@ -376,7 +411,7 @@ async fn caduceus_config_set(headers: &axum::http::HeaderMap, path: &str, value:
     ).await
 }
 
-async fn caduceus_tab_visibility_lkg_read(tab: &str) -> Option<Vec<String>> {
+pub(crate) async fn caduceus_tab_visibility_lkg_read(tab: &str) -> Option<Vec<String>> {
     let readback = caduceus_http_json(
         "POST",
         "/api/v1/appliance/tab-visibility-lkg/read-the-last-known-good-visible-elements-of-one-tab",
@@ -390,7 +425,7 @@ async fn caduceus_tab_visibility_lkg_read(tab: &str) -> Option<Vec<String>> {
     serde_json::from_value(readback.body.get("elements")?.clone()).ok()
 }
 
-async fn caduceus_tab_visibility_lkg_set(headers: &axum::http::HeaderMap, tab: &str, elements: &[String]) {
+pub(crate) async fn caduceus_tab_visibility_lkg_set(headers: &axum::http::HeaderMap, tab: &str, elements: &[String]) {
     let readback = caduceus_actuate_json(
         &mutation_authority(), headers,
         "/api/v1/appliance/tab-visibility-lkg/set-the-last-known-good-visible-elements-of-one-tab",
@@ -401,7 +436,7 @@ async fn caduceus_tab_visibility_lkg_set(headers: &axum::http::HeaderMap, tab: &
     }
 }
 
-async fn caduceus_tab_visibility_lkg_clear(headers: &axum::http::HeaderMap, tab: &str) {
+pub(crate) async fn caduceus_tab_visibility_lkg_clear(headers: &axum::http::HeaderMap, tab: &str) {
     let readback = caduceus_actuate_json(
         &mutation_authority(), headers,
         "/api/v1/appliance/tab-visibility-lkg/clear-the-last-known-good-visible-elements-of-one-tab",
@@ -415,8 +450,8 @@ async fn caduceus_tab_visibility_lkg_clear(headers: &axum::http::HeaderMap, tab:
 // IRIS T01/T02 permits a guest to choose an already guest-visible regular tab.
 // This is deliberately separate from caduceus_config_set: every other config
 // mutation remains bound to the Coronatio attendance authority.
-async fn caduceus_guest_star_set(headers: &axum::http::HeaderMap, value: serde_json::Value) -> CaduceusHttpReadback {
-    if crate::caduceus_access::attendance_from_headers(headers).is_some() {
+pub(crate) async fn caduceus_guest_star_set(headers: &axum::http::HeaderMap, value: serde_json::Value) -> CaduceusHttpReadback {
+    if crate::bands::caduceus_access::attendance_from_headers(headers).is_some() {
         return caduceus_config_set(headers, "tabs.starred", value).await;
     }
     caduceus_http_json(
@@ -430,17 +465,17 @@ async fn caduceus_guest_star_set(headers: &axum::http::HeaderMap, value: serde_j
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
-struct CaduceusHttpReadback {
-    ok: bool,
-    status: u16,
-    path: String,
-    body: serde_json::Value,
-    first_missing_signal: String,
+pub(crate) struct CaduceusHttpReadback {
+    pub(crate) ok: bool,
+    pub(crate) status: u16,
+    pub(crate) path: String,
+    pub(crate) body: serde_json::Value,
+    pub(crate) first_missing_signal: String,
 }
 
-const CADUCEUS_STAFF_RECEIPT_SCHEMA: &str = "caduceus.staff.receipt.v1";
+pub(crate) const CADUCEUS_STAFF_RECEIPT_SCHEMA: &str = "caduceus.staff.receipt.v1";
 
-fn caduceus_receipt_matches_path(body: &serde_json::Value, path: &str) -> bool {
+pub(crate) fn caduceus_receipt_matches_path(body: &serde_json::Value, path: &str) -> bool {
     let Some(path) = path.strip_prefix("/api/v1/").filter(|path| !path.is_empty()) else {
         return false;
     };
@@ -450,28 +485,28 @@ fn caduceus_receipt_matches_path(body: &serde_json::Value, path: &str) -> bool {
         && body.pointer("/stop/verb").and_then(serde_json::Value::as_str) == Some(verb)
 }
 
-fn caduceus_socket_path() -> std::path::PathBuf {
-    crate::caduceus_access::staff_socket_path()
+pub(crate) fn caduceus_socket_path() -> std::path::PathBuf {
+    crate::bands::caduceus_access::staff_socket_path()
 }
 
 fn caduceus_transport_readback() -> &'static str { "caduceus-uds" }
 
-async fn caduceus_http(method: &str, path: &str) -> CaduceusHttpReadback {
+pub(crate) async fn caduceus_http(method: &str, path: &str) -> CaduceusHttpReadback {
     caduceus_http_timeout(method, path, Duration::from_secs(4)).await
 }
 
-async fn caduceus_http_timeout(method: &str, path: &str, timeout: Duration) -> CaduceusHttpReadback {
+pub(crate) async fn caduceus_http_timeout(method: &str, path: &str, timeout: Duration) -> CaduceusHttpReadback {
     caduceus_http_with_attendance_and_document_timeout(method, path, None, None, timeout).await
 }
 
-async fn caduceus_http_with_attendance(method: &str, path: &str, attendance: Option<&crate::caduceus_access::AttendanceProof>) -> CaduceusHttpReadback {
+async fn caduceus_http_with_attendance(method: &str, path: &str, attendance: Option<&crate::bands::caduceus_access::AttendanceProof>) -> CaduceusHttpReadback {
     caduceus_http_with_attendance_and_document(method, path, attendance, None).await
 }
 
-async fn caduceus_http_with_attendance_and_document(
+pub(crate) async fn caduceus_http_with_attendance_and_document(
     method: &str,
     path: &str,
-    attendance: Option<&crate::caduceus_access::AttendanceProof>,
+    attendance: Option<&crate::bands::caduceus_access::AttendanceProof>,
     document: Option<&str>,
 ) -> CaduceusHttpReadback {
     caduceus_http_with_attendance_and_document_timeout(
@@ -483,30 +518,30 @@ async fn caduceus_http_with_attendance_and_document(
     ).await
 }
 
-async fn caduceus_http_with_attendance_and_document_timeout(
+pub(crate) async fn caduceus_http_with_attendance_and_document_timeout(
     method: &str,
     path: &str,
-    attendance: Option<&crate::caduceus_access::AttendanceProof>,
+    attendance: Option<&crate::bands::caduceus_access::AttendanceProof>,
     document: Option<&str>,
     timeout: Duration,
 ) -> CaduceusHttpReadback {
     caduceus_http_request(method, path, None, attendance, document, timeout).await
 }
 
-async fn caduceus_http_json(
+pub(crate) async fn caduceus_http_json(
     method: &str,
     path: &str,
     body: serde_json::Value,
-    attendance: Option<&crate::caduceus_access::AttendanceProof>,
+    attendance: Option<&crate::bands::caduceus_access::AttendanceProof>,
 ) -> CaduceusHttpReadback {
     caduceus_http_json_with_attendance(method, path, body, attendance).await
 }
 
-async fn caduceus_http_json_with_attendance(method: &str, path: &str, body: serde_json::Value, attendance: Option<&crate::caduceus_access::AttendanceProof>) -> CaduceusHttpReadback {
+async fn caduceus_http_json_with_attendance(method: &str, path: &str, body: serde_json::Value, attendance: Option<&crate::bands::caduceus_access::AttendanceProof>) -> CaduceusHttpReadback {
     caduceus_http_json_with_attendance_and_document(method, path, body, attendance, None).await
 }
 
-fn caduceus_hyalos_reflect_best_effort(
+pub(crate) fn caduceus_hyalos_reflect_best_effort(
     kind: &'static str,
     level: String,
     message: String,
@@ -555,11 +590,11 @@ fn caduceus_hyalos_reflect_best_effort(
     let _ = sender.try_send(HyalosReflect { kind, level, message, correlation_id, attributes_redacted });
 }
 
-async fn caduceus_http_json_with_attendance_and_document(
+pub(crate) async fn caduceus_http_json_with_attendance_and_document(
     method: &str,
     path: &str,
     body: serde_json::Value,
-    attendance: Option<&crate::caduceus_access::AttendanceProof>,
+    attendance: Option<&crate::bands::caduceus_access::AttendanceProof>,
     document: Option<&str>,
 ) -> CaduceusHttpReadback {
     caduceus_http_json_with_attendance_and_document_timeout(
@@ -572,11 +607,11 @@ async fn caduceus_http_json_with_attendance_and_document(
     ).await
 }
 
-async fn caduceus_http_json_with_attendance_and_document_timeout(
+pub(crate) async fn caduceus_http_json_with_attendance_and_document_timeout(
     method: &str,
     path: &str,
     body: serde_json::Value,
-    attendance: Option<&crate::caduceus_access::AttendanceProof>,
+    attendance: Option<&crate::bands::caduceus_access::AttendanceProof>,
     document: Option<&str>,
     timeout: Duration,
 ) -> CaduceusHttpReadback {
@@ -686,7 +721,7 @@ async fn caduceus_http_request(
     method: &str,
     path: &str,
     body: Option<serde_json::Value>,
-    attendance: Option<&crate::caduceus_access::AttendanceProof>,
+    attendance: Option<&crate::bands::caduceus_access::AttendanceProof>,
     document: Option<&str>,
     timeout: Duration,
 ) -> CaduceusHttpReadback {
@@ -816,13 +851,13 @@ fn caduceus_failure_readback(path: &str, signal: &str) -> CaduceusHttpReadback {
 }
 
 
-async fn hyalos_tail_readback(kind: Option<&str>, count: usize) -> CaduceusHttpReadback {
+pub(crate) async fn hyalos_tail_readback(kind: Option<&str>, count: usize) -> CaduceusHttpReadback {
     let mut body = serde_json::json!({"count": count.clamp(1, 1000)});
     if let Some(kind) = kind { body["kind"] = serde_json::json!(kind); }
     caduceus_http_json("POST", "/api/v1/appliance/hyalos-appliance-log/read-the-newest-appliance-log-lines-filtered-by-kind-organ-world-level-and-ok", body, None).await
 }
 
-async fn hyalos_upload_history_readback() -> Option<Vec<serde_json::Value>> {
+pub(crate) async fn hyalos_upload_history_readback() -> Option<Vec<serde_json::Value>> {
     let readback = caduceus_http_json("POST", "/api/v1/appliance/hyalos-appliance-log/read-the-newest-appliance-log-lines-filtered-by-kind-organ-world-level-and-ok", serde_json::json!({"kind": "upload", "organ": "file-ingress", "count": 100}), None).await;
     if !readback.ok || !(200..300).contains(&readback.status) {
         return None;
@@ -894,7 +929,7 @@ fn hyalos_upload_history_size(bytes: u64) -> String {
     format!("{:.1} {unit}", bytes as f64 / scale as f64)
 }
 
-async fn hyalos_clear_upload_history(headers: &axum::http::HeaderMap) -> CaduceusHttpReadback {
+pub(crate) async fn hyalos_clear_upload_history(headers: &axum::http::HeaderMap) -> CaduceusHttpReadback {
     admin_fragment_caduceus_json_request(
         headers,
         "POST",
@@ -923,12 +958,12 @@ fn hyalos_channel_clear_refusal_response(schema: &str, path: &str) -> Response {
 
 
 #[derive(Debug, Clone)]
-struct AdminMutationResult {
-    action: String,
-    title: String,
-    message: String,
-    ok: bool,
-    first_missing_signal: String,
+pub(crate) struct AdminMutationResult {
+    pub(crate) action: String,
+    pub(crate) title: String,
+    pub(crate) message: String,
+    pub(crate) ok: bool,
+    pub(crate) first_missing_signal: String,
 }
 
 
@@ -953,7 +988,7 @@ const KEYMAN_USER_KEYS_PUT: &str = "/api/v1/storage/keyman-vault/set-a-named-val
 const KEYMAN_USER_KEYS_DELETE: &str = "/api/v1/storage/keyman-vault/delete-a-user-managed-key-from-the-keyman-vault-and-secrets-register";
 const VAULT_AUTO_UNLOCK_POSTURE: &str = "/api/v1/storage/vault-unlock/set-vault-auto-unlock-posture-on-or-off";
 
-async fn admin_user_keys_attendance_gate(
+pub(crate) async fn admin_user_keys_attendance_gate(
     mut request: axum::extract::Request,
     next: axum::middleware::Next,
 ) -> Response {
@@ -973,7 +1008,7 @@ async fn admin_user_keys_attendance_gate(
 }
 
 #[derive(Deserialize)]
-struct AdminUserKeyPut {
+pub(crate) struct AdminUserKeyPut {
     name: String,
     about: Option<String>,
     value: String,
@@ -981,18 +1016,18 @@ struct AdminUserKeyPut {
 }
 
 #[derive(Deserialize)]
-struct AdminUserKeyDelete {
+pub(crate) struct AdminUserKeyDelete {
     name: String,
 }
 
 #[derive(Deserialize)]
-struct AdminVaultAutoUnlock {
+pub(crate) struct AdminVaultAutoUnlock {
     enabled: bool,
     passphrase: Option<String>,
 }
 
 #[derive(Deserialize)]
-struct AdminServiceCredentials {
+pub(crate) struct AdminServiceCredentials {
     service: String,
     username: String,
     password: String,
@@ -1015,11 +1050,11 @@ async fn admin_user_keys_call(
     ).await
 }
 
-async fn admin_user_keys_fragment_route(axum::Extension(attendance): axum::Extension<MutationAttendance>) -> Response {
+pub(crate) async fn admin_user_keys_fragment_route(axum::Extension(attendance): axum::Extension<MutationAttendance>) -> Response {
     refresh_admin_user_keys(attendance, Ok(None)).await
 }
 
-async fn admin_user_keys_put_route(
+pub(crate) async fn admin_user_keys_put_route(
     axum::Extension(attendance): axum::Extension<MutationAttendance>,
     form: Result<Form<AdminUserKeyPut>, axum::extract::rejection::FormRejection>,
 ) -> Response {
@@ -1039,7 +1074,7 @@ async fn admin_user_keys_put_route(
     refresh_admin_user_keys(attendance, action).await
 }
 
-async fn admin_user_keys_delete_route(
+pub(crate) async fn admin_user_keys_delete_route(
     axum::Extension(attendance): axum::Extension<MutationAttendance>,
     form: Result<Form<AdminUserKeyDelete>, axum::extract::rejection::FormRejection>,
 ) -> Response {
@@ -1050,7 +1085,7 @@ async fn admin_user_keys_delete_route(
     refresh_admin_user_keys(attendance, action).await
 }
 
-async fn admin_user_keys_service_route(
+pub(crate) async fn admin_user_keys_service_route(
     axum::Extension(attendance): axum::Extension<MutationAttendance>,
     form: Result<Form<AdminServiceCredentials>, axum::extract::rejection::FormRejection>,
 ) -> Response {
@@ -1069,7 +1104,7 @@ async fn admin_user_keys_service_route(
     refresh_admin_user_keys(attendance, action).await
 }
 
-async fn admin_user_keys_auto_unlock_route(
+pub(crate) async fn admin_user_keys_auto_unlock_route(
     axum::Extension(attendance): axum::Extension<MutationAttendance>,
     input: Result<Json<AdminVaultAutoUnlock>, axum::extract::rejection::JsonRejection>,
 ) -> Response {
@@ -1429,7 +1464,7 @@ fn admin_logs_page_fragment(readback: &CaduceusHttpReadback, level: Option<u64>,
     }.into_string()
 }
 
-async fn admin_logs_fragment_route(headers: axum::http::HeaderMap, uri: Uri) -> Response {
+pub(crate) async fn admin_logs_fragment_route(headers: axum::http::HeaderMap, uri: Uri) -> Response {
     if let Some(response) = admin_admission_refusal(&headers).await { return response; }
     let (offset, limit, kind) = admin_log_pagination(&uri);
     let path = "/api/v1/appliance/hyalos-appliance-log/list-one-page-of-the-appliance-log-by-its-offset-and-limit";
@@ -1460,7 +1495,7 @@ async fn admin_logs_fragment_route(headers: axum::http::HeaderMap, uri: Uri) -> 
     admin_html_fragment_response(StatusCode::OK, admin_logs_page_fragment(&readback, level, offset, limit, kind))
 }
 
-async fn admin_logs_clear_fragment_route(headers: axum::http::HeaderMap) -> Response {
+pub(crate) async fn admin_logs_clear_fragment_route(headers: axum::http::HeaderMap) -> Response {
     if let Some(response) = admin_admission_refusal(&headers).await { return response; }
     const PATH: &str = "/api/v1/log/clear";
     let attended_headers = headers.clone();
@@ -1568,7 +1603,7 @@ fn admin_restart_row(row: &serde_json::Value) -> Option<String> {
     Some(markup.into_string())
 }
 
-async fn admin_restart_list_fragment_route(headers: axum::http::HeaderMap) -> Response {
+pub(crate) async fn admin_restart_list_fragment_route(headers: axum::http::HeaderMap) -> Response {
     if let Some(response) = admin_admission_refusal(&headers).await { return response; }
     const PATH: &str = "/api/v1/appliance/restartable";
     let readback = admin_fragment_caduceus_request(&headers, "GET", PATH).await;
@@ -1589,7 +1624,7 @@ async fn admin_restart_list_fragment_route(headers: axum::http::HeaderMap) -> Re
     ))
 }
 
-async fn admin_restart_service_fragment_route(headers: axum::http::HeaderMap, Path(name): Path<String>) -> Response {
+pub(crate) async fn admin_restart_service_fragment_route(headers: axum::http::HeaderMap, Path(name): Path<String>) -> Response {
     if let Some(response) = admin_admission_refusal(&headers).await { return response; }
     const PATH: &str = "/api/v1/appliance/restartable-services/restart-one-listed-face-or-guest-service-by-its-restartable-name";
     let readback = caduceus_actuate_json_with_timeout(
@@ -1651,7 +1686,7 @@ async fn admin_ssh_service_toggle_fragment(headers: axum::http::HeaderMap) -> Re
     )
 }
 
-async fn admin_toggle_fragment_route(headers: axum::http::HeaderMap, Path(toggle_id): Path<String>) -> impl IntoResponse {
+pub(crate) async fn admin_toggle_fragment_route(headers: axum::http::HeaderMap, Path(toggle_id): Path<String>) -> impl IntoResponse {
     if admin_service_status_target(&toggle_id).is_some() {
         if let Some(response) = admin_admission_refusal(&headers).await { return response; }
     }
@@ -1722,7 +1757,7 @@ async fn admin_toggle_fragment_route(headers: axum::http::HeaderMap, Path(toggle
     admin_html_fragment_response(StatusCode::OK, render_admin_service_card_result_html(&toggle_id, Some(&status_readback), Some(&result)))
 }
 
-async fn admin_service_card_fragment_route(headers: axum::http::HeaderMap, Path(toggle_id): Path<String>) -> impl IntoResponse {
+pub(crate) async fn admin_service_card_fragment_route(headers: axum::http::HeaderMap, Path(toggle_id): Path<String>) -> impl IntoResponse {
     if admin_service_status_target(&toggle_id).is_some() {
         if let Some(response) = admin_admission_refusal(&headers).await { return response; }
     }
@@ -1752,7 +1787,7 @@ async fn admin_service_card_fragment_route(headers: axum::http::HeaderMap, Path(
     admin_html_fragment_response(StatusCode::OK, render_admin_service_card_result_html(&toggle_id, Some(&readback), None))
 }
 
-async fn admin_action_fragment_gate(
+pub(crate) async fn admin_action_fragment_gate(
     Path(action_id): Path<String>,
     request: axum::extract::Request,
     next: axum::middleware::Next,
@@ -1764,7 +1799,7 @@ async fn admin_action_fragment_gate(
     face_stage_route_gate(request, next).await
 }
 
-async fn admin_action_fragment_route(headers: axum::http::HeaderMap, Path(action_id): Path<String>, request_method: Method) -> impl IntoResponse {
+pub(crate) async fn admin_action_fragment_route(headers: axum::http::HeaderMap, Path(action_id): Path<String>, request_method: Method) -> impl IntoResponse {
     let power = matches!(action_id.as_str(), "restart" | "shutdown");
     // This shared fragment route also accepts GET; a read must never send a power action.
     if power && request_method != Method::POST {
@@ -1831,7 +1866,7 @@ async fn admin_action_fragment_route(headers: axum::http::HeaderMap, Path(action
 
 fn log_admin_action_admission(headers: &axum::http::HeaderMap, route: &str, readback: &CaduceusHttpReadback, status: StatusCode) {
     let origin = headers.get(header::ORIGIN).and_then(|value| value.to_str().ok());
-    let document = crate::caduceus_access::document_incarnation_from_headers(headers);
+    let document = crate::bands::caduceus_access::document_incarnation_from_headers(headers);
     eprintln!("{}", serde_json::json!({
         "event": "coronatio.admin-action.admission",
         "route": route,
@@ -1840,10 +1875,4 @@ fn log_admin_action_admission(headers: &axum::http::HeaderMap, route: &str, read
         "origin": origin,
         "documentId": document,
     }));
-}
-
-
-pub(crate) mod load_trace {
-    use super::*;
-    include!("load-trace.rs");
 }

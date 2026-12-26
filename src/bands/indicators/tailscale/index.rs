@@ -1,3 +1,8 @@
+use super::registry::{
+    indicator_chip_seats, indicator_drilldown_by_role, indicator_seat, IndicatorManifest,
+    IndicatorRenderContext,
+};
+
 pub(crate) fn tailscale_manifest() -> IndicatorManifest {
     IndicatorManifest { id: "tailscale", topic_id: "tailscale.status", order: 10, render_indicator: render_tailscale_indicator, render_modal: render_tailscale_modal }
 }

@@ -1,4 +1,50 @@
-async fn crown_shell_route() -> Response {
+use axum::{Json, Router};
+use axum::body::Bytes;
+use axum::extract::{Query, State};
+use axum::http::{header, HeaderValue, StatusCode};
+use axum::response::{Html, IntoResponse, Response};
+use axum::routing::{get, post};
+use crate::bands::{indicators, iris, pulse, xenia_discovery};
+use crate::bands::caduceus::{
+    admin_user_keys_attendance_gate, admin_user_keys_auto_unlock_route,
+    admin_user_keys_delete_route, admin_user_keys_fragment_route, admin_user_keys_put_route,
+    admin_user_keys_service_route, caduceus_config_set, caduceus_guest_star_set, caduceus_http,
+    caduceus_http_json, caduceus_http_json_with_attendance_and_document,
+    caduceus_http_json_with_attendance_and_document_timeout, caduceus_receipt_matches_path,
+    caduceus_tab_visibility_lkg_clear, caduceus_tab_visibility_lkg_read,
+    caduceus_tab_visibility_lkg_set, CaduceusHttpReadback, update_manager_named_read,
+};
+use crate::bands::contracts::{
+    APPLIANCE_CONFIG_JSON, AppState, CoronatioRoot, CoronatioTabContract, FavoriteManifest,
+    FavoriteManifestResponse, FavoriteTabManifest, InstallMode, PRIMARY_TABS,
+    project_system_stats_admin, project_system_stats_guest, REQUIRED_THEME_KEYS,
+    SetStarredTabRequest, StarredTabResponse, TabVisibility, ThemeCatalog,
+    ThemeCatalogResponse,
+};
+use crate::bands::crown_law::{
+    fallback_readback, lane_policy_readback, load_iris_facts_cached_status_sync,
+    native_crown_panes, native_tab_contracts, normalize_tab_id, registry_readback,
+    render_plan_tabbar_fragment_with_active, render_plan_tabbar_projection_from_facts,
+    startup_readback, stats_history, stats_identity_roster_cached, stats_kea_leases_cached,
+    stats_snapshot,
+};
+use crate::bands::iris::{IrisFacts, Session, StarTarget};
+use crate::bands::mutation_authority::{
+    mutation_authority, mutation_context_refusal, mutation_refusal_readback,
+    mutation_response_status, MutationAttendance, MutationRefusal, MutationRequestContext,
+};
+use crate::bands::router_readback::{session_from_headers, session_projection_from_headers};
+use crate::bands::shell::{
+    crown_chrome_js, CROWN_CHROME_SCRIPT_PATH, CROWN_CONTENT_SECURITY_POLICY, CROWN_CSS_PATH,
+    CROWN_HTMX_SCRIPT_PATH, face_stage, face_stage_html_response, face_stage_route_gate,
+    FaceStage, is_safe_tab_id, render_crown_shell, render_stage_document, shell_ux_css,
+};
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::{Mutex, OnceLock};
+use std::time::Duration;
+
+pub(crate) async fn crown_shell_route() -> Response {
     let markup = match face_stage().await {
         FaceStage::Vault => render_stage_document(),
         FaceStage::Face => render_crown_shell().await,
@@ -16,7 +62,7 @@ fn crown_asset_response(body: Bytes, content_type: &'static str, cache: &'static
     ([(header::CONTENT_TYPE, content_type), (header::CACHE_CONTROL, cache)], body).into_response()
 }
 
-fn crown_asset_routes() -> Router<AppState> {
+pub(crate) fn crown_asset_routes() -> Router<AppState> {
     let mut router = Router::new();
     for (asset, alias, content_type) in [
         (shell_ux_css(), CROWN_CSS_PATH, CROWN_STYLE_TYPE),
@@ -48,15 +94,15 @@ fn crown_asset_routes() -> Router<AppState> {
     router
 }
 
-async fn crown_theme_script_route() -> impl IntoResponse {
+pub(crate) async fn crown_theme_script_route() -> impl IntoResponse {
     ([(header::CONTENT_TYPE, "application/javascript; charset=utf-8")], xenia_kit::style::THEME_SCRIPT)
 }
 
-const CROWN_FAVICON_ICO_PATH: &str = "/favicon.ico";
-const CROWN_FAVICON_SVG_PATH: &str = "/static/crown/favicon.svg";
-const CROWN_APPLE_TOUCH_ICON_PATH: &str = "/static/crown/apple-touch-icon.png";
+pub(crate) const CROWN_FAVICON_ICO_PATH: &str = "/favicon.ico";
+pub(crate) const CROWN_FAVICON_SVG_PATH: &str = "/static/crown/favicon.svg";
+pub(crate) const CROWN_APPLE_TOUCH_ICON_PATH: &str = "/static/crown/apple-touch-icon.png";
 
-async fn crown_favicon_ico_route() -> impl IntoResponse {
+pub(crate) async fn crown_favicon_ico_route() -> impl IntoResponse {
     (
         [
             (header::CONTENT_TYPE, "image/x-icon"),
@@ -66,7 +112,7 @@ async fn crown_favicon_ico_route() -> impl IntoResponse {
     )
 }
 
-async fn crown_favicon_svg_route() -> impl IntoResponse {
+pub(crate) async fn crown_favicon_svg_route() -> impl IntoResponse {
     (
         [
             (header::CONTENT_TYPE, "image/svg+xml; charset=utf-8"),
@@ -76,7 +122,7 @@ async fn crown_favicon_svg_route() -> impl IntoResponse {
     )
 }
 
-async fn crown_apple_touch_icon_route() -> impl IntoResponse {
+pub(crate) async fn crown_apple_touch_icon_route() -> impl IntoResponse {
     (
         [
             (header::CONTENT_TYPE, "image/png"),
@@ -86,12 +132,12 @@ async fn crown_apple_touch_icon_route() -> impl IntoResponse {
     )
 }
 
-const ADMIN_USER_KEYS_PUT: &str = "/admit/admin/user-keys/put";
-const ADMIN_USER_KEYS_DELETE: &str = "/admit/admin/user-keys/delete";
-const ADMIN_USER_KEYS_SERVICE: &str = "/admit/admin/user-keys/service";
-const ADMIN_USER_KEYS_AUTO_UNLOCK: &str = "/admit/admin/user-keys/vault-auto-unlock";
+pub(crate) const ADMIN_USER_KEYS_PUT: &str = "/admit/admin/user-keys/put";
+pub(crate) const ADMIN_USER_KEYS_DELETE: &str = "/admit/admin/user-keys/delete";
+pub(crate) const ADMIN_USER_KEYS_SERVICE: &str = "/admit/admin/user-keys/service";
+pub(crate) const ADMIN_USER_KEYS_AUTO_UNLOCK: &str = "/admit/admin/user-keys/vault-auto-unlock";
 
-fn admin_user_keys_routes() -> Router<AppState> {
+pub(crate) fn admin_user_keys_routes() -> Router<AppState> {
     Router::new()
         .route("/admit/admin/user-keys", get(admin_user_keys_fragment_route))
         .route(ADMIN_USER_KEYS_PUT, post(admin_user_keys_put_route))
@@ -128,16 +174,16 @@ fn health_response_for(source_sha: &str, build_sha: &str) -> (StatusCode, serde_
     }))
 }
 
-async fn health_route() -> impl IntoResponse {
+pub(crate) async fn health_route() -> impl IntoResponse {
     let (status, payload) = health_response_for(CORONATIO_SOURCE_SHA, CORONATIO_BUILD_SHA);
     (status, Json(payload))
 }
 
-async fn update_manager_appliance_stats(headers: axum::http::HeaderMap) -> impl IntoResponse {
+pub(crate) async fn update_manager_appliance_stats(headers: axum::http::HeaderMap) -> impl IntoResponse {
     update_manager_named_read(&headers, "/api/v1/appliance/appliance-stats-sampler/read-the-latest-appliance-stats-sample-with-model-lanes-and-last-update-check").await
 }
 
-async fn api_root_route(State(state): State<AppState>) -> impl IntoResponse {
+pub(crate) async fn api_root_route(State(state): State<AppState>) -> impl IntoResponse {
     Json(CoronatioRoot {
         schema: "coronatio.api.root.v1".to_string(),
         kind: "coronatio-root".to_string(),
@@ -206,7 +252,7 @@ async fn api_root_route(State(state): State<AppState>) -> impl IntoResponse {
     })
 }
 
-async fn panes_route() -> impl IntoResponse {
+pub(crate) async fn panes_route() -> impl IntoResponse {
     Json(serde_json::json!({
         "schema": "coronatio.panes.v1",
         "product": "Coronatio",
@@ -214,9 +260,9 @@ async fn panes_route() -> impl IntoResponse {
     }))
 }
 
-async fn stats_history_route() -> impl IntoResponse { stats_history().await }
+pub(crate) async fn stats_history_route() -> impl IntoResponse { stats_history().await }
 
-async fn stats_current_route() -> Response {
+pub(crate) async fn stats_current_route() -> Response {
     let current = indicators::caduceus_stats_sample().await;
     let projections = indicators::completed_current_indicator_projections(current.clone());
     let has_completed_sample = current.sample_id.is_some();
@@ -243,7 +289,7 @@ async fn stats_current_route() -> Response {
     (status, Json(payload)).into_response()
 }
 
-async fn stats_roster_route() -> Response {
+pub(crate) async fn stats_roster_route() -> Response {
     let ((identity_at, roster, identity_signal), leases) = tokio::join!(
         stats_identity_roster_cached(),
         stats_kea_leases_cached(),
@@ -299,7 +345,7 @@ async fn stats_roster_route() -> Response {
     (status, Json(payload)).into_response()
 }
 
-async fn indicator_admin_route(headers: axum::http::HeaderMap) -> Response {
+pub(crate) async fn indicator_admin_route(headers: axum::http::HeaderMap) -> Response {
     if session_projection_from_headers(&headers).await != Session::Admin {
         return (StatusCode::UNAUTHORIZED, Json(serde_json::json!({
             "ok": false,
@@ -308,7 +354,7 @@ async fn indicator_admin_route(headers: axum::http::HeaderMap) -> Response {
             "sampleId": null,
         }))).into_response();
     }
-    let Some(document) = crate::caduceus_access::document_incarnation_from_headers(&headers) else {
+    let Some(document) = crate::bands::caduceus_access::document_incarnation_from_headers(&headers) else {
         return (StatusCode::BAD_REQUEST, Json(serde_json::json!({
             "ok": false,
             "firstMissingSignal": "caduceus-attendance-document-required",
@@ -316,7 +362,7 @@ async fn indicator_admin_route(headers: axum::http::HeaderMap) -> Response {
             "sampleId": null,
         }))).into_response();
     };
-    let Some(attendance) = crate::caduceus_access::attendance_from_headers(&headers) else {
+    let Some(attendance) = crate::bands::caduceus_access::attendance_from_headers(&headers) else {
         return (StatusCode::UNAUTHORIZED, Json(serde_json::json!({
             "ok": false,
             "firstMissingSignal": "caduceus-attendance-required",
@@ -342,7 +388,7 @@ async fn indicator_admin_route(headers: axum::http::HeaderMap) -> Response {
     }))).into_response()
 }
 
-async fn stats_route(headers: axum::http::HeaderMap) -> Response {
+pub(crate) async fn stats_route(headers: axum::http::HeaderMap) -> Response {
     let raw = stats_snapshot().await;
     match session_projection_from_headers(&headers).await {
         Session::Admin => Json(project_system_stats_admin(&raw)).into_response(),
@@ -353,25 +399,25 @@ async fn stats_route(headers: axum::http::HeaderMap) -> Response {
     }
 }
 
-async fn registry_route() -> impl IntoResponse {
+pub(crate) async fn registry_route() -> impl IntoResponse {
     Json(registry_readback().await)
 }
 
-async fn startup_route() -> impl IntoResponse {
+pub(crate) async fn startup_route() -> impl IntoResponse {
     Json(startup_readback().await)
 }
 
-async fn lane_policy_route() -> impl IntoResponse {
+pub(crate) async fn lane_policy_route() -> impl IntoResponse {
     Json(lane_policy_readback())
 }
 
-async fn fallback_route() -> impl IntoResponse {
+pub(crate) async fn fallback_route() -> impl IntoResponse {
     Json(fallback_readback())
 }
 
 
 
-async fn favorites_route() -> impl IntoResponse {
+pub(crate) async fn favorites_route() -> impl IntoResponse {
     match load_favorite_manifest().await {
         Ok((source, manifest)) => Json(FavoriteManifestResponse {
             schema: "coronatio.favorite-manifest.response.v1".to_string(),
@@ -394,7 +440,7 @@ async fn favorites_route() -> impl IntoResponse {
     }
 }
 
-async fn get_starred_tab_route() -> impl IntoResponse {
+pub(crate) async fn get_starred_tab_route() -> impl IntoResponse {
     match load_favorite_manifest().await {
         Ok((source, manifest)) => Json(StarredTabResponse {
             schema: "coronatio.starred-tab.response.v1".to_string(),
@@ -415,7 +461,7 @@ async fn get_starred_tab_route() -> impl IntoResponse {
     }
 }
 
-async fn set_starred_tab_route(headers: axum::http::HeaderMap, Json(request): Json<SetStarredTabRequest>) -> impl IntoResponse {
+pub(crate) async fn set_starred_tab_route(headers: axum::http::HeaderMap, Json(request): Json<SetStarredTabRequest>) -> impl IntoResponse {
     let requested = normalize_tab_id(&request.tab_name.or(request.tab).unwrap_or_default());
     let (source, facts) = match load_iris_facts().await {
         Ok(value) => value,
@@ -451,7 +497,7 @@ async fn set_starred_tab_route(headers: axum::http::HeaderMap, Json(request): Js
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct TabVisibilityRequest {
+pub(crate) struct TabVisibilityRequest {
     tab: Option<String>,
     tab_id: Option<String>,
     id: Option<String>,
@@ -459,7 +505,7 @@ struct TabVisibilityRequest {
     visibility: Option<bool>,
 }
 
-async fn tab_visibility_route(headers: axum::http::HeaderMap, Json(request): Json<TabVisibilityRequest>) -> impl IntoResponse {
+pub(crate) async fn tab_visibility_route(headers: axum::http::HeaderMap, Json(request): Json<TabVisibilityRequest>) -> impl IntoResponse {
     if let Some(refusal) = mutation_context_refusal(&headers) {
         return caduceus_config_failure_response(mutation_refusal_readback("/api/v1/appliance/household-config/set-one-household-config-value-by-its-path", refusal));
     }
@@ -540,11 +586,11 @@ async fn tab_visibility_route(headers: axum::http::HeaderMap, Json(request): Jso
 
 
 #[derive(Debug, Clone, Deserialize)]
-struct TabBarFragmentQuery {
+pub(crate) struct TabBarFragmentQuery {
     active: Option<String>,
 }
 
-async fn tab_bar_fragment_route(
+pub(crate) async fn tab_bar_fragment_route(
     headers: axum::http::HeaderMap,
     Query(query): Query<TabBarFragmentQuery>,
 ) -> impl IntoResponse {
@@ -552,7 +598,7 @@ async fn tab_bar_fragment_route(
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
-struct CartridgeMutationRequest {
+pub(crate) struct CartridgeMutationRequest {
     id: String,
     #[serde(default)]
     title: String,
@@ -567,14 +613,14 @@ struct CartridgeMutationRequest {
 }
 
 #[derive(Debug, Deserialize)]
-struct XeniaTabRepoRequest {
+pub(crate) struct XeniaTabRepoRequest {
     repo: String,
     #[serde(default)]
     admin_only: Option<bool>,
 }
 
 #[derive(Debug, Deserialize)]
-struct XeniaTabRemoveRequest { id: String }
+pub(crate) struct XeniaTabRemoveRequest { id: String }
 
 fn cartridge_name_slug(name: &str) -> String {
    let mut slug = String::new();
@@ -659,7 +705,7 @@ fn reduce_xenia_repo(input: &str) -> Result<String, (&'static str, &'static str)
    if valid_xenia_repo(&repo) { Ok(repo) } else { Err(invalid) }
 }
 
-async fn xenia_tabs_list_route(headers: axum::http::HeaderMap) -> Response {
+pub(crate) async fn xenia_tabs_list_route(headers: axum::http::HeaderMap) -> Response {
    if let Err(refusal) = admin_tab_attendance(&headers, "/api/v1/xenia-tabs").await { return xenia_tab_refusal(refusal); }
    let tabs: Vec<_> = build_tab_contracts(&registry_config_value().await, &xenia_status(true).await).await.into_iter()
        .filter(|tab| tab.xenia_entry.is_some())
@@ -678,11 +724,11 @@ async fn xenia_tabs_list_route(headers: axum::http::HeaderMap) -> Response {
    (StatusCode::OK, Json(serde_json::json!({"tabs": tabs}))).into_response()
 }
 
-async fn xenia_tabs_validate_route(headers: axum::http::HeaderMap, Json(request): Json<XeniaTabRepoRequest>) -> Response {
+pub(crate) async fn xenia_tabs_validate_route(headers: axum::http::HeaderMap, Json(request): Json<XeniaTabRepoRequest>) -> Response {
    xenia_repo_mutation(headers, request, "/api/v1/xenia/validate", false).await
 }
 
-async fn xenia_tabs_admit_route(headers: axum::http::HeaderMap, Json(request): Json<XeniaTabRepoRequest>) -> Response {
+pub(crate) async fn xenia_tabs_admit_route(headers: axum::http::HeaderMap, Json(request): Json<XeniaTabRepoRequest>) -> Response {
    xenia_repo_mutation(headers, request, "/api/v1/xenia/admit", true).await
 }
 
@@ -702,7 +748,7 @@ async fn xenia_repo_mutation(headers: axum::http::HeaderMap, request: XeniaTabRe
    xenia_tab_response(readback)
 }
 
-async fn xenia_tabs_remove_route(headers: axum::http::HeaderMap, Json(request): Json<XeniaTabRemoveRequest>) -> Response {
+pub(crate) async fn xenia_tabs_remove_route(headers: axum::http::HeaderMap, Json(request): Json<XeniaTabRemoveRequest>) -> Response {
    xenia_remove_mutation(headers, request).await
 }
 
@@ -768,7 +814,7 @@ async fn resolve_cartridge_door(method: &str, route: &str) -> Result<CartridgeRe
     })
 }
 
-async fn cartridges_read_proxy_route() -> Response {
+pub(crate) async fn cartridges_read_proxy_route() -> Response {
     let route = "/api/v1/cartridges";
     let readback = match resolve_cartridge_door("GET", route).await {
         Ok(door) => caduceus_http(&door.method, &door.path).await,
@@ -778,11 +824,11 @@ async fn cartridges_read_proxy_route() -> Response {
     cartridge_proxy_response(readback)
 }
 
-async fn cartridges_admit_proxy_route(headers: axum::http::HeaderMap, Json(request): Json<CartridgeMutationRequest>) -> Response {
+pub(crate) async fn cartridges_admit_proxy_route(headers: axum::http::HeaderMap, Json(request): Json<CartridgeMutationRequest>) -> Response {
     cartridge_mutation_proxy_response(headers, "/api/v1/cartridges/admit", request, true).await
 }
 
-async fn cartridges_remove_proxy_route(headers: axum::http::HeaderMap, Json(request): Json<CartridgeMutationRequest>) -> Response {
+pub(crate) async fn cartridges_remove_proxy_route(headers: axum::http::HeaderMap, Json(request): Json<CartridgeMutationRequest>) -> Response {
     cartridge_mutation_proxy_response(headers, "/api/v1/cartridges/remove", request, false).await
 }
 
@@ -861,20 +907,20 @@ struct ApplianceCartridgeRegistry {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-struct ApplianceCartridge {
-    id: String,
-    title: String,
-    url: String,
+pub(crate) struct ApplianceCartridge {
+    pub(crate) id: String,
+    pub(crate) title: String,
+    pub(crate) url: String,
     guest_class: String,
     admin_only: bool,
 }
 
-fn safe_cartridge_url(raw: &str) -> Option<String> {
+pub(crate) fn safe_cartridge_url(raw: &str) -> Option<String> {
     let parsed = url::Url::parse(raw).ok()?;
     matches!(parsed.scheme(), "http" | "https").then(|| raw.to_string())
 }
 
-async fn load_appliance_cartridges() -> Vec<ApplianceCartridge> {
+pub(crate) async fn load_appliance_cartridges() -> Vec<ApplianceCartridge> {
     let path = "/api/v1/appliance/guest-cartridge-registry/list-all-guest-cartridges-from-the-registry-file";
     let readback = caduceus_http_json("POST", path, serde_json::json!({}), None).await;
     if !readback.ok || !caduceus_receipt_matches_path(&readback.body, path) { return Vec::new(); }
@@ -888,7 +934,7 @@ async fn load_appliance_cartridges() -> Vec<ApplianceCartridge> {
     }).collect()
 }
 
-async fn appliance_cartridge(tab_id: &str) -> Option<ApplianceCartridge> {
+pub(crate) async fn appliance_cartridge(tab_id: &str) -> Option<ApplianceCartridge> {
     load_appliance_cartridges().await.into_iter().find(|cartridge| cartridge.id == tab_id)
 }
 
@@ -910,13 +956,13 @@ fn xenia_status_cache() -> &'static Mutex<XeniaStatusCache> {
 }
 
 
-fn invalidate_xenia_status_cache() {
+pub(crate) fn invalidate_xenia_status_cache() {
     let mut cache = xenia_status_cache().lock().unwrap_or_else(|error| error.into_inner());
     cache.stale = true;
     cache.invalidation_generation = cache.invalidation_generation.wrapping_add(1);
 }
 
-async fn xenia_status(refresh: bool) -> serde_json::Value {
+pub(crate) async fn xenia_status(refresh: bool) -> serde_json::Value {
     if !refresh {
         return xenia_status_cache().lock().unwrap_or_else(|error| error.into_inner())
             .last_good.as_ref().map(|(_, value)| value.clone())
@@ -942,7 +988,7 @@ async fn xenia_status(refresh: bool) -> serde_json::Value {
             "method": "POST",
             "route": "/api/v1/appliance/xenia-guest-register/list-all-guest-xenoi-with-runtime-status",
             "status": readback.status,
-            "first_missing_signal": crate::caduceus_access::safe_access_code(&readback.first_missing_signal),
+            "first_missing_signal": crate::bands::caduceus_access::safe_access_code(&readback.first_missing_signal),
         }));
         return cache.last_good.as_ref().map(|(_, value)| value.clone())
             .unwrap_or(serde_json::Value::Null);
@@ -954,16 +1000,16 @@ async fn xenia_status(refresh: bool) -> serde_json::Value {
     value
 }
 
-async fn registry_config_value() -> serde_json::Value {
+pub(crate) async fn registry_config_value() -> serde_json::Value {
     load_homeserver_json_sync().await.map(|(_, value)| value).unwrap_or_else(|_| serde_json::json!({}))
 }
 
-fn registry_starred(value: &serde_json::Value) -> &str {
+pub(crate) fn registry_starred(value: &serde_json::Value) -> &str {
     value.get("tabs").and_then(|tabs| tabs.get("starred")).and_then(serde_json::Value::as_str).unwrap_or("stats")
 }
 
 // One composition point; execution routing and discovery belong to R1.
-async fn build_tab_contracts(value: &serde_json::Value, status: &serde_json::Value) -> Vec<CoronatioTabContract> {
+pub(crate) async fn build_tab_contracts(value: &serde_json::Value, status: &serde_json::Value) -> Vec<CoronatioTabContract> {
     let mut tabs = native_tab_contracts();
     let next_order = tabs.iter().map(|tab| tab.order).max().unwrap_or(0) + 1;
     for (offset, cartridge) in load_appliance_cartridges().await.into_iter().enumerate() {
@@ -1110,12 +1156,12 @@ fn validate_favorite_manifest(manifest: &FavoriteManifest) -> Result<(), String>
     Ok(())
 }
 
-async fn load_iris_facts() -> Result<(String, IrisFacts), String> {
+pub(crate) async fn load_iris_facts() -> Result<(String, IrisFacts), String> {
     let (source, value) = load_homeserver_json().await?;
     Ok((source, iris_facts_from_homeserver_value(&value).await))
 }
 
-fn canonical_stats_element_id(id: &str) -> &str {
+pub(crate) fn canonical_stats_element_id(id: &str) -> &str {
     match id {
         "network" => "network-chart",
         "memory" => "memory-usage",
@@ -1124,11 +1170,11 @@ fn canonical_stats_element_id(id: &str) -> &str {
     }
 }
 
-async fn iris_facts_from_homeserver_value(value: &serde_json::Value) -> IrisFacts {
+pub(crate) async fn iris_facts_from_homeserver_value(value: &serde_json::Value) -> IrisFacts {
     iris::from_coronatio_contracts(&build_tab_contracts(value, &xenia_status(true).await).await, registry_starred(value))
 }
 
-fn caduceus_config_failure_response(readback: CaduceusHttpReadback) -> Response {
+pub(crate) fn caduceus_config_failure_response(readback: CaduceusHttpReadback) -> Response {
     let status = mutation_response_status(&readback);
     (status, Json(serde_json::json!({
         "success": false,
@@ -1137,7 +1183,7 @@ fn caduceus_config_failure_response(readback: CaduceusHttpReadback) -> Response 
     }))).into_response()
 }
 
-async fn themes_route() -> impl IntoResponse {
+pub(crate) async fn themes_route() -> impl IntoResponse {
     match load_theme_catalog().await {
         Ok((source, catalog)) => Json(ThemeCatalogResponse {
             schema: "coronatio.theme-catalog.response.v1".to_string(),

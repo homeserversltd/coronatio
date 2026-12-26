@@ -1,5 +1,17 @@
+use axum::Json;
+use axum::extract::Path;
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use crate::bands::caduceus::{caduceus_http, caduceus_http_json, CaduceusHttpReadback};
+use crate::bands::mutation_authority::{
+    caduceus_actuate_json, caduceus_actuate_json_with_timeout, caduceus_actuate_with_timeout,
+    mutation_authority, mutation_context_refusal, mutation_refusal_readback,
+    mutation_response_status, MutationRefusal, translation_debt_readback,
+};
+use super::OptionalJson;
+
 #[derive(serde::Deserialize)]
-struct DnsRecordInput {
+pub(super) struct DnsRecordInput {
     name: String,
     address: String,
 }
@@ -55,7 +67,7 @@ async fn dns_intent(headers: &axum::http::HeaderMap, path: &str, intent: serde_j
     dns_response(path, readback)
 }
 
-async fn dns_caduceus_read_route(uri: axum::http::Uri) -> Response {
+pub(super) async fn dns_caduceus_read_route(uri: axum::http::Uri) -> Response {
     let path = uri.path();
     let readback = match path {
         "/api/v1/network/dns/read" => caduceus_http("GET", path).await,
@@ -72,7 +84,7 @@ async fn dns_caduceus_read_route(uri: axum::http::Uri) -> Response {
 
 const DNS_BLOCKLIST_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(300);
 
-async fn dns_caduceus_mutation_route(
+pub(super) async fn dns_caduceus_mutation_route(
     headers: axum::http::HeaderMap,
     uri: axum::http::Uri,
     OptionalJson(payload): OptionalJson<serde_json::Value>,
@@ -126,11 +138,11 @@ async fn dns_caduceus_mutation_route(
     dns_response(path, readback)
 }
 
-async fn dns_records_get_route(headers: axum::http::HeaderMap) -> Response {
+pub(super) async fn dns_records_get_route(headers: axum::http::HeaderMap) -> Response {
     dns_intent(&headers, "/api/dns/records", serde_json::json!({"action": "status"})).await
 }
 
-async fn dns_records_status_post_route(headers: axum::http::HeaderMap) -> Response {
+pub(super) async fn dns_records_status_post_route(headers: axum::http::HeaderMap) -> Response {
     dns_intent(
         &headers,
         "/api/dns/records/status",
@@ -138,7 +150,7 @@ async fn dns_records_status_post_route(headers: axum::http::HeaderMap) -> Respon
     ).await
 }
 
-async fn dns_records_post_route(
+pub(super) async fn dns_records_post_route(
     headers: axum::http::HeaderMap,
     OptionalJson(payload): OptionalJson<DnsRecordInput>,
 ) -> Response {
@@ -153,6 +165,6 @@ async fn dns_records_post_route(
     })).await
 }
 
-async fn dns_records_delete_route(Path(name): Path<String>, headers: axum::http::HeaderMap) -> Response {
+pub(super) async fn dns_records_delete_route(Path(name): Path<String>, headers: axum::http::HeaderMap) -> Response {
     dns_intent(&headers, &format!("/api/dns/records/{name}"), serde_json::json!({"action": "remove", "name": name})).await
 }

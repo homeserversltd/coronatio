@@ -1,3 +1,23 @@
+use axum::Json;
+use axum::extract::Query;
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use crate::bands::caduceus::{caduceus_http_with_attendance_and_document, CaduceusHttpReadback};
+use crate::bands::contracts::{PortalConfigResponse, PortalEntry};
+use crate::bands::iris::Session;
+use crate::bands::router_readback::session_projection_from_headers;
+use serde::Deserialize;
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use super::notifications::{notifications_snapshot, NOTIFICATIONS_TOPIC};
+use super::registry::catalog;
+use super::stats_cache::{
+    caduceus_indicator_portals, CADUCEUS_STATS_ADMIN_PATH, caduceus_stats_history,
+    caduceus_stats_sample, CaduceusStatsReadback, completed_indicator_portals_peek,
+    completed_stats_history_peek, peek_caduceus_stats_sample,
+    scoped_caduceus_admin_stats_sample, ScopedAdminStatsCache,
+};
+
 use axum::response::sse::{Event, KeepAlive, Sse};
 use futures_util::{stream, StreamExt};
 use std::{collections::HashMap, convert::Infallible, time::Instant};
@@ -12,7 +32,7 @@ struct CoreMembership {
     deadline: Instant,
     session: Session,
     document: Option<String>,
-    parent_attendance: Option<crate::caduceus_access::AttendanceProof>,
+    parent_attendance: Option<crate::bands::caduceus_access::AttendanceProof>,
     admin_stats_cache: Option<std::sync::Arc<ScopedAdminStatsCache>>,
     fallback_signal: Option<String>,
     generation: u64,
@@ -33,7 +53,7 @@ pub(crate) struct CoreRenewQuery {
 
 #[derive(Clone)]
 struct CoreAdminContext {
-    attendance: crate::caduceus_access::AttendanceProof,
+    attendance: crate::bands::caduceus_access::AttendanceProof,
     document: String,
     stats_cache: std::sync::Arc<ScopedAdminStatsCache>,
     generation: u64,
@@ -82,8 +102,8 @@ pub(crate) async fn core_pulse_route(headers: axum::http::HeaderMap) -> Response
     ).await;
     if session == Session::Admin {
         if let (Some(document), Some(parent)) = (
-            crate::caduceus_access::document_incarnation_from_headers(&headers),
-            crate::caduceus_access::attendance_from_headers(&headers),
+            crate::bands::caduceus_access::document_incarnation_from_headers(&headers),
+            crate::bands::caduceus_access::attendance_from_headers(&headers),
         ) {
             let _ = upgrade_core_stream_attended(&stream_id, document, parent).await;
         }
@@ -131,7 +151,7 @@ pub(crate) async fn core_pulse_upgrade_route(
     headers: axum::http::HeaderMap,
     Query(query): Query<CoreRenewQuery>,
 ) -> Response {
-    let Some(document) = crate::caduceus_access::document_incarnation_from_headers(&headers)
+    let Some(document) = crate::bands::caduceus_access::document_incarnation_from_headers(&headers)
     else {
         return core_membership_response(StatusCode::BAD_REQUEST, &query.stream_id, "document-required");
     };
@@ -143,7 +163,7 @@ pub(crate) async fn core_pulse_upgrade_route(
             "attendance-refused",
         );
     }
-    let Some(parent) = crate::caduceus_access::attendance_from_headers(&headers) else {
+    let Some(parent) = crate::bands::caduceus_access::attendance_from_headers(&headers) else {
         downgrade_core_stream(&query.stream_id, Some(&document));
         return core_membership_response(
             StatusCode::UNAUTHORIZED,
@@ -173,12 +193,12 @@ pub(crate) async fn core_pulse_downgrade_route(
     headers: axum::http::HeaderMap,
     Query(query): Query<CoreRenewQuery>,
 ) -> Response {
-    let Some(document) = crate::caduceus_access::document_incarnation_from_headers(&headers)
+    let Some(document) = crate::bands::caduceus_access::document_incarnation_from_headers(&headers)
     else {
         return core_membership_response(StatusCode::BAD_REQUEST, &query.stream_id, "document-required");
     };
-    if let Some(attendance) = crate::caduceus_access::attendance_from_headers(&headers) {
-        crate::caduceus_access::bust_attendance_projection(
+    if let Some(attendance) = crate::bands::caduceus_access::attendance_from_headers(&headers) {
+        crate::bands::caduceus_access::bust_attendance_projection(
             &attendance,
             &document,
             "stream-downgraded",
@@ -356,7 +376,7 @@ pub(crate) async fn subscribe_core_stream(
             .map(|last| now.duration_since(*last) >= minimum_refresh_interval(entry.topic_id))
             .unwrap_or(true);
         let mut payload = if refresh_due {
-            tracing::debug!(topic_id = entry.topic_id, "collecting core indicator topic");
+            tracing::debug!(target: "coronatio::indicators", topic_id = entry.topic_id, "collecting core indicator topic");
             let topic_id = entry.topic_id;
             if state.pulse_batch.as_ref().is_none_or(|batch| batch.generation != live.generation) {
                 let batch_live = live.clone();
@@ -526,13 +546,13 @@ pub(crate) fn renew_core_stream(stream_id: &str, lease: Duration) -> bool {
 async fn upgrade_core_stream_attended(
     stream_id: &str,
     document: String,
-    parent: crate::caduceus_access::AttendanceProof,
+    parent: crate::bands::caduceus_access::AttendanceProof,
 ) -> Result<(), String> {
     let generation = match begin_core_upgrade(stream_id, &document, &parent)? {
         Some(generation) => generation,
         None => return Ok(()),
     };
-    let call = crate::caduceus_access::CaduceusAccessClient::default()
+    let call = crate::bands::caduceus_access::CaduceusAccessClient::default()
         .attendance_validate_async(parent.clone(), document.clone())
         .await;
     if !call.receipt.ok {
@@ -550,7 +570,7 @@ async fn upgrade_core_stream_attended(
 fn begin_core_upgrade(
     stream_id: &str,
     document: &str,
-    parent: &crate::caduceus_access::AttendanceProof,
+    parent: &crate::bands::caduceus_access::AttendanceProof,
 ) -> Result<Option<u64>, String> {
     let mut memberships = core_memberships().lock().unwrap();
     let Some(membership) = memberships.get_mut(stream_id) else {
@@ -586,7 +606,7 @@ fn finish_core_upgrade(
     stream_id: &str,
     generation: u64,
     document: String,
-    parent: crate::caduceus_access::AttendanceProof,
+    parent: crate::bands::caduceus_access::AttendanceProof,
 ) -> bool {
     let mut memberships = core_memberships().lock().unwrap();
     let Some(membership) = memberships.get_mut(stream_id) else {
@@ -785,14 +805,14 @@ pub(crate) async fn collect_indicator_topic_for_request(
         return (Session::Guest, sample);
     }
 
-    let Some(parent_document) = crate::caduceus_access::document_incarnation_from_headers(headers)
+    let Some(parent_document) = crate::bands::caduceus_access::document_incarnation_from_headers(headers)
     else {
         return (
             Session::Guest,
             unavailable_topic_sample(topic_id, "caduceus-attendance-document-required".to_owned()),
         );
     };
-    let Some(parent) = crate::caduceus_access::attendance_from_headers(headers) else {
+    let Some(parent) = crate::bands::caduceus_access::attendance_from_headers(headers) else {
         return (
             Session::Guest,
             unavailable_topic_sample(topic_id, "caduceus-attendance-required".to_owned()),
@@ -809,9 +829,9 @@ pub(crate) async fn collect_indicator_topic_for_request(
 
 async fn read_scoped_admin_stats_once(
     parent_document: &str,
-    parent: crate::caduceus_access::AttendanceProof,
+    parent: crate::bands::caduceus_access::AttendanceProof,
 ) -> CaduceusHttpReadback {
-    let client = crate::caduceus_access::CaduceusAccessClient::default();
+    let client = crate::bands::caduceus_access::CaduceusAccessClient::default();
     let call = client.attendance_validate(&parent, parent_document).await;
     if !call.receipt.ok {
         return failed_stats_readback(&call.receipt.code);
@@ -826,7 +846,7 @@ async fn read_scoped_admin_stats_once(
 
 pub(crate) async fn read_scoped_admin_stats_sample(
     parent_document: &str,
-    parent: crate::caduceus_access::AttendanceProof,
+    parent: crate::bands::caduceus_access::AttendanceProof,
 ) -> CaduceusStatsReadback {
     read_scoped_admin_stats_once(parent_document, parent).await.into()
 }

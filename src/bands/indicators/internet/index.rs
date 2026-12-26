@@ -1,3 +1,8 @@
+use super::registry::{
+    indicator_chip_seats, indicator_drilldown_by_role, indicator_seat, IndicatorManifest,
+    IndicatorRenderContext,
+};
+
 pub(crate) fn internet_manifest() -> IndicatorManifest {
     IndicatorManifest { id: "internet", topic_id: "internet.status", order: 20, render_indicator: render_internet_indicator, render_modal: render_internet_modal }
 }

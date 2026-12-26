@@ -1,4 +1,11 @@
-fn update_outcome_templates() -> maud::Markup {
+use crate::bands::iris::Session;
+use std::sync::OnceLock;
+use super::render::{
+    add_tab_modal, headless_disconnect_pane, portal_kind_choice, portal_kind_dot,
+    portal_more_options, render_upload_tree_placeholder,
+};
+
+pub(super) fn update_outcome_templates() -> maud::Markup {
     use maud::{html, Render};
     use xenia_kit::{
         composite::{UpdateOutcomePill, UpdateOutcomeStrip, UpdateOutcomeTone},
@@ -228,12 +235,12 @@ fn backups_pane(change_times: &str, ledger: &str, pair_picker: &str, add_offsite
     }
 }
 
-const CROWN_VENDOR_HEAD: &str = r#"  <link rel="stylesheet" href="/static/vendor/fontawesome/css/all.min.css" data-icon-substrate="fontawesome-free-5.15.4">
+pub(super) const CROWN_VENDOR_HEAD: &str = r#"  <link rel="stylesheet" href="/static/vendor/fontawesome/css/all.min.css" data-icon-substrate="fontawesome-free-5.15.4">
   <script src="/static/vendor/chart.umd.min.js" data-chart-dependency="chartjs-4.4.0"></script>
   <script src="/static/vendor/chartjs-plugin-datalabels.min.js" data-chart-dependency="chartjs-plugin-datalabels-2.2.0"></script>
 "#;
 
-fn shell_document_2() -> &'static str {
+pub(super) fn shell_document_2() -> &'static str {
     static DOCUMENT: OnceLock<String> = OnceLock::new();
     DOCUMENT.get_or_init(|| {
         let template = r####"  <main class="app" data-product="Coronatio" data-source-material="homeserver-main-site" data-admin-mode="false">
@@ -312,14 +319,14 @@ __UPLOAD_PANE_BODY__
     })
 }
 
-fn stats_pane_body(elements: &str) -> String {
+pub(crate) fn stats_pane_body(elements: &str) -> String {
     format!(r#"        <div class="stats-tablet" data-stats-viewport data-identity-standard="one-to-one">
           {elements}
         </div>
 "#)
 }
 
-fn portals_pane_body() -> &'static str {
+pub(crate) fn portals_pane_body() -> &'static str {
     static PORTALS: OnceLock<String> = OnceLock::new();
     PORTALS.get_or_init(|| {
         let skeleton = xenia_kit::ux::Skeleton::new("portals", "1").expect("valid portals skeleton")
@@ -335,7 +342,7 @@ fn portals_pane_body() -> &'static str {
     })
 }
 
-fn upload_pane_body(session: Session) -> &'static str {
+pub(crate) fn upload_pane_body(session: Session) -> &'static str {
     static GUEST: OnceLock<String> = OnceLock::new();
     static ADMIN: OnceLock<String> = OnceLock::new();
     match session {
@@ -415,7 +422,7 @@ fn build_upload_pane_body(session: Session) -> String {
         .replace("__UPLOAD_ADMIN_READOUT__", readout)
 }
 
-fn backblaze_pane_body() -> &'static str {
+pub(crate) fn backblaze_pane_body() -> &'static str {
     static BACKBLAZE: OnceLock<String> = OnceLock::new();
     BACKBLAZE.get_or_init(|| {
         use maud::Render;
@@ -454,7 +461,7 @@ fn backblaze_pane_body() -> &'static str {
     })
 }
 
-fn linker_pane_body() -> &'static str {
+pub(crate) fn linker_pane_body() -> &'static str {
     static LINKER: OnceLock<String> = OnceLock::new();
     LINKER.get_or_init(|| {
         use maud::Render;

@@ -1,4 +1,8 @@
-const UPLOAD_CHUNK_BODY_LIMIT: usize = 8_454_144;
+use axum::response::IntoResponse;
+use crate::bands::caduceus_access::safe_access_code;
+use std::sync::{Arc, Mutex, OnceLock};
+
+pub(crate) const UPLOAD_CHUNK_BODY_LIMIT: usize = 8_454_144;
 const UPLOAD_RELAY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(3);
 const UPLOAD_RELAY_ANSWER_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(300);
 const UPLOAD_PROJECTION_TTL: std::time::Duration = std::time::Duration::from_secs(30 * 60);
@@ -6,7 +10,7 @@ const UPLOAD_START_BODY_LIMIT: usize = 2_097_152;
 const UPLOAD_COMPLETION_BODY_CAPTURE_LIMIT: usize = 2 * 1024;
 const UPLOAD_METADATA_BODY_LIMIT: usize = 1024;
 const UPLOAD_COMPLETION_INTENT_LIMIT: usize = 2 * 1024;
-const UPLOAD_RESPONSE_BODY_CAPTURE_LIMIT: usize = 64 * 1024;
+pub(crate) const UPLOAD_RESPONSE_BODY_CAPTURE_LIMIT: usize = 64 * 1024;
 
 #[derive(Clone)]
 struct UploadDigestProjection {
@@ -78,7 +82,7 @@ fn store_upload_digest_projection(upload_id: String, projection: UploadDigestPro
     }
 }
 
-fn set_upload_projection_expected_sha256(upload_id: &str, sha256: String) {
+pub(crate) fn set_upload_projection_expected_sha256(upload_id: &str, sha256: String) {
     purge_upload_digest_projections();
     if let Ok(mut projections) = upload_digest_projections().lock() {
         if let Some(projection) = projections.get_mut(upload_id) {
@@ -143,7 +147,7 @@ fn upload_completion_metadata(
         .then_some(metadata)
 }
 
-async fn capture_upload_body(
+pub(crate) async fn capture_upload_body(
     body: axum::body::Body,
     limit: usize,
 ) -> (axum::body::Body, Option<axum::body::Bytes>) {
@@ -278,7 +282,7 @@ fn upload_session_chunk_path(upload_id: &str, index: &str) -> String {
     format!("/api/v1/storage/nas-ingress-upload-session/send-one-indexed-chunk-into-an-upload-session-by-its-upload-id-and-by-its-index?{query}")
 }
 
-async fn capture_upload_response(
+pub(crate) async fn capture_upload_response(
     response: axum::response::Response,
 ) -> (axum::response::Response, Option<serde_json::Value>) {
     let (parts, body) = response.into_parts();
@@ -296,7 +300,7 @@ fn upload_relay_transport_failed(value: Option<&serde_json::Value>) -> bool {
         == Some("coronatio.upload.relay.error.v1")
 }
 
-fn upload_response_ok(status: axum::http::StatusCode, value: Option<&serde_json::Value>) -> bool {
+pub(crate) fn upload_response_ok(status: axum::http::StatusCode, value: Option<&serde_json::Value>) -> bool {
     status.is_success()
         && value
             .and_then(|value| value.get("ok"))
@@ -304,7 +308,7 @@ fn upload_response_ok(status: axum::http::StatusCode, value: Option<&serde_json:
             .unwrap_or(true)
 }
 
-fn upload_refusal_signal(value: Option<&serde_json::Value>) -> String {
+pub(crate) fn upload_refusal_signal(value: Option<&serde_json::Value>) -> String {
     value
         .and_then(|value| value.get("firstMissingSignal"))
         .and_then(serde_json::Value::as_str)
@@ -421,14 +425,14 @@ fn upload_relay_headers(
     headers
 }
 
-async fn relay_upload_body(
+pub(crate) async fn relay_upload_body(
     method: &str,
     path: &str,
     source_headers: &axum::http::HeaderMap,
     attendance: &(),
     body: axum::body::Body,
 ) -> Result<axum::response::Response, String> {
-    let socket = crate::caduceus_access::staff_socket_path();
+    let socket = crate::bands::caduceus_access::staff_socket_path();
     let stream = tokio::time::timeout(UPLOAD_RELAY_TIMEOUT, tokio::net::UnixStream::connect(socket))
         .await
         .map_err(|_| "caduceus-upload-relay-timeout".to_string())?
@@ -487,7 +491,7 @@ async fn upload_relay_response(
     }
 }
 
-async fn upload_start_route(
+pub(crate) async fn upload_start_route(
     headers: axum::http::HeaderMap,
     body: axum::body::Body,
 ) -> axum::response::Response {
@@ -527,7 +531,7 @@ async fn upload_start_route(
     response
 }
 
-async fn upload_chunk_route(
+pub(crate) async fn upload_chunk_route(
     axum::extract::Path((upload_id, index)): axum::extract::Path<(String, String)>,
     headers: axum::http::HeaderMap,
     body: axum::body::Body,
@@ -574,7 +578,7 @@ async fn upload_chunk_route(
     response
 }
 
-async fn upload_complete_route(
+pub(crate) async fn upload_complete_route(
     axum::extract::Path(upload_id): axum::extract::Path<String>,
     mut headers: axum::http::HeaderMap,
     body: axum::body::Body,
@@ -602,7 +606,7 @@ async fn upload_complete_route(
     response
 }
 
-async fn upload_delete_route(
+pub(crate) async fn upload_delete_route(
     axum::extract::Path(upload_id): axum::extract::Path<String>,
     mut headers: axum::http::HeaderMap,
     _body: axum::body::Body,

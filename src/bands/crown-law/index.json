@@ -4,7 +4,8 @@
     "registry-startup.rs",
     "session-topics-frontend.rs",
     "service-installer.rs",
-    "stats-tabbar.rs"
+    "stats-tabbar.rs",
+    "element-fragments.rs"
   ],
   "purpose": "Thin crown-law face; child bands group readback and rendering laws under line pressure."
 }

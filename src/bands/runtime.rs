@@ -1,3 +1,58 @@
+use axum::Router;
+use axum::http::Method;
+use axum::routing::{any, get, post};
+use crate::bands::{indicators, load_trace, pulse};
+use crate::bands::caduceus::{
+    admin_action_fragment_gate, admin_action_fragment_route, admin_logs_clear_fragment_route,
+    admin_logs_fragment_route, admin_restart_list_fragment_route,
+    admin_restart_service_fragment_route, admin_service_card_fragment_route,
+    admin_toggle_fragment_route, caduceus_hyalos_reflect_best_effort,
+    caduceus_keyman_admin_password_route, caduceus_keyman_create_key_route,
+    caduceus_keyman_key_status_route, caduceus_keyman_update_key_route, caduceus_status_route,
+    caduceus_update_check_route, caduceus_update_now_route,
+    caduceus_update_service_status_route, caduceus_update_service_toggle_route,
+    update_manager_history, update_manager_interactable, update_manager_interactables,
+    update_manager_module, update_manager_module_mode, update_manager_modules,
+    update_manager_schedule, update_manager_status,
+};
+use crate::bands::contracts::{
+    AppState, DEFAULT_STATIC_ROOT, DEFAULT_TAB_ROOT, INSTALLED_STATIC_ROOT,
+};
+use crate::bands::full_rust_routes::{
+    full_rust_route_table, linker_fragment_route, linker_transition_route,
+    upload_tree_fragment_route,
+};
+use crate::bands::router_readback::{
+    admit_tab_route, boundary_route, caduceus_agent_posture_route,
+    caduceus_agent_service_route, caduceus_attendance_change_pin_route,
+    caduceus_attendance_invalidate_route, caduceus_attendance_open_route,
+    caduceus_attendance_touch_route, caduceus_attendance_validate_route, faults_route,
+    frontend_storage_route, monitor_pulse_route, pane_route, tab_manifest_route, tabs_route,
+    topics_route, xenia_proxy_default_route, xenia_proxy_path_route, xenia_proxy_root_route,
+};
+use crate::bands::routes::{
+    admin_user_keys_routes, api_root_route, cartridges_admit_proxy_route,
+    cartridges_read_proxy_route, cartridges_remove_proxy_route, CROWN_APPLE_TOUCH_ICON_PATH,
+    crown_apple_touch_icon_route, crown_asset_routes, CROWN_FAVICON_ICO_PATH,
+    crown_favicon_ico_route, CROWN_FAVICON_SVG_PATH, crown_favicon_svg_route,
+    crown_shell_route, crown_theme_script_route, fallback_route, favorites_route,
+    get_starred_tab_route, health_route, indicator_admin_route, lane_policy_route, panes_route,
+    registry_route, set_starred_tab_route, startup_route, stats_current_route,
+    stats_history_route, stats_roster_route, stats_route, tab_bar_fragment_route, themes_route,
+    update_manager_appliance_stats, xenia_tabs_admit_route, xenia_tabs_list_route,
+    xenia_tabs_remove_route, xenia_tabs_validate_route,
+};
+use crate::bands::shell::{
+    crown_stage_route, CROWN_STAGE_SCRIPT_PATH, crown_stage_script_route,
+    CROWN_THEME_SCRIPT_PATH, face_stage_fallback, face_stage_route_gate, shutdown_signal,
+};
+use std::env;
+use std::collections::BTreeSet;
+use std::net::SocketAddr;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, OnceLock};
+use tower_http::services::ServeDir;
+
 use tracing::{
     field::{Field, Visit},
     span::{Attributes, Id},
@@ -78,7 +133,7 @@ fn explain_violation_sink(violation: &xenia_kit::explain::Violation) {
 }
 
 #[tokio::main]
-async fn main() {
+pub(crate) async fn run() {
     std::hint::black_box(env!("CORONATIO_LIVENESS_MARKER"));
     let _ = xenia_kit::explain::set_sink(explain_violation_sink);
     let filter = tracing_subscriber::EnvFilter::builder()

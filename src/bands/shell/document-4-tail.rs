@@ -1,4 +1,7 @@
-fn crown_drive_templates() -> &'static str {
+use std::sync::OnceLock;
+use super::render::drive_sheet_template;
+
+pub(super) fn crown_drive_templates() -> &'static str {
     static TEMPLATES: OnceLock<String> = OnceLock::new();
     TEMPLATES.get_or_init(|| drive_lifecycle_templates() + &drive_sheet_template())
 }

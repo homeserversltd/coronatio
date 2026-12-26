@@ -1,4 +1,25 @@
-const NOTIFICATIONS_TOPIC: &str = "notifications.status";
+use axum::Router;
+use axum::body::Bytes;
+use axum::extract::Path;
+use axum::http::{header, HeaderValue, StatusCode};
+use axum::response::{Html, IntoResponse, Response};
+use axum::routing::get;
+use crate::bands::caduceus::{
+    caduceus_http_json, caduceus_receipt_matches_path, CaduceusHttpReadback,
+};
+use crate::bands::contracts::AppState;
+use crate::bands::iris::Session;
+use crate::bands::mutation_authority::{
+    caduceus_actuate_json, caduceus_actuate_json_with_timeout, mutation_authority,
+};
+use crate::bands::router_readback::session_projection_from_headers;
+use std::sync::OnceLock;
+use std::time::{Duration, Instant};
+use super::registry::{
+    indicator_chip_seats, indicator_seat, IndicatorManifest, IndicatorRenderContext,
+};
+
+pub(super) const NOTIFICATIONS_TOPIC: &str = "notifications.status";
 const NOTIFICATIONS_PATH: &str = "/api/v1/appliance/household-notification-ledger/list-the-pending-household-notifications-by-reading-the-ledger-or-asking-the-gateway";
 const NOTIFICATIONS_TTL: Duration = Duration::from_secs(30);
 const NOTIFICATIONS_ICON: &str = r#"<svg class="indicator-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a2 2 0 0 1 2 2v.3A7 7 0 0 1 19 11v5l2 2v1H3v-1l2-2v-5a7 7 0 0 1 5-6.7V4a2 2 0 0 1 2-2zm0 4a5 5 0 0 0-5 5v5.8L6.8 17h10.4l-.2-.2V11a5 5 0 0 0-5-5zm-2 14h4a2 2 0 0 1-4 0z"/></svg>"#;
@@ -26,7 +47,7 @@ struct NotificationAction {
 }
 
 #[derive(Clone, PartialEq, Eq)]
-struct NotificationsView {
+pub(super) struct NotificationsView {
     items: Vec<NotificationView>,
     available: bool,
 }
@@ -44,7 +65,7 @@ fn notifications_cache() -> &'static tokio::sync::Mutex<NotificationsCache> {
 
 // One bounded, recomputable view, never the upstream body or a notification ledger.
 // The lock coalesces simultaneous viewers; the Caduceus client bounds I/O and bytes.
-async fn notifications_snapshot(invalidate: bool) -> (NotificationsView, u64) {
+pub(super) async fn notifications_snapshot(invalidate: bool) -> (NotificationsView, u64) {
     let mut cache = notifications_cache().lock().await;
     if !invalidate {
         if let Some((at, view)) = &cache.observed {

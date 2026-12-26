@@ -1,3 +1,6 @@
+use crate::bands::caduceus::caduceus_http_json;
+use std::env;
+
 use axum::{
     body::Body,
     extract::Request,
@@ -5,8 +8,8 @@ use axum::{
     middleware::Next,
     response::Response,
 };
-use base64::engine::general_purpose::{URL_SAFE, URL_SAFE_NO_PAD};
 use base64::Engine as _;
+use base64::engine::general_purpose::{URL_SAFE, URL_SAFE_NO_PAD};
 use futures_util::{stream, StreamExt};
 use serde_json::{json, Map, Value};
 use std::{
@@ -82,7 +85,7 @@ async fn loaded_schema_seats() -> Result<Arc<SchemaSeats>, String> {
 }
 
 async fn read_schema_seats() -> Result<SchemaSeats, String> {
-    let context = super::caduceus_http_json(
+    let context = caduceus_http_json(
         "POST",
         "/api/v1/appliance/caduceus-schema-registry/read-one-schema-seat-by-its-id",
         json!({"id": CONTEXT_SCHEMA}),
@@ -91,7 +94,7 @@ async fn read_schema_seats() -> Result<SchemaSeats, String> {
     if !context.ok {
         return Err("load-trace-context-schema-unavailable".to_owned());
     }
-    let benchmark = super::caduceus_http_json(
+    let benchmark = caduceus_http_json(
         "POST",
         "/api/v1/appliance/caduceus-schema-registry/read-one-schema-seat-by-its-id",
         json!({"id": BENCHMARK_SCHEMA}),

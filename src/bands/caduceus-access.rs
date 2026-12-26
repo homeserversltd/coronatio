@@ -1,3 +1,8 @@
+use std::env;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
+
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 // Document-attendance projection seam. Coronatio never owns a session, ticket, or capability.
 // PIN material crosses this membrane once to Caduceus; the returned attendance proof is

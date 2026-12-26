@@ -1,4 +1,17 @@
-use super::*;
+use axum::body::Bytes;
+use axum::http::{Method, StatusCode};
+use axum::response::{IntoResponse, Response};
+use crate::bands::caduceus::{
+    caduceus_http_json_with_attendance_and_document_timeout,
+    caduceus_hyalos_reflect_best_effort,
+};
+use crate::bands::contracts::CoronatioTabContract;
+use crate::bands::router_readback::{CartridgeFaultKind, record_cartridge_fault_signal};
+use crate::bands::shell::CROWN_CONTENT_SECURITY_POLICY;
+use std::collections::BTreeSet;
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
 use axum::body::Body;
 use http_body_util::{BodyExt, Full};
 use hyper::{Request, Uri as HyperUri};
@@ -6,19 +19,19 @@ use hyper_util::{
     client::legacy::{connect::HttpConnector, Client},
     rt::TokioExecutor,
 };
-use std::{collections::HashMap, convert::Infallible, time::Instant};
 use tokio::sync::mpsc;
+use std::{collections::HashMap, convert::Infallible, time::Instant};
 
 const DISCOVERY_TTL: Duration = Duration::from_secs(30);
 const DEFAULT_PROBE_TIMEOUT: Duration = Duration::from_millis(5_000);
 const MIN_PROBE_TIMEOUT: Duration = Duration::from_millis(100);
-pub(super) const PROXY_TIMEOUT: Duration = Duration::from_secs(8);
+pub(crate) const PROXY_TIMEOUT: Duration = Duration::from_secs(8);
 const SSE_STREAM_LIMIT: Duration = Duration::from_secs(35);
-pub(super) const MAX_BODY: usize = 2 * 1024 * 1024;
+pub(crate) const MAX_BODY: usize = 2 * 1024 * 1024;
 const MAX_HEALTH_BODY: usize = 64 * 1024;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct Discovery {
+pub(crate) struct Discovery {
     pub endpoint: Option<String>,
     pub content_kind: Option<String>,
     pub rung: String,
@@ -27,7 +40,7 @@ pub(super) struct Discovery {
     pub fault_signal: Option<String>,
 }
 
-pub(super) struct DiscoveryOutcome {
+pub(crate) struct DiscoveryOutcome {
     pub discovery: Discovery,
     pub fragment_response: Option<Response>,
 }
@@ -55,14 +68,14 @@ fn stamped() -> &'static Mutex<HashMap<String, DiscoveryStamp>> {
     STAMPED.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-pub(super) fn invalidate() {
+pub(crate) fn invalidate() {
     cache()
         .lock()
         .unwrap_or_else(|error| error.into_inner())
         .clear();
 }
 
-pub(super) fn health_degraded(tab_id: &str) -> bool {
+pub(crate) fn health_degraded(tab_id: &str) -> bool {
     cache()
         .lock()
         .unwrap_or_else(|error| error.into_inner())
@@ -197,7 +210,7 @@ fn client() -> &'static Client<HttpConnector, Full<Bytes>> {
     })
 }
 
-pub(super) fn validate_proxy_path(path: &str) -> Result<(), &'static str> {
+pub(crate) fn validate_proxy_path(path: &str) -> Result<(), &'static str> {
     if !path.starts_with('/')
         || path.starts_with("//")
         || path.contains("//")
@@ -538,7 +551,7 @@ async fn stamp_if_changed(tab_id: &str, result: &Discovery) {
     });
 }
 
-pub(super) async fn discover(
+pub(crate) async fn discover(
     tab: &CoronatioTabContract,
     handoff_fragment: bool,
 ) -> DiscoveryOutcome {
@@ -725,7 +738,7 @@ fn author_face() -> &'static BTreeSet<String> {
     })
 }
 
-pub(super) fn pack_css_offender(css: &[u8]) -> Option<String> {
+pub(crate) fn pack_css_offender(css: &[u8]) -> Option<String> {
     let Ok(css) = std::str::from_utf8(css) else {
         return Some("invalid-css-utf8".to_string());
     };
@@ -775,7 +788,7 @@ pub(super) fn pack_css_offender(css: &[u8]) -> Option<String> {
     }
 }
 
-pub(super) async fn proxy(
+pub(crate) async fn proxy(
     tab_id: &str,
     endpoint: &str,
     method: Method,

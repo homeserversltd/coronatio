@@ -1,3 +1,8 @@
+use super::registry::{
+    indicator_chip_seats, indicator_drilldown_by_role, indicator_seat, IndicatorManifest,
+    IndicatorRenderContext,
+};
+
 pub(crate) fn openvpn_manifest() -> IndicatorManifest {
     IndicatorManifest { id: "openvpn", topic_id: "vpn.status", order: 30, render_indicator: render_openvpn_indicator, render_modal: render_openvpn_modal }
 }

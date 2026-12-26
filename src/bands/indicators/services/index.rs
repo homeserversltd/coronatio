@@ -1,3 +1,5 @@
+use super::registry::{indicator_chip_seats, IndicatorManifest, IndicatorRenderContext};
+
 pub(crate) fn services_manifest() -> IndicatorManifest {
     IndicatorManifest { id: "services", topic_id: "services.status", order: 40, render_indicator: render_services_indicator, render_modal: render_services_modal }
 }

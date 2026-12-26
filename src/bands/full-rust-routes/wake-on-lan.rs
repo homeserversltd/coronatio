@@ -1,3 +1,10 @@
+use axum::Json;
+use axum::extract::Form;
+use axum::http::{header, StatusCode};
+use axum::response::{Html, IntoResponse, Response};
+use crate::bands::mutation_authority::{caduceus_actuate_json, mutation_authority};
+use std::collections::BTreeMap;
+
 fn wake_on_lan_error(path: &str, error: &str, signal: &str, ip: Option<&str>) -> Response {
     (
         StatusCode::SERVICE_UNAVAILABLE,
@@ -30,7 +37,7 @@ fn wake_on_lan_fragment(sent: bool, signal: &str) -> Response {
     Html(maud::html! { span data-wake-result=(result) data-wake-signal=(signal) { (text) } }.into_string()).into_response()
 }
 
-async fn wake_on_lan_wake_route(request: axum::extract::Request) -> Response {
+pub(super) async fn wake_on_lan_wake_route(request: axum::extract::Request) -> Response {
     use axum::extract::FromRequest;
     let headers = request.headers().clone();
     let htmx = headers.get("HX-Request").and_then(|v| v.to_str().ok())

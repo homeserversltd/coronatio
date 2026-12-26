@@ -1,6 +1,12 @@
+use crate::bands::caduceus::{caduceus_http, caduceus_http_json, CaduceusHttpReadback};
+use crate::bands::contracts::PortalConfigResponse;
+use crate::bands::full_rust_routes::read_portals_config;
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
+
 use std::future::Future;
 const CADUCEUS_STATS_PATH: &str = "/api/v1/appliance/appliance-stats-sampler/read-the-latest-appliance-stats-sample-with-model-lanes-and-last-update-check";
-const CADUCEUS_STATS_ADMIN_PATH: &str = "/api/v1/appliance/appliance-stats-sampler/read-the-attended-appliance-stats-admin-sample";
+pub(super) const CADUCEUS_STATS_ADMIN_PATH: &str = "/api/v1/appliance/appliance-stats-sampler/read-the-attended-appliance-stats-admin-sample";
 const CADUCEUS_STATS_HISTORY_PATH: &str = "/api/v1/appliance/appliance-stats-sampler/list-the-appliance-stats-history-samples-by-tier-and-time-window";
 const STATS_SAMPLE_TTL: Duration = Duration::from_secs(1);
 const STATS_HISTORY_TTL: Duration = Duration::from_secs(5);
@@ -124,7 +130,7 @@ async fn cached_caduceus_readback(
         let cell = stats_cache_cell_ref(&cache, kind);
         let result = failed_stats_observation(kind, "stats-cache-wait-timeout", cell.generation, cell.last_good.as_ref());
         drop(cache);
-        crate::load_trace::record_cache_state(stats_cache_source(kind), "timeout", result.sample_id.clone(), result.age);
+        crate::bands::load_trace::record_cache_state(stats_cache_source(kind), "timeout", result.sample_id.clone(), result.age);
         return result;
     };
     let generation = {
@@ -138,7 +144,7 @@ async fn cached_caduceus_readback(
                 let sample_id = result.sample_id.clone();
                 let age = result.age;
                 drop(cache);
-                crate::load_trace::record_cache_state(stats_cache_source(kind), state, sample_id, age);
+                crate::bands::load_trace::record_cache_state(stats_cache_source(kind), state, sample_id, age);
                 return result;
             }
         }
@@ -181,7 +187,7 @@ async fn cached_caduceus_readback(
     }
     drop(cache);
     let state = if result.stale { "stale" } else { "miss" };
-    crate::load_trace::record_cache_state(stats_cache_source(kind), state, result.sample_id.clone(), result.age);
+    crate::bands::load_trace::record_cache_state(stats_cache_source(kind), state, result.sample_id.clone(), result.age);
     result
 }
 
@@ -219,13 +225,13 @@ pub(crate) async fn caduceus_stats_sample() -> CaduceusStatsReadback {
 
 #[derive(Default)]
 pub(crate) struct ScopedAdminStatsCache {
-    state: Mutex<ScopedAdminStatsCacheState>,
+    pub(super) state: Mutex<ScopedAdminStatsCacheState>,
     fetch: tokio::sync::Mutex<()>,
 }
 
 #[derive(Default)]
-struct ScopedAdminStatsCacheState {
-    value: Option<(Instant, CaduceusStatsReadback)>,
+pub(super) struct ScopedAdminStatsCacheState {
+    pub(super) value: Option<(Instant, CaduceusStatsReadback)>,
     last_good: Option<CaduceusStatsReadback>,
     generation: u64,
 }
@@ -238,7 +244,7 @@ pub(crate) async fn scoped_caduceus_admin_stats_sample(
         let state = cache.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         let result = failed_scoped_admin_observation(&state, "stats-admin-cache-wait-timeout");
         drop(state);
-        crate::load_trace::record_cache_state("stats.admin", "timeout", result.sample_id.clone(), result.age);
+        crate::bands::load_trace::record_cache_state("stats.admin", "timeout", result.sample_id.clone(), result.age);
         return result;
     };
     let generation = {
@@ -251,7 +257,7 @@ pub(crate) async fn scoped_caduceus_admin_stats_sample(
                 let age = result.age;
                 let status = if result.stale { "stale" } else { "hit" };
                 drop(state);
-                crate::load_trace::record_cache_state("stats.admin", status, sample_id, age);
+                crate::bands::load_trace::record_cache_state("stats.admin", status, sample_id, age);
                 return result;
             }
         }
@@ -295,7 +301,7 @@ pub(crate) async fn scoped_caduceus_admin_stats_sample(
     let sample_id = result.sample_id.clone();
     let age = result.age;
     drop(state);
-    crate::load_trace::record_cache_state("stats.admin", status, sample_id, age);
+    crate::bands::load_trace::record_cache_state("stats.admin", status, sample_id, age);
     result
 }
 

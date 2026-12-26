@@ -1,0 +1,22 @@
+{
+  "schema": "coronatio.full-rust-routes.index.v1",
+  "children": [
+    "upload.rs",
+    "read.rs",
+    "dhcp.rs",
+    "device-identity.rs",
+    "unbound.rs",
+    "firewall.rs",
+    "wake-on-lan.rs",
+    "linker.rs",
+    "backblaze.rs",
+    "storage.rs",
+    "network-notes.rs",
+    "network-health.rs",
+    "power.rs",
+    "attendance.rs",
+    "portals.rs",
+    "transmission.rs"
+  ],
+  "purpose": "Native route table and its route-family modules."
+}

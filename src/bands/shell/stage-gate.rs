@@ -1,14 +1,27 @@
-const CROWN_STAGE_SCRIPT_PATH: &str = "/static/crown/stage.js";
+use axum::Json;
+use axum::body::Body;
+use axum::http::{header, HeaderValue, Method, StatusCode, Uri};
+use axum::response::{Html, IntoResponse, Response};
+use crate::bands::caduceus::caduceus_http;
+use super::document_1::shell_document_1;
+use super::document_2::CROWN_VENDOR_HEAD;
+use super::document_4_tail::crown_drive_templates;
+use super::render::{
+    crown_chrome_js, CROWN_CONTENT_SECURITY_POLICY, CROWN_HTMX_SCRIPT_PATH,
+    render_crown_face_body, render_crown_shell, shell_ux_css,
+};
+
+pub(crate) const CROWN_STAGE_SCRIPT_PATH: &str = "/static/crown/stage.js";
 
 const CROWN_STAGE_LOADER_JS: &str = include_str!("stage-gate.js");
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum FaceStage {
+pub(crate) enum FaceStage {
     Face,
     Vault,
 }
 
-async fn face_stage() -> FaceStage {
+pub(crate) async fn face_stage() -> FaceStage {
     let named = caduceus_http(
         "POST",
         "/api/v1/appliance/exousia-attendance/status-vault-unlock-and-pin-required-in-one-read",
@@ -37,11 +50,11 @@ async fn face_stage() -> FaceStage {
     FaceStage::Vault
 }
 
-async fn face_stage_async() -> FaceStage {
+pub(crate) async fn face_stage_async() -> FaceStage {
     face_stage().await
 }
 
-async fn face_stage_fallback(method: Method, uri: Uri) -> Response {
+pub(crate) async fn face_stage_fallback(method: Method, uri: Uri) -> Response {
     if matches!(face_stage_async().await, FaceStage::Vault) {
         return face_stage_locked_response();
     }
@@ -69,7 +82,7 @@ fn face_stage_exempts_gate(method: &Method, path: &str) -> bool {
         || (*method == Method::POST && path == "/api/v1/storage/vault/unlock")
 }
 
-async fn face_stage_route_gate(request: axum::http::Request<Body>, next: axum::middleware::Next) -> Response {
+pub(crate) async fn face_stage_route_gate(request: axum::http::Request<Body>, next: axum::middleware::Next) -> Response {
     if face_stage_exempts_gate(request.method(), request.uri().path()) {
         return next.run(request).await;
     }
@@ -87,7 +100,7 @@ fn face_stage_locked_response() -> Response {
         .into_response()
 }
 
-fn face_stage_html_response(markup: String) -> Response {
+pub(crate) fn face_stage_html_response(markup: String) -> Response {
     let mut response = Html(markup).into_response();
     response.headers_mut().insert(
         header::CONTENT_SECURITY_POLICY,
@@ -99,7 +112,7 @@ fn face_stage_html_response(markup: String) -> Response {
     response
 }
 
-async fn crown_stage_route() -> Response {
+pub(crate) async fn crown_stage_route() -> Response {
     let markup = match face_stage().await {
         FaceStage::Vault => render_stage_fragment(),
         FaceStage::Face => render_crown_face_fragment().await,
@@ -114,7 +127,7 @@ async fn crown_stage_route() -> Response {
     response
 }
 
-async fn crown_stage_script_route() -> impl IntoResponse {
+pub(crate) async fn crown_stage_script_route() -> impl IntoResponse {
     (
         [(header::CONTENT_TYPE, "application/javascript; charset=utf-8")],
         CROWN_STAGE_LOADER_JS,
@@ -207,7 +220,7 @@ fn stage_theme_properties() -> &'static str {
     })
 }
 
-fn render_stage_document() -> String {
+pub(crate) fn render_stage_document() -> String {
     let mut document = shell_document_1().to_string();
     // The locked stage paints from the kit before the face's theme script runs.
     document.push_str("  <style>\n    :root {\n");

@@ -1,4 +1,23 @@
-async fn portals_config_route() -> impl IntoResponse {
+use axum::Json;
+use axum::extract::Path;
+use axum::http::{header, StatusCode};
+use axum::response::{IntoResponse, Response};
+use crate::bands::caduceus::{caduceus_http_json, CaduceusHttpReadback};
+use crate::bands::caduceus_access::safe_access_code;
+use crate::bands::contracts::{
+    APPLIANCE_CONFIG_JSON, PortalConfigResponse, PortalEntry, PortalFactoryResponse,
+};
+use crate::bands::mutation_authority::{
+    caduceus_actuate_json_with_timeout, mutation_authority, mutation_context_refusal,
+    MutationRefusal,
+};
+use crate::bands::routes::load_homeserver_json_sync;
+use std::env;
+use std::io::Read;
+use std::path::PathBuf;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+pub(super) async fn portals_config_route() -> impl IntoResponse {
     match read_portals_config().await {
         Ok(response) => (StatusCode::OK, Json(response)).into_response(),
         Err(signal) => (
@@ -17,7 +36,7 @@ async fn portals_config_route() -> impl IntoResponse {
     }
 }
 
-async fn portals_factory_route() -> impl IntoResponse {
+pub(super) async fn portals_factory_route() -> impl IntoResponse {
     let (source, factory_portals, first_missing_signal) = read_factory_portal_names().await;
     (
         StatusCode::OK,
@@ -31,7 +50,7 @@ async fn portals_factory_route() -> impl IntoResponse {
     )
 }
 
-async fn read_portals_config() -> Result<PortalConfigResponse, String> {
+pub(crate) async fn read_portals_config() -> Result<PortalConfigResponse, String> {
     let (source, value) = load_homeserver_json_sync().await.map_err(|error| {
         if error.starts_with("appliance config unreadable at ") {
             format!("homeserver-config-missing:{}", APPLIANCE_CONFIG_JSON)
@@ -72,7 +91,7 @@ async fn read_factory_portal_names() -> (Option<String>, Vec<String>, String) {
 
 const PORTAL_ICON_MAX_EDGE: u32 = 240;
 
-async fn portal_image_route(
+pub(super) async fn portal_image_route(
     Path(filename): Path<String>,
     headers: axum::http::HeaderMap,
 ) -> Response {
@@ -234,7 +253,7 @@ fn extract_portals(value: &serde_json::Value) -> Vec<PortalEntry> {
 }
 
 
-async fn portal_service_control_route(headers: axum::http::HeaderMap, Json(payload): Json<serde_json::Value>) -> Response {
+pub(super) async fn portal_service_control_route(headers: axum::http::HeaderMap, Json(payload): Json<serde_json::Value>) -> Response {
     let service = match payload.get("service").and_then(serde_json::Value::as_str).map(str::trim) {
         Some(service) if is_safe_service_name(service) => service.to_string(),
         _ => {
@@ -375,7 +394,7 @@ fn portal_service_allowlist_refusal_response(service: &str, signal: String) -> R
         .into_response()
 }
 
-fn portal_service_is_allowlisted(service: &str, portals: &[PortalEntry]) -> bool {
+pub(crate) fn portal_service_is_allowlisted(service: &str, portals: &[PortalEntry]) -> bool {
     let requested = service.strip_suffix(".service").unwrap_or(service);
     portals.iter().flat_map(|portal| &portal.services).any(|allowed| {
         let allowed = allowed.trim();
@@ -401,15 +420,14 @@ fn services_mutation_context_refusal_response(method: &str, path: &str, refusal:
     ).into_response()
 }
 
-fn portal_service_action_allowed(action: &str) -> bool {
+pub(crate) fn portal_service_action_allowed(action: &str) -> bool {
     matches!(action, "start" | "stop" | "restart" | "enable" | "disable" | "status")
 }
 
-fn is_safe_service_name(service: &str) -> bool {
+pub(crate) fn is_safe_service_name(service: &str) -> bool {
     !service.is_empty()
         && !service.contains("..")
         && service
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'@'))
 }
-

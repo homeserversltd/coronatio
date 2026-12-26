@@ -1,4 +1,4 @@
-fn shell_document_1() -> &'static str {
+pub(super) fn shell_document_1() -> &'static str {
     r####"<!doctype html>
 <html lang="en" class="theme-loaded" data-immortal-floor-state="BootFloor">
 <head>

@@ -2,13 +2,13 @@
   "schema": "coronatio.indicators.index.v1",
   "children": [
     "registry",
+    "stats-cache",
     "core-events",
     "tailscale",
     "internet",
     "openvpn",
     "services",
     "power-meter",
-
     "notifications"
   ]
 }

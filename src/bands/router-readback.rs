@@ -1,16 +1,56 @@
-async fn topics_route() -> impl IntoResponse {
+use axum::Json;
+use axum::body::{Body, Bytes};
+use axum::extract::{Path, Query, State};
+use axum::http::{header, HeaderValue, Method, StatusCode, Uri};
+use axum::response::{Html, IntoResponse, Response};
+use crate::bands::{indicators, iris, load_trace, pulse, xenia_discovery};
+use crate::bands::caduceus::{
+    caduceus_http, caduceus_http_json_with_attendance_and_document,
+    caduceus_hyalos_reflect_best_effort, CaduceusHttpReadback,
+};
+use crate::bands::caduceus_access::safe_access_code;
+use crate::bands::contracts::{AppState, CoronatioTabContract, TabList, TabManifest};
+use crate::bands::crown_law::{
+    boundary_readback, frontend_storage_readback, html_escape, load_iris_facts_sync,
+    monitor_pulse_readback, native_crown_panes, registry_readback, render_plan_tabbar,
+    render_stats_elements_fragment, topic_catalog_readback, validate_tab_manifest,
+};
+use crate::bands::full_rust_routes::{
+    is_safe_service_name, linker_fragment_route, LinkerQuery, portal_service_action_allowed,
+    portal_service_is_allowlisted, read_portals_config,
+};
+use crate::bands::iris::{RenderState, Session};
+use crate::bands::mutation_authority::mutation_response_status;
+use crate::bands::routes::{
+    appliance_cartridge, ApplianceCartridge, build_tab_contracts, load_appliance_cartridges,
+    registry_config_value, safe_cartridge_url, xenia_status,
+};
+use crate::bands::shell::{
+    admin_pane_body, backblaze_pane_body, CROWN_CONTENT_SECURITY_POLICY, devices_pane_body,
+    is_safe_tab_id, linker_pane_body, portals_pane_body, render_admin_document_patch,
+    render_crown_shell, stats_pane_body, upload_pane_body,
+};
+use serde::{Deserialize, Serialize};
+use std::collections::VecDeque;
+use std::net::SocketAddr;
+use std::path::PathBuf;
+use std::sync::{Mutex, OnceLock};
+use std::time::{SystemTime, UNIX_EPOCH};
+use tokio::fs;
+
+pub(crate) async fn topics_route() -> impl IntoResponse {
     Json(topic_catalog_readback())
 }
 
-async fn monitor_pulse_route() -> impl IntoResponse {
+pub(crate) async fn monitor_pulse_route() -> impl IntoResponse {
     Json(monitor_pulse_readback())
 }
 
-async fn frontend_storage_route() -> impl IntoResponse {
+pub(crate) async fn frontend_storage_route() -> impl IntoResponse {
     Json(frontend_storage_readback())
 }
 
-async fn boundary_route() -> impl IntoResponse {
+pub(crate) async fn boundary_route() -> impl IntoResponse {
     Json(boundary_readback())
 }
 
@@ -32,7 +72,7 @@ async fn route_boundary_fallback(method: Method, uri: Uri) -> impl IntoResponse 
     Html(render_crown_shell().await).into_response()
 }
 
-async fn pane_route(Path(pane_id): Path<String>) -> impl IntoResponse {
+pub(crate) async fn pane_route(Path(pane_id): Path<String>) -> impl IntoResponse {
     if !is_safe_tab_id(&pane_id) {
         return (
             StatusCode::BAD_REQUEST,
@@ -54,7 +94,7 @@ async fn pane_route(Path(pane_id): Path<String>) -> impl IntoResponse {
     }
 }
 
-async fn tabs_route(State(state): State<AppState>) -> impl IntoResponse {
+pub(crate) async fn tabs_route(State(state): State<AppState>) -> impl IntoResponse {
     match load_tab_manifests(&state.tab_root).await {
         Ok(tabs) => Json(TabList {
             schema: "coronatio.tabs.v1".to_string(),
@@ -72,7 +112,7 @@ async fn tabs_route(State(state): State<AppState>) -> impl IntoResponse {
     }
 }
 
-async fn tab_manifest_route(
+pub(crate) async fn tab_manifest_route(
     State(state): State<AppState>,
     Path(tab_id): Path<String>,
 ) -> Response {
@@ -149,7 +189,7 @@ async fn load_tab_manifest(
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "kebab-case")]
-enum CartridgeFaultKind {
+pub(crate) enum CartridgeFaultKind {
     Timeout,
     UpstreamError,
     TabNotFound,
@@ -171,7 +211,7 @@ impl CartridgeFaultKind {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
-struct CartridgeFaultReceipt {
+pub(crate) struct CartridgeFaultReceipt {
     tab_id: String,
     fault_kind: CartridgeFaultKind,
     occurred_at: u64,
@@ -203,7 +243,7 @@ fn record_cartridge_fault(tab_id: &str, fault_kind: CartridgeFaultKind) -> Cartr
     record_cartridge_fault_signal(tab_id, fault_kind, &signal)
 }
 
-fn record_cartridge_fault_signal(tab_id: &str, fault_kind: CartridgeFaultKind, first_missing_signal: &str) -> CartridgeFaultReceipt {
+pub(crate) fn record_cartridge_fault_signal(tab_id: &str, fault_kind: CartridgeFaultKind, first_missing_signal: &str) -> CartridgeFaultReceipt {
     record_cartridge_fault_details(tab_id, fault_kind, first_missing_signal, None, None)
 }
 
@@ -248,7 +288,7 @@ fn record_cartridge_fault_details(tab_id: &str, fault_kind: CartridgeFaultKind, 
     receipt
 }
 
-async fn faults_route() -> impl IntoResponse {
+pub(crate) async fn faults_route() -> impl IntoResponse {
     let receipts = cartridge_fault_receipts()
         .lock()
         .expect("cartridge fault receipts lock")
@@ -726,28 +766,28 @@ async fn admit_xenos(tab: CoronatioTabContract) -> Response {
     }
 }
 
-fn expired_attendance_fragment_response() -> Response {
+pub(crate) fn expired_attendance_fragment_response() -> Response {
     (StatusCode::UNAUTHORIZED, [("hx-trigger", "coronatio:attendance-expired"), ("cache-control", "no-store")]).into_response()
 }
 
 fn hidden_admission_response(headers: &axum::http::HeaderMap, session: Session, tab_id: &str) -> Response {
-    if session == Session::Guest && crate::caduceus_access::attendance_from_headers(headers).is_some() {
+    if session == Session::Guest && crate::bands::caduceus_access::attendance_from_headers(headers).is_some() {
         expired_attendance_fragment_response()
     } else {
         fragment_fault(StatusCode::NOT_FOUND, tab_id, CartridgeFaultKind::TabNotFound)
     }
 }
 
-async fn admin_admission_refusal(headers: &axum::http::HeaderMap) -> Option<Response> {
+pub(crate) async fn admin_admission_refusal(headers: &axum::http::HeaderMap) -> Option<Response> {
     if session_projection_from_headers(headers).await != Session::Guest { return None; }
-    Some(if crate::caduceus_access::attendance_from_headers(headers).is_some() {
+    Some(if crate::bands::caduceus_access::attendance_from_headers(headers).is_some() {
         expired_attendance_fragment_response()
     } else {
         StatusCode::NOT_FOUND.into_response()
     })
 }
 
-async fn admit_tab_route(headers: axum::http::HeaderMap, Path(tab_id): Path<String>) -> impl IntoResponse {
+pub(crate) async fn admit_tab_route(headers: axum::http::HeaderMap, Path(tab_id): Path<String>) -> impl IntoResponse {
     let session = session_projection_from_headers(&headers).await;
     let mut response = if !is_safe_tab_id(&tab_id) {
         fragment_fault(StatusCode::BAD_REQUEST, &tab_id, CartridgeFaultKind::UpstreamError)
@@ -824,18 +864,18 @@ async fn xenia_proxy_response(tab_id: String, path: String, method: Method, uri:
     }
 }
 
-async fn xenia_proxy_default_route(Path(tab_id): Path<String>, method: Method, uri: Uri, headers: axum::http::HeaderMap, body: Body) -> Response {
+pub(crate) async fn xenia_proxy_default_route(Path(tab_id): Path<String>, method: Method, uri: Uri, headers: axum::http::HeaderMap, body: Body) -> Response {
     let path = paired_xenos(&tab_id).await
         .and_then(|tab| xenia_text(&tab, "fragment_path").or_else(|| xenia_text(&tab, "fragmentPath")))
         .unwrap_or_else(|| "/fragment".to_string());
     xenia_proxy_response(tab_id, path, method, uri, headers, body).await
 }
 
-async fn xenia_proxy_root_route(Path(tab_id): Path<String>, method: Method, uri: Uri, headers: axum::http::HeaderMap, body: Body) -> Response {
+pub(crate) async fn xenia_proxy_root_route(Path(tab_id): Path<String>, method: Method, uri: Uri, headers: axum::http::HeaderMap, body: Body) -> Response {
     xenia_proxy_response(tab_id, "/".to_string(), method, uri, headers, body).await
 }
 
-async fn xenia_proxy_path_route(Path((tab_id, _path)): Path<(String, String)>, method: Method, uri: Uri, headers: axum::http::HeaderMap, body: Body) -> Response {
+pub(crate) async fn xenia_proxy_path_route(Path((tab_id, _path)): Path<(String, String)>, method: Method, uri: Uri, headers: axum::http::HeaderMap, body: Body) -> Response {
     let prefix = format!("/api/tabs/{tab_id}");
     let path = uri
         .path()
@@ -846,7 +886,7 @@ async fn xenia_proxy_path_route(Path((tab_id, _path)): Path<(String, String)>, m
     xenia_proxy_response(tab_id, path, method, uri, headers, body).await
 }
 
-async fn render_cartridge_pane_hosts() -> String {
+pub(crate) async fn render_cartridge_pane_hosts() -> String {
     load_appliance_cartridges().await.into_iter().map(|cartridge| format!(
         r#"<section class="pane" id="pane-{}" data-pane-panel="{}" data-view-panel="{}" role="tabpanel" aria-label="{}"></section>"#,
         html_escape(&cartridge.id), html_escape(&cartridge.id), html_escape(&cartridge.id), html_escape(&cartridge.title)
@@ -904,7 +944,7 @@ fn render_fragment_fault(status: StatusCode, tab_id: &str, receipt: &CartridgeFa
     response
 }
 
-fn no_store(mut response: Response) -> Response {
+pub(crate) fn no_store(mut response: Response) -> Response {
     response.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     response.headers_mut().insert("x-content-type-options", HeaderValue::from_static("nosniff"));
     response
@@ -938,29 +978,29 @@ async fn render_og_pane_fragment(tab_id: &str, session: Session) -> String {
     }
 }
 
-async fn session_from_headers(headers: &axum::http::HeaderMap) -> Session {
-    let (Some(document), Some(attendance)) = (crate::caduceus_access::document_incarnation_from_headers(headers), crate::caduceus_access::attendance_from_headers(headers)) else { return Session::Guest; };
-    let call = crate::caduceus_access::CaduceusAccessClient::default().attendance_validate(&attendance, &document).await;
-    if !call.receipt.ok { crate::caduceus_access::bust_attendance_projection(&attendance, &document, "validation-refused"); }
+pub(crate) async fn session_from_headers(headers: &axum::http::HeaderMap) -> Session {
+    let (Some(document), Some(attendance)) = (crate::bands::caduceus_access::document_incarnation_from_headers(headers), crate::bands::caduceus_access::attendance_from_headers(headers)) else { return Session::Guest; };
+    let call = crate::bands::caduceus_access::CaduceusAccessClient::default().attendance_validate(&attendance, &document).await;
+    if !call.receipt.ok { crate::bands::caduceus_access::bust_attendance_projection(&attendance, &document, "validation-refused"); }
     call.receipt.ok.then_some(Session::Admin).unwrap_or(Session::Guest)
 }
 
-async fn session_projection_from_headers(headers: &axum::http::HeaderMap) -> Session {
-    let (Some(document), Some(attendance)) = (crate::caduceus_access::document_incarnation_from_headers(headers), crate::caduceus_access::attendance_from_headers(headers)) else { return Session::Guest; };
-    crate::caduceus_access::attendance_projection_call(attendance, document).await.receipt.ok.then_some(Session::Admin).unwrap_or(Session::Guest)
+pub(crate) async fn session_projection_from_headers(headers: &axum::http::HeaderMap) -> Session {
+    let (Some(document), Some(attendance)) = (crate::bands::caduceus_access::document_incarnation_from_headers(headers), crate::bands::caduceus_access::attendance_from_headers(headers)) else { return Session::Guest; };
+    crate::bands::caduceus_access::attendance_projection_call(attendance, document).await.receipt.ok.then_some(Session::Admin).unwrap_or(Session::Guest)
 }
 
 const CADUCEUS_SESSION_BODY_MAX: usize = 4 * 1024;
 
-fn session_projection(call: crate::caduceus_access::AttendanceCall) -> serde_json::Value {
+fn session_projection(call: crate::bands::caduceus_access::AttendanceCall) -> serde_json::Value {
     serde_json::json!({"schema":"coronatio.caduceus.attendance.projection.v1","ok":call.receipt.ok,"admin":call.receipt.ok,"attendance":call.proof.map(|proof| proof.0),"firstMissingSignal":call.receipt.code})
 }
 
 fn guest_session_projection(signal: &str) -> serde_json::Value {
-    serde_json::json!({"schema":"coronatio.caduceus.attendance.projection.v1","ok":false,"admin":false,"firstMissingSignal":crate::caduceus_access::safe_access_code(signal)})
+    serde_json::json!({"schema":"coronatio.caduceus.attendance.projection.v1","ok":false,"admin":false,"firstMissingSignal":crate::bands::caduceus_access::safe_access_code(signal)})
 }
 
-async fn document_admission_projection(call: crate::caduceus_access::AttendanceCall) -> serde_json::Value {
+async fn document_admission_projection(call: crate::bands::caduceus_access::AttendanceCall) -> serde_json::Value {
     let mut projection = session_projection(call);
     if projection.get("ok").and_then(serde_json::Value::as_bool) == Some(true) {
         let object = projection.as_object_mut().expect("attendance projection object");
@@ -985,7 +1025,7 @@ fn json_content_type(headers: &axum::http::HeaderMap) -> bool {
         .is_some_and(|value| value.eq_ignore_ascii_case("application/json") || value.to_ascii_lowercase().ends_with("+json"))
 }
 
-fn attendance_failure_status(call: &crate::caduceus_access::AttendanceCall) -> StatusCode {
+fn attendance_failure_status(call: &crate::bands::caduceus_access::AttendanceCall) -> StatusCode {
     if call.receipt.ok {
         return StatusCode::OK;
     }
@@ -1036,7 +1076,7 @@ fn attendance_projection_response(
     session_response(status, projection, false)
 }
 
-async fn caduceus_attendance_open_route(headers: axum::http::HeaderMap, body: axum::body::Bytes) -> Response {
+pub(crate) async fn caduceus_attendance_open_route(headers: axum::http::HeaderMap, body: axum::body::Bytes) -> Response {
     const ROUTE: &str = "/api/v1/attendance/open";
     if !json_content_type(&headers) || body.len() > CADUCEUS_SESSION_BODY_MAX {
         return attendance_projection_response(&headers, ROUTE, StatusCode::BAD_REQUEST, guest_session_projection("caduceus-access-request-invalid"), None);
@@ -1047,34 +1087,34 @@ async fn caduceus_attendance_open_route(headers: axum::http::HeaderMap, body: ax
     let Some(pin) = body.get("pin").and_then(serde_json::Value::as_str).filter(|pin| !pin.is_empty() && pin.len() <= 256) else {
         return attendance_projection_response(&headers, ROUTE, StatusCode::BAD_REQUEST, guest_session_projection("exousia-pin-required"), None);
     };
-    let Some(document) = crate::caduceus_access::document_incarnation_from_headers(&headers) else { return attendance_projection_response(&headers, ROUTE, StatusCode::BAD_REQUEST, guest_session_projection("caduceus-attendance-document-required"), None); };
-    let call = crate::caduceus_access::CaduceusAccessClient::default().attendance_open_async(pin.to_string(), document.clone()).await;
+    let Some(document) = crate::bands::caduceus_access::document_incarnation_from_headers(&headers) else { return attendance_projection_response(&headers, ROUTE, StatusCode::BAD_REQUEST, guest_session_projection("caduceus-attendance-document-required"), None); };
+    let call = crate::bands::caduceus_access::CaduceusAccessClient::default().attendance_open_async(pin.to_string(), document.clone()).await;
     let status = attendance_failure_status(&call);
     attendance_projection_response(&headers, ROUTE, status, document_admission_projection(call).await, Some(&document))
 }
 
-async fn caduceus_attendance_validate_route(headers: axum::http::HeaderMap) -> Response {
+pub(crate) async fn caduceus_attendance_validate_route(headers: axum::http::HeaderMap) -> Response {
     const ROUTE: &str = "/api/v1/attendance/validate";
-    let Some(document) = crate::caduceus_access::document_incarnation_from_headers(&headers) else { return attendance_projection_response(&headers, ROUTE, StatusCode::BAD_REQUEST, guest_session_projection("caduceus-attendance-document-required"), None); };
-    let Some(attendance) = crate::caduceus_access::attendance_from_headers(&headers) else { return attendance_projection_response(&headers, ROUTE, StatusCode::UNAUTHORIZED, guest_session_projection("caduceus-attendance-required"), Some(&document)); };
-    let call = crate::caduceus_access::attendance_projection_call(attendance, document.clone()).await;
+    let Some(document) = crate::bands::caduceus_access::document_incarnation_from_headers(&headers) else { return attendance_projection_response(&headers, ROUTE, StatusCode::BAD_REQUEST, guest_session_projection("caduceus-attendance-document-required"), None); };
+    let Some(attendance) = crate::bands::caduceus_access::attendance_from_headers(&headers) else { return attendance_projection_response(&headers, ROUTE, StatusCode::UNAUTHORIZED, guest_session_projection("caduceus-attendance-required"), Some(&document)); };
+    let call = crate::bands::caduceus_access::attendance_projection_call(attendance, document.clone()).await;
     let status = attendance_failure_status(&call);
     attendance_projection_response(&headers, ROUTE, status, session_projection(call), Some(&document))
 }
 
-async fn caduceus_attendance_touch_route(headers: axum::http::HeaderMap) -> Response {
+pub(crate) async fn caduceus_attendance_touch_route(headers: axum::http::HeaderMap) -> Response {
     const ROUTE: &str = "/api/v1/attendance/touch";
-    let Some(document) = crate::caduceus_access::document_incarnation_from_headers(&headers) else { return attendance_projection_response(&headers, ROUTE, StatusCode::BAD_REQUEST, guest_session_projection("caduceus-attendance-document-required"), None); };
-    let Some(attendance) = crate::caduceus_access::attendance_from_headers(&headers) else { return attendance_projection_response(&headers, ROUTE, StatusCode::UNAUTHORIZED, guest_session_projection("caduceus-attendance-required"), Some(&document)); };
-    let call = crate::caduceus_access::CaduceusAccessClient::default().attendance_touch_and_bust_async(attendance, document.clone()).await;
+    let Some(document) = crate::bands::caduceus_access::document_incarnation_from_headers(&headers) else { return attendance_projection_response(&headers, ROUTE, StatusCode::BAD_REQUEST, guest_session_projection("caduceus-attendance-document-required"), None); };
+    let Some(attendance) = crate::bands::caduceus_access::attendance_from_headers(&headers) else { return attendance_projection_response(&headers, ROUTE, StatusCode::UNAUTHORIZED, guest_session_projection("caduceus-attendance-required"), Some(&document)); };
+    let call = crate::bands::caduceus_access::CaduceusAccessClient::default().attendance_touch_and_bust_async(attendance, document.clone()).await;
     let status = attendance_failure_status(&call);
     attendance_projection_response(&headers, ROUTE, status, session_projection(call), Some(&document))
 }
 
-async fn caduceus_attendance_change_pin_route(headers: axum::http::HeaderMap, body: axum::body::Bytes) -> Response {
+pub(crate) async fn caduceus_attendance_change_pin_route(headers: axum::http::HeaderMap, body: axum::body::Bytes) -> Response {
     const ROUTE: &str = "/api/v1/attendance/change-pin";
-    let Some(document) = crate::caduceus_access::document_incarnation_from_headers(&headers) else { return attendance_projection_response(&headers, ROUTE, StatusCode::BAD_REQUEST, guest_session_projection("caduceus-attendance-document-required"), None); };
-    let Some(attendance) = crate::caduceus_access::attendance_from_headers(&headers) else { return attendance_projection_response(&headers, ROUTE, StatusCode::UNAUTHORIZED, guest_session_projection("caduceus-attendance-required"), Some(&document)); };
+    let Some(document) = crate::bands::caduceus_access::document_incarnation_from_headers(&headers) else { return attendance_projection_response(&headers, ROUTE, StatusCode::BAD_REQUEST, guest_session_projection("caduceus-attendance-document-required"), None); };
+    let Some(attendance) = crate::bands::caduceus_access::attendance_from_headers(&headers) else { return attendance_projection_response(&headers, ROUTE, StatusCode::UNAUTHORIZED, guest_session_projection("caduceus-attendance-required"), Some(&document)); };
     if !json_content_type(&headers) || body.len() > CADUCEUS_SESSION_BODY_MAX {
         return attendance_projection_response(&headers, ROUTE, StatusCode::BAD_REQUEST, guest_session_projection("caduceus-attendance-request-invalid"), Some(&document));
     }
@@ -1087,17 +1127,17 @@ async fn caduceus_attendance_change_pin_route(headers: axum::http::HeaderMap, bo
     let Some(new_pin) = body.get("newPin").and_then(serde_json::Value::as_str).filter(|pin| !pin.is_empty() && pin.len() <= 512) else {
         return attendance_projection_response(&headers, ROUTE, StatusCode::BAD_REQUEST, guest_session_projection("caduceus-attendance-newPin-missing"), Some(&document));
     };
-    let call = crate::caduceus_access::CaduceusAccessClient::default().attendance_change_pin_and_bust_async(attendance, document.clone(), current_pin.to_string(), new_pin.to_string()).await;
+    let call = crate::bands::caduceus_access::CaduceusAccessClient::default().attendance_change_pin_and_bust_async(attendance, document.clone(), current_pin.to_string(), new_pin.to_string()).await;
     let status = attendance_failure_status(&call);
     attendance_projection_response(&headers, ROUTE, status, session_projection(call), Some(&document))
 }
 
-async fn caduceus_attendance_invalidate_route(headers: axum::http::HeaderMap) -> Response {
+pub(crate) async fn caduceus_attendance_invalidate_route(headers: axum::http::HeaderMap) -> Response {
     const ROUTE: &str = "/api/v1/attendance/invalidate";
-    let Some(document) = crate::caduceus_access::document_incarnation_from_headers(&headers) else { return attendance_projection_response(&headers, ROUTE, StatusCode::BAD_REQUEST, guest_session_projection("caduceus-attendance-document-required"), None); };
-    let Some(attendance) = crate::caduceus_access::attendance_from_headers(&headers) else { return attendance_projection_response(&headers, ROUTE, StatusCode::UNAUTHORIZED, guest_session_projection("caduceus-attendance-required"), Some(&document)); };
-    crate::caduceus_access::fence_attendance_projection(&attendance, &document);
-    let call = crate::caduceus_access::CaduceusAccessClient::default().attendance_invalidate_and_bust_async(attendance, document.clone()).await;
+    let Some(document) = crate::bands::caduceus_access::document_incarnation_from_headers(&headers) else { return attendance_projection_response(&headers, ROUTE, StatusCode::BAD_REQUEST, guest_session_projection("caduceus-attendance-document-required"), None); };
+    let Some(attendance) = crate::bands::caduceus_access::attendance_from_headers(&headers) else { return attendance_projection_response(&headers, ROUTE, StatusCode::UNAUTHORIZED, guest_session_projection("caduceus-attendance-required"), Some(&document)); };
+    crate::bands::caduceus_access::fence_attendance_projection(&attendance, &document);
+    let call = crate::bands::caduceus_access::CaduceusAccessClient::default().attendance_invalidate_and_bust_async(attendance, document.clone()).await;
     let invalidated = call.receipt.ok;
     pulse::downgrade_document(&document);
     indicators::downgrade_core_document(&document);
@@ -1170,7 +1210,7 @@ fn agent_service_peer_allowed(connect_info: axum::extract::ConnectInfo<SocketAdd
         .allow(peer)
 }
 
-async fn caduceus_agent_service_route(
+pub(crate) async fn caduceus_agent_service_route(
     connect_info: axum::extract::ConnectInfo<SocketAddr>,
     headers: axum::http::HeaderMap,
     body: axum::body::Bytes,
@@ -1250,7 +1290,7 @@ async fn caduceus_agent_service_route(
     let (service, action, document) = (service.to_owned(), action.to_owned(), document.to_owned());
     let scope = load_trace::current();
     let work = async move {
-        let access = crate::caduceus_access::CaduceusAccessClient::default();
+        let access = crate::bands::caduceus_access::CaduceusAccessClient::default();
         let opened = access.attendance_open_raw_envelope(&body).await;
         let Some(attendance) = opened.proof else {
             return agent_service_refusal(
@@ -1272,7 +1312,7 @@ async fn caduceus_agent_service_route(
         // This is deliberately unconditional: action refusal is not permission to
         // retain the scoped attendance opened for the sibling agent lane.
         let invalidation = access.attendance_invalidate(&attendance, &document).await;
-        crate::caduceus_access::bust_attendance_projection(&attendance, &document, "attendance-invalidated");
+        crate::bands::caduceus_access::bust_attendance_projection(&attendance, &document, "attendance-invalidated");
         agent_service_response(&service, &action, action_readback, invalidation)
     };
     tokio::spawn(async move {
@@ -1291,7 +1331,7 @@ fn agent_service_document(action: &str) -> String {
     format!("{AGENT_SERVICE_DOCUMENT_PREFIX}{action}")
 }
 
-fn agent_receipt_from_attendance(call: &crate::caduceus_access::AttendanceCall) -> serde_json::Value {
+fn agent_receipt_from_attendance(call: &crate::bands::caduceus_access::AttendanceCall) -> serde_json::Value {
     serde_json::json!({
         "redacted": true,
         "ok": call.receipt.ok,
@@ -1335,7 +1375,7 @@ fn agent_service_response(
     service: &str,
     action: &str,
     action_readback: CaduceusHttpReadback,
-    invalidation: crate::caduceus_access::AttendanceCall,
+    invalidation: crate::bands::caduceus_access::AttendanceCall,
 ) -> Response {
     let mut success = action_readback.ok;
     let mut signal = if action_readback.ok { "none".to_string() } else { safe_access_code(&action_readback.first_missing_signal) };
@@ -1365,7 +1405,7 @@ fn agent_service_response(
     (status, Json(body)).into_response()
 }
 
-async fn caduceus_agent_posture_route() -> Response {
+pub(crate) async fn caduceus_agent_posture_route() -> Response {
     let readback = caduceus_http("POST", "/api/v1/appliance/exousia-attendance/read-exousia-posture-bound-or-unbound").await;
     let source = &readback.body;
     let mut body = serde_json::json!({

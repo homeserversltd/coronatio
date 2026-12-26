@@ -1,3 +1,19 @@
+use axum::Json;
+use axum::extract::Path;
+use axum::http::{StatusCode, Uri};
+use axum::response::{IntoResponse, Response};
+use crate::bands::caduceus::{
+    caduceus_http_json, caduceus_receipt_matches_path, CADUCEUS_STAFF_RECEIPT_SCHEMA,
+    CaduceusHttpReadback,
+};
+use crate::bands::iris::Session;
+use crate::bands::mutation_authority::{
+    admin_fragment_caduceus_json_request, mutation_response_status, translation_debt_readback,
+};
+use crate::bands::router_readback::{session_from_headers, session_projection_from_headers};
+use super::OptionalJson;
+use super::device_identity::device_identity_payload;
+
 fn dhcp_guest_refusal(path: &str) -> Response {
     (
         StatusCode::UNAUTHORIZED,
@@ -80,7 +96,7 @@ fn dhcp_read_payload(path: &str, readback: CaduceusHttpReadback) -> serde_json::
     }
 }
 
-async fn dhcp_read_route(headers: axum::http::HeaderMap, uri: Uri) -> Response {
+pub(super) async fn dhcp_read_route(headers: axum::http::HeaderMap, uri: Uri) -> Response {
     let path = uri.path();
     let session = session_projection_from_headers(&headers).await;
     if session == Session::Guest
@@ -166,7 +182,7 @@ fn dhcp_mutation_result_response(
         .into_response()
 }
 
-async fn dhcp_reservation_create_route(
+pub(super) async fn dhcp_reservation_create_route(
     headers: axum::http::HeaderMap,
     OptionalJson(payload): OptionalJson<serde_json::Value>,
 ) -> Response {
@@ -186,7 +202,7 @@ async fn dhcp_reservation_create_route(
     ).await
 }
 
-async fn dhcp_reservation_update_route(
+pub(super) async fn dhcp_reservation_update_route(
     Path(reservation_id): Path<String>,
     headers: axum::http::HeaderMap,
     OptionalJson(payload): OptionalJson<serde_json::Value>,
@@ -202,7 +218,7 @@ async fn dhcp_reservation_update_route(
     dhcp_mutation_response(&headers, "PUT", &path, "/api/v1/network/kea-dhcp/set-the-ip-of-one-reservation-by-its-identifier", body).await
 }
 
-async fn dhcp_reservation_delete_route(
+pub(super) async fn dhcp_reservation_delete_route(
     Path(reservation_id): Path<String>,
     headers: axum::http::HeaderMap,
 ) -> Response {
@@ -210,7 +226,7 @@ async fn dhcp_reservation_delete_route(
     dhcp_mutation_response(&headers, "DELETE", &path, "/api/v1/network/kea-dhcp/remove-one-reservation-by-its-identifier", serde_json::json!({"identifier": reservation_id})).await
 }
 
-async fn dhcp_pool_boundary_route(
+pub(super) async fn dhcp_pool_boundary_route(
     headers: axum::http::HeaderMap,
     OptionalJson(payload): OptionalJson<serde_json::Value>,
 ) -> Response {

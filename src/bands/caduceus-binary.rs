@@ -1,3 +1,14 @@
+use axum::Json;
+use axum::extract::Query;
+use axum::http::{header, HeaderValue, StatusCode};
+use axum::response::{IntoResponse, Response};
+use crate::bands::caduceus::{caduceus_http_json, caduceus_socket_path};
+use crate::bands::mutation_authority::{
+    caduceus_actuate_json_with_timeout, mutation_authority, mutation_response_status,
+};
+use serde::{Deserialize, Serialize};
+use std::time::Duration;
+
 const HESTIA_BUNDLE_HEADER_LIMIT: usize = 32 * 1024;
 const HESTIA_BUNDLE_BODY_LIMIT: usize = 1024 * 1024;
 const HESTIA_STATUS_PATH: &str = "/api/v1/network/house-ca/status-the-house-ca-root-and-leaf-certificates-and-their-validity";
@@ -47,7 +58,7 @@ impl HestiaPlatform {
 }
 
 #[derive(Debug, Deserialize)]
-struct HestiaBundleQuery {
+pub(crate) struct HestiaBundleQuery {
     platform: Option<String>,
 }
 
@@ -198,7 +209,7 @@ async fn caduceus_hestia_bundle_read(
         .await.map_err(|_| "caduceus-read-failed")?
 }
 
-async fn hestia_bundle_download_route(Query(query): Query<HestiaBundleQuery>) -> Response {
+pub(crate) async fn hestia_bundle_download_route(Query(query): Query<HestiaBundleQuery>) -> Response {
     let Some(platform) = HestiaPlatform::parse(query.platform.as_deref()) else {
         return hestia_public_failure(StatusCode::BAD_REQUEST, "certificate-platform-invalid");
     };
@@ -270,7 +281,7 @@ struct HestiaCertificateStatus {
     nearest_leaf_days_remaining: Option<i64>,
 }
 
-async fn hestia_certificate_status_route() -> impl IntoResponse {
+pub(crate) async fn hestia_certificate_status_route() -> impl IntoResponse {
     let readback = caduceus_http_json("POST", HESTIA_STATUS_PATH, serde_json::json!({}), None).await;
     let (status, body) = match readback {
         readback if readback.ok => {
@@ -284,7 +295,7 @@ async fn hestia_certificate_status_route() -> impl IntoResponse {
     (status, [(header::CACHE_CONTROL, "no-store")], Json(body))
 }
 
-async fn hestia_refresh_root_route(headers: axum::http::HeaderMap) -> impl IntoResponse {
+pub(crate) async fn hestia_refresh_root_route(headers: axum::http::HeaderMap) -> impl IntoResponse {
     let readback = caduceus_actuate_json_with_timeout(
             &mutation_authority(),
             &headers,

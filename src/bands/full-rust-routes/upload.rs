@@ -1,11 +1,29 @@
+use axum::Json;
+use axum::extract::Query;
+use axum::http::{header, HeaderValue, StatusCode};
+use axum::response::{Html, IntoResponse, Response};
+use crate::bands::caduceus::{
+    caduceus_config_set, caduceus_http_json, caduceus_http_json_with_attendance_and_document,
+};
+use crate::bands::iris::Session;
+use crate::bands::mutation_authority::mutation_response_status;
+use crate::bands::router_readback::session_projection_from_headers;
+use crate::bands::routes::load_homeserver_json_sync;
+use crate::bands::shell::CROWN_CONTENT_SECURITY_POLICY;
+use serde::{Deserialize, Serialize};
+use std::env;
+use std::collections::BTreeSet;
+use std::path::{Path as FsPath, PathBuf};
+use super::upload_admin_read_refusal_response;
+
 #[derive(Debug, Deserialize)]
-struct UploadBrowseQuery {
+pub(super) struct UploadBrowseQuery {
     path: Option<String>,
     expand: Option<bool>,
 }
 
 #[derive(Debug, Deserialize)]
-struct UploadTreeQuery {
+pub(crate) struct UploadTreeQuery {
     path: Option<String>,
     depth: Option<usize>,
     selected: Option<String>,
@@ -24,7 +42,7 @@ struct UploadDirectoryEntry {
     children: Option<Vec<UploadDirectoryEntry>>,
 }
 
-fn upload_root_path() -> PathBuf {
+pub(crate) fn upload_root_path() -> PathBuf {
     env::var("CORONATIO_UPLOAD_ROOT")
         .ok()
         .filter(|path| !path.trim().is_empty())
@@ -32,7 +50,7 @@ fn upload_root_path() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("/mnt/nas"))
 }
 
-fn upload_display_root(root: &FsPath) -> String {
+pub(crate) fn upload_display_root(root: &FsPath) -> String {
     if env::var("CORONATIO_UPLOAD_ROOT").is_ok() {
         root.display().to_string()
     } else {
@@ -40,7 +58,7 @@ fn upload_display_root(root: &FsPath) -> String {
     }
 }
 
-fn upload_resolve_path(root: &FsPath, display_root: &str, requested: &str) -> Option<PathBuf> {
+pub(crate) fn upload_resolve_path(root: &FsPath, display_root: &str, requested: &str) -> Option<PathBuf> {
     if requested == display_root || requested == "/mnt/nas" {
         return Some(root.to_path_buf());
     }
@@ -93,8 +111,8 @@ async fn upload_admin_folders(
     let relative = path.strip_prefix(root).map_err(|_| "agathodaimon-nas-list-path-invalid".to_string())?;
     // The caller has resolved the session; forward only these two headers to the attended door.
     let (Some(attendance), Some(document)) = (
-        crate::caduceus_access::attendance_from_headers(headers),
-        crate::caduceus_access::document_incarnation_from_headers(headers),
+        crate::bands::caduceus_access::attendance_from_headers(headers),
+        crate::bands::caduceus_access::document_incarnation_from_headers(headers),
     ) else { return Err("caduceus-attendance-required".to_string()); };
     let readback = caduceus_http_json_with_attendance_and_document(
         "POST",
@@ -268,7 +286,7 @@ async fn render_upload_tree_fragment(selected: Option<&str>, expanded: Option<&s
 }
 
 /// Canonical hypermedia exemplar: the DOM is the index, hx-* attributes are child pointers, and the server is the resolver.
-async fn upload_tree_fragment_route(headers: axum::http::HeaderMap, Query(query): Query<UploadTreeQuery>) -> impl IntoResponse {
+pub(crate) async fn upload_tree_fragment_route(headers: axum::http::HeaderMap, Query(query): Query<UploadTreeQuery>) -> impl IntoResponse {
     let is_admin = session_projection_from_headers(&headers).await == Session::Admin;
     let is_hx_request = headers.get("hx-request").and_then(|value| value.to_str().ok()).map(|value| value.eq_ignore_ascii_case("true")).unwrap_or(false);
     upload_tree_fragment_response(query, is_hx_request, is_admin.then_some(&headers)).await
@@ -302,7 +320,7 @@ async fn upload_tree_fragment_response(query: UploadTreeQuery, is_hx_request: bo
     response
 }
 
-async fn upload_browse_hierarchical_route(headers: axum::http::HeaderMap, Query(query): Query<UploadBrowseQuery>) -> Response {
+pub(super) async fn upload_browse_hierarchical_route(headers: axum::http::HeaderMap, Query(query): Query<UploadBrowseQuery>) -> Response {
     let is_admin = session_projection_from_headers(&headers).await == Session::Admin;
     let mut response = upload_browse_hierarchical_response(query, is_admin.then_some(&headers)).await;
     response.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
@@ -391,49 +409,49 @@ async fn upload_blacklist() -> Vec<String> {
         .map(|items| items.iter().filter_map(serde_json::Value::as_str).map(str::to_string).collect()).unwrap_or_default()
 }
 
-async fn upload_default_directory_route() -> impl IntoResponse {
+pub(super) async fn upload_default_directory_route() -> impl IntoResponse {
     let value = upload_config_value().await;
     let path = upload_data(&value).and_then(|data| data.get("default-directory").or_else(|| data.get("defaultDirectory"))).and_then(serde_json::Value::as_str).unwrap_or("/mnt/nas");
     Json(serde_json::json!({"schema":"coronatio.upload.default_directory.v1","ok":true,"defaultPath":path,"firstMissingSignal":"none"}))
 }
 
-async fn upload_default_directory_update_route(headers: axum::http::HeaderMap, Json(body): Json<serde_json::Value>) -> Response {
+pub(super) async fn upload_default_directory_update_route(headers: axum::http::HeaderMap, Json(body): Json<serde_json::Value>) -> Response {
     let Some(path) = body.get("directory").or_else(|| body.get("path")).or_else(|| body.get("defaultPath")).and_then(serde_json::Value::as_str) else { return (StatusCode::BAD_REQUEST, "default-directory-missing").into_response(); };
     let caduceus = caduceus_config_set(&headers, "tabs.upload.data.default-directory", serde_json::json!(path)).await;
     (if caduceus.ok { StatusCode::OK } else { mutation_response_status(&caduceus) }, Json(serde_json::json!({"success":caduceus.ok,"directory":path,"ok":caduceus.ok,"defaultPath":path,"firstMissingSignal":if caduceus.ok { "none".to_string() } else { caduceus.first_missing_signal }}))).into_response()
 }
 
-async fn upload_blacklist_admin_route(headers: axum::http::HeaderMap) -> Response {
+pub(super) async fn upload_blacklist_admin_route(headers: axum::http::HeaderMap) -> Response {
     if session_projection_from_headers(&headers).await != Session::Admin { return upload_admin_read_refusal_response("/api/upload/blacklist/list"); }
     Json(serde_json::json!({"schema":"coronatio.upload.blacklist.v1","ok":true,"blacklist":upload_blacklist().await,"firstMissingSignal":"none"})).into_response()
 }
 
-async fn upload_blacklist_update(headers: &axum::http::HeaderMap, body: serde_json::Value) -> Response {
+pub(super) async fn upload_blacklist_update(headers: &axum::http::HeaderMap, body: serde_json::Value) -> Response {
     let Some(list) = body.get("blacklist").or_else(|| body.get("paths")).and_then(serde_json::Value::as_array) else { return (StatusCode::BAD_REQUEST, "upload-blacklist-missing").into_response(); };
     if list.iter().any(|value| value.as_str().is_none()) { return (StatusCode::BAD_REQUEST, "upload-blacklist-invalid").into_response(); }
     let caduceus = caduceus_config_set(headers, "tabs.upload.data.blacklist", serde_json::Value::Array(list.clone())).await;
     (if caduceus.ok { StatusCode::OK } else { mutation_response_status(&caduceus) }, Json(serde_json::json!({"ok":caduceus.ok,"blacklist":list,"firstMissingSignal":if caduceus.ok { "none".to_string() } else { caduceus.first_missing_signal }}))).into_response()
 }
 
-async fn upload_pin_required_route() -> impl IntoResponse {
+pub(super) async fn upload_pin_required_route() -> impl IntoResponse {
     let required = upload_pin_required().await;
     Json(serde_json::json!({"schema":"coronatio.upload.pin_required.v1","ok":true,"isPinRequired":required,"firstMissingSignal":"none"}))
 }
 
-async fn upload_pin_required_update(headers: &axum::http::HeaderMap, body: serde_json::Value) -> Response {
+pub(super) async fn upload_pin_required_update(headers: &axum::http::HeaderMap, body: serde_json::Value) -> Response {
     let Some(required) = body.get("isPinRequired").or_else(|| body.get("required")).and_then(serde_json::Value::as_bool) else { return (StatusCode::BAD_REQUEST, "upload-pin-required-missing").into_response(); };
     let caduceus = caduceus_config_set(headers, "tabs.upload.data.isPinRequired", serde_json::json!(required)).await;
     (if caduceus.ok { StatusCode::OK } else { mutation_response_status(&caduceus) }, Json(serde_json::json!({"ok":caduceus.ok,"isPinRequired":required,"firstMissingSignal":if caduceus.ok { "none".to_string() } else { caduceus.first_missing_signal }}))).into_response()
 }
 
-async fn upload_clobber_route() -> impl IntoResponse {
+pub(super) async fn upload_clobber_route() -> impl IntoResponse {
     let value = upload_config_value().await;
     let clobber = upload_data(&value).and_then(|data| data.get("clobber"))
         .and_then(serde_json::Value::as_bool).unwrap_or(false);
     Json(serde_json::json!({"schema":"coronatio.upload.clobber.v1","ok":true,"clobber":clobber,"firstMissingSignal":"none"}))
 }
 
-async fn upload_clobber_update(headers: &axum::http::HeaderMap, body: serde_json::Value) -> Response {
+pub(super) async fn upload_clobber_update(headers: &axum::http::HeaderMap, body: serde_json::Value) -> Response {
     let Some(clobber) = body.get("clobber").and_then(serde_json::Value::as_bool) else { return (StatusCode::BAD_REQUEST, "upload-clobber-missing").into_response(); };
     let caduceus = caduceus_config_set(headers, "tabs.upload.data.clobber", serde_json::json!(clobber)).await;
     (if caduceus.ok { StatusCode::OK } else { mutation_response_status(&caduceus) }, Json(serde_json::json!({"ok":caduceus.ok,"clobber":clobber,"firstMissingSignal":if caduceus.ok { "none".to_string() } else { caduceus.first_missing_signal }}))).into_response()

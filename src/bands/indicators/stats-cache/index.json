@@ -1,0 +1,4 @@
+{
+  "schema": "coronatio.indicators.stats-cache.index.v1",
+  "purpose": "Shared cached Caduceus stats for the indicator and pulse readbacks."
+}

@@ -1,4 +1,152 @@
-fn full_rust_route_table() -> Router<AppState> {
+#[path = "upload.rs"]
+mod upload;
+#[path = "read.rs"]
+mod read;
+#[path = "dhcp.rs"]
+mod dhcp;
+#[path = "device-identity.rs"]
+mod device_identity;
+#[path = "unbound.rs"]
+mod unbound;
+#[path = "firewall.rs"]
+mod firewall;
+#[path = "wake-on-lan.rs"]
+mod wake_on_lan;
+#[path = "linker.rs"]
+mod linker;
+#[path = "backblaze.rs"]
+mod backblaze;
+#[path = "storage.rs"]
+mod storage;
+#[path = "network-notes.rs"]
+mod network_notes;
+#[path = "network-health.rs"]
+mod network_health;
+#[path = "power.rs"]
+mod power;
+#[path = "attendance.rs"]
+mod attendance;
+#[path = "portals.rs"]
+mod portals;
+#[path = "transmission.rs"]
+mod transmission;
+
+pub(crate) use device_identity::device_identity_payload;
+pub(crate) use linker::{linker_fragment_route, linker_transition_route, LinkerQuery};
+pub(crate) use network_notes::canonical_network_note_mac;
+pub(crate) use portals::{
+    is_safe_service_name, portal_service_action_allowed, portal_service_is_allowlisted,
+    read_portals_config,
+};
+pub(crate) use transmission::{
+    transmission_keys_presence, TRANSMISSION_KEYS_READ_TARGET,
+    TRANSMISSION_KEYS_REPLACE_TARGET,
+};
+pub(crate) use upload::{
+    upload_display_root, upload_resolve_path, upload_root_path, upload_tree_fragment_route,
+};
+
+use attendance::attendance_limit_get_route;
+use axum::{Json, Router};
+use axum::body::{Body, Bytes};
+use axum::extract::{Multipart, Path};
+use axum::http::{Method, StatusCode, Uri};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{delete, get, post, put};
+use backblaze::{
+    backblaze_bucket_delete_route, backblaze_bucket_post_route, backblaze_bucket_verify_route,
+    backblaze_buckets_get_route, backblaze_config_get_route, backblaze_config_post_route,
+    backblaze_item_delete_route, backblaze_item_post_route, backblaze_items_get_route,
+    backblaze_run_bucket_route, backblaze_run_route, backblaze_snapshots_route,
+    backblaze_status_route, backups_box_drives_eject_route, backups_box_drives_route,
+    backups_box_drives_verify_route, backups_drives_route, backups_folders_route,
+    backups_ledger_route, backups_pair_accept_route, backups_pair_ask_route,
+    backups_pair_copy_route, backups_pair_revoke_route, backups_pairs_route,
+    backups_skip_check_route,
+};
+use crate::bands::indicators;
+use crate::bands::caduceus::{
+    caduceus_http_json_with_attendance_and_document_timeout, hyalos_clear_upload_history,
+    hyalos_upload_history_readback,
+};
+use crate::bands::caduceus_binary::{
+    hestia_bundle_download_route, hestia_certificate_status_route, hestia_refresh_root_route,
+};
+use crate::bands::contracts::AppState;
+use crate::bands::crown_law::{
+    element_fragment_route, element_visibility_route, portal_kind_explain_route,
+    portals_elements_fragment_route, stats_elements_fragment_route, update_mode_guide_route,
+    your_own_tab_link_route,
+};
+use crate::bands::iris::Session;
+use crate::bands::mutation_authority::{
+    mutation_authority, mutation_context_refusal, mutation_refusal_readback,
+    mutation_response_status, MutationRequestContext, portal_add_mutation_route,
+    portal_delete_mutation_route, portal_edit_mutation_route,
+};
+use crate::bands::router_readback::session_projection_from_headers;
+use crate::bands::routes::tab_visibility_route;
+use crate::bands::upload_relay::{
+    capture_upload_response, set_upload_projection_expected_sha256, UPLOAD_CHUNK_BODY_LIMIT,
+    upload_chunk_route, upload_complete_route, upload_delete_route, upload_refusal_signal,
+    upload_response_ok, upload_start_route,
+};
+use device_identity::{
+    device_boundary_route, device_claim_route, device_dns_read_route, device_identity_admin,
+    device_leases_route, device_reservations_route, device_roster_route,
+};
+use dhcp::{
+    dhcp_pool_boundary_route, dhcp_read_route, dhcp_reservation_create_route,
+    dhcp_reservation_delete_route, dhcp_reservation_update_route,
+};
+use firewall::{
+    firewall_children_route, firewall_observed_route, firewall_register_route,
+    firewall_unregister_route, firewall_way_route, firewall_whitelist_get_route,
+    firewall_whitelist_set_route,
+};
+use network_health::network_health_route;
+use network_notes::{network_notes_read_route, network_notes_write_route};
+use portals::{
+    portal_image_route, portal_service_control_route, portals_config_route,
+    portals_factory_route,
+};
+use power::{
+    power_calibration_get_route, power_calibration_post_route, power_calibration_reset_route,
+    power_usage_route,
+};
+use read::{
+    homeserver_logs_hyalos_route, indicator_legacy_read_route, internet_status_route,
+    tailscale_config_route, tailscale_mutation_route,
+};
+use std::env;
+use std::path::{Path as FsPath, PathBuf};
+use storage::{
+    storage_disk_census_route, storage_disk_health_route, storage_disk_wipe_route,
+    storage_drive_add_route, storage_drive_remove_route, storage_forge_restore_route,
+    storage_key_probe_route, storage_key_rekey_route, storage_nas_attach_route,
+    storage_nas_detach_route, storage_nas_import_run_route, storage_nas_prefire_route,
+    storage_nas_role_swap_route, storage_nas_setup_route, storage_partlabel_assign_route,
+    storage_partlabel_unassign_route, storage_pin_verify_route, storage_shares_converge_route,
+    storage_vault_unlock_route,
+};
+use transmission::{
+    transmission_keys_replace_route, transmission_keys_rotate_route, transmission_keys_route,
+    transmission_vpn_look_route, transmission_vpn_settings_get_route,
+    transmission_vpn_settings_post_route,
+};
+use unbound::{
+    dns_caduceus_mutation_route, dns_caduceus_read_route, dns_records_delete_route,
+    dns_records_get_route, dns_records_post_route, dns_records_status_post_route,
+};
+use upload::{
+    upload_blacklist_admin_route, upload_blacklist_update, upload_browse_hierarchical_route,
+    upload_clobber_route, upload_clobber_update, upload_default_directory_route,
+    upload_default_directory_update_route, upload_pin_required_route,
+    upload_pin_required_update,
+};
+use wake_on_lan::wake_on_lan_wake_route;
+
+pub(crate) fn full_rust_route_table() -> Router<AppState> {
     Router::new()
         .route("/api/tabs/visibility", post(tab_visibility_route))
         .route("/api/tabs/elements", put(element_visibility_route))
@@ -151,7 +299,7 @@ fn full_rust_route_table() -> Router<AppState> {
 
 // Axum 0.7 treated any JSON extraction failure as a missing optional body.
 // Keep that policy for handlers that supply their own defaults or refusals.
-struct OptionalJson<T>(Option<Json<T>>);
+pub(crate) struct OptionalJson<T>(Option<Json<T>>);
 
 impl<T, S> axum::extract::FromRequest<S> for OptionalJson<T>
 where
@@ -526,9 +674,7 @@ async fn upload_file_route(headers: axum::http::HeaderMap, mut multipart: Multip
 }
 
 
-include!("full-rust-routes/upload.rs");
-
-fn upload_admin_read_refusal_response(path: &str) -> Response {
+pub(crate) fn upload_admin_read_refusal_response(path: &str) -> Response {
     (StatusCode::UNAUTHORIZED, Json(serde_json::json!({"schema": "coronatio.upload.admin.read.refusal.v1", "success": false, "accepted": false, "family": "file-ingress", "error": "admin-session-required", "firstMissingSignal": "admin-session-required", "path": path}))).into_response()
 }
 
@@ -674,28 +820,7 @@ async fn internet_speedtest_route(headers: axum::http::HeaderMap) -> Response {
     (mutation_response_status(&readback), Json(readback.body)).into_response()
 }
 
-include!("full-rust-routes/read.rs");
-
-include!("full-rust-routes/dhcp.rs");
-include!("full-rust-routes/device-identity.rs");
-include!("full-rust-routes/unbound.rs");
-include!("full-rust-routes/firewall.rs");
-include!("full-rust-routes/wake-on-lan.rs");
-include!("full-rust-routes/linker.rs");
-include!("full-rust-routes/backblaze.rs");
-include!("full-rust-routes/storage.rs");
-
-include!("full-rust-routes/network-notes.rs");
-include!("full-rust-routes/network-health.rs");
-
-include!("full-rust-routes/power.rs");
-include!("full-rust-routes/attendance.rs");
-
-include!("full-rust-routes/portals.rs");
-
-include!("full-rust-routes/transmission.rs");
-
-fn homeserver_route_family(path: &str) -> &'static str {
+pub(crate) fn homeserver_route_family(path: &str) -> &'static str {
     if path.contains("/storage/") || path.contains("/vault") || path.contains("/crypto") || path.contains("/keyman") {
         "admin-storage"
     } else if path.contains("/updates") || path.contains("/system/update") || path.contains("/backup") {

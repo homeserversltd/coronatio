@@ -1,4 +1,15 @@
-async fn power_usage_route(headers: axum::http::HeaderMap, method: Method, uri: Uri) -> Response {
+use axum::Json;
+use axum::body::Bytes;
+use axum::http::{Method, StatusCode, Uri};
+use axum::response::{IntoResponse, Response};
+use crate::bands::indicators;
+use crate::bands::caduceus::{caduceus_http_json, CaduceusHttpReadback};
+use crate::bands::iris::Session;
+use crate::bands::mutation_authority::{caduceus_actuate_json_with_timeout, mutation_authority};
+use crate::bands::router_readback::session_projection_from_headers;
+use super::read::caduceus_source_status;
+
+pub(super) async fn power_usage_route(headers: axum::http::HeaderMap, method: Method, uri: Uri) -> Response {
     let method = method.to_string();
     power_usage_response(&headers, &method, uri.path()).await
 }
@@ -47,7 +58,7 @@ fn power_usage_unavailable_response(method: &str, path: &str, signal: &str) -> R
     ).into_response()
 }
 
-async fn power_calibration_get_route() -> Response {
+pub(super) async fn power_calibration_get_route() -> Response {
     let readback = caduceus_http_json(
         "POST",
         "/api/v1/appliance/power-calibration/read-the-power-calibration-factor-and-its-allowed-range",
@@ -98,7 +109,7 @@ async fn actuate_power_calibration_write(
     }).await
 }
 
-async fn power_calibration_post_route(headers: axum::http::HeaderMap, body: Bytes) -> Response {
+pub(super) async fn power_calibration_post_route(headers: axum::http::HeaderMap, body: Bytes) -> Response {
     if session_projection_from_headers(&headers).await != Session::Admin {
         return (StatusCode::UNAUTHORIZED, Json(serde_json::json!({
             "schema":"coronatio.power.calibration.v1","ok":false,"accepted":false,
@@ -133,7 +144,7 @@ async fn power_calibration_post_route(headers: axum::http::HeaderMap, body: Byte
     (status, Json(readback.body)).into_response()
 }
 
-async fn power_calibration_reset_route(headers: axum::http::HeaderMap) -> Response {
+pub(super) async fn power_calibration_reset_route(headers: axum::http::HeaderMap) -> Response {
     if session_projection_from_headers(&headers).await != Session::Admin {
         return (StatusCode::UNAUTHORIZED, Json(serde_json::json!({
             "schema":"coronatio.power.calibration.v1","ok":false,"accepted":false,

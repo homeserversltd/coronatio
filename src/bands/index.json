@@ -2,16 +2,22 @@
   "schema": "coronatio.bands.index.v1",
   "children": [
     "contracts",
+    "xenia-discovery",
     "runtime",
     "routes",
     "caduceus",
+    "load-trace",
     "caduceus-binary",
+    "caduceus-access",
+    "mutation-authority",
+    "upload-relay",
+    "pulse",
     "router-readback",
     "full-rust-routes",
+    "iris",
     "crown-law",
     "indicators",
-    "shell",
-    "tests"
+    "shell"
   ],
-  "authority": "src/main.rs is the thin process face; behavior lives in ordered include bands."
+  "authority": "src/main.rs is the thin process face; src/bands/index.rs declares the crown bands."
 }

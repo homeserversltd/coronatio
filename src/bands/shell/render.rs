@@ -1,8 +1,24 @@
-const CROWN_HTMX_SCRIPT_PATH: &str = "/static/vendor/htmx.min.js";
-const CROWN_CHROME_SCRIPT_PATH: &str = "/static/crown/chrome.js";
-const CROWN_CSS_PATH: &str = "/static/crown/crown.css";
-const CROWN_THEME_SCRIPT_PATH: &str = "/static/crown/theme.js";
-const CROWN_CONTENT_SECURITY_POLICY: &str = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; base-uri 'self'; frame-ancestors 'self'; frame-src http: https:";
+use axum::body::Bytes;
+use crate::bands::crown_law::{
+    render_guest_shell_stats_elements, render_plan_tabbar, render_stats_elements_fragment,
+};
+use crate::bands::indicators::{render_indicator_modal_registry, render_indicator_strip};
+use crate::bands::iris::Session;
+use crate::bands::router_readback::render_cartridge_pane_hosts;
+use std::sync::OnceLock;
+use super::admin_document::shell_admin_pane_body;
+use super::document_1::shell_document_1;
+use super::document_2::{
+    backblaze_pane_body, CROWN_VENDOR_HEAD, linker_pane_body, shell_document_2,
+    stats_pane_body, update_outcome_templates, upload_pane_body,
+};
+use super::document_4_tail::crown_drive_templates;
+
+pub(crate) const CROWN_HTMX_SCRIPT_PATH: &str = "/static/vendor/htmx.min.js";
+pub(crate) const CROWN_CHROME_SCRIPT_PATH: &str = "/static/crown/chrome.js";
+pub(crate) const CROWN_CSS_PATH: &str = "/static/crown/crown.css";
+pub(crate) const CROWN_THEME_SCRIPT_PATH: &str = "/static/crown/theme.js";
+pub(crate) const CROWN_CONTENT_SECURITY_POLICY: &str = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; base-uri 'self'; frame-ancestors 'self'; frame-src http: https:";
 // Resolve each named kit sheet at compile time as well as at runtime: a missing
 // shared path must fail the build rather than the first page request.
 const fn kit_has_sheet(path: &str) -> bool {
@@ -116,9 +132,9 @@ static LINKER_KIT_SHEETS: std::sync::LazyLock<Vec<&'static str>> = std::sync::La
     shared_sheet!("library/_key-hints.css"),
 ]);
 
-struct CrownAsset {
-    path: String,
-    body: Bytes,
+pub(crate) struct CrownAsset {
+    pub(crate) path: String,
+    pub(crate) body: Bytes,
 }
 
 impl CrownAsset {
@@ -132,7 +148,7 @@ impl CrownAsset {
     }
 }
 
-fn shell_ux_css() -> &'static CrownAsset {
+pub(crate) fn shell_ux_css() -> &'static CrownAsset {
     static CSS: OnceLock<CrownAsset> = OnceLock::new();
     CSS.get_or_init(|| {
         let mut css = String::from("\n");
@@ -142,7 +158,7 @@ fn shell_ux_css() -> &'static CrownAsset {
     })
 }
 
-fn crown_chrome_js() -> &'static CrownAsset {
+pub(crate) fn crown_chrome_js() -> &'static CrownAsset {
     static CHROME: OnceLock<CrownAsset> = OnceLock::new();
     CHROME.get_or_init(|| CrownAsset::new("chrome", "js", build_crown_chrome_js()))
 }
@@ -191,7 +207,7 @@ if (document.querySelector('[data-product="Coronatio"]')) window.initializeCoron
     script
 }
 
-async fn render_crown_shell() -> String {
+pub(crate) async fn render_crown_shell() -> String {
     let css = &shell_ux_css().path;
     let chrome = &crown_chrome_js().path;
     let face = render_crown_face_body().await;
@@ -210,7 +226,7 @@ async fn render_crown_shell() -> String {
     )
 }
 
-async fn render_admin_document_patch() -> String {
+pub(crate) async fn render_admin_document_patch() -> String {
     static PANES: OnceLock<String> = OnceLock::new();
     let panes = PANES.get_or_init(|| {
         let admin = admin_pane_body();
@@ -231,7 +247,7 @@ async fn render_admin_document_patch() -> String {
 {stats}      </template>"#)
 }
 
-fn admin_pane_body() -> &'static str {
+pub(crate) fn admin_pane_body() -> &'static str {
     static ADMIN: OnceLock<String> = OnceLock::new();
     ADMIN.get_or_init(|| {
         [
@@ -371,7 +387,7 @@ fn hestia_certificate_recovery_steps() -> maud::Markup {
     }
 }
 
-fn drive_sheet_template() -> String {
+pub(super) fn drive_sheet_template() -> String {
     use maud::{html, Render};
     use xenia_kit::{
         composite::{DetailDanger, DetailDangerSeats, DetailFact, DetailGroup, DetailSheet, DetailSheetSeats, DriveOverviewCard, DriveOverviewCardSeats, ExplainedActionList, ExplainedActionListSeats, ExplainedActionRow, ExplainedActionRowSeats, MarkTone, StatusMark},
@@ -690,7 +706,7 @@ fn update_history_templates() -> maud::Markup {
     }
 }
 
-fn devices_pane_body() -> String {
+pub(crate) fn devices_pane_body() -> String {
     use maud::{html, Render};
     use xenia_kit::ux::{Button, ButtonTone};
     use xenia_kit::{composite::{DeviceTile, DeviceTileSeats, DeviceTiles, DetailFact, DetailGroup, DetailSheet, DetailSheetSeats, EmptyState, ExplainCards, MarkTone, StatusMark, UtilityRow, UtilityRowSeats, UtilityRows, Segmented, SegmentedOption, StatTile, StatTileSeats, StatTiles, SubTab, SubTabs, ScaleStrip, ScaleBand, ScaleBandSeats, ScaleMark, ScaleTone, PaneFrame, PaneTone}, fragment::DataSeat, ux::{Badge, Cell, Size, SortDir, Table, Tone}};
@@ -945,7 +961,7 @@ fn devices_dialogs() -> maud::Markup {
     html! { (window) (sites) (confirm) }
 }
 
-fn portal_kind_dot(url: Option<&str>, pointer: bool) -> String {
+pub(crate) fn portal_kind_dot(url: Option<&str>, pointer: bool) -> String {
     use maud::Render;
     use xenia_kit::explain::{Dot, ExplainId, Pointer, Second};
     let dot = Dot::new("Kind", "Tells your HomeServer whether this is a bookmark or an app running on the HomeServer itself.", Second::Does("Choose Just a link unless you want the tile to show live service status and restart controls."));
@@ -953,7 +969,7 @@ fn portal_kind_dot(url: Option<&str>, pointer: bool) -> String {
     dot.render().0
 }
 
-fn portal_kind_choice() -> String {
+pub(super) fn portal_kind_choice() -> String {
     use maud::Render;
     use xenia_kit::composite::{Choice, ChoiceOption};
     let options = [
@@ -967,7 +983,7 @@ fn portal_kind_choice() -> String {
     Choice { name: "type".into(), label: "Kind".into(), options, ..Choice::default() }.render().0
 }
 
-fn portal_more_options() -> String {
+pub(super) fn portal_more_options() -> String {
     use maud::{html, Render};
     use xenia_kit::{composite::CollapsibleBubble, fragment::DataSeat, ux::Input};
     let body = html! {
@@ -1127,7 +1143,7 @@ fn dns_settings() -> (maud::Markup, maud::Markup) {
 }
 
 
-fn add_tab_modal() -> String {
+pub(super) fn add_tab_modal() -> String {
     use maud::{html, Render};
     use xenia_kit::{
         composite::{
@@ -1344,7 +1360,7 @@ fn add_tab_modal() -> String {
     }.render().into_string()
 }
 
-fn headless_disconnect_pane() -> String {
+pub(super) fn headless_disconnect_pane() -> String {
     use maud::Render;
     use xenia_kit::composite::{HeadlessDisconnect, HeadlessDisconnectSeats};
     use xenia_kit::fragment::DataSeat;
@@ -1363,7 +1379,7 @@ fn headless_disconnect_pane() -> String {
     .into_string()
 }
 
-async fn render_crown_face_body() -> String {
+pub(super) async fn render_crown_face_body() -> String {
     // Every root document is born guest. Only these slots depend on appliance state.
     let template = shell_document_2();
     let (header, rest) = template.split_once("__INDICATOR_SPINE__").expect("indicator slot");
@@ -1384,6 +1400,6 @@ async fn render_crown_face_body() -> String {
     .concat()
 }
 
-fn render_upload_tree_placeholder() -> &'static str {
+pub(super) fn render_upload_tree_placeholder() -> &'static str {
     r#"<div class="directory-tree-loading" data-upload-tree-read-status role="status" hx-get="/admit/upload/tree" hx-trigger="upload-tree-admitted" hx-target="closest [data-upload-tree]" hx-swap="innerHTML" hx-request='{"timeout":8000}'>Directory contents load after this view is admitted.<div class="ui-skeleton" aria-hidden="true"><span class="ui-skeleton__line"></span><span class="ui-skeleton__line ui-skeleton__line--medium"></span><span class="ui-skeleton__line ui-skeleton__line--short"></span><span class="ui-skeleton__block"></span></div></div>"#
 }

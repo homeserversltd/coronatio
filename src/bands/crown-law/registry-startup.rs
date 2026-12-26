@@ -1,4 +1,18 @@
-fn native_crown_panes() -> Vec<CrownPane> {
+use crate::bands::iris;
+use crate::bands::contracts::{
+    AdminSessionReadback, CaduceusMembrane, CoronatioTabContract, CrownPane, FallbackReadback,
+    InstallLanePolicy, InstallMode, LanePolicyReadback, RegistryReadback, StartupReadback,
+    TabManifest, TabTopicContract, TabVisibility, TopicCatalogReadback, ValidationRule,
+};
+use crate::bands::iris::{RenderState, Session};
+use crate::bands::routes::{
+    build_tab_contracts, registry_config_value, registry_starred, xenia_status,
+};
+use crate::bands::shell::is_safe_tab_id;
+use super::session_topics_frontend::{admin_topic_contracts, core_topic_contracts};
+use super::stats_tabbar::load_iris_facts_sync;
+
+pub(crate) fn native_crown_panes() -> Vec<CrownPane> {
     vec![
         CrownPane {
             id: "admin".to_string(),
@@ -82,11 +96,11 @@ fn native_crown_panes() -> Vec<CrownPane> {
     ]
 }
 
-fn default_enabled() -> bool {
+pub(crate) fn default_enabled() -> bool {
     true
 }
 
-fn validate_tab_manifest(manifest: &TabManifest) -> Result<(), String> {
+pub(crate) fn validate_tab_manifest(manifest: &TabManifest) -> Result<(), String> {
     if !is_safe_tab_id(&manifest.id) {
         return Err("id must be lowercase hyphen-case ascii".to_string());
     }
@@ -115,7 +129,7 @@ fn validate_tab_manifest(manifest: &TabManifest) -> Result<(), String> {
     Ok(())
 }
 
-async fn registry_readback() -> RegistryReadback {
+pub(crate) async fn registry_readback() -> RegistryReadback {
     let value = registry_config_value().await;
     let native_tab_contracts = build_tab_contracts(&value, &xenia_status(true).await).await;
     let facts = iris::from_coronatio_contracts(&native_tab_contracts, registry_starred(&value));
@@ -132,7 +146,7 @@ async fn registry_readback() -> RegistryReadback {
     }
 }
 
-fn native_tab_contracts() -> Vec<CoronatioTabContract> {
+pub(crate) fn native_tab_contracts() -> Vec<CoronatioTabContract> {
     native_crown_panes()
         .into_iter()
         .map(|pane| {
@@ -211,7 +225,7 @@ fn registry_validation_rules() -> Vec<ValidationRule> {
     ]
 }
 
-async fn initial_tab(connection_ok: bool, forced_tab: Option<&str>, is_admin: bool) -> String {
+pub(crate) async fn initial_tab(connection_ok: bool, forced_tab: Option<&str>, is_admin: bool) -> String {
     if !connection_ok {
         return "fallback".to_string();
     }
@@ -227,7 +241,7 @@ async fn initial_tab(connection_ok: bool, forced_tab: Option<&str>, is_admin: bo
     iris::initial_tab(&plan)
 }
 
-async fn startup_readback() -> StartupReadback {
+pub(crate) async fn startup_readback() -> StartupReadback {
     StartupReadback {
         schema: "coronatio.startup.v1".to_string(),
         phases: vec!["idle", "loading-config", "connecting-events", "app-ready", "fallback", "error"]
@@ -243,7 +257,7 @@ async fn startup_readback() -> StartupReadback {
     }
 }
 
-fn lane_policy_readback() -> LanePolicyReadback {
+pub(crate) fn lane_policy_readback() -> LanePolicyReadback {
     LanePolicyReadback {
         schema: "coronatio.lane-policy.v1".to_string(),
         policies: vec![
@@ -254,7 +268,7 @@ fn lane_policy_readback() -> LanePolicyReadback {
     }
 }
 
-fn fallback_readback() -> FallbackReadback {
+pub(crate) fn fallback_readback() -> FallbackReadback {
     FallbackReadback {
         schema: "coronatio.fallback.v1".to_string(),
         safe_pane: "fallback".to_string(),
@@ -296,7 +310,7 @@ fn fallback_readback() -> FallbackReadback {
     }
 }
 
-fn normalize_tab_id(tab_id: &str) -> String {
+pub(crate) fn normalize_tab_id(tab_id: &str) -> String {
     tab_id.strip_prefix('@').unwrap_or(tab_id).to_string()
 }
 
@@ -329,7 +343,7 @@ fn admin_session_readback() -> AdminSessionReadback {
     }
 }
 
-fn topic_catalog_readback() -> TopicCatalogReadback {
+pub(crate) fn topic_catalog_readback() -> TopicCatalogReadback {
     TopicCatalogReadback {
         schema: "coronatio.topic-catalog.v1".to_string(),
         transport: "SSE EventSource plus POST renew".to_string(),

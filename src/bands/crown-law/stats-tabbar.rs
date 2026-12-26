@@ -1,4 +1,24 @@
-fn html_escape(value: &str) -> String {
+use crate::bands::iris;
+use crate::bands::caduceus::{
+    AdminMutationResult, caduceus_http_json,
+    caduceus_http_json_with_attendance_and_document_timeout, caduceus_http_timeout,
+    caduceus_receipt_matches_path, CADUCEUS_STAFF_RECEIPT_SCHEMA, CaduceusHttpReadback,
+};
+use crate::bands::contracts::{
+    AdminServiceStateReadback, StatsDrive, StatsKeaLease, StatsKeaLeases, StatsService,
+};
+use crate::bands::full_rust_routes::{canonical_network_note_mac, device_identity_payload};
+use crate::bands::iris::{IrisFacts, RenderState, Session, TabGrant};
+use crate::bands::routes::{
+    build_tab_contracts, iris_facts_from_homeserver_value, registry_config_value,
+    registry_starred, xenia_status,
+};
+use std::collections::BTreeMap;
+use std::sync::{Mutex, OnceLock};
+use std::time::Duration;
+use super::registry_startup::normalize_tab_id;
+
+pub(crate) fn html_escape(value: &str) -> String {
     value
         .replace('&', "&amp;")
         .replace('<', "&lt;")
@@ -47,7 +67,7 @@ fn caduceus_absent_units(body: &serde_json::Value) -> Vec<String> {
     }).collect()).unwrap_or_default()
 }
 
-fn caduceus_admin_service_state(id: &str, readback: &CaduceusHttpReadback) -> AdminServiceStateReadback {
+pub(crate) fn caduceus_admin_service_state(id: &str, readback: &CaduceusHttpReadback) -> AdminServiceStateReadback {
     let label = match id {
         "ssh-password-authentication" => "SSH Password Authentication",
         "ssh-service" => "SSH Service",
@@ -221,7 +241,7 @@ fn render_admin_service_card_html(id: &str, readback: Option<&CaduceusHttpReadba
     pill.render().into_string()
 }
 
-fn render_admin_service_card_result_html(id: &str, readback: Option<&CaduceusHttpReadback>, result: Option<&AdminMutationResult>) -> String {
+pub(crate) fn render_admin_service_card_result_html(id: &str, readback: Option<&CaduceusHttpReadback>, result: Option<&AdminMutationResult>) -> String {
     let mut card = render_admin_service_card_html(id, readback);
     if let Some(result) = result {
         let class = if result.ok { "success" } else { "error" };
@@ -277,7 +297,7 @@ pub(crate) struct StatsKeaLeasesReadback {
 
 pub(crate) async fn stats_kea_leases_cached() -> StatsKeaLeasesReadback {
     let (lock, gate) = STATS_KEA_LEASES_CACHE.get_or_init(|| (Mutex::new(StatsLeasesCache::default()), tokio::sync::Mutex::new(())));
-    let waiting = gate.try_lock().is_err().then(|| crate::load_trace::current().and_then(|scope| scope.stage_start())).flatten();
+    let waiting = gate.try_lock().is_err().then(|| crate::bands::load_trace::current().and_then(|scope| scope.stage_start())).flatten();
     let Ok(_fetch) = tokio::time::timeout(Duration::from_secs(4), gate.lock()).await else {
         let cache = lock.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let (sampled_at, entries) = cache.last_good.as_ref().map(|(at, rows)| (Some(*at), rows.clone())).unwrap_or((None, Vec::new()));
@@ -288,11 +308,11 @@ pub(crate) async fn stats_kea_leases_cached() -> StatsKeaLeasesReadback {
         let sample_id = result.sample_id.clone();
         let age = result.sampled_at.map(|at| at.elapsed());
         drop(cache);
-        if let Some(started) = waiting { crate::load_trace::record_cache_wait(started, "timeout", Some("stats-kea-cache-wait-timeout")); }
-        crate::load_trace::record_cache_state("stats.raw-leases", "timeout", sample_id, age);
+        if let Some(started) = waiting { crate::bands::load_trace::record_cache_wait(started, "timeout", Some("stats-kea-cache-wait-timeout")); }
+        crate::bands::load_trace::record_cache_state("stats.raw-leases", "timeout", sample_id, age);
         return result;
     };
-    if let Some(started) = waiting { crate::load_trace::record_cache_wait(started, "completed", None); }
+    if let Some(started) = waiting { crate::bands::load_trace::record_cache_wait(started, "completed", None); }
     loop {
         let generation = {
             let cache = lock.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -309,7 +329,7 @@ pub(crate) async fn stats_kea_leases_cached() -> StatsKeaLeasesReadback {
                     let sample_id = result.sample_id.clone();
                     let age = result.sampled_at.map(|at| at.elapsed());
                     drop(cache);
-                    crate::load_trace::record_cache_state("stats.raw-leases", if stale { "stale" } else { "hit" }, sample_id, age);
+                    crate::bands::load_trace::record_cache_state("stats.raw-leases", if stale { "stale" } else { "hit" }, sample_id, age);
                     return result;
                 }
             }
@@ -388,7 +408,7 @@ fn stats_identity_roster_failure(signal: &str) -> (StatsKeaLeases, String) {
 
 pub(crate) async fn stats_identity_roster_cached() -> (std::time::Instant, StatsKeaLeases, String) {
     let (lock, gate) = STATS_IDENTITY_ROSTER_CACHE.get_or_init(|| (Mutex::new(StatsIdentityRosterCache::default()), tokio::sync::Mutex::new(())));
-    let waiting = gate.try_lock().is_err().then(|| crate::load_trace::current().and_then(|scope| scope.stage_start())).flatten();
+    let waiting = gate.try_lock().is_err().then(|| crate::bands::load_trace::current().and_then(|scope| scope.stage_start())).flatten();
     let Ok(_fetch) = tokio::time::timeout(Duration::from_secs(4), gate.lock()).await else {
         let cache = lock.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let (sampled_at, roster) = cache.last_good.as_ref().map(|(at, value)| (*at, value.clone()))
@@ -396,11 +416,11 @@ pub(crate) async fn stats_identity_roster_cached() -> (std::time::Instant, Stats
         let sample_id = cache.last_good.as_ref().map(|_| format!("stats.identity-roster-{}", cache.sample_generation));
         let age = cache.last_good.as_ref().map(|(at, _)| at.elapsed());
         drop(cache);
-        if let Some(started) = waiting { crate::load_trace::record_cache_wait(started, "timeout", Some("stats-roster-cache-wait-timeout")); }
-        crate::load_trace::record_cache_state("stats.identity-roster", "timeout", sample_id, age);
+        if let Some(started) = waiting { crate::bands::load_trace::record_cache_wait(started, "timeout", Some("stats-roster-cache-wait-timeout")); }
+        crate::bands::load_trace::record_cache_state("stats.identity-roster", "timeout", sample_id, age);
         return (sampled_at, roster, "stats-roster-cache-wait-timeout".to_owned());
     };
-    if let Some(started) = waiting { crate::load_trace::record_cache_wait(started, "completed", None); }
+    if let Some(started) = waiting { crate::bands::load_trace::record_cache_wait(started, "completed", None); }
     loop {
         let generation = {
             let cache = lock.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -414,7 +434,7 @@ pub(crate) async fn stats_identity_roster_cached() -> (std::time::Instant, Stats
                     let age = cache.last_good.as_ref().map(|(at, _)| at.elapsed());
                     let state = if *available { "hit" } else { "stale" };
                     drop(cache);
-                    crate::load_trace::record_cache_state("stats.identity-roster", state, sample_id, age);
+                    crate::bands::load_trace::record_cache_state("stats.identity-roster", state, sample_id, age);
                     return (sampled_at, roster, result_signal);
                 }
             }
@@ -471,7 +491,7 @@ async fn fetch_stats_identity_roster() -> Result<StatsKeaLeases, String> {
 
 
 
-fn stats_services() -> Vec<StatsService> {
+pub(super) fn stats_services() -> Vec<StatsService> {
     [
         ("Coronatio", "/health"),
         ("Caduceus", "/api/caduceus/status"),
@@ -494,12 +514,12 @@ fn stats_services() -> Vec<StatsService> {
 
 
 
-fn service_health_summary(services: &[StatsService]) -> String {
+pub(super) fn service_health_summary(services: &[StatsService]) -> String {
     let running = services.iter().filter(|service| service.status == "running").count();
     format!("{running}/{} same-process services running; remaining services use route readback", services.len())
 }
 
-fn storage_posture_summary(storage: &[StatsDrive]) -> String {
+pub(super) fn storage_posture_summary(storage: &[StatsDrive]) -> String {
     let max_percent = storage.iter().filter_map(|drive| drive.usage_percent).max();
     match max_percent {
         Some(percent) if percent >= 90 => format!("attention: storage peak {percent}%"),
@@ -510,7 +530,7 @@ fn storage_posture_summary(storage: &[StatsDrive]) -> String {
 
 
 
-async fn render_plan_tabbar(session: Session) -> String {
+pub(crate) async fn render_plan_tabbar(session: Session) -> String {
     render_plan_tabbar_with_active(session, None).await
 }
 
@@ -518,7 +538,7 @@ async fn render_plan_tabbar_with_active(session: Session, active: Option<&str>) 
     render_plan_tabbar_projection(session, active, true).await
 }
 
-async fn render_plan_tabbar_fragment_with_active(session: Session, active: Option<&str>) -> String {
+pub(crate) async fn render_plan_tabbar_fragment_with_active(session: Session, active: Option<&str>) -> String {
     render_plan_tabbar_projection(session, active, false).await
 }
 
@@ -527,7 +547,7 @@ async fn render_plan_tabbar_projection(session: Session, active: Option<&str>, a
     render_plan_tabbar_projection_from_facts(&facts, session, active, active_load_trigger).await
 }
 
-async fn render_plan_tabbar_projection_from_facts(facts: &IrisFacts, session: Session, active: Option<&str>, active_load_trigger: bool) -> String {
+pub(crate) async fn render_plan_tabbar_projection_from_facts(facts: &IrisFacts, session: Session, active: Option<&str>, active_load_trigger: bool) -> String {
     let plan = iris::plan(facts, session);
     let active_tab = active
         .map(normalize_tab_id)
@@ -553,11 +573,11 @@ async fn render_plan_tabbar_projection_from_facts(facts: &IrisFacts, session: Se
         .join("")
 }
 
-async fn load_iris_facts_sync() -> IrisFacts {
+pub(crate) async fn load_iris_facts_sync() -> IrisFacts {
     iris_facts_from_homeserver_value(&registry_config_value().await).await
 }
 
-async fn load_iris_facts_cached_status_sync() -> IrisFacts {
+pub(crate) async fn load_iris_facts_cached_status_sync() -> IrisFacts {
     // Preserve local presentation reads, but never refresh status on a stats pull.
     let value = registry_config_value().await;
     iris::from_coronatio_contracts(&build_tab_contracts(&value, &xenia_status(false).await).await, registry_starred(&value))

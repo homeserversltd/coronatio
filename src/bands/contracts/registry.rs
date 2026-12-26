@@ -1,46 +1,47 @@
+use serde::{Deserialize, Serialize};
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
-struct PersistedStoreLaw {
-    store_name: String,
-    storage_key: String,
-    source_path: String,
-    persisted_fields: Vec<String>,
-    boundary: String,
+pub(crate) struct PersistedStoreLaw {
+    pub(crate) store_name: String,
+    pub(crate) storage_key: String,
+    pub(crate) source_path: String,
+    pub(crate) persisted_fields: Vec<String>,
+    pub(crate) boundary: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
-struct PersistedFieldLaw {
-    field: String,
-    old_source: String,
-    old_behavior: String,
-    coronatio_owner: String,
-    migration_rule: String,
+pub(crate) struct PersistedFieldLaw {
+    pub(crate) field: String,
+    pub(crate) old_source: String,
+    pub(crate) old_behavior: String,
+    pub(crate) coronatio_owner: String,
+    pub(crate) migration_rule: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
-struct DebounceLaw {
-    source: String,
-    interval_ms: u64,
-    purpose: String,
-    coronatio_rule: String,
+pub(crate) struct DebounceLaw {
+    pub(crate) source: String,
+    pub(crate) interval_ms: u64,
+    pub(crate) purpose: String,
+    pub(crate) coronatio_rule: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
-struct StaleStateLaw {
-    source: String,
-    stale_condition: String,
-    old_recovery: String,
-    coronatio_rule: String,
+pub(crate) struct StaleStateLaw {
+    pub(crate) source: String,
+    pub(crate) stale_condition: String,
+    pub(crate) old_recovery: String,
+    pub(crate) coronatio_rule: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
-struct StateOwnershipLaw {
-    state_family: String,
-    owner: String,
-    reason: String,
+pub(crate) struct StateOwnershipLaw {
+    pub(crate) state_family: String,
+    pub(crate) owner: String,
+    pub(crate) reason: String,
 }
-
