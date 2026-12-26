@@ -124,10 +124,12 @@
         const band = overview.querySelector(`[data-scale-band="${id}"]`), range = overview.querySelector(`[data-network-range="${id}"]`);
         if (!band || !range) continue;
         const count = Math.max(0, end - start + 1);
+        band.style.display = count ? '' : 'none';
+        range.parentElement.hidden = count === 0;
         band.style.setProperty('--scale-first', start); band.style.setProperty('--scale-last', end);
         const inside = band.querySelector('.ui-scale-strip__inside');
         if (inside) inside.textContent = `${Math.round(count * 100 / 254)}%`;
-        range.textContent = count ? `${start}–${end}` : 'empty';
+        range.textContent = count === 1 ? `.${start}` : `.${start} – .${end}`;
         overview.querySelector(`[data-network-caption="${id}"]`).textContent = `${count} ${count === 1 ? 'number' : 'numbers'}`;
       }
     });

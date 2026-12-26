@@ -367,7 +367,13 @@
       if (target?.id === 'devices-numbers' && (!identityCurrent(binding) || !binding.root.contains(target))) event.detail.shouldSwap = false;
     });
     document.body.addEventListener('htmx:afterSwap', event => {
-      if (event.detail?.target?.id === 'devices-numbers') maskDeviceNumberMarks(event.detail.target);
+      const target = event.detail?.target;
+      if (target?.id !== 'devices-numbers') return;
+      // Kit prints generic units; this view reads them as IPv4 host suffixes.
+      target.querySelectorAll('[data-network-range]').forEach(range => {
+        range.textContent = range.textContent.replace(/^(\d+)–(\d+)$/, (_, first, last) => first === last ? `.${first}` : `.${first} – .${last}`);
+      });
+      maskDeviceNumberMarks(target);
     });
     document.body.addEventListener('htmx:afterRequest', event => {
       const {elt, target, successful} = event.detail || {};
