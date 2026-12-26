@@ -6,7 +6,7 @@ use crate::bands::caduceus::{
     caduceus_hyalos_reflect_best_effort,
 };
 use crate::bands::contracts::CoronatioTabContract;
-use crate::bands::router_readback::{CartridgeFaultKind, record_cartridge_fault_signal};
+use crate::bands::router_readback::{CartridgeFaultKind, CartridgeFaultReceipt, record_cartridge_fault_signal};
 use crate::bands::shell::CROWN_CONTENT_SECURITY_POLICY;
 use std::collections::BTreeSet;
 use std::sync::{Mutex, OnceLock};
@@ -347,7 +347,7 @@ fn health_body_signal(status: StatusCode, body: &[u8]) -> Option<&'static str> {
 }
 
 fn pack_css_refusal_for_offender(tab_id: &str, offender: &str) -> Response {
-    record_cartridge_fault_signal(
+    let _: CartridgeFaultReceipt = record_cartridge_fault_signal(
         tab_id,
         CartridgeFaultKind::PackCssRefused,
         &format!("pack-css-refused:{offender}"),

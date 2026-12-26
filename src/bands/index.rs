@@ -20,7 +20,7 @@ pub(crate) mod mutation_authority;
 pub(crate) mod upload_relay;
 #[path = "pulse.rs"]
 pub(crate) mod pulse;
-#[path = "router-readback.rs"]
+#[path = "router-readback/index.rs"]
 pub(crate) mod router_readback;
 #[path = "surfaces/index.rs"]
 pub(crate) mod surfaces;

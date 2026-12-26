@@ -1,6 +1,10 @@
 {
   "schema": "coronatio.indicators.core-events.v1",
-  "children": [],
+  "children": [
+    "stream.rs",
+    "collector.rs",
+    "projections.rs"
+  ],
   "routes": [
     "/api/core/pulse",
     "/api/core/pulse/renew"

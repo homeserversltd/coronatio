@@ -1,0 +1,10 @@
+{
+  "schema": "coronatio.router-readback.index.v1",
+  "children": [
+    "panes-and-tabs.rs",
+    "xenia-admission.rs",
+    "attendance.rs",
+    "exousia.rs"
+  ],
+  "purpose": "Crown pane and tab readbacks, Xenia admission, attendance, and Exousia agent routes."
+}
