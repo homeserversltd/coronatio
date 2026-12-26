@@ -1,6 +1,5 @@
 use axum::{Json, Router};
-use axum::http::Method;
-use axum::routing::{any, get, post};
+use axum::routing::{any, get, post, MethodRouter};
 use crate::bands::{indicators, load_trace, pulse};
 use crate::bands::caduceus::{
     admin_action_fragment_gate, admin_action_fragment_route, admin_logs_clear_fragment_route,
@@ -56,7 +55,6 @@ use tower_http::services::ServeDir;
 
 use tracing::{
     field::{Field, Visit},
-    span::{Attributes, Id},
     Event, Level, Subscriber,
 };
 use tracing_subscriber::{
@@ -93,7 +91,7 @@ where
 {
     fn on_event(&self, event: &Event<'_>, _context: Context<'_, S>) {
         let metadata = event.metadata();
-        if *metadata.level() > Level::INFO {
+        if !matches!(*metadata.level(), Level::WARN | Level::ERROR) {
             return;
         }
         let mut fields = HyalosMessageVisitor::default();
@@ -102,20 +100,6 @@ where
             "tracing-event",
             metadata.level().as_str().to_ascii_lowercase(),
             fields.message.unwrap_or_else(|| metadata.name().to_string()),
-            None,
-            None,
-        );
-    }
-
-    fn on_new_span(&self, attributes: &Attributes<'_>, _id: &Id, _context: Context<'_, S>) {
-        let metadata = attributes.metadata();
-        if *metadata.level() > Level::INFO {
-            return;
-        }
-        caduceus_hyalos_reflect_best_effort(
-            "tracing-span",
-            metadata.level().as_str().to_ascii_lowercase(),
-            metadata.name().to_string(),
             None,
             None,
         );
@@ -142,7 +126,7 @@ pub(crate) async fn run() {
         .from_env_lossy();
     tracing_subscriber::registry()
         .with(tracing_subscriber::fmt::layer().with_filter(filter))
-        .with(HyalosTracingLayer.with_filter(tracing_subscriber::filter::LevelFilter::INFO))
+        .with(HyalosTracingLayer.with_filter(tracing_subscriber::filter::LevelFilter::WARN))
         .init();
 
     let port: u16 = env::var("CORONATIO_PORT")
@@ -179,6 +163,33 @@ fn app(state: AppState) -> Router {
     pulse::ensure_stats_ticker_started();
     load_trace::start_schema_initialization();
     Router::new()
+        .merge(face_stage_gated_routes(&state))
+        .merge(stage_bypass_update_routes())
+        .merge(attended_admin_action_routes())
+        .merge(attended_devices_routes())
+        .merge(admin_user_keys_routes())
+        .fallback(face_stage_fallback)
+        .with_state(state)
+        .layer(axum::middleware::from_fn(load_trace::load_trace_middleware_fn))
+}
+
+fn stage_bypass_update_routes() -> Router<AppState> {
+    // Gate only Axum's method fallback. The POST handlers validate before checking the vault.
+    let gated_method_fallback = MethodRouter::new()
+        .layer(axum::middleware::from_fn(face_stage_route_gate));
+    Router::new()
+        .route(
+            "/api/caduceus/update/module-mode",
+            gated_method_fallback.clone().post(update_manager_module_mode),
+        )
+        .route(
+            "/api/caduceus/update/schedule",
+            gated_method_fallback.post(update_manager_schedule),
+        )
+}
+
+fn face_stage_gated_routes(state: &AppState) -> Router<AppState> {
+    Router::new()
         .route("/", get(crown_shell_route))
         .route("/stage", get(crown_stage_route))
         .route(CROWN_STAGE_SCRIPT_PATH, get(crown_stage_script_route))
@@ -209,8 +220,6 @@ fn app(state: AppState) -> Router {
         .route("/api/caduceus/update/status", get(update_manager_status))
         .route("/api/caduceus/update/modules", get(update_manager_modules))
         .route("/api/caduceus/update/modules/{id}", post(update_manager_module))
-        .route("/api/caduceus/update/module-mode", post(update_manager_module_mode))
-        .route("/api/caduceus/update/schedule", post(update_manager_schedule))
         .route("/api/caduceus/update/history", get(update_manager_history))
         .route("/api/caduceus/interactables", get(update_manager_interactables))
         .route("/api/caduceus/interactables/{id}/{action}", post(update_manager_interactable))
@@ -276,34 +285,28 @@ fn app(state: AppState) -> Router {
         .merge(surface_route_table())
         .nest_service("/static", ServeDir::new(static_root()))
         .nest_service("/tabs", ServeDir::new((*state.tab_root).clone()))
-        .fallback(face_stage_fallback)
-        .route_layer(axum::middleware::from_fn(
-            |request: axum::extract::Request, next: axum::middleware::Next| async move {
-                // These handlers check the vault after local validation.
-                if request.method() == Method::POST && matches!(request.uri().path(), "/api/caduceus/update/module-mode" | "/api/caduceus/update/schedule") {
-                    next.run(request).await
-                } else {
-                    face_stage_route_gate(request, next).await
-                }
-            },
-        ))
+        .route_layer(axum::middleware::from_fn(face_stage_route_gate))
+}
+
+fn attended_admin_action_routes() -> Router<AppState> {
+    Router::new()
         .route("/admit/admin/action/{action_id}", post(admin_action_fragment_route).get(admin_action_fragment_route)
             .layer(axum::middleware::from_fn(admin_action_fragment_gate)))
-        .merge(Router::new()
-            .route(DEVICES_NUMBERS, get(devices_numbers_get))
-            .route(DEVICES_NUMBERS_SAVE, post(devices_numbers_save))
-            .route("/admit/devices/ad-blocking", get(devices_dns_get))
-            .route("/admit/devices/ad-blocking/toggle", post(devices_dns_post))
-            .route("/admit/devices/ad-blocking/update", post(devices_dns_post))
-            .route("/admit/devices/ad-blocking/source-add", post(devices_dns_post))
-            .route("/admit/devices/ad-blocking/source-remove", post(devices_dns_post))
-            .route("/admit/devices/resolver", get(devices_dns_get))
-            .route("/admit/devices/resolver/save", post(devices_dns_post))
-            .route_layer(axum::middleware::from_fn(face_stage_route_gate))
-            .route_layer(axum::middleware::from_fn(devices_dns_gate)))
-        .merge(admin_user_keys_routes())
-        .with_state(state)
-        .layer(axum::middleware::from_fn(load_trace::load_trace_middleware_fn))
+}
+
+fn attended_devices_routes() -> Router<AppState> {
+    Router::new()
+        .route(DEVICES_NUMBERS, get(devices_numbers_get))
+        .route(DEVICES_NUMBERS_SAVE, post(devices_numbers_save))
+        .route("/admit/devices/ad-blocking", get(devices_dns_get))
+        .route("/admit/devices/ad-blocking/toggle", post(devices_dns_post))
+        .route("/admit/devices/ad-blocking/update", post(devices_dns_post))
+        .route("/admit/devices/ad-blocking/source-add", post(devices_dns_post))
+        .route("/admit/devices/ad-blocking/source-remove", post(devices_dns_post))
+        .route("/admit/devices/resolver", get(devices_dns_get))
+        .route("/admit/devices/resolver/save", post(devices_dns_post))
+        .route_layer(axum::middleware::from_fn(face_stage_route_gate))
+        .route_layer(axum::middleware::from_fn(devices_dns_gate))
 }
 
 fn static_root() -> PathBuf {

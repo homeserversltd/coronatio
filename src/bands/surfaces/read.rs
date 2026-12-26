@@ -12,7 +12,22 @@ use crate::bands::mutation_authority::{
 };
 use crate::bands::router_readback::session_projection_from_headers;
 use std::time::Duration;
-use super::homeserver_route_family;
+
+// Axum 0.7 treated any JSON extraction failure as a missing optional body.
+// Keep that policy for handlers that supply their own defaults or refusals.
+pub(super) struct OptionalJson<T>(pub(super) Option<Json<T>>);
+
+impl<T, S> axum::extract::FromRequest<S> for OptionalJson<T>
+where
+    T: serde::de::DeserializeOwned,
+    S: Send + Sync,
+{
+    type Rejection = std::convert::Infallible;
+
+    async fn from_request(request: axum::extract::Request, state: &S) -> Result<Self, Self::Rejection> {
+        Ok(Self(Json::<T>::from_request(request, state).await.ok()))
+    }
+}
 
 pub(super) async fn homeserver_logs_hyalos_route(headers: axum::http::HeaderMap, method: Method, uri: Uri) -> Response {
     let path = uri.path();
@@ -239,4 +254,67 @@ fn tailscale_mutation_refusal(signal: &str) -> Response {
         StatusCode::BAD_REQUEST,
         Json(serde_json::json!({"schema":"coronatio.tailscale.mutation.v1","ok":false,"success":false,"firstMissingSignal":signal})),
     ).into_response()
+}
+
+pub(super) async fn uptime_route() -> impl IntoResponse {
+    let readback = indicators::caduceus_stats_sample().await;
+    let (uptime_seconds, first_missing_signal) = match readback {
+        sample if sample.ok => {
+            let seconds = sample.body.get("uptime")
+                .and_then(|uptime| uptime.get("seconds"))
+                .and_then(serde_json::Value::as_f64)
+                .map(|seconds| seconds.round() as u64);
+            let signal = if seconds.is_some() { "none" } else { "uptime-unavailable" };
+            (seconds, signal.to_string())
+        }
+        sample => (None, sample.first_missing_signal),
+    };
+    let uptime = uptime_seconds
+        .map(format_duration)
+        .unwrap_or_else(|| "uptime unavailable".to_string());
+    (
+        StatusCode::OK,
+        Json(serde_json::json!({
+            "schema": "coronatio.uptime.v1",
+            "ok": uptime_seconds.is_some(),
+            "path": "/api/uptime",
+            "uptime": uptime,
+            "uptimeSeconds": uptime_seconds,
+            "firstMissingSignal": first_missing_signal
+        })),
+    )
+        .into_response()
+}
+
+fn format_duration(mut seconds: u64) -> String {
+    let days = seconds / 86_400;
+    seconds %= 86_400;
+    let hours = seconds / 3_600;
+    seconds %= 3_600;
+    let minutes = seconds / 60;
+    if days > 0 {
+        format!("{days}d {hours}h {minutes}m")
+    } else if hours > 0 {
+        format!("{hours}h {minutes}m")
+    } else {
+        format!("{minutes}m")
+    }
+}
+
+pub(crate) fn homeserver_route_family(path: &str) -> &'static str {
+    if path.contains("/storage/") || path.contains("/vault") || path.contains("/crypto") || path.contains("/keyman") {
+        "admin-storage"
+    } else if path.contains("/updates") || path.contains("/system/update") || path.contains("/backup") {
+        "update-and-backup"
+    } else if path.contains("tailscale") || path.contains("vpn") || path.contains("network") || path.contains("dhcp") || path.contains("kea") || path.contains("wakeonlan") {
+        "network-control"
+    } else if path.contains("upload") || path.contains("files") {
+        "file-ingress"
+    } else if path.contains("portals") || path.contains("service/control") {
+        "portal-service"
+    } else if path.contains("tabs") || path.contains("setstarredtab") {
+        "tab-registry"
+    } else {
+        "crown-route"
+    }
 }

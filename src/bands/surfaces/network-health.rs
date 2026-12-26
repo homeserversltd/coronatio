@@ -1,7 +1,13 @@
 use axum::Json;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use crate::bands::caduceus::caduceus_http_timeout;
+use crate::bands::caduceus::{
+    caduceus_http_json_with_attendance_and_document_timeout, caduceus_http_timeout,
+};
+use crate::bands::mutation_authority::{
+    mutation_authority, mutation_refusal_readback, mutation_response_status, MutationRequestContext,
+};
+use super::device_identity::device_identity_admin;
 use super::firewall::firewall_admin;
 
 fn network_health_reading(sample: &serde_json::Value) -> serde_json::Value {
@@ -117,4 +123,33 @@ fn network_health_failure(asked_at: u64, signal: &str) -> Response {
         "schema": "coronatio.network.health.projection.v1", "ok": false,
         "askedAt": asked_at, "bodies": {}, "firstMissingSignal": signal
     }))).into_response()
+}
+
+pub(super) async fn internet_speedtest_route(headers: axum::http::HeaderMap) -> Response {
+    let path = "/api/status/internet/speedtest";
+    if let Some(refusal) = device_identity_admin(&headers, path).await {
+        return refusal;
+    }
+    // Caduceus answers the named POST speedtest door with caduceus.network.speedtest.v1:
+    // ok, download and upload in Mbps, latency in ms, mutationPerformed false,
+    // firstMissingSignal. The face reads exactly download, upload, latency and
+    // firstMissingSignal, so the receipt passes through unchanged. Coronatio's
+    // own door stays POST behind the admin session; the downstream verb is
+    // the actuator's, not a reason to relax the caller's gate.
+    let readback = async {
+        let target = "/api/v1/network/seat-bandwidth/capture-a-speedtest-of-download-upload-and-latency-from-this-seat";
+        let context = MutationRequestContext::from_headers(&headers);
+        match mutation_authority().authorize(&context).await {
+            Ok(attendance) => caduceus_http_json_with_attendance_and_document_timeout(
+                "POST", target, serde_json::json!({}),
+                Some(&attendance.proof), Some(&attendance.document),
+                std::time::Duration::from_secs(120),
+            ).await,
+            Err(refusal) => mutation_refusal_readback(target, refusal),
+        }
+    }.await;
+    if readback.ok {
+        return (StatusCode::OK, Json(readback.body)).into_response();
+    }
+    (mutation_response_status(&readback), Json(readback.body)).into_response()
 }

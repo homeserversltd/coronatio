@@ -9,7 +9,6 @@ use crate::bands::crown_law::{
 };
 use crate::bands::iris::Session;
 use crate::bands::router_readback::session_projection_from_headers;
-use crate::bands::routes::invalidate_xenia_status_cache;
 use serde::Deserialize;
 use std::sync::Mutex;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -266,7 +265,7 @@ fn bus() -> &'static PulseBus {
 
 pub(crate) fn poke(topic: PokeTopic) {
     if matches!(topic, PokeTopic::TabsChanged) {
-        invalidate_xenia_status_cache();
+        xenia_discovery::invalidate_xenia_status_cache();
         xenia_discovery::invalidate();
     }
     let bus = bus();
