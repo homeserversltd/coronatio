@@ -13,7 +13,7 @@ use crate::bands::mutation_authority::{
 };
 use crate::bands::routes::load_homeserver_json_sync;
 use std::env;
-use std::io::Read;
+use tokio::io::AsyncReadExt;
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -99,25 +99,21 @@ pub(super) async fn portal_image_route(
         return StatusCode::BAD_REQUEST.into_response();
     }
 
-    // File reads and PNG transforms must not occupy the async worker.
-    tokio::task::spawn_blocking(move || serve_portal_image(&filename, &headers))
-        .await
-        .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
-}
-
-fn serve_portal_image(filename: &str, headers: &axum::http::HeaderMap) -> Response {
-    let served_filename = match read_portal_image(filename) {
-        Ok(Some(image)) => return portal_image_response(filename, image, headers),
+    let (served_filename, image) = match read_portal_image(&filename).await {
+        Ok(Some(image)) => (filename, image),
         Ok(None) if filename == "default.png" => return StatusCode::NOT_FOUND.into_response(),
-        Ok(None) => "default.png",
+        Ok(None) => match read_portal_image("default.png").await {
+            Ok(Some(image)) => ("default.png".to_owned(), image),
+            Ok(None) => return StatusCode::NOT_FOUND.into_response(),
+            Err(()) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+        },
         Err(()) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     };
 
-    match read_portal_image(served_filename) {
-        Ok(Some(image)) => portal_image_response(served_filename, image, headers),
-        Ok(None) => StatusCode::NOT_FOUND.into_response(),
-        Err(()) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
-    }
+    // PNG transforms and ETag hashing must not occupy the async worker.
+    tokio::task::spawn_blocking(move || portal_image_response(&served_filename, image, &headers))
+        .await
+        .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
 }
 
 struct PortalImage {
@@ -125,14 +121,14 @@ struct PortalImage {
     modified: Option<SystemTime>,
 }
 
-fn read_portal_image(filename: &str) -> Result<Option<PortalImage>, ()> {
+async fn read_portal_image(filename: &str) -> Result<Option<PortalImage>, ()> {
     for root in portal_image_roots() {
         let path = root.join(filename);
-        if path.is_file() {
-            let mut file = std::fs::File::open(path).map_err(|_| ())?;
+        if tokio::fs::metadata(&path).await.is_ok_and(|metadata| metadata.is_file()) {
+            let mut file = tokio::fs::File::open(path).await.map_err(|_| ())?;
             let mut bytes = Vec::new();
-            file.read_to_end(&mut bytes).map_err(|_| ())?;
-            let modified = file.metadata().and_then(|metadata| metadata.modified()).ok();
+            file.read_to_end(&mut bytes).await.map_err(|_| ())?;
+            let modified = file.metadata().await.and_then(|metadata| metadata.modified()).ok();
             return Ok(Some(PortalImage { bytes, modified }));
         }
     }

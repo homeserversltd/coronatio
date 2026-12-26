@@ -79,14 +79,15 @@ pub(super) async fn network_health_route(headers: axum::http::HeaderMap) -> Resp
     let staves = roll.get("staves").and_then(serde_json::Value::as_array);
     if !readback.ok || roll.get("schema").and_then(serde_json::Value::as_str) != Some("caduceus.staff.receipt.v1")
         || roll.get("ok").and_then(serde_json::Value::as_bool) != Some(true)
-        || seat_mac.is_none() || staves.is_none()
     {
         return network_health_failure(asked_at, "roll-call-unreadable");
     }
-    let seat_mac = seat_mac.unwrap();
+    let (Some(seat_mac), Some(seat), Some(staves)) = (seat_mac, seat, staves) else {
+        return network_health_failure(asked_at, "roll-call-unreadable");
+    };
     let mut bodies = serde_json::Map::new();
-    bodies.insert(seat_mac.to_string(), network_health_body(seat.unwrap(), true));
-    for stave in staves.unwrap() {
+    bodies.insert(seat_mac.to_string(), network_health_body(seat, true));
+    for stave in staves {
         let Some(mac) = stave.get("mac").and_then(serde_json::Value::as_str).filter(|v| !v.is_empty()) else { continue };
         let entry = network_health_body(stave, false);
         if let Some(existing) = bodies.get_mut(mac) {

@@ -475,23 +475,37 @@ struct TransientUploadSpool {
 
 impl Drop for TransientUploadSpool {
     fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.path);
+        if let Ok(handle) = tokio::runtime::Handle::try_current() {
+            let path = self.path.clone();
+            handle.spawn_blocking(move || {
+                let _ = std::fs::remove_file(path);
+            });
+        } else {
+            let _ = std::fs::remove_file(&self.path);
+        }
     }
 }
 
-fn create_transient_upload_spool() -> Result<(TransientUploadSpool, tokio::fs::File), String> {
-    use std::os::unix::fs::OpenOptionsExt as _;
-    let path = env::temp_dir().join(format!(
-        "coronatio-upload-{}-{}",
-        std::process::id(),
-        uuid::Uuid::new_v4()
-    ));
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true).create_new(true).mode(0o600);
-    let file = options
-        .open(&path)
-        .map_err(|_| "upload-spool-create-failed".to_string())?;
-    Ok((TransientUploadSpool { path }, tokio::fs::File::from_std(file)))
+async fn create_transient_upload_spool() -> Result<(TransientUploadSpool, tokio::fs::File), String> {
+    // Keep creation and guard ownership in one task: cancellation of the request
+    // must not leave a successfully opened path without a cleanup guard.
+    tokio::spawn(async {
+        let path = env::temp_dir().join(format!(
+            "coronatio-upload-{}-{}",
+            std::process::id(),
+            uuid::Uuid::new_v4()
+        ));
+        let file = tokio::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&path)
+            .await?;
+        Ok::<_, std::io::Error>((TransientUploadSpool { path }, file))
+    })
+    .await
+    .map_err(|_| "upload-spool-create-failed".to_owned())?
+    .map_err(|_| "upload-spool-create-failed".to_owned())
 }
 
 async fn multipart_upload_body_range(
@@ -611,7 +625,7 @@ pub(super) async fn upload_file_route(headers: axum::http::HeaderMap, mut multip
             if let Some(raw_name) = field.file_name() {
                 filename = raw_name.to_string();
             }
-            let (next_spool, mut output) = match create_transient_upload_spool() {
+            let (next_spool, mut output) = match create_transient_upload_spool().await {
                 Ok(spool) => spool,
                 Err(signal) => {
                     return (

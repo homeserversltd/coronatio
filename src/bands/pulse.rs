@@ -251,6 +251,12 @@ enum PulseControl {
 
 static PULSE_BUS: OnceLock<PulseBus> = OnceLock::new();
 
+fn lock_memberships(
+    memberships: &Mutex<HashMap<String, PulseMembership>>,
+) -> std::sync::MutexGuard<'_, HashMap<String, PulseMembership>> {
+    memberships.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 fn bus() -> &'static PulseBus {
     PULSE_BUS.get_or_init(|| {
         let (public_tx, _) = broadcast::channel(64);
@@ -289,7 +295,7 @@ pub(crate) fn ensure_stats_ticker_started() {
         ticker.tick().await;
         loop {
             ticker.tick().await;
-            let live=bus().memberships.lock().unwrap().values().any(|m|m.deadline>Instant::now());
+            let live=lock_memberships(&bus().memberships).values().any(|m|m.deadline>Instant::now());
             if live { poke(PokeTopic::StatsTick); schedule_stats_collection(); }
         }
     });
@@ -331,7 +337,7 @@ pub(crate) struct PulseRenewQuery {
 
 impl Drop for PulseSubscription {
     fn drop(&mut self) {
-        self.memberships.lock().unwrap().remove(&self.stream_id);
+        lock_memberships(&self.memberships).remove(&self.stream_id);
     }
 }
 
@@ -417,7 +423,7 @@ pub(crate) fn subscribe_stream(
     let stream_id = format!("pulse-{}", uuid::Uuid::new_v4());
     let deadline = Instant::now() + lease_duration;
     let (control_tx, control_rx) = mpsc::unbounded_channel();
-    bus.memberships.lock().unwrap().insert(stream_id.clone(), PulseMembership {
+    lock_memberships(&bus.memberships).insert(stream_id.clone(), PulseMembership {
         deadline,
         session,
         document: None,
@@ -445,7 +451,7 @@ pub(crate) fn subscribe_stream(
 }
 
 pub(crate) fn renew_stream(stream_id: &str, lease_duration: Duration) -> bool {
-    let mut memberships = bus().memberships.lock().unwrap();
+    let mut memberships = lock_memberships(&bus().memberships);
     if let Some(membership) = memberships.get_mut(stream_id) {
         membership.deadline = Instant::now() + lease_duration;
         true
@@ -456,7 +462,7 @@ pub(crate) fn renew_stream(stream_id: &str, lease_duration: Duration) -> bool {
 
 pub(crate) fn upgrade_stream(stream_id: &str, document: String) -> bool {
     let bus = bus();
-    let mut memberships = bus.memberships.lock().unwrap();
+    let mut memberships = lock_memberships(&bus.memberships);
     let Some(membership) = memberships.get_mut(stream_id) else { return false; };
     let admin_rx = bus.admin_tx.subscribe();
     membership.session = Session::Admin;
@@ -465,7 +471,7 @@ pub(crate) fn upgrade_stream(stream_id: &str, document: String) -> bool {
 }
 
 pub(crate) fn downgrade_stream(stream_id: &str, document: Option<&str>) -> bool {
-    let mut memberships = bus().memberships.lock().unwrap();
+    let mut memberships = lock_memberships(&bus().memberships);
     let Some(membership) = memberships.get_mut(stream_id) else { return false; };
     if document.is_some() && membership.document.as_deref() != document { return false; }
     membership.session = Session::Guest;
@@ -474,7 +480,7 @@ pub(crate) fn downgrade_stream(stream_id: &str, document: Option<&str>) -> bool 
 }
 
 pub(crate) fn downgrade_document(document: &str) {
-    let mut memberships = bus().memberships.lock().unwrap();
+    let mut memberships = lock_memberships(&bus().memberships);
     for membership in memberships.values_mut().filter(|membership| membership.document.as_deref() == Some(document)) {
         membership.session = Session::Guest;
         membership.document = None;
@@ -483,7 +489,7 @@ pub(crate) fn downgrade_document(document: &str) {
 }
 
 async fn validate_host_membership(stream_id: &str, headers: &axum::http::HeaderMap) -> bool {
-    let is_host = bus().memberships.lock().unwrap().get(stream_id).is_some_and(|membership| membership.session == Session::Admin);
+    let is_host = lock_memberships(&bus().memberships).get(stream_id).is_some_and(|membership| membership.session == Session::Admin);
     if is_host && session_projection_from_headers(headers).await != Session::Admin {
         downgrade_stream(stream_id, None);
         false
@@ -507,7 +513,9 @@ async fn next_frame(subscription: &mut PulseSubscription, lease_duration: Durati
         let sleep = sleep_until(TokioInstant::from_std(deadline));
         tokio::pin!(sleep);
         if subscription.session == Session::Admin {
-            let admin_rx = subscription.admin_rx.as_mut().expect("admin receiver exists");
+            let Some(admin_rx) = subscription.admin_rx.as_mut() else {
+                return expired_frame(&subscription.stream_id);
+            };
             tokio::select! {
                 Some(control) = subscription.control_rx.recv() => {
                     match control {
@@ -559,10 +567,7 @@ fn apply_control(subscription: &mut PulseSubscription, control: PulseControl) {
 }
 
 fn current_deadline(subscription: &PulseSubscription) -> Instant {
-    subscription
-        .memberships
-        .lock()
-        .unwrap()
+    lock_memberships(&subscription.memberships)
         .get(&subscription.stream_id)
         .map(|membership| membership.deadline)
         .unwrap_or_else(Instant::now)
@@ -573,7 +578,7 @@ fn expired_frame_if_current_deadline_elapsed(subscription: &PulseSubscription) -
 }
 
 fn open_frame(subscription: &mut PulseSubscription, _lease_duration: Duration) -> Option<PulseWireFrame> {
-    let memberships = subscription.memberships.lock().unwrap();
+    let memberships = lock_memberships(&subscription.memberships);
     if !subscription.opened && memberships.contains_key(&subscription.stream_id) {
         drop(memberships);
         subscription.opened = true;
@@ -601,7 +606,7 @@ fn poke_frame(topic: PokeTopic) -> PulseWireFrame {
 }
 
 fn expired_frame(stream_id: &str) -> PulseWireFrame {
-    bus().memberships.lock().unwrap().remove(stream_id);
+    lock_memberships(&bus().memberships).remove(stream_id);
     PulseWireFrame {
         event: "pulse.expired".to_string(),
         id: Some(stream_id.to_string()),

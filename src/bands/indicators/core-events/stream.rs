@@ -15,8 +15,11 @@ use super::collector::{
 
 const CORE_LEASE_SECONDS: u64 = 30;
 static CORE_MEMBERSHIPS: OnceLock<Mutex<HashMap<String, CoreMembership>>> = OnceLock::new();
-fn core_memberships() -> &'static Mutex<HashMap<String, CoreMembership>> {
-    CORE_MEMBERSHIPS.get_or_init(|| Mutex::new(HashMap::new()))
+fn lock_core_memberships() -> std::sync::MutexGuard<'static, HashMap<String, CoreMembership>> {
+    CORE_MEMBERSHIPS
+        .get_or_init(|| Mutex::new(HashMap::new()))
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 struct CoreMembership {
@@ -66,7 +69,7 @@ pub(crate) async fn subscribe_core_stream(
 ) -> (String, stream::BoxStream<'static, (String, String, String)>) {
     let stream_id = format!("core-{}", uuid::Uuid::new_v4());
     let (control_tx, control_rx) = tokio::sync::mpsc::unbounded_channel();
-    core_memberships().lock().unwrap().insert(
+    lock_core_memberships().insert(
         stream_id.clone(),
         CoreMembership {
             deadline: Instant::now() + lease,
@@ -208,7 +211,10 @@ pub(crate) async fn subscribe_core_stream(
             .get(entry.topic_id)
             .map(|last| now.duration_since(*last) >= minimum_refresh_interval(entry.topic_id))
             .unwrap_or(true);
-        let mut payload = if refresh_due {
+        let cached_payload = state.last_payload.get(entry.topic_id).filter(|_| !refresh_due);
+        let mut payload = if let Some(payload) = cached_payload {
+            payload.clone()
+        } else {
             tracing::debug!(target: "coronatio::indicators", topic_id = entry.topic_id, "collecting core indicator topic");
             let topic_id = entry.topic_id;
             if state.pulse_batch.as_ref().is_none_or(|batch| batch.generation != live.generation) {
@@ -293,12 +299,6 @@ pub(crate) async fn subscribe_core_stream(
             state.last_collected.insert(entry.topic_id, now);
             state.last_payload.insert(entry.topic_id, payload.clone());
             payload
-        } else {
-            state
-                .last_payload
-                .get(entry.topic_id)
-                .expect("cached core topic payload")
-                .clone()
         };
         let Some(current) = core_live_projection(&state.stream_id) else {
             state.last_collected.clear();
@@ -361,7 +361,7 @@ fn minimum_refresh_interval(topic_id: &str) -> Duration {
 pub(crate) fn renew_core_stream(stream_id: &str, lease: Duration) -> bool {
     let now = Instant::now();
     {
-        let mut memberships = core_memberships().lock().unwrap();
+        let mut memberships = lock_core_memberships();
         if memberships
             .get(stream_id)
             .is_some_and(|membership| membership.deadline > now)
@@ -405,7 +405,7 @@ fn begin_core_upgrade(
     document: &str,
     parent: &crate::bands::caduceus_access::AttendanceProof,
 ) -> Result<Option<u64>, String> {
-    let mut memberships = core_memberships().lock().unwrap();
+    let mut memberships = lock_core_memberships();
     let Some(membership) = memberships.get_mut(stream_id) else {
         return Err("unknown-stream".to_owned());
     };
@@ -441,7 +441,7 @@ fn finish_core_upgrade(
     document: String,
     parent: crate::bands::caduceus_access::AttendanceProof,
 ) -> bool {
-    let mut memberships = core_memberships().lock().unwrap();
+    let mut memberships = lock_core_memberships();
     let Some(membership) = memberships.get_mut(stream_id) else {
         return false;
     };
@@ -462,7 +462,7 @@ fn finish_core_upgrade(
 }
 
 fn fail_core_upgrade(stream_id: &str, generation: u64, signal: String) {
-    if let Some(membership) = core_memberships().lock().unwrap().get_mut(stream_id) {
+    if let Some(membership) = lock_core_memberships().get_mut(stream_id) {
         if membership.generation == generation {
             membership.session = Session::Guest;
             membership.document = None;
@@ -476,7 +476,7 @@ fn fail_core_upgrade(stream_id: &str, generation: u64, signal: String) {
 }
 
 pub(crate) fn downgrade_core_stream(stream_id: &str, document: Option<&str>) -> bool {
-    let mut memberships = core_memberships().lock().unwrap();
+    let mut memberships = lock_core_memberships();
     let Some(membership) = memberships.get_mut(stream_id) else {
         return false;
     };
@@ -495,7 +495,7 @@ pub(crate) fn downgrade_core_stream(stream_id: &str, document: Option<&str>) -> 
 }
 
 pub(crate) fn downgrade_core_document(document: &str) {
-    let mut memberships = core_memberships().lock().unwrap();
+    let mut memberships = lock_core_memberships();
     for membership in memberships
         .values_mut()
         .filter(|membership| membership.document.as_deref() == Some(document))
@@ -512,7 +512,7 @@ pub(crate) fn downgrade_core_document(document: &str) {
 }
 
 fn core_live_projection(stream_id: &str) -> Option<CoreLiveProjection> {
-    let memberships = core_memberships().lock().unwrap();
+    let memberships = lock_core_memberships();
     let membership = memberships.get(stream_id)?;
     if membership.deadline <= Instant::now() {
         return None;
@@ -540,11 +540,11 @@ fn core_live_projection(stream_id: &str) -> Option<CoreLiveProjection> {
 }
 
 fn remove_core_membership(stream_id: &str, _reason: &str) {
-    let _ = core_memberships().lock().unwrap().remove(stream_id);
+    let _ = lock_core_memberships().remove(stream_id);
 }
 
 fn remove_core_membership_if_generation(stream_id: &str, generation: u64, _reason: &str) {
-    let mut memberships = core_memberships().lock().unwrap();
+    let mut memberships = lock_core_memberships();
     if memberships
         .get(stream_id)
         .is_some_and(|membership| membership.generation == generation)
@@ -557,9 +557,7 @@ async fn validate_core_host_membership(
     stream_id: &str,
     headers: &axum::http::HeaderMap,
 ) -> bool {
-    let is_host = core_memberships()
-        .lock()
-        .unwrap()
+    let is_host = lock_core_memberships()
         .get(stream_id)
         .is_some_and(|membership| membership.session == Session::Admin);
     if is_host && session_projection_from_headers(headers).await != Session::Admin {
