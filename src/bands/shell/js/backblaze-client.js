@@ -609,7 +609,9 @@
         return;
       }
       const latest = state.summaryRows[0];
-      const happened = state.ledgerPending ? 'Checking…' : latest ? `${ledgerWhat(latest)} · ${formatDate(latest.at, 'Earlier')} · ${String(latest.outcome || '').toLowerCase() === 'ok' ? 'OK' : String(latest.outcome || 'Unknown')}${latest.duration_ms == null ? '' : ` · ${formatDuration(latest.duration_ms)}`}` : (state.summaryReady ? 'Nothing recorded yet' : 'Ledger unavailable');
+      const duration = latest?.duration_ms == null ? '' : formatDuration(latest.duration_ms);
+      const durationSuffix = duration && duration !== '—' ? ` · ${duration}` : '';
+      const happened = state.ledgerPending ? 'Checking…' : latest ? `${ledgerWhat(latest)} · ${formatDate(latest.at, 'Earlier')} · ${String(latest.outcome || '').toLowerCase() === 'ok' ? 'OK' : String(latest.outcome || 'Unknown')}${durationSuffix}` : (state.summaryReady ? 'Nothing recorded yet' : 'Ledger unavailable');
       const paused = jobs().find(job => job.schedule_id === 'nas-sync' || job.kind === 'nas')?.pid2?.schedule?.paused;
       setText('[data-backups-happened]', happened + (isRecord(paused) ? ` · Backup drive paused since ${formatDate(paused.at, 'date unavailable')}` : ''), binding);
       const scheduledJobs = jobs().filter(job => scheduleFor(job)?.enabled).map(job => ({ job, date: nextFireDate(job) })).filter(item => item.date).sort((a, b) => a.date - b.date);

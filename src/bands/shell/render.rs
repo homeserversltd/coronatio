@@ -455,11 +455,17 @@ fn update_manager_dialog() -> String {
     let tabs = SubTabs {
         scope: "update-manager".into(),
         label: "Update manager views".into(),
-        tabs: ["Overview", "Modules", "Schedule", "Interactables", "History"]
+        tabs: [
+            ("Overview", "Overview"),
+            ("Modules", "Modules"),
+            ("Schedule", "Schedule"),
+            ("config-reviews", "Config reviews"),
+            ("History", "History"),
+        ]
             .into_iter()
-            .map(|name| SubTab {
-                id: name.into(),
-                label: name.into(),
+            .map(|(id, label)| SubTab {
+                id: id.into(),
+                label: label.into(),
                 content: html! { div data-update-content aria-live="polite" {} },
                 ..SubTab::default()
             })
@@ -571,7 +577,7 @@ fn update_manager_control_templates() -> maud::Markup {
         ..UpdateCard::default()
     };
     let cards = UpdateCards {
-        label: "Interactables".into(),
+        label: "Config reviews".into(),
         cards: vec![
             card("waiting-diff", false, true),
             card("waiting-no-diff", false, false),

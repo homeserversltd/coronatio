@@ -39,7 +39,7 @@ pub(super) fn shell_admin_pane_body() -> String {
             seats: vec![seat("data-admin-action-id", Some("update")), seat("data-update-manager-open", None)],
             ..Button::new("Update")
         },
-        power_action("Restart", "⟳", ButtonTone::Primary, "restart", "Restart the HomeServer now? It, and the network it runs, will be down until it is back, usually a few minutes."),
+        power_action("Restart", "⟳", ButtonTone::Warning, "restart", "Restart the HomeServer now? It, and the network it runs, will be down until it is back, usually a few minutes."),
         power_action("Shutdown", "⏻", ButtonTone::Danger, "shutdown", "Shut down the HomeServer now? It, and the network it runs, will stay off until someone turns it on again."),
         Button {
             tone: Some(ButtonTone::Primary), size: Some(Size::Medium), button_type: true, left_icon: Some("↻".into()),

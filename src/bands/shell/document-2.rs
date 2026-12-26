@@ -191,7 +191,7 @@ fn backups_pane(change_times: &str, ledger: &str, pair_picker: &str, add_offsite
         seats: vec![seat("data-backblaze-ribbon", None)],
         body_seats: vec![seat("data-backblaze-ribbon-body", None)],
         body: html! {
-            div { span class="backup-ribbon-label" { "Happened" } span data-backups-happened { "Loading…" } }
+            div { span class="backup-ribbon-label" { "Happened:" } " " span data-backups-happened { "Loading…" } }
             div { span class="backup-ribbon-label" { "Next" } span data-backups-next { "Loading…" } }
             (PreEscaped(change_times)) (PreEscaped(ledger))
         }, ..PaneFrame::default()

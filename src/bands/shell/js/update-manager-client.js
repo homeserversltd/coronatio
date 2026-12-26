@@ -49,6 +49,8 @@
       }, {signal});
       const tabs = new Map(Array.from(modal.querySelectorAll('[data-tab-id]'), tab => [tab.dataset.tabId, tab]));
       const panels = new Map(Array.from(modal.querySelectorAll('[data-tab-panel]'), panel => [panel.dataset.tabPanel, panel.querySelector('[data-update-content]')]));
+      // Keep the sub-tab key free of spaces for the kit's IDs and ARIA references.
+      const configReviewsView = 'Config reviews'.toLowerCase().replace(' ', '-');
       const specimen = selector => modal.querySelector(selector).content.firstElementChild;
       const cloneTemplate = selector => specimen(selector).cloneNode(true);
       const switchSpecimen = disabled => specimen(`template[data-update-schedule-template="${disabled ? 'disabled' : 'enabled'}"]`);
@@ -88,6 +90,7 @@
       };
       const list = (value, key) => Array.isArray(value) ? value : Array.isArray(value?.[key]) ? value[key] : [];
       const recent = history => list(history, 'runs').slice().sort((a,b) => String(b.finished_at || '').localeCompare(String(a.finished_at || ''))).slice(0, 10);
+      const runFailed = run => run?.ok === false || [run?.outcome, run?.status].some(value => typeof value === 'string' && value.toLowerCase() === 'failed');
       const post = async (path, body, success) => {
         try {
           const options = {method:'POST', cache:'no-store', signal};
@@ -405,12 +408,11 @@
           const pendingCount = answer?.modules?.pending ?? answer?.pending_software_steps;
           const validCount = value => Number.isSafeInteger(value) && value >= 0;
           const ready = answer?.ok === true && typeof answer.pending === 'boolean' && (!answer.pending || validCount(pendingCount));
-          const failed = latest?.outcome === 'failed';
+          const failed = runFailed(latest);
           const headline = !ready ? 'Update status unavailable' : failed ? 'Last update failed' : answer.pending ? `${pendingCount} updates waiting` : 'Up to date';
           const checked = typeof stored?.checked_at === 'number' ? new Date(stored.checked_at * 1000) : new Date(stored?.checked_at);
           const details = [];
           if (stored?.checked_at != null && !Number.isNaN(checked.valueOf())) details.push(`checked ${checked.toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'})}`);
-          if (validCount(answer?.modules?.unobserved) && answer.modules.unobserved > 0) details.push(`${answer.modules.unobserved} modules unread`);
           const proposals = answer?.config?.proposals ?? answer?.config_proposals;
           if (validCount(proposals) && proposals > 0) details.push(`${proposals} files to review`);
           const failures = failed && Array.isArray(latest.failures) ? latest.failures : [];
@@ -425,7 +427,7 @@
           outcomes.after(...failureNodes);
           const strip = cloneTemplate('template[data-update-outcome-strip]');
           for (const run of runs) {
-            const tone = run.outcome === 'ok' || run.outcome === 'failed' ? run.outcome : 'unknown';
+            const tone = runFailed(run) ? 'failed' : run?.outcome === 'ok' ? 'ok' : 'unknown';
             const label = tone === 'ok' ? 'OK' : tone === 'failed' ? 'Failed' : 'Unknown';
             const pill = cloneTemplate(`template[data-update-outcome-pill="${tone}"]`);
             const title = [localTime(run.finished_at), label].filter(Boolean).join(' · ');
@@ -454,7 +456,7 @@
           const button = content.querySelector('[data-update-schedule-button]');
           button.hidden = !calendar || enabled !== true;
           button.disabled = scheduleSaving || enabled !== true;
-        } else if (selected === 'Interactables') {
+        } else if (selected === configReviewsView) {
           if (!(Array.isArray(interactables) || Array.isArray(interactables?.interactables))) {
             content.replaceChildren(textElement('p', 'Updates unavailable'));
             return;
@@ -486,6 +488,11 @@
             const item = cards.get(key).cloneNode(true);
             const card = item.firstElementChild;
             card.dataset.updateId = row.id ?? '';
+            for (const [action, label] of [['silence', 'Keep mine'], ['run', 'Use new default']]) {
+              const button = card.querySelector(`button[data-update-action="${action}"]`);
+              const text = button && Array.from(button.childNodes).find(node => node.nodeType === Node.TEXT_NODE && node.nodeValue.trim());
+              if (text) text.nodeValue = label;
+            }
             const path = card.querySelector('[data-update-card-path]');
             path.textContent = row.target_path;
             const changed = cardTime(row.reference_changed_at), seen = cardTime(row.created_at, true);
@@ -553,7 +560,7 @@
           if (action.isConnected) action.disabled = false;
           return;
         }
-        if (action && view === 'Interactables') {
+        if (action && view === configReviewsView) {
           const id = action.closest('[data-update-id]')?.dataset.updateId;
           if (!id) return;
           action.disabled = true;

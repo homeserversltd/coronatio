@@ -702,6 +702,14 @@
     function keymanDeviceName(device) {
       return typeof device === 'string' && /^\/dev\/(?:[A-Za-z0-9][\w.+:@-]*\/)*[A-Za-z0-9][\w.+:@-]*$/.test(device) ? device.split('/').pop() : '';
     }
+    function keymanDriveLabel(row, shortName) {
+      if (row?.role === 'nas') return 'Primary NAS drive';
+      if (row?.role === 'nas_backup') return 'Backup NAS drive';
+      for (const label of [row?.label, row?.name]) {
+        if (typeof label === 'string' && label.trim()) return label.trim();
+      }
+      return shortName;
+    }
     function keymanSlotCounts(row) {
       const slots = row?.slots;
       if (row?.is_luks !== true || !slots || ![slots.used, slots.available, slots.total].every(count => Number.isSafeInteger(count) && count >= 0)) return '';
@@ -807,7 +815,7 @@
             const shortName = keymanDeviceName(row?.device);
             if (row?.role === 'vault' || !shortName) continue;
             const fragment = template.content.cloneNode(true);
-            fragment.querySelector('[data-keyman-current-device-label]').textContent = `Current Password for ${shortName}:`;
+            fragment.querySelector('[data-keyman-current-device-label]').textContent = `Current Password for ${keymanDriveLabel(row, shortName)}:`;
             fragment.querySelector('[data-manager-old-device-password]').dataset.managerOldDevicePassword = row.device;
             currentDevices.append(fragment);
           }
