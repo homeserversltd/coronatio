@@ -1,8 +1,8 @@
 const CROWN_HTMX_SCRIPT_PATH: &str = "/static/vendor/htmx.min.js";
 const CROWN_CHROME_SCRIPT_PATH: &str = "/static/crown/chrome.js";
+const CROWN_CSS_PATH: &str = "/static/crown/crown.css";
 const CROWN_THEME_SCRIPT_PATH: &str = "/static/crown/theme.js";
 const CROWN_CONTENT_SECURITY_POLICY: &str = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; base-uri 'self'; frame-ancestors 'self'; frame-src http: https:";
-const CROWN_HTMX_JS: &str = include_str!("../../../static/vendor/htmx.min.js");
 // Resolve each named kit sheet at compile time as well as at runtime: a missing
 // shared path must fail the build rather than the first page request.
 const fn kit_has_sheet(path: &str) -> bool {
@@ -116,16 +116,43 @@ static LINKER_KIT_SHEETS: std::sync::LazyLock<Vec<&'static str>> = std::sync::La
     shared_sheet!("library/_key-hints.css"),
 ]);
 
-fn shell_ux_css() -> String {
-    [SHELL_UX_CONTENTS.concat(), LINKER_KIT_SHEETS.concat()].concat()
+struct CrownAsset {
+    path: String,
+    body: Bytes,
 }
 
-fn crown_chrome_js() -> String {
-    let raw = [
-        shell_document_2(),
+impl CrownAsset {
+    fn new(stem: &str, extension: &str, body: String) -> Self {
+        use sha2::{Digest, Sha256};
+        let digest = format!("{:x}", Sha256::digest(body.as_bytes()));
+        Self {
+            path: format!("/static/crown/{stem}.{}.{extension}", &digest[..16]),
+            body: Bytes::from(body),
+        }
+    }
+}
+
+fn shell_ux_css() -> &'static CrownAsset {
+    static CSS: OnceLock<CrownAsset> = OnceLock::new();
+    CSS.get_or_init(|| {
+        let mut css = String::from("\n");
+        css.extend(SHELL_UX_CONTENTS.iter().chain(LINKER_KIT_SHEETS.iter()).copied());
+        css.push_str("  #info-modal-dialog > .crown-dialog__actions:has(> [data-info-modal-save][hidden]) { display: none; }\n  ");
+        CrownAsset::new("crown", "css", css)
+    })
+}
+
+fn crown_chrome_js() -> &'static CrownAsset {
+    static CHROME: OnceLock<CrownAsset> = OnceLock::new();
+    CHROME.get_or_init(|| CrownAsset::new("chrome", "js", build_crown_chrome_js()))
+}
+
+fn build_crown_chrome_js() -> String {
+    let body = [
+        shell_document_2_js(),
         shell_document_3(),
         shell_document_4(),
-        shell_document_4_tail(),
+        SHELL_DOCUMENT_4_TAIL,
     ]
     .concat()
     .replace("__PANE_STRUCTURE_OWNER__", shell_pane_structure_owner_client())
@@ -149,7 +176,6 @@ fn crown_chrome_js() -> String {
         "__DEVICES_CLIENT__",
         &format!("{}{}", shell_backblaze_client(), shell_devices_client()),
     );
-    let body = extract_between(&raw, "<script>", "</script>").unwrap_or_default();
     let mut script = String::from(
         r#"window.initializeCoronatioFace = window.initializeCoronatioFace || function() {
   if (globalThis[Symbol.for('coronatio.face.initialized.v1')] || !document.querySelector('[data-product="Coronatio"]')) return false;
@@ -167,58 +193,59 @@ if (document.querySelector('[data-product="Coronatio"]')) window.initializeCoron
     script
 }
 
-fn extract_between(source: &str, open: &str, close: &str) -> Option<String> {
-    let start = source.find(open)? + open.len();
-    let tail = &source[start..];
-    let end = tail.rfind(close)?;
-    Some(tail[..end].to_string())
-}
-
-fn remove_inline_chrome_script(shell: String) -> String {
-    let Some(start) = shell.find("<script>") else { return shell; };
-    let Some(close_relative) = shell[start..].rfind("</script>") else { return shell; };
-    let close = start + close_relative + "</script>".len();
-    format!(
-        "{}  <script defer src=\"{}\" data-htmx-organ=\"2.0.10\"></script>\n  <script defer src=\"{}\" data-crown-theme></script>\n  <script defer src=\"{}\" data-crown-chrome=\"og-htmx\"></script>\n{}",
-        &shell[..start],
-        CROWN_HTMX_SCRIPT_PATH,
-        CROWN_THEME_SCRIPT_PATH,
-        CROWN_CHROME_SCRIPT_PATH,
-        &shell[close..]
-    )
-}
-
 fn render_crown_shell() -> String {
-    // Every root document is born guest. Attendance is never consulted here.
-    render_crown_shell_for_session(Session::Guest)
+    let css = &shell_ux_css().path;
+    let chrome = &crown_chrome_js().path;
+    let face = render_crown_face_body();
+    let drive_templates = crown_drive_templates();
+    format!(
+        r#"{}  <link rel="stylesheet" href="{css}">
+{CROWN_VENDOR_HEAD}</head>
+<body>
+{face}  <script defer src="{CROWN_HTMX_SCRIPT_PATH}" data-htmx-organ="2.0.10"></script>
+  <script defer src="{CROWN_THEME_SCRIPT_PATH}" data-crown-theme></script>
+  <script defer src="{chrome}" data-crown-chrome="og-htmx"></script>
+  {drive_templates}
+</body>
+</html>"#,
+        shell_document_1(),
+    )
 }
 
 fn render_admin_document_patch() -> String {
-    let shell = build_crown_shell_source(Session::Guest);
-    let role_templates = render_admin_role_skeleton_templates(&shell, Session::Guest);
-    let mut shell = shell;
-    let privileged_panes = take_admin_panes(&mut shell);
-    assemble_admin_document_patch(privileged_panes, role_templates)
+    static PANES: OnceLock<String> = OnceLock::new();
+    let panes = PANES.get_or_init(|| {
+        let admin = admin_pane_body();
+        let backblaze = backblaze_pane_body();
+        let linker = linker_pane_body();
+        let devices = devices_pane_body();
+        let upload = upload_pane_body(Session::Admin);
+        format!(r#"<div data-admin-document-patch="true"></div>      <section class="pane" id="pane-admin" data-pane-panel="admin" data-view-panel="admin" data-admin-only-pane="true" data-scaffold-root data-guest-id="admin" data-scaffold-version="1" role="tabpanel" aria-label="Admin" data-admin-document-patch-owned="true">{admin}</section>
+<section class="pane" id="pane-backblaze" data-pane-panel="backblaze" data-view-panel="backblaze" data-admin-only-pane="true" data-scaffold-root data-guest-id="backblaze" data-scaffold-version="1" role="tabpanel" aria-label="Backups" data-admin-document-patch-owned="true">{backblaze}</section>
+<section class="pane" id="pane-linker" data-pane-panel="linker" data-view-panel="linker" data-admin-only-pane="true" role="tabpanel" aria-label="Linker" data-admin-only="true" data-admin-viewport="linker" data-admin-document-patch-owned="true">{linker}</section>
+<section class="pane" id="pane-devices" data-pane-panel="devices" data-view-panel="devices" data-admin-only-pane="true" data-scaffold-root data-guest-id="devices" data-scaffold-version="1" role="tabpanel" aria-label="Devices" data-admin-document-patch-owned="true">{devices}</section><template data-admin-document-patch-owned="true" data-native-role-skeleton="upload" data-role="admin">
+{upload}      </template>"#)
+    });
+    // Stats visibility is appliance state, not a per-binary constant.
+    let stats = stats_pane_body(&render_stats_elements_fragment(Session::Admin));
+    format!(r#"{panes}
+<template data-admin-document-patch-owned="true" data-native-role-skeleton="stats" data-role="admin">
+{stats}      </template>"#)
 }
 
-fn assemble_admin_document_patch(privileged_panes: Vec<String>, role_templates: String) -> String {
-    let mut admin = shell_admin_document_patch().replace("__HESTIA_CERTIFICATE_OPENER__", &hestia_certificate_opener());
-    let _ = mark_patch_owned_pane(&mut admin, "admin");
-    let (_, end, _) = pane_fragment_range(&admin, "admin").expect("admin pane exists");
-    let dialogs = [
-        drive_sheet_template(),
-        hestia_certificate_dialog(),
-        update_manager_dialog(),
-        update_mode_delta_dialog(),
-        maud::Render::render(&xenia_kit::ScheduleModal::new(xenia_kit::ux::DialogId::new("update-schedule-modal").expect("static dialog id"))).into_string(),
-    ]
-    .concat();
-    admin.insert_str(end - "</section>".len(), &dialogs);
-    format!(
-        "<div data-admin-document-patch=\"true\"></div>{}{}",
-        [admin, privileged_panes.join("\n")].concat(),
-        role_templates
-    )
+fn admin_pane_body() -> &'static str {
+    static ADMIN: OnceLock<String> = OnceLock::new();
+    ADMIN.get_or_init(|| {
+        [
+            shell_admin_pane_body().replace("__HESTIA_CERTIFICATE_OPENER__", &hestia_certificate_opener()),
+            drive_sheet_template(),
+            hestia_certificate_dialog(),
+            update_manager_dialog(),
+            update_mode_delta_dialog(),
+            maud::Render::render(&xenia_kit::ScheduleModal::new(xenia_kit::ux::DialogId::new("update-schedule-modal").expect("static dialog id"))).into_string(),
+        ]
+        .concat()
+    })
 }
 
 const HESTIA_CERTIFICATE_DIALOG_ID: &str = "hestia-certificate-dialog";
@@ -665,7 +692,7 @@ fn update_history_templates() -> maud::Markup {
     }
 }
 
-fn devices_pane() -> String {
+fn devices_pane_body() -> String {
     use maud::{html, Render};
     use xenia_kit::ux::{Button, ButtonTone};
     use xenia_kit::{composite::{DeviceTile, DeviceTileSeats, DeviceTiles, DetailFact, DetailGroup, DetailSheet, DetailSheetSeats, EmptyState, ExplainCards, MarkTone, StatusMark, UtilityRow, UtilityRowSeats, UtilityRows, Segmented, SegmentedOption, StatTile, StatTileSeats, StatTiles, SubTab, SubTabs, ScaleStrip, ScaleBand, ScaleBandSeats, ScaleMark, ScaleTone, PaneFrame, PaneTone}, fragment::DataSeat, ux::{Badge, Cell, Size, SortDir, Table, Tone}};
@@ -826,37 +853,35 @@ fn devices_pane() -> String {
         ], ..Default::default()
     };
     html! {
-        section class="pane" id="pane-devices" data-pane-panel="devices" data-view-panel="devices" data-admin-only-pane="true" data-scaffold-root data-guest-id="devices" data-scaffold-version="1" role="tabpanel" aria-label="Devices" {
-            div class="devices-tablet" data-devices-tablet data-admin-only="true" data-admin-viewport="devices" {
-                div class="dhcp-banner dhcp-banner--error" data-dhcp-error role="alert" hidden {}
-                span hidden data-scaffold-slot="identity-boundary" data-scaffold-placeholder="network DHCP boundary" {}
-                span hidden data-scaffold-slot="identity-leases" data-scaffold-placeholder="DHCP leases" {}
-                span hidden data-scaffold-slot="identity-reservations" data-scaffold-placeholder="DHCP reservations" {}
-                span hidden data-scaffold-slot="identity-dns" data-scaffold-placeholder="DNS records" {}
-                span hidden data-scaffold-slot="identity-mutation" data-scaffold-placeholder="network change" {}
-                (views.render())
-            }
-            template data-device-note-field { (xenia_kit::ux::EditableField {
-                aria_label: Some("Device note".into()), seats: seat("data-device-note-inline"),
-                ..Default::default()
-            }) }
-            template data-devices-view-retry-template { (button("Retry", ButtonTone::Secondary, seat("data-devices-view-retry"))) }
-            template data-device-names-table { (names_table.render()) }
-            template data-device-names-empty { (names_empty.render()) }
-            template data-device-tile { (tiles.render()) }
-            template data-device-sheet { (sheet.render()) }
-            template data-device-rows { (rows.render()) }
-            template data-device-row-dot-template { (xenia_kit::explain_dot!("Device", "A setting for this device.", Does, "This setting manages the device.")) }
-            @for (name, tone) in [("primary", ButtonTone::Primary), ("secondary", ButtonTone::Secondary), ("danger", ButtonTone::Danger)] {
-                template data-device-row-action-template=(name) { (button("", tone, vec![])) }
-            }
-            @for (name, tone) in [("secondary", ButtonTone::Secondary), ("danger", ButtonTone::Danger)] {
-                template data-device-list-action-template=(name) { (button("", tone, vec![])) }
-            }
-            template data-device-ways { (ways.render()) }
-            template data-device-health { (health.render()) }
-            (devices_dialogs())
+        div class="devices-tablet" data-devices-tablet data-admin-only="true" data-admin-viewport="devices" {
+            div class="dhcp-banner dhcp-banner--error" data-dhcp-error role="alert" hidden {}
+            span hidden data-scaffold-slot="identity-boundary" data-scaffold-placeholder="network DHCP boundary" {}
+            span hidden data-scaffold-slot="identity-leases" data-scaffold-placeholder="DHCP leases" {}
+            span hidden data-scaffold-slot="identity-reservations" data-scaffold-placeholder="DHCP reservations" {}
+            span hidden data-scaffold-slot="identity-dns" data-scaffold-placeholder="DNS records" {}
+            span hidden data-scaffold-slot="identity-mutation" data-scaffold-placeholder="network change" {}
+            (views.render())
         }
+        template data-device-note-field { (xenia_kit::ux::EditableField {
+            aria_label: Some("Device note".into()), seats: seat("data-device-note-inline"),
+            ..Default::default()
+        }) }
+        template data-devices-view-retry-template { (button("Retry", ButtonTone::Secondary, seat("data-devices-view-retry"))) }
+        template data-device-names-table { (names_table.render()) }
+        template data-device-names-empty { (names_empty.render()) }
+        template data-device-tile { (tiles.render()) }
+        template data-device-sheet { (sheet.render()) }
+        template data-device-rows { (rows.render()) }
+        template data-device-row-dot-template { (xenia_kit::explain_dot!("Device", "A setting for this device.", Does, "This setting manages the device.")) }
+        @for (name, tone) in [("primary", ButtonTone::Primary), ("secondary", ButtonTone::Secondary), ("danger", ButtonTone::Danger)] {
+            template data-device-row-action-template=(name) { (button("", tone, vec![])) }
+        }
+        @for (name, tone) in [("secondary", ButtonTone::Secondary), ("danger", ButtonTone::Danger)] {
+            template data-device-list-action-template=(name) { (button("", tone, vec![])) }
+        }
+        template data-device-ways { (ways.render()) }
+        template data-device-health { (health.render()) }
+        (devices_dialogs())
     }.into_string()
 }
 
@@ -1104,14 +1129,6 @@ fn dns_settings() -> (maud::Markup, maud::Markup) {
 }
 
 
-fn render_backups_explainers(document: &str) -> String {
-    document
-        .replace("__BACKUPS_BOX_EXPLAIN__", &maud::Render::render(&xenia_kit::explain_dot!("In this box", "Your main drive holds your files, and the backup drive beside it is a full copy of it.", Limit, "A file leaves the copy only when you deleted it on purpose, and a copy cut short deletes nothing.")).0)
-        .replace("__BACKUPS_PAIR_EXPLAIN__", &maud::Render::render(&xenia_kit::explain_dot!("Add a drive in another room", "Plug a USB drive into a HomeTV or HomeSI on your network, then choose it here.", Does, "Copies mirror to it automatically so one lost room does not take every copy.")).0)
-        .replace("__BACKUPS_AWAY_EXPLAIN__", &maud::Render::render(&xenia_kit::explain_dot!("Away from home", "A copy kept with a storage provider, in case the whole box is lost.", Does, "It is locked on this box before anything leaves, so the provider never sees your files.", Limit, "The password printed on your HomeServer opens it on a new box.")).0)
-        .replace("__BACKUPS_ROOM_EMPTY__", &maud::Render::render(&xenia_kit::explain_empty!("No drive in another room yet.", "Press Add a drive in another room to put a copy there.")).0)
-}
-
 fn add_tab_modal() -> String {
     use maud::{html, Render};
     use xenia_kit::{
@@ -1348,254 +1365,27 @@ fn headless_disconnect_pane() -> String {
     .into_string()
 }
 
-fn build_crown_shell_source(session: Session) -> String {
-    let nav = render_plan_tabbar(session);
-    let shell = [
-        shell_document_1().to_string(),
-        shell_ux_css(),
-        shell_document_2().to_string(),
-        shell_document_3().to_string(),
-        shell_document_4().to_string(),
-        shell_document_4_tail().to_string(),
+fn render_crown_face_body() -> String {
+    // Every root document is born guest. Only these slots depend on appliance state.
+    let template = shell_document_2();
+    let (header, rest) = template.split_once("__INDICATOR_SPINE__").expect("indicator slot");
+    let (before_nav, rest) = rest.split_once("__NAV__").expect("navigation slot");
+    let (before_stats, rest) = rest.split_once("__STATS_PANE_BODY__").expect("stats slot");
+    let (before_cartridges, tail) = rest.split_once("__CARTRIDGE_PANES__").expect("cartridge slot");
+    [
+        header,
+        &render_indicator_strip(Session::Guest),
+        before_nav,
+        &render_plan_tabbar(Session::Guest),
+        before_stats,
+        &stats_pane_body(&render_guest_shell_stats_elements()),
+        before_cartridges,
+        &render_cartridge_pane_hosts(),
+        tail,
     ]
-    .concat();
-    shell
-        .replace("__PANE_STRUCTURE_OWNER__", shell_pane_structure_owner_client())
-        .replace("__NATIVE_HTMX_OWNER__", shell_native_htmx_owner_client())
-        .replace("__IMMORTAL_FLOOR_OWNER__", shell_immortal_floor_owner_client())
-        .replace("__LINKER_CLIENT__", shell_linker_client())
-        .replace("__NAV__", &nav)
-        .replace("__INDICATOR_SPINE__", &render_indicator_strip(session))
-        .replace("__INDICATOR_MODAL_REGISTRY__", &render_indicator_modal_registry(session))
-        .replace("__UPLOAD_TREE_FRAGMENT__", render_upload_tree_placeholder())
-        .replace("__STATS_ELEMENTS_FRAGMENT__", &render_stats_elements_fragment(session))
-        .replace("__HEADLESS_DISCONNECT_PANE__", &headless_disconnect_pane())
-        .replace("__UPDATE_MANAGER_CLIENT__", include_str!("update-manager-client.js"))
-        .replace("__EXPLAIN_CLIENT__", xenia_kit::style::EXPLAIN_SCRIPT)
-        .replace("__CHOICE_CLIENT__", xenia_kit::style::CHOICE_SCRIPT)
-        .replace("__FOLDER_PICKER_CLIENT__", xenia_kit::style::FOLDER_PICKER_SCRIPT)
-        .replace("__SCHEDULE_MODAL_CLIENT__", xenia_kit::style::SCHEDULE_MODAL_SCRIPT)
-        .replace("__TABLE_SORT_CLIENT__", xenia_kit::style::TABLE_SORT_SCRIPT)
-        .replace("__MODAL_DISMISS_CLIENT__", xenia_kit::style::MODAL_DISMISS_SCRIPT)
-        .replace("__DHCP_CLIENT__", shell_dhcp_client())
-        .replace("__UNBOUND_CLIENT__", shell_unbound_client())
-        .replace(
-            "__DEVICES_CLIENT__",
-            &format!("{}{}", shell_backblaze_client(), shell_devices_client()),
-        )
-        .replace("__DEVICES_PANE__", &devices_pane())
-        .replace("__PORTAL_NAME_DOT__", &maud::Render::render(&xenia_kit::explain_dot!("Name", "The title shown on this portal's tile.", Limit, "Pick something recognizable; each portal needs its own unique name.")).0)
-        .replace("__PORTAL_DESCRIPTION_DOT__", &maud::Render::render(&xenia_kit::explain_dot!("Description", "A short note shown under the title on the portal tile.", Does, "Helps everyone in your household know what this tile opens.")).0)
-        .replace("__PORTAL_ADDRESS_DOT__", &maud::Render::render(&xenia_kit::explain_dot!("Address", "The web address this tile opens, on your home network or on the web, like https://jellyfin.home.arpa.", Limit, "Always include http:// or https://.")).0)
-        .replace("__PORTAL_KIND_DOT__", &portal_kind_dot(None, false))
-        .replace("__PORTAL_KIND_CHOICE__", &portal_kind_choice())
-        .replace("__PORTAL_MORE_OPTIONS__", &portal_more_options())
-        .replace("__ADD_TAB_MODAL__", &add_tab_modal())
-        .replace("__CARTRIDGE_PANES__", &render_cartridge_pane_hosts())
-}
-
-fn pane_fragment_range(shell: &str, pane: &str) -> Option<(usize, usize, usize)> {
-    let id_attribute = format!("id=\"pane-{pane}\"");
-    let mut search_from = 0usize;
-    let (start, open_end) = loop {
-        let relative = shell[search_from..].find("<section")?;
-        let candidate = search_from + relative;
-        let after_name = candidate + "<section".len();
-        if !shell.as_bytes().get(after_name).is_some_and(|byte| byte.is_ascii_whitespace() || *byte == b'>') {
-            search_from = after_name;
-            continue;
-        }
-        let end = shell[candidate..].find('>')? + candidate + 1;
-        let opening = &shell[candidate..end];
-        let exact_id = opening.match_indices(&id_attribute).any(|(offset, _)| {
-            let before = offset.checked_sub(1).and_then(|at| opening.as_bytes().get(at));
-            let after = opening.as_bytes().get(offset + id_attribute.len());
-            before.is_some_and(|byte| byte.is_ascii_whitespace())
-                && after.is_some_and(|byte| byte.is_ascii_whitespace() || *byte == b'>')
-        });
-        if exact_id { break (candidate, end); }
-        search_from = end;
-    };
-    let mut cursor = start;
-    let mut depth = 0usize;
-    loop {
-        let next_open = shell[cursor..].find("<section").map(|offset| cursor + offset);
-        let next_close = shell[cursor..].find("</section>").map(|offset| cursor + offset);
-        match (next_open, next_close) {
-            (Some(open), Some(close)) if open < close => {
-                depth += 1;
-                cursor = open + "<section".len();
-            }
-            (_, Some(close)) if depth > 0 => {
-                depth -= 1;
-                cursor = close + "</section>".len();
-                if depth == 0 { return Some((start, cursor, open_end)); }
-            }
-            _ => return None,
-        }
-    }
-}
-
-fn mark_patch_owned_pane(fragment: &mut String, id: &str) -> bool {
-    let Some((_, _, open_end)) = pane_fragment_range(fragment, id) else { return false; };
-    fragment.insert_str(open_end - 1, " data-admin-document-patch-owned=\"true\"");
-    true
-}
-
-fn take_admin_panes(shell: &mut String) -> Vec<String> {
-    ["backblaze", "linker", "devices"]
-        .into_iter()
-        .filter_map(|id| {
-            let (start, end, _) = pane_fragment_range(shell, id)?;
-            let mut fragment = shell[start..end].to_string();
-            if !mark_patch_owned_pane(&mut fragment, id) { return None; }
-            shell.replace_range(start..end, "");
-            Some(fragment)
-        })
-        .collect()
-}
-
-fn render_admin_role_skeleton_templates(shell: &str, _session: Session) -> String {
-    let stats_shell = shell_document_2().replace("__STATS_ELEMENTS_FRAGMENT__", &render_stats_elements_fragment(Session::Admin));
-    ["upload", "stats"]
-        .into_iter()
-        .filter_map(|id| {
-            let source = if id == "stats" { stats_shell.as_str() } else { shell };
-            let (fragment_start, end, open_end) = pane_fragment_range(source, id)?;
-            let inner = &source[open_end..end - "</section>".len()];
-            Some(format!("<template data-admin-document-patch-owned=\"true\" data-native-role-skeleton=\"{id}\" data-role=\"admin\">{inner}</template>"))
-                .filter(|_| end > fragment_start)
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
-}
-
-fn remove_admin_only_pane_from_guest_shell(shell: String, pane: &str) -> String {
-    let Some((start, end, _)) = pane_fragment_range(&shell, pane) else { return shell; };
-    format!("{}{}", &shell[..start], &shell[end..])
-}
-
-fn opening_tag_name(tag: &str) -> &str {
-    tag.strip_prefix('<')
-        .unwrap_or(tag)
-        .trim_start_matches('/')
-        .split(|ch: char| ch.is_ascii_whitespace() || ch == '>' || ch == '/')
-        .next()
-        .unwrap_or("")
-}
-
-fn has_html_attribute(opening_tag: &str, name: &str) -> bool {
-    opening_tag.match_indices(name).any(|(offset, _)| {
-        let before = offset.checked_sub(1).and_then(|at| opening_tag.as_bytes().get(at));
-        let after = opening_tag.as_bytes().get(offset + name.len());
-        before.is_some_and(|byte| byte.is_ascii_whitespace())
-            && after.is_some_and(|byte| byte.is_ascii_whitespace() || *byte == b'=' || *byte == b'/' || *byte == b'>')
-    })
-}
-
-fn element_markup_end(source: &str, start: usize, opening_end: usize, name: &str) -> usize {
-    if name.is_empty()
-        || source[start..opening_end].trim_end().ends_with("/>")
-        || ["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"].contains(&name)
-    {
-        return opening_end;
-    }
-    let open = format!("<{name}");
-    let close = format!("</{name}");
-    let mut cursor = opening_end;
-    let mut depth = 1usize;
-    while cursor < source.len() {
-        let next_open = source[cursor..].find(&open).map(|offset| cursor + offset);
-        let next_close = source[cursor..].find(&close).map(|offset| cursor + offset);
-        match (next_open, next_close) {
-            (Some(open_at), Some(close_at)) if open_at < close_at => {
-                let after_name = open_at + open.len();
-                if source.as_bytes().get(after_name).is_some_and(|byte| byte.is_ascii_whitespace() || *byte == b'>') {
-                    let end = source[after_name..].find('>').map(|offset| after_name + offset + 1).unwrap_or(source.len());
-                    if !source[open_at..end].trim_end().ends_with("/>") { depth += 1; }
-                    cursor = end;
-                } else {
-                    cursor = after_name;
-                }
-            }
-            (_, Some(close_at)) => {
-                let after_name = close_at + close.len();
-                if source.as_bytes().get(after_name).is_some_and(|byte| byte.is_ascii_whitespace() || *byte == b'>') {
-                    let end = source[after_name..].find('>').map(|offset| after_name + offset + 1).unwrap_or(source.len());
-                    depth = depth.saturating_sub(1);
-                    if depth == 0 { return end; }
-                    cursor = end;
-                } else {
-                    cursor = after_name;
-                }
-            }
-            _ => return source.len(),
-        }
-    }
-    source.len()
-}
-
-fn remove_admin_only_markup_from_fragment(mut shell: String) -> String {
-    let mut cursor = 0usize;
-    while cursor < shell.len() {
-        let Some(relative) = shell[cursor..].find('<') else { break; };
-        let start = cursor + relative;
-        if shell[start..].starts_with("<!--") {
-            cursor = shell[start + 4..].find("-->").map(|offset| start + 4 + offset + 3).unwrap_or(shell.len());
-            continue;
-        }
-        let Some(opening_end) = shell[start..].find('>').map(|offset| start + offset + 1) else { break; };
-        let tag = &shell[start..opening_end];
-        if tag.starts_with("</") || tag.starts_with("<!") || tag.starts_with("<?") {
-            cursor = opening_end;
-            continue;
-        }
-        let name = opening_tag_name(tag);
-        if name == "script" || name == "style" {
-            let close = format!("</{name}>");
-            cursor = shell[opening_end..].find(&close).map(|offset| opening_end + offset + close.len()).unwrap_or(shell.len());
-            continue;
-        }
-        if has_html_attribute(tag, "data-admin-only") {
-            let end = element_markup_end(&shell, start, opening_end, name);
-            shell.replace_range(start..end, "");
-            cursor = start;
-        } else {
-            cursor = opening_end;
-        }
-    }
-    shell
-}
-
-fn remove_admin_only_markup(mut shell: String) -> String {
-    for pane in ["stats", "upload"] {
-        let Some((start, end, _)) = pane_fragment_range(&shell, pane) else { continue; };
-        let guest_projection = remove_admin_only_markup_from_fragment(shell[start..end].to_string());
-        shell.replace_range(start..end, &guest_projection);
-    }
-    shell
+    .concat()
 }
 
 fn render_upload_tree_placeholder() -> &'static str {
     r#"<div class="directory-tree-loading" data-upload-tree-read-status role="status" hx-get="/admit/upload/tree" hx-trigger="upload-tree-admitted" hx-target="closest [data-upload-tree]" hx-swap="innerHTML" hx-request='{"timeout":8000}'>Directory contents load after this view is admitted.<div class="ui-skeleton" aria-hidden="true"><span class="ui-skeleton__line"></span><span class="ui-skeleton__line ui-skeleton__line--medium"></span><span class="ui-skeleton__line ui-skeleton__line--short"></span><span class="ui-skeleton__block"></span></div></div>"#
-}
-
-fn render_crown_shell_for_session(session: Session) -> String {
-    let mut shell = build_crown_shell_source(session);
-    if session == Session::Guest {
-        for id in ["admin", "backblaze", "linker", "devices"] {
-            shell = remove_admin_only_pane_from_guest_shell(shell, id);
-        }
-        shell = remove_admin_only_markup(shell);
-    } else {
-        let role_templates = render_admin_role_skeleton_templates(&shell, session);
-        let privileged_panes = take_admin_panes(&mut shell);
-        let patch = assemble_admin_document_patch(privileged_panes, role_templates);
-        shell = shell.replacen(
-            "<div class=\"immortal-floor-guest-slot\" data-immortal-floor-layer=\"2\" data-slot-empty=\"true\">",
-            &format!("<div class=\"immortal-floor-guest-slot\" data-immortal-floor-layer=\"2\" data-slot-empty=\"true\">{patch}"),
-            1,
-        );
-    }
-    remove_inline_chrome_script(shell)
 }

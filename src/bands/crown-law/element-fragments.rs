@@ -212,10 +212,19 @@ fn render_stats_elements_fragment(session: Session) -> String {
     render_stats_elements_fragment_from_facts(session, &facts)
 }
 
+fn render_guest_shell_stats_elements() -> String {
+    let facts = load_iris_facts_cached_status_sync();
+    render_stats_elements(Session::Guest, &facts, false)
+}
+
 fn render_stats_elements_fragment_from_facts(session: Session, facts: &IrisFacts) -> String {
+    render_stats_elements(session, facts, true)
+}
+
+fn render_stats_elements(session: Session, facts: &IrisFacts, include_visibility_controls: bool) -> String {
     let rendered = stat_element_templates()
         .into_iter()
-        .filter_map(|(id, html)| render_stat_element_from_grant(session, facts, id, html))
+        .filter_map(|(id, html)| render_stat_element_from_grant(session, facts, id, html, include_visibility_controls))
         .collect::<Vec<_>>()
         .join("\n");
     if session == Session::Guest && rendered.is_empty() {
@@ -276,7 +285,7 @@ fn extract_stat_element_template(raw: &'static str, id: &str) -> Option<&'static
     })
 }
 
-fn render_stat_element_from_grant(session: Session, facts: &IrisFacts, element_id: &str, template: &str) -> Option<String> {
+fn render_stat_element_from_grant(session: Session, facts: &IrisFacts, element_id: &str, template: &str, include_visibility_controls: bool) -> Option<String> {
     let grant = default_element_grant_from_facts(facts, session, "stats", element_id);
     if grant.state == RenderState::Absent { return None; }
     let visible = grant.state == RenderState::Visible;
@@ -308,6 +317,9 @@ fn render_stat_element_from_grant(session: Session, facts: &IrisFacts, element_i
         seats: vec![],
     }.render().into_string();
     html = html.replace("__STATS_NETWORK_LOADING_SPINNER__", &spinner);
+    if !include_visibility_controls {
+        return Some(html.replace("__STAT_VISIBILITY_TOGGLE__", ""));
+    }
     let toggle = VisibilityToggle {
         visible,
         size: None,

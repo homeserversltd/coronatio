@@ -25,7 +25,7 @@ fn update_outcome_templates() -> maud::Markup {
     }
 }
 
-fn upload_toolbar_buttons() -> maud::Markup {
+fn upload_toolbar_buttons(session: Session) -> maud::Markup {
     use maud::html;
     use xenia_kit::{
         composite::{InformedBoolean, ScaleTone},
@@ -55,32 +55,34 @@ fn upload_toolbar_buttons() -> maud::Markup {
 
     html! {
         (button("🔄", "Refresh Directory Tree", "data-upload-refresh", false))
-        (button("📌 Default", "Set as Default Directory (Admin)", "data-upload-set-default", true))
-        (button("🚫 Blacklist", "Manage Blacklist (Admin)", "data-upload-blacklist", true))
-        (button("📜 History", "View Upload History (Admin)", "data-upload-history", true))
-        (InformedBoolean {
-            active_tone: ScaleTone::Warning,
-            disabled: true,
-            seats: vec![
-                DataSeat::new("data-admin-only", None).expect("valid admin seat"),
-                DataSeat::new("data-admin-viewport", Some("upload".into())).expect("valid Upload viewport seat"),
-                DataSeat::new("data-upload-clobber-toggle", None).expect("valid clobber seat"),
-            ],
-            ..InformedBoolean::new("Overwrite", xenia_kit::explain_dot!("Overwrite", "Replaces existing files that have the same name in the selected folder.", Does, "When off, new uploads are renamed automatically so existing files stay intact."))
-        })
-        (InformedBoolean {
-            icon: Some("🔒".into()),
-            active_tone: ScaleTone::Success,
-            disabled: true,
-            aria_label: Some("Toggle PIN requirement (currently disabled)".into()),
-            seats: vec![
-                DataSeat::new("data-admin-only", None).expect("valid admin seat"),
-                DataSeat::new("data-admin-viewport", Some("upload".into())).expect("valid Upload viewport seat"),
-                DataSeat::new("data-upload-pin-toggle", None).expect("valid PIN seat"),
-            ],
-            spinner_seats: vec![DataSeat::new("data-upload-pin-spinner", None).expect("valid PIN spinner seat")],
-            ..InformedBoolean::new("PIN Required", xenia_kit::explain_dot!("PIN Required", "Asks for the household PIN before starting an upload.", Does, "When off, anyone on your home network can upload to allowed folders."))
-        })
+        @if session == Session::Admin {
+            (button("📌 Default", "Set as Default Directory (Admin)", "data-upload-set-default", true))
+            (button("🚫 Blacklist", "Manage Blacklist (Admin)", "data-upload-blacklist", true))
+            (button("📜 History", "View Upload History (Admin)", "data-upload-history", true))
+            (InformedBoolean {
+                active_tone: ScaleTone::Warning,
+                disabled: true,
+                seats: vec![
+                    DataSeat::new("data-admin-only", None).expect("valid admin seat"),
+                    DataSeat::new("data-admin-viewport", Some("upload".into())).expect("valid Upload viewport seat"),
+                    DataSeat::new("data-upload-clobber-toggle", None).expect("valid clobber seat"),
+                ],
+                ..InformedBoolean::new("Overwrite", xenia_kit::explain_dot!("Overwrite", "Replaces existing files that have the same name in the selected folder.", Does, "When off, new uploads are renamed automatically so existing files stay intact."))
+            })
+            (InformedBoolean {
+                icon: Some("🔒".into()),
+                active_tone: ScaleTone::Success,
+                disabled: true,
+                aria_label: Some("Toggle PIN requirement (currently disabled)".into()),
+                seats: vec![
+                    DataSeat::new("data-admin-only", None).expect("valid admin seat"),
+                    DataSeat::new("data-admin-viewport", Some("upload".into())).expect("valid Upload viewport seat"),
+                    DataSeat::new("data-upload-pin-toggle", None).expect("valid PIN seat"),
+                ],
+                spinner_seats: vec![DataSeat::new("data-upload-pin-spinner", None).expect("valid PIN spinner seat")],
+                ..InformedBoolean::new("PIN Required", xenia_kit::explain_dot!("PIN Required", "Asks for the household PIN before starting an upload.", Does, "When off, anyone on your home network can upload to allowed folders."))
+            })
+        }
     }
 }
 
@@ -225,17 +227,15 @@ fn backups_pane(change_times: &str, ledger: &str, pair_picker: &str, add_offsite
     }
 }
 
-fn shell_document_2() -> &'static str {
-    static DOCUMENT: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    DOCUMENT.get_or_init(|| {
-    let template = r####"  #info-modal-dialog > .crown-dialog__actions:has(> [data-info-modal-save][hidden]) { display: none; }
-  </style>
-  <link rel="stylesheet" href="/static/vendor/fontawesome/css/all.min.css" data-icon-substrate="fontawesome-free-5.15.4">
+const CROWN_VENDOR_HEAD: &str = r#"  <link rel="stylesheet" href="/static/vendor/fontawesome/css/all.min.css" data-icon-substrate="fontawesome-free-5.15.4">
   <script src="/static/vendor/chart.umd.min.js" data-chart-dependency="chartjs-4.4.0"></script>
   <script src="/static/vendor/chartjs-plugin-datalabels.min.js" data-chart-dependency="chartjs-plugin-datalabels-2.2.0"></script>
-</head>
-<body>
-  <main class="app" data-product="Coronatio" data-source-material="homeserver-main-site" data-admin-mode="false">
+"#;
+
+fn shell_document_2() -> &'static str {
+    static DOCUMENT: OnceLock<String> = OnceLock::new();
+    DOCUMENT.get_or_init(|| {
+        let template = r####"  <main class="app" data-product="Coronatio" data-source-material="homeserver-main-site" data-admin-mode="false">
     <header class="top-bar header">
       <div class="header-top-row">
         <div class="header-left"><span class="uptime" data-uptime-indicator title="Server uptime">connecting...</span></div>
@@ -268,19 +268,118 @@ fn shell_document_2() -> &'static str {
         __HEADLESS_DISCONNECT_PANE__
       </section>
       <section class="pane active" id="pane-stats" data-pane-panel="stats" data-view-panel="stats" data-scaffold-root data-guest-id="stats" data-scaffold-version="1" role="tabpanel" aria-label="Stats">
-        <div class="stats-tablet" data-stats-viewport data-identity-standard="one-to-one">
-          __STATS_ELEMENTS_FRAGMENT__
-        </div>
+__STATS_PANE_BODY__
       </section>
       <section class="pane" id="pane-portals" data-pane-panel="portals" data-view-panel="portals" role="tabpanel" aria-label="Portals">
-        <div class="portals-tablet" data-portals-viewport data-identity-standard="one-to-one">
-          <div class="portals-grid" data-portals-grid data-portals-source="/api/portals/elements" data-portals-fragment="/api/portals/elements">
-            __PORTALS_LOADING__
-          </div>
-        </div>
+__PORTALS_PANE_BODY__
       </section>
       <section class="pane" id="pane-upload" data-pane-panel="upload" data-view-panel="upload" data-scaffold-root data-guest-id="upload" data-scaffold-version="1" role="tabpanel" aria-label="Upload">
-        <div class="upload-tablet" data-upload-viewport data-identity-standard="one-to-one">
+__UPLOAD_PANE_BODY__
+      </section>
+      __CARTRIDGE_PANES__
+      </div>
+    </section>
+  </main>
+  __ADD_PORTAL_DIALOG__
+  __DELETE_PORTAL_DIALOG__
+  __PORTAL_SERVICE_STATUS_DIALOG__
+  __ADD_TAB_MODAL__
+  __CHROME_TEMPLATES__
+  __UPLOAD_STATS_TEMPLATES__
+  <div class="toast-container coronatio-toast-stack" data-coronatio-toast-stack aria-live="polite" aria-atomic="false"></div>
+"####;
+        template
+            .replace("__HEADER_BUTTONS__", &header_buttons().into_string())
+            .replace("__ADMIN_PIN_DIALOG__", &render_admin_pin_dialog())
+            .replace("__INFO_DIALOG__", &render_info_dialog())
+            .replace("__NOTE_AND_MANAGER_DIALOGS__", &maud::html! { (render_edit_note_dialog()) (render_manager_dialogs()) }.into_string())
+            .replace("__HEADLESS_DISCONNECT_PANE__", &headless_disconnect_pane())
+            .replace("__PORTALS_PANE_BODY__", portals_pane_body())
+            .replace("__UPLOAD_PANE_BODY__", upload_pane_body(Session::Guest))
+            .replace("__ADD_PORTAL_DIALOG__", &render_add_portal_dialog()
+                .replace("__PORTAL_NAME_DOT__", &maud::Render::render(&xenia_kit::explain_dot!("Name", "The title shown on this portal's tile.", Limit, "Pick something recognizable; each portal needs its own unique name.")).0)
+                .replace("__PORTAL_DESCRIPTION_DOT__", &maud::Render::render(&xenia_kit::explain_dot!("Description", "A short note shown under the title on the portal tile.", Does, "Helps everyone in your household know what this tile opens.")).0)
+                .replace("__PORTAL_ADDRESS_DOT__", &maud::Render::render(&xenia_kit::explain_dot!("Address", "The web address this tile opens, on your home network or on the web, like https://jellyfin.home.arpa.", Limit, "Always include http:// or https://.")).0)
+                .replace("__PORTAL_KIND_DOT__", &portal_kind_dot(None, false))
+                .replace("__PORTAL_KIND_CHOICE__", &portal_kind_choice())
+                .replace("__PORTAL_MORE_OPTIONS__", &portal_more_options()))
+            .replace("__DELETE_PORTAL_DIALOG__", &render_delete_portal_dialog())
+            .replace("__PORTAL_SERVICE_STATUS_DIALOG__", &render_portal_service_status_dialog())
+            .replace("__ADD_TAB_MODAL__", &add_tab_modal())
+            .replace("__CHROME_TEMPLATES__", &chrome_templates().into_string())
+            .replace("__UPLOAD_STATS_TEMPLATES__", &upload_stats_client_templates())
+    })
+}
+
+fn stats_pane_body(elements: &str) -> String {
+    format!(r#"        <div class="stats-tablet" data-stats-viewport data-identity-standard="one-to-one">
+          {elements}
+        </div>
+"#)
+}
+
+fn portals_pane_body() -> &'static str {
+    static PORTALS: OnceLock<String> = OnceLock::new();
+    PORTALS.get_or_init(|| {
+        let skeleton = xenia_kit::ux::Skeleton::new("portals", "1").expect("valid portals skeleton")
+            .with_label("Loading portal entries")
+            .with_children(vec![xenia_kit::ux::SkeletonChild::Line(xenia_kit::ux::SkeletonLine::Full)]);
+        let loading = maud::html! { (skeleton) }.into_string();
+        format!(r#"        <div class="portals-tablet" data-portals-viewport data-identity-standard="one-to-one">
+          <div class="portals-grid" data-portals-grid data-portals-source="/api/portals/elements" data-portals-fragment="/api/portals/elements">
+            {loading}
+          </div>
+        </div>
+"#)
+    })
+}
+
+fn upload_pane_body(session: Session) -> &'static str {
+    static GUEST: OnceLock<String> = OnceLock::new();
+    static ADMIN: OnceLock<String> = OnceLock::new();
+    match session {
+        Session::Guest => GUEST.get_or_init(|| build_upload_pane_body(Session::Guest)),
+        Session::Admin => ADMIN.get_or_init(|| build_upload_pane_body(Session::Admin)),
+    }
+}
+
+fn build_upload_pane_body(session: Session) -> String {
+    use maud::Render;
+    use xenia_kit::fragment::DataSeat;
+    use xenia_kit::ux::{Button, ButtonTone, Hx, LoadingSpinner, Size};
+    let upload_submit = Button {
+        tone: Some(ButtonTone::Primary),
+        size: Some(Size::Medium),
+        button_type: true,
+        disabled: true,
+        seats: vec![DataSeat::new("data-upload-submit", None).expect("valid Upload submit seat")],
+        ..Button::new("Upload Selected Files")
+    }
+    .render()
+    .into_string();
+    let upload_file = xenia_kit::ux::FileInput {
+        label: "Files".into(), button: "Choose Files".into(), display: "No files selected".into(),
+        input_label: "Upload files".into(), display_label: "Selected files".into(), multiple: true,
+        input_seats: shell_dialog_seats(&["data-upload-file"]),
+        button_seats: shell_dialog_seats(&["data-upload-file-button"]),
+        display_seats: shell_dialog_seats(&["data-upload-file-display"]),
+        ..Default::default()
+    }.render().into_string();
+    let upload_directory_spinner = LoadingSpinner {
+        size: Size::Large,
+        label: Some("Loading directory tree".into()),
+        inline: true,
+        hidden: false,
+        hx: Hx::default(),
+        seats: vec![],
+    }.render().into_string();
+    let readout = if session == Session::Admin {
+        r#"<pre class="readout admin-quarry-note" id="upload-readout" data-upload-receipt-readout data-admin-only="true" hidden>Upload Caduceus receipts are diagnostic evidence, not the visible progress UI.</pre>"#
+    } else {
+        ""
+    };
+    // The dialogs remain resident in both roles: the upload PIN is also a guest prompt.
+    r####"        <div class="upload-tablet" data-upload-viewport data-identity-standard="one-to-one">
           <div class="upload-progress-list" data-upload-progress-list hidden></div>
           <div class="upload-controls">
             <div class="directory-browser" data-upload-regular="directory-browser" data-directory-browser>
@@ -301,31 +400,115 @@ fn shell_document_2() -> &'static str {
           __UPLOAD_HISTORY_DIALOG__
           __UPLOAD_BLACKLIST_DIALOG__
           __UPLOAD_PIN_DIALOG__
-          <pre class="readout admin-quarry-note" id="upload-readout" data-upload-receipt-readout data-admin-only="true" hidden>Upload Caduceus receipts are diagnostic evidence, not the visible progress UI.</pre>
+          __UPLOAD_ADMIN_READOUT__
         </div>
-      </section>
-      <section class="pane" id="pane-backblaze" data-pane-panel="backblaze" data-view-panel="backblaze" data-admin-only-pane="true" data-scaffold-root data-guest-id="backblaze" data-scaffold-version="1" role="tabpanel" aria-label="Backups">
+"####
+        .replace("__UPLOAD_TOOLBAR_BUTTONS__", &upload_toolbar_buttons(session).into_string())
+        .replace("__UPLOAD_DIRECTORY_LOADING_SPINNER__", &upload_directory_spinner)
+        .replace("__UPLOAD_TREE_FRAGMENT__", render_upload_tree_placeholder())
+        .replace("__UPLOAD_FILE_INPUT__", &upload_file)
+        .replace("__UPLOAD_SUBMIT_BUTTON__", &upload_submit)
+        .replace("__UPLOAD_HISTORY_DIALOG__", &render_upload_history_dialog())
+        .replace("__UPLOAD_BLACKLIST_DIALOG__", &render_upload_blacklist_dialog())
+        .replace("__UPLOAD_PIN_DIALOG__", &render_upload_pin_dialog())
+        .replace("__UPLOAD_ADMIN_READOUT__", readout)
+}
+
+fn backblaze_pane_body() -> &'static str {
+    static BACKBLAZE: OnceLock<String> = OnceLock::new();
+    BACKBLAZE.get_or_init(|| {
+        use maud::Render;
+        use xenia_kit::{fragment::DataSeat, ux::{Button, ButtonTone, Size}};
+        let backups_button = |label: &str, seat: DataSeat| {
+            Button {
+                tone: Some(ButtonTone::Secondary),
+                size: Some(Size::Small),
+                button_type: true,
+                seats: vec![seat],
+                ..Button::new(label)
+            }
+            .render()
+            .into_string()
+        };
+        let schedule_seat = DataSeat::new("data-backups-open", Some("schedule".into()))
+            .expect(r#"valid data-backups-open="schedule" seat"#);
+        let ledger_seat = DataSeat::new("data-backups-open", Some("ledger".into()))
+            .expect(r#"valid data-backups-open="ledger" seat"#);
+        let pair_picker_seat = DataSeat::new("data-pair-open-picker", None)
+            .expect("valid Backups pair picker seat");
+        let add_offsite_seat = DataSeat::new("data-backups-open", Some("add".into()))
+            .expect(r#"valid data-backups-open="add" seat"#);
+        let backups_change_times = backups_button("Change times", schedule_seat.clone());
+        let backups_ledger = backups_button("≡ Ledger", ledger_seat);
+        let backups_pair_picker = backups_button("Add a drive in another room", pair_picker_seat);
+        let backups_add_offsite = backups_button("+ Add off-site copy", add_offsite_seat);
+        let content = backups_pane(&backups_change_times, &backups_ledger, &backups_pair_picker, &backups_add_offsite).into_string();
+        let dialogs = render_backups_dialogs();
+        format!(r#"
         <article class="backblaze-tablet" data-backblaze-tablet>
-          __BACKUPS_PANE__
-          __BACKUPS_DIALOGS__
+          {content}
+          {dialogs}
         </article>
-      </section>
-      <section class="pane" id="pane-linker" data-pane-panel="linker" data-view-panel="linker" data-admin-only-pane="true" role="tabpanel" aria-label="Linker" data-admin-only="true" data-admin-viewport="linker">
-        <article class="linker-tablet" data-linker-tablet>__LINKER_SKELETON__</article>
-      </section>
-      __CARTRIDGE_PANES__
-      __DEVICES_PANE__
-      </div>
-    </section>
-  </main>
-  __ADD_PORTAL_DIALOG__
-  __DELETE_PORTAL_DIALOG__
-  __PORTAL_SERVICE_STATUS_DIALOG__
-  __ADD_TAB_MODAL__
-  __CHROME_TEMPLATES__
-  __UPLOAD_STATS_TEMPLATES__
-  <div class="toast-container coronatio-toast-stack" data-coronatio-toast-stack aria-live="polite" aria-atomic="false"></div>
-  <script>
+      "#)
+    })
+}
+
+fn linker_pane_body() -> &'static str {
+    static LINKER: OnceLock<String> = OnceLock::new();
+    LINKER.get_or_init(|| {
+        use maud::Render;
+        let skeleton = xenia_kit::ux::Skeleton::new("linker", "1").expect("valid Linker skeleton")
+            .with_label("Loading Linker")
+            .with_children(vec![xenia_kit::ux::SkeletonChild::Line(xenia_kit::ux::SkeletonLine::Full), xenia_kit::ux::SkeletonChild::Block])
+            .render().into_string();
+        format!(r#"
+        <article class="linker-tablet" data-linker-tablet>{skeleton}</article>
+      "#)
+    })
+}
+
+fn upload_stats_client_templates() -> String {
+    use xenia_kit::ux::{Button, ButtonTone, Hx, Size};
+    maud::html! {
+        template data-upload-retry-template { (Button { tone: Some(ButtonTone::Secondary), size: Some(Size::Small), button_type: true, ..Button::new("Retry") }) }
+        template data-upload-breadcrumb-template { (Button { tone: Some(ButtonTone::Secondary), size: Some(Size::Small), button_type: true, ..Button::new("") }) }
+        template data-stats-history-retry-template { (Button { tone: Some(ButtonTone::Secondary), size: Some(Size::Small), button_type: true, seats: shell_dialog_seats(&["data-stats-history-retry"]), ..Button::new("Retry history") }) }
+        template data-upload-default-badge-template { (xenia_kit::ux::Badge { text: "Default".into(), tone: Some(xenia_kit::ux::Tone::Info), size: Some(Size::Small), pill: true, outline: true, ..Default::default() }) }
+        template data-stats-process-bar-template { (xenia_kit::ux::ProgressBar { kind: xenia_kit::ux::ProgressKind::Process, label: "".into(), right: Some("".into()), aria_label: "Process CPU".into(), value: Some(0), fill_text: None, styled_labels: true, default_fill: false, hx: Hx::default(), seats: vec![] }) }
+        template data-stats-process-empty-template { (xenia_kit::composite::EmptyState { title: "No process data available".into(), ..Default::default() }) }
+    }.into_string()
+}
+
+fn render_info_dialog() -> String {
+    use maud::Render;
+    use xenia_kit::fragment::DataSeat;
+    use xenia_kit::ux::{Button, ButtonTone, Dialog, DialogId, DialogSeats, DialogSize, Size};
+    let info_row = Button {
+        tone: Some(ButtonTone::Primary), size: Some(Size::Medium), button_type: true, disabled: true,
+        seats: vec![DataSeat::new("data-info-modal-save", None).expect("valid save seat")],
+        ..Button::new("Save now / retry")
+    }.render().into_string().replace("data-info-modal-save", "data-info-modal-save hidden");
+    let info_seat = |name: &str| vec![DataSeat::new(name, None).expect("valid info dialog seat")];
+    let mut info_dialog = Dialog::new(
+        DialogId::new("info-modal-dialog").expect("valid info dialog id"),
+        "Status",
+        DialogSize::Medium,
+        maud::html! {
+            div id="info-modal-body" data-info-modal-body {}
+        },
+    )
+    .with_seats(DialogSeats {
+        dialog: info_seat("data-info-modal-backdrop"),
+        title: info_seat("data-info-modal-title"),
+        close: info_seat("data-info-modal-close"),
+        ..DialogSeats::default()
+    });
+    info_dialog.actions = Some(maud::PreEscaped(info_row));
+    info_dialog.render().into_string()
+}
+
+fn shell_document_2_js() -> &'static str {
+    r####"
     var coronatioAttendanceRuntimeKey = Symbol.for('coronatio.attendance.runtime.v1');
     var coronatioAttendanceRuntime = globalThis[coronatioAttendanceRuntimeKey];
     if (!coronatioAttendanceRuntime) {
@@ -567,111 +750,7 @@ fn shell_document_2() -> &'static str {
     const internetIndicator = document.querySelector('[data-internet-status-indicator]');
     const internetState = { status: 'loading', publicIp: undefined, speedTestResults: null, speedTestError: null, isSpeedTesting: false };
     let modalMode = 'enter';
-"####;
-    use maud::Render;
-    use xenia_kit::fragment::DataSeat;
-    use xenia_kit::ux::{Button, ButtonTone, Dialog, DialogId, DialogSeats, DialogSize, Hx, LoadingSpinner, Size};
-    let info_row = Button {
-        tone: Some(ButtonTone::Primary), size: Some(Size::Medium), button_type: true, disabled: true,
-        seats: vec![DataSeat::new("data-info-modal-save", None).expect("valid save seat")],
-        ..Button::new("Save now / retry")
-    }.render().into_string().replace("data-info-modal-save", "data-info-modal-save hidden");
-    let info_seat = |name: &str| vec![DataSeat::new(name, None).expect("valid info dialog seat")];
-    let mut info_dialog = Dialog::new(
-        DialogId::new("info-modal-dialog").expect("valid info dialog id"),
-        "Status",
-        DialogSize::Medium,
-        maud::html! {
-            div id="info-modal-body" data-info-modal-body {}
-        },
-    )
-    .with_seats(DialogSeats {
-        dialog: info_seat("data-info-modal-backdrop"),
-        title: info_seat("data-info-modal-title"),
-        close: info_seat("data-info-modal-close"),
-        ..DialogSeats::default()
-    });
-    info_dialog.actions = Some(maud::PreEscaped(info_row));
-    let upload_submit = Button {
-        tone: Some(ButtonTone::Primary),
-        size: Some(Size::Medium),
-        button_type: true,
-        disabled: true,
-        seats: vec![DataSeat::new("data-upload-submit", None).expect("valid Upload submit seat")],
-        ..Button::new("Upload Selected Files")
-    }
-    .render()
-    .into_string();
-    let upload_file = xenia_kit::ux::FileInput {
-        label: "Files".into(), button: "Choose Files".into(), display: "No files selected".into(),
-        input_label: "Upload files".into(), display_label: "Selected files".into(), multiple: true,
-        input_seats: shell_dialog_seats(&["data-upload-file"]),
-        button_seats: shell_dialog_seats(&["data-upload-file-button"]),
-        display_seats: shell_dialog_seats(&["data-upload-file-display"]),
-        ..Default::default()
-    }.render().into_string();
-    let client_templates = maud::html! {
-        template data-upload-retry-template { (Button { tone: Some(ButtonTone::Secondary), size: Some(Size::Small), button_type: true, ..Button::new("Retry") }) }
-        template data-upload-breadcrumb-template { (Button { tone: Some(ButtonTone::Secondary), size: Some(Size::Small), button_type: true, ..Button::new("") }) }
-        template data-stats-history-retry-template { (Button { tone: Some(ButtonTone::Secondary), size: Some(Size::Small), button_type: true, seats: shell_dialog_seats(&["data-stats-history-retry"]), ..Button::new("Retry history") }) }
-        template data-upload-default-badge-template { (xenia_kit::ux::Badge { text: "Default".into(), tone: Some(xenia_kit::ux::Tone::Info), size: Some(Size::Small), pill: true, outline: true, ..Default::default() }) }
-        template data-stats-process-bar-template { (xenia_kit::ux::ProgressBar { kind: xenia_kit::ux::ProgressKind::Process, label: "".into(), right: Some("".into()), aria_label: "Process CPU".into(), value: Some(0), fill_text: None, styled_labels: true, default_fill: false, hx: Hx::default(), seats: vec![] }) }
-        template data-stats-process-empty-template { (xenia_kit::composite::EmptyState { title: "No process data available".into(), ..Default::default() }) }
-    }.into_string();
-    let backups_button = |label: &str, seat: DataSeat| {
-        Button {
-            tone: Some(ButtonTone::Secondary),
-            size: Some(Size::Small),
-            button_type: true,
-            seats: vec![seat],
-            ..Button::new(label)
-        }
-        .render()
-        .into_string()
-    };
-    let schedule_seat = DataSeat::new("data-backups-open", Some("schedule".into()))
-        .expect(r#"valid data-backups-open="schedule" seat"#);
-    let ledger_seat = DataSeat::new("data-backups-open", Some("ledger".into()))
-        .expect(r#"valid data-backups-open="ledger" seat"#);
-    let pair_picker_seat = DataSeat::new("data-pair-open-picker", None)
-        .expect("valid Backups pair picker seat");
-    let add_offsite_seat = DataSeat::new("data-backups-open", Some("add".into()))
-        .expect(r#"valid data-backups-open="add" seat"#);
-    let backups_change_times = backups_button("Change times", schedule_seat.clone());
-    let backups_ledger = backups_button("≡ Ledger", ledger_seat);
-    let backups_pair_picker = backups_button("Add a drive in another room", pair_picker_seat);
-    let backups_add_offsite = backups_button("+ Add off-site copy", add_offsite_seat);
-    let upload_directory_spinner = LoadingSpinner {
-        size: Size::Large,
-        label: Some("Loading directory tree".into()),
-        inline: true,
-        hidden: false,
-        hx: Hx::default(),
-        seats: vec![],
-    }.render().into_string();
-    let shell = render_backups_explainers(&template
-        .replace("__HEADER_BUTTONS__", &header_buttons().into_string())
-        .replace("__CHROME_TEMPLATES__", &chrome_templates().into_string())
-        .replace("__UPLOAD_DIRECTORY_LOADING_SPINNER__", &upload_directory_spinner)
-        .replace("__UPLOAD_TOOLBAR_BUTTONS__", &upload_toolbar_buttons().into_string())
-        .replace("__UPLOAD_SUBMIT_BUTTON__", &upload_submit)
-        .replace("__UPLOAD_FILE_INPUT__", &upload_file)
-        .replace("__UPLOAD_STATS_TEMPLATES__", &client_templates)
-        .replace("__LINKER_SKELETON__", &xenia_kit::ux::Skeleton::new("linker", "1").expect("valid Linker skeleton").with_label("Loading Linker").with_children(vec![xenia_kit::ux::SkeletonChild::Line(xenia_kit::ux::SkeletonLine::Full), xenia_kit::ux::SkeletonChild::Block]).render().into_string())
-        .replace("__ADMIN_PIN_DIALOG__", &render_admin_pin_dialog())
-        .replace("__INFO_DIALOG__", &info_dialog.render().into_string())
-        .replace("__UPLOAD_HISTORY_DIALOG__", &render_upload_history_dialog())
-        .replace("__UPLOAD_BLACKLIST_DIALOG__", &render_upload_blacklist_dialog())
-        .replace("__UPLOAD_PIN_DIALOG__", &render_upload_pin_dialog())
-        .replace("__ADD_PORTAL_DIALOG__", &render_add_portal_dialog())
-        .replace("__DELETE_PORTAL_DIALOG__", &render_delete_portal_dialog())
-        .replace("__PORTALS_LOADING__", &maud::html! { (xenia_kit::ux::Skeleton::new("portals", "1").expect("valid portals skeleton").with_label("Loading portal entries").with_children(vec![xenia_kit::ux::SkeletonChild::Line(xenia_kit::ux::SkeletonLine::Full)])) }.into_string())
-        .replace("__PORTAL_SERVICE_STATUS_DIALOG__", &render_portal_service_status_dialog())
-        .replace("__BACKUPS_DIALOGS__", &render_backups_dialogs()));
-    let (before, after) = shell.split_once("__NOTE_AND_MANAGER_DIALOGS__").expect("shell dialog slot");
-    let assembled = format!("{before}{}{after}", maud::html! { (render_edit_note_dialog()) (render_manager_dialogs()) }.into_string());
-    assembled.replace("__BACKUPS_PANE__", &backups_pane(&backups_change_times, &backups_ledger, &backups_pair_picker, &backups_add_offsite).into_string())
-    }).as_str()
+"####
 }
 
 fn render_edit_note_dialog() -> maud::Markup {

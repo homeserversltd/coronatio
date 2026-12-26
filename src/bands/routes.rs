@@ -14,12 +14,46 @@ async fn crown_shell_route() -> Response {
     }
 }
 
-async fn crown_htmx_script_route() -> impl IntoResponse {
-    ([(header::CONTENT_TYPE, "application/javascript; charset=utf-8")], CROWN_HTMX_JS)
+const CROWN_IMMUTABLE_CACHE: &str = "public, max-age=31536000, immutable";
+const CROWN_ALIAS_CACHE: &str = "public, max-age=300";
+const CROWN_VENDOR_CACHE: &str = "public, max-age=86400";
+const CROWN_SCRIPT_TYPE: &str = "application/javascript; charset=utf-8";
+const CROWN_STYLE_TYPE: &str = "text/css; charset=utf-8";
+
+fn crown_asset_response(body: Bytes, content_type: &'static str, cache: &'static str) -> Response {
+    ([(header::CONTENT_TYPE, content_type), (header::CACHE_CONTROL, cache)], body).into_response()
 }
 
-async fn crown_chrome_script_route() -> impl IntoResponse {
-    ([(header::CONTENT_TYPE, "application/javascript; charset=utf-8")], crown_chrome_js())
+fn crown_asset_routes() -> Router<AppState> {
+    let mut router = Router::new();
+    for (asset, alias, content_type) in [
+        (shell_ux_css(), CROWN_CSS_PATH, CROWN_STYLE_TYPE),
+        (crown_chrome_js(), CROWN_CHROME_SCRIPT_PATH, CROWN_SCRIPT_TYPE),
+    ] {
+        router = router
+            .route(&asset.path, get(move || async move {
+                crown_asset_response(asset.body.clone(), content_type, CROWN_IMMUTABLE_CACHE)
+            }))
+            .route(alias, get(move || async move {
+                crown_asset_response(asset.body.clone(), content_type, CROWN_ALIAS_CACHE)
+            }));
+    }
+
+    const VENDOR: &[(&str, &str, &[u8])] = &[
+        (CROWN_HTMX_SCRIPT_PATH, CROWN_SCRIPT_TYPE, include_bytes!("../../static/vendor/htmx.min.js")),
+        ("/static/vendor/chart.umd.min.js", CROWN_SCRIPT_TYPE, include_bytes!("../../static/vendor/chart.umd.min.js")),
+        ("/static/vendor/chartjs-plugin-datalabels.min.js", CROWN_SCRIPT_TYPE, include_bytes!("../../static/vendor/chartjs-plugin-datalabels.min.js")),
+        ("/static/vendor/fontawesome/css/all.min.css", CROWN_STYLE_TYPE, include_bytes!("../../static/vendor/fontawesome/css/all.min.css")),
+        ("/static/vendor/fontawesome/webfonts/fa-regular-400.woff2", "font/woff2", include_bytes!("../../static/vendor/fontawesome/webfonts/fa-regular-400.woff2")),
+        ("/static/vendor/fontawesome/webfonts/fa-solid-900.woff2", "font/woff2", include_bytes!("../../static/vendor/fontawesome/webfonts/fa-solid-900.woff2")),
+        ("/static/vendor/fontawesome/LICENSE.txt", "text/plain; charset=utf-8", include_bytes!("../../static/vendor/fontawesome/LICENSE.txt")),
+    ];
+    for &(path, content_type, body) in VENDOR {
+        router = router.route(path, get(move || async move {
+            crown_asset_response(Bytes::from_static(body), content_type, CROWN_VENDOR_CACHE)
+        }));
+    }
+    router
 }
 
 async fn crown_theme_script_route() -> impl IntoResponse {

@@ -1,8 +1,6 @@
-fn shell_document_4_tail() -> &'static str {
-    static TAIL: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
-        SHELL_DOCUMENT_4_TAIL.replace("__DRIVE_LIFECYCLE_TEMPLATES__", &(drive_lifecycle_templates() + &drive_sheet_template()))
-    });
-    TAIL.as_str()
+fn crown_drive_templates() -> &'static str {
+    static TEMPLATES: OnceLock<String> = OnceLock::new();
+    TEMPLATES.get_or_init(|| drive_lifecycle_templates() + &drive_sheet_template())
 }
 
 fn drive_lifecycle_templates() -> String {
@@ -2189,7 +2187,4 @@ __MODAL_DISMISS_CLIENT__
     hydrateUptime();
     setInterval(tickUptime, 1000);
 
-  </script>
-  __DRIVE_LIFECYCLE_TEMPLATES__
-</body>
-</html>"####;
+  "####;

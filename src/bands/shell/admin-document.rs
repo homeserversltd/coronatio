@@ -1,6 +1,6 @@
 // Attendance is the sole content-admission event for this document. This fragment
 // is never part of a fresh crown shell.
-fn shell_admin_document_patch() -> String {
+fn shell_admin_pane_body() -> String {
     use maud::{html, PreEscaped, Render};
     use xenia_kit::{
         composite::{InformedBoolean, PaneFrame, PaneTone, ScaleTone},
@@ -15,7 +15,7 @@ fn shell_admin_document_patch() -> String {
         ..Button::new("View Full Guide & Critical Warnings")
     };
 
-    let mut pane = String::from(r####"      <section class="pane" id="pane-admin" data-pane-panel="admin" data-view-panel="admin" data-admin-only-pane="true" data-scaffold-root data-guest-id="admin" data-scaffold-version="1" role="tabpanel" aria-label="Admin">
+    let mut pane = String::from(r####"
 
         <div class="admin-tablet" data-admin-only="true" data-admin-viewport="admin">
           <section class="mb-6">
@@ -196,7 +196,7 @@ fn shell_admin_document_patch() -> String {
         pane = format!("{}{}{}", before, frame.render().into_string(), after);
     }
     pane.push_str(&shell_admin_dialogs().into_string());
-    pane.push_str("\n      </section>\n");
+    pane.push_str("\n      ");
     pane
 }
 

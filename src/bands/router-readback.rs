@@ -922,61 +922,23 @@ fn render_og_pane_fragment(tab_id: &str, session: Session) -> String {
         record_cartridge_fault(tab_id, CartridgeFaultKind::TabNotFound);
         return format!(r#"<div hidden data-cartridge-fault="true" data-cartridge-fault-kind="tab-not-found" data-tab-id="{}"></div>"#, tab_id);
     }
-    let fragment = if tab_id == "admin" {
-        let patch = render_admin_document_patch();
-        extract_pane_inner_html(&patch, "admin").unwrap_or_default()
-    } else {
-        let stats = if tab_id == "stats" { render_stats_elements_fragment(session) } else { String::new() };
-        let upload = if tab_id == "upload" { render_upload_tree_placeholder() } else { "" };
-        let devices = if tab_id == "devices" && session == Session::Admin { devices_pane() } else { String::new() };
-        let shell = shell_document_2()
-            .replace("__NAV__", "")
-            .replace("__INDICATOR_SPINE__", "")
-            .replace("__STATS_ELEMENTS_FRAGMENT__", &stats)
-            .replace("__UPLOAD_TREE_FRAGMENT__", upload)
-            .replace("__CARTRIDGE_PANES__", "")
-            .replace("__DEVICES_PANE__", &devices);
-        let fragment = extract_pane_inner_html(&shell, tab_id).unwrap_or_else(|| {
+    // Keep the legacy admission fragment payloads while sharing the owning pane bodies.
+    match tab_id {
+        "admin" => admin_pane_body().to_owned(),
+        "portals" => format!("\n{}      ", portals_pane_body()).replace(
+            r#"data-portals-fragment="/api/portals/elements""#,
+            r#"data-portals-fragment="/api/portals/elements" hx-get="/api/portals/elements" hx-trigger="portals-admitted" hx-target="this" hx-swap="innerHTML" hx-request='{"timeout":8000}'"#,
+        ),
+        "upload" => format!("\n{}      ", upload_pane_body(Session::Admin)),
+        "stats" => format!("\n{}      ", stats_pane_body(&render_stats_elements_fragment(session))),
+        "backblaze" => backblaze_pane_body().to_owned(),
+        "linker" => linker_pane_body().to_owned(),
+        "devices" => devices_pane_body(),
+        _ => {
             record_cartridge_fault(tab_id, CartridgeFaultKind::TabNotFound);
             format!(r#"<div hidden data-cartridge-fault="true" data-cartridge-fault-kind="tab-not-found" data-tab-id="{}"></div>"#, tab_id)
-        });
-        if tab_id == "portals" {
-            fragment.replace(
-                r#"data-portals-fragment="/api/portals/elements""#,
-                r#"data-portals-fragment="/api/portals/elements" hx-get="/api/portals/elements" hx-trigger="portals-admitted" hx-target="this" hx-swap="innerHTML" hx-request='{"timeout":8000}'"#,
-            )
-        } else {
-            fragment
-        }
-    };
-    fragment
-}
-
-fn extract_pane_inner_html(shell: &str, tab_id: &str) -> Option<String> {
-    let marker = format!(r#"data-pane-panel="{}""#, tab_id);
-    let marker_at = shell.find(&marker)?;
-    let tag_start = shell[..marker_at].rfind("<section")?;
-    let tag_end = shell[marker_at..].find('>').map(|offset| marker_at + offset + 1)?;
-    let mut depth = 1usize;
-    let mut scan = tag_end;
-    while depth > 0 {
-        let next_open = shell[scan..].find("<section").map(|offset| scan + offset);
-        let next_close = shell[scan..].find("</section>").map(|offset| scan + offset);
-        match (next_open, next_close) {
-            (_, Some(close)) if next_open.map(|open| close < open).unwrap_or(true) => {
-                depth -= 1;
-                if depth == 0 { return Some(shell[tag_end..close].to_string()); }
-                scan = close + "</section>".len();
-            }
-            (Some(open), Some(_)) => {
-                depth += 1;
-                scan = open + "<section".len();
-            }
-            _ => return None,
         }
     }
-    let _ = tag_start;
-    None
 }
 
 fn session_from_headers(headers: &axum::http::HeaderMap) -> Session {

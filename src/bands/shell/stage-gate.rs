@@ -44,14 +44,14 @@ const CROWN_STAGE_LOADER_JS: &str = r###"(function () {
     });
   }
 
-  function loadFaceChrome() {
+  function loadFaceChrome(path) {
     if (typeof window.initializeCoronatioFace === 'function') {
       window.initializeCoronatioFace();
       return Promise.resolve();
     }
     return new Promise((resolve, reject) => {
       const script = document.createElement('script');
-      script.src = '/static/crown/chrome.js';
+      script.src = path;
       script.async = false;
       script.dataset.crownChrome = 'stage-loader';
       script.onload = () => {
@@ -80,7 +80,7 @@ const CROWN_STAGE_LOADER_JS: &str = r###"(function () {
     root.innerHTML = markup;
     window.htmx.process(root);
     await loadFaceTheme();
-    await loadFaceChrome();
+    await loadFaceChrome(response.headers.get('x-coronatio-crown-chrome') || '/static/crown/chrome.js');
   }
 
   document.addEventListener('input', event => {
@@ -246,7 +246,16 @@ async fn crown_stage_route() -> Response {
     })
     .await;
     match rendered {
-        Ok(markup) => face_stage_html_response(markup),
+        Ok(markup) => {
+            let mut response = face_stage_html_response(markup);
+            // A document may have been locked since the previous binary was running.
+            // Give the loader the asset URL that goes with this fresh face fragment.
+            response.headers_mut().insert(
+                "x-coronatio-crown-chrome",
+                HeaderValue::from_str(&crown_chrome_js().path).expect("hashed chrome path is a valid header"),
+            );
+            response
+        }
         Err(_) => (
             StatusCode::SERVICE_UNAVAILABLE,
             Json(serde_json::json!({ "code": "face-stage-render-unavailable" })),
@@ -351,22 +360,20 @@ fn stage_theme_properties() -> &'static str {
 fn render_stage_document() -> String {
     let mut document = shell_document_1().to_string();
     // The locked stage paints from the kit before the face's theme script runs.
-    document.push_str("\n    :root {\n");
+    document.push_str("  <style>\n    :root {\n");
     document.push_str(stage_theme_properties());
     document.push_str(r#"    }
     .pane.active.stage-vault { display: block; opacity: 1; transform: none; }
 "#);
-    document.push_str(&shell_ux_css());
-    document.push_str(
-        r#"</style>
-  <link rel="stylesheet" href="/static/vendor/fontawesome/css/all.min.css" data-icon-substrate="fontawesome-free-5.15.4">
-  <script src="/static/vendor/chart.umd.min.js" data-chart-dependency="chartjs-4.4.0"></script>
-  <script src="/static/vendor/chartjs-plugin-datalabels.min.js" data-chart-dependency="chartjs-plugin-datalabels-2.2.0"></script>
-</head>
+    let css = &shell_ux_css().path;
+    document.push_str(&format!(
+        r#"  </style>
+  <link rel="stylesheet" href="{css}">
+{CROWN_VENDOR_HEAD}</head>
 <body>
   <div class="stage-app" data-stage-root data-admin-mode="false">
 "#,
-    );
+    ));
     document.push_str(&render_stage_fragment());
     document.push_str(
         &format!(
@@ -378,34 +385,7 @@ fn render_stage_document() -> String {
 }
 
 fn render_crown_face_fragment() -> String {
-    let shell = render_crown_shell();
-    let Some((_, body)) = shell.split_once("<body>") else {
-        return String::new();
-    };
-    let Some((body, _)) = body.rsplit_once("</body>") else {
-        return String::new();
-    };
-    body.replace(
-        &format!(
-            "<script defer src=\"{}\" data-htmx-organ=\"2.0.10\"></script>",
-            CROWN_HTMX_SCRIPT_PATH
-        ),
-        "",
-    )
-    .replace(
-        &format!(
-            "<script defer src=\"{}\" data-crown-theme></script>",
-            CROWN_THEME_SCRIPT_PATH
-        ),
-        "",
-    )
-    .replace(
-        &format!(
-            "<script defer src=\"{}\" data-crown-chrome=\"og-htmx\"></script>",
-            CROWN_CHROME_SCRIPT_PATH
-        ),
-        "",
-    )
-    .trim()
-    .to_string()
+    let body = render_crown_face_body();
+    let drive_templates = crown_drive_templates();
+    format!("{}\n  {drive_templates}", body.trim())
 }

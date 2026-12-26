@@ -9,6 +9,5 @@ fn shell_document_1() -> &'static str {
   <link rel="icon" href="/favicon.ico" sizes="any">
   <link rel="icon" type="image/svg+xml" href="/static/crown/favicon.svg">
   <link rel="apple-touch-icon" sizes="180x180" href="/static/crown/apple-touch-icon.png">
-  <style>
 "####
 }
