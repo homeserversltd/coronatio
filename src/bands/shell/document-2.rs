@@ -210,8 +210,9 @@ fn backups_pane(change_times: &str, ledger: &str, pair_picker: &str, add_offsite
         }
         p data-backups-result role="status" {}
         (backups_button_templates())
-        template data-backup-bubble-card-template { (BubbleCard { title: String::new(), body: html! {}, ..BubbleCard::default() }) }
-        template data-backup-stat-tile-template { (StatTile { label: String::new(), reading: String::new(), detail: Some(String::new()), ..StatTile::default() }) }
+        // The client overwrites these slots after cloning; the kit omits blank title, label, and reading slots.
+        template data-backup-bubble-card-template { (BubbleCard { title: "Backup".into(), body: html! {}, ..BubbleCard::default() }) }
+        template data-backup-stat-tile-template { (StatTile { label: "Metric".into(), reading: "—".into(), detail: Some(String::new()), ..StatTile::default() }) }
         template data-backup-box-chiplet-template {
             (DriveChiplet {
                 clickable: true, subtitle: Some(String::new()), status: Some(StatusMark::new(MarkTone::Idle, "Checking…")), meta: Some(String::new()),
