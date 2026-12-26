@@ -1,3 +1,4 @@
+document.currentScript.coronatioFactories.linker = function () {
     const linkerCursorClient = (() => {
       let currentPath = null;
       let pendingNextPath = null;
@@ -201,3 +202,5 @@
 
       return Object.freeze({ refresh });
     })();
+    return linkerCursorClient;
+};

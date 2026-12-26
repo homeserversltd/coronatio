@@ -1,3 +1,6 @@
+document.currentScript.coronatioFactories.updateManager = function ({
+  closeCrownDialog, headerState, openCrownDialog, showCoronatioToast, switchScopedTabs,
+}) {
     const updateManagerSessions = new WeakMap();
 
     function systemUpdateManager(opener) {
@@ -631,3 +634,4 @@
       const opener = target?.closest('[data-update-manager-open]');
       if (opener) { event.preventDefault(); systemUpdateManager(opener); }
     });
+};

@@ -1,3 +1,4 @@
+document.currentScript.coronatioFactories.unbound = function ({ identityState }) {
     const dnsArray = value => Array.isArray(value) ? value : [];
     const dnsAddress = row => row?.address || row?.ip || row?.target || row?.value || row?.declared_reservation?.ip || row?.declared_reservation?.['ip-address'] || row?.observed_lease?.ip || '—';
     function dnsIpKey(value) { const match = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(String(value ?? '').trim()); return match ? match.slice(1).reduce((sum, octet) => sum * 256 + Number(octet), 0) : null; }
@@ -57,4 +58,8 @@
         if (label.match(/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/)?.[0] !== label) return { label: '', error: /^[a-z0-9]/.test(label) && /[a-z0-9]$/.test(label) ? 'Hostname may contain only letters, numbers, and hyphens.' : 'Hostname must start and end with a letter or number; hyphens are allowed only inside the label.' };
         return { label, error: '' };
         }
-
+    return {
+      dnsArray, dnsCompareAddress, dnsEnvelopeNodes, dnsNameRows, dnsNormalizeBareLabel,
+      dnsReadRoot, dnsRefusal, dnsRequireAccepted,
+    };
+};

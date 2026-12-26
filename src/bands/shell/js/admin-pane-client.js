@@ -1,3 +1,6 @@
+document.currentScript.coronatioFactories.adminPane = function ({
+  closeCrownDialog, currentAttendance, headerState, showCoronatioToast, switchScopedTabs,
+}) {
     const adminUserKeysPath = '/admit/admin/user-keys';
     const adminServiceCredentialsPath = `${adminUserKeysPath}/service`;
     const adminUserKeysSlotId = 'admin-user-keys-slot';
@@ -607,3 +610,5 @@
     document.addEventListener('close', event => {
       if (event.target.matches?.(hestiaDialogSelector) && !event.target.open) hestiaStatusReads.get(event.target)?.abort();
     }, true);
+    return { clearAdminUserKeysDialog, localizeAdminLogTimes };
+};

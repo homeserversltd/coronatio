@@ -1,3 +1,8 @@
+document.currentScript.coronatioFactories.disk = function ({
+  caduceusReceiptMatchesPath, closeCrownDialog, currentAttendance, headerState,
+  immortalFloorGuestSlot, morphLivePane, openCrownDialog, scaffoldRegistry,
+  sessionLawfulTab, viewportFamilyAdmitted,
+}, { managerGuideModal, managerKeyModal, managerModal }) {
     const adminDiskSnapshotFamily = Object.freeze({ paneId: 'admin', topics: [], snapshotRoutes: ['/api/v1/storage/disk/census'], authClass: 'admin', timeoutMs: 15000 });
     let adminDiskSnapshotOwner = null;
     let adminDiskSnapshotLastGood = null;
@@ -1184,3 +1189,9 @@
       event.preventDefault();
       openDriveModal(adminDiskSnapshotOwner, card.dataset.driveDevice || '');
     });
+    return {
+      adminDiskSnapshotCurrent, bareDiskName, closeDriveModal, driveSnapshotCurrent,
+      getAdminDiskSnapshotOwner: () => adminDiskSnapshotOwner,
+      reconcileAdminDiskSnapshot, retireAdminDiskSnapshot,
+    };
+};

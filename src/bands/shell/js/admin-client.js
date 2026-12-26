@@ -1,39 +1,41 @@
-// Register on the loading script, not on window. Chrome calls this factory once.
-document.currentScript.installCrownAdminClients = function ({
-  caduceusReceiptMatchesPath, canonicalNetworkNoteMac,
-  closeCrownDialog, currentAttendance, headerState, morphLivePane,
-  identityLastActivityView, immortalFloorGuestSlot, networkRosterPrivacy, networkRosterValue,
-  openCrownDialog, openOwnedCrownDialog, scaffoldReadProjectionAllowed, scaffoldRegistry,
-  sessionLawfulTab, showCoronatioToast,
-  switchScopedTabs, viewportFamilyAdmitted,
-}) {
-__LINKER_CLIENT__
-__UPDATE_MANAGER_CLIENT__
-__DHCP_CLIENT__
-__UNBOUND_CLIENT__
-__BACKBLAZE_CLIENT__
-__DEVICES_CLIENT__
-__ADMIN_PANE_CLIENT__
-__ADMIN_KEYMAN_CLIENT__
-__ADMIN_DISK_CLIENT__
+(() => {
+  const script = document.currentScript;
+  const factories = script.coronatioFactories;
+  delete script.coronatioFactories;
 
-  return Object.freeze({
-    refreshLinker: linkerCursorClient.refresh,
-    hydrateBackblaze,
-    hydrateDevices,
-    clearAdminUserKeysDialog,
-    localizeAdminLogTimes,
-    retireAdminDiskSnapshot,
-    reconcileAdminDiskSnapshot,
-    acceptStatsRoster(roster, notes) {
-      identityState.roster = roster;
-      identityState.notes = notes;
-      identityState.ready.roster = true;
-    },
-    updateStatsRosterNote(mac, note) {
-      const { roster, notes } = identityState;
-      if (mac) notes[mac] = note;
-      return { roster, notes };
-    },
-  });
-};
+  // Chrome calls this once. The bundle registers no listeners before admission.
+  script.installCrownAdminClients = function (context) {
+    const { refresh: refreshLinker } = factories.linker();
+    factories.updateManager(context);
+    // Identity reads refresh the Devices view after all clients are installed.
+    const identity = factories.dhcp(context, binding => renderDeviceTiles(binding));
+    const dns = factories.unbound(identity);
+    const { hydrateBackblaze } = factories.backblaze(context);
+    const { hydrateDevices, renderDeviceTiles } = factories.devices(context, identity, dns);
+    const { clearAdminUserKeysDialog, localizeAdminLogTimes } = factories.adminPane(context);
+    const keyman = factories.keyman(context, () => disk);
+    const disk = factories.disk(context, keyman);
+    const { retireAdminDiskSnapshot, reconcileAdminDiskSnapshot } = disk;
+    const { identityState } = identity;
+
+    return Object.freeze({
+      refreshLinker,
+      hydrateBackblaze,
+      hydrateDevices,
+      clearAdminUserKeysDialog,
+      localizeAdminLogTimes,
+      retireAdminDiskSnapshot,
+      reconcileAdminDiskSnapshot,
+      acceptStatsRoster(roster, notes) {
+        identityState.roster = roster;
+        identityState.notes = notes;
+        identityState.ready.roster = true;
+      },
+      updateStatsRosterNote(mac, note) {
+        const { roster, notes } = identityState;
+        if (mac) notes[mac] = note;
+        return { roster, notes };
+      },
+    });
+  };
+})();

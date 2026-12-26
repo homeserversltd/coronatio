@@ -1,3 +1,10 @@
+document.currentScript.coronatioFactories.immortalFloor = function ({
+  applyAdminDomState, applyTabBarVisibility, closeAllCoronatioModals, closeViewportStreamFamily,
+  coronatioAttendanceRuntime, getAdminClients, getPanes, getTabs, headerState, immortalFloorGuestSlot,
+  immortalFloorShell, isExpiredAttendanceResponse, lawfulPaneCandidate, panelFromHtmxEvent,
+  reconcileViewportStreamFamily, renderTestMonthlyCalendar, tabBar, takePendingAdminHydration,
+}, { healthyCartridgePayload, morphLivePane, nativePaneContracts, nativePaneMorphTarget,
+  nativePanePayload, scaffoldRegistry }) {
     const immortalFloorStates = Object.freeze(['BootFloor', 'Seated', 'GuestRevolution', 'BareFloor']);
     const immortalFloor = (() => {
       let state = 'BootFloor'; let generation = 0; let activeGuest = null;
@@ -8,7 +15,7 @@
       let adminAdmissionHold = null;
 
       const ready = new Promise(resolve => requestAnimationFrame(() => {
-        if (immortalFloorShell && tabBar && panes.length) {
+        if (immortalFloorShell && tabBar && getPanes().length) {
           immortalFloorShell.dataset.startupPhase = 'Ready';
           resolve(true);
         } else resolve(false);
@@ -18,9 +25,9 @@
         const wasBareFloor = state === 'BareFloor';
         state = next;
         if (next === 'BareFloor') closeAllCoronatioModals();
-        if (next !== 'Seated') adminClients?.retireAdminDiskSnapshot();
+        if (next !== 'Seated') getAdminClients()?.retireAdminDiskSnapshot();
         document.documentElement.dataset.immortalFloorState = next;
-        const activePanes = next === 'GuestRevolution' ? panes.filter(pane => pane.classList.contains('active')) : [];
+        const activePanes = next === 'GuestRevolution' ? getPanes().filter(pane => pane.classList.contains('active')) : [];
         const retainedPane = activeGuest && activePanes.length === 1 ? activePanes[0] : null;
         const retainedHealthyGuest = retainedPane?.dataset.panePanel === activeGuest && retainedPane.parentElement === immortalFloorGuestSlot && healthyStructure(retainedPane, activeGuest, retainedPane.innerHTML) ? activeGuest : null;
         if (immortalFloorShell) {
@@ -43,7 +50,7 @@
           window.retireGuestScaffoldSlots?.(activeGuest, 'Guest left the floor');
           scaffoldRegistry.retire(activeGuest);
         }
-        panes.forEach(pane => {
+        getPanes().forEach(pane => {
           pane.classList.remove('active', 'immortal-floor-enter');
           pane.setAttribute('aria-hidden', 'true');
         });
@@ -239,8 +246,8 @@
       }
       async function admitFreshGuest(id, crossing, sameGuestRefresh = false, activationEpoch) {
         if (!ownsVisibleActivation(crossing, id, activationEpoch)) throw new DOMException('Document hidden', 'AbortError');
-        const pane = panes.find(candidate => candidate.dataset.panePanel === id);
-        const tab = tabs.find(candidate => candidate.dataset.pane === id);
+        const pane = getPanes().find(candidate => candidate.dataset.panePanel === id);
+        const tab = getTabs().find(candidate => candidate.dataset.pane === id);
         if (!pane) {
           const error = new Error('admission-structure-invalid');
           error.structuralFault = true;
@@ -370,7 +377,7 @@
         return pane;
       }
       async function seatGuest(id, crossing, epoch, detail = '') {
-        const pane = panes.find(candidate => candidate.dataset.panePanel === id);
+        const pane = getPanes().find(candidate => candidate.dataset.panePanel === id);
         if (!pane) return false;
         if (!ownsVisibleActivation(crossing, id, epoch)) return false;
         await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
@@ -382,20 +389,19 @@
           error.structuralFault = true;
           throw error;
         }
-        tabs.forEach(tab => { const active = tab.dataset.pane === id; tab.setAttribute('aria-selected', String(active)); tab.classList.toggle('active', active); });
-        panes.forEach(candidate => { const active = candidate === pane; candidate.classList.toggle('active', active); candidate.classList.toggle('immortal-floor-enter', active); candidate.setAttribute('aria-hidden', String(!active)); });
+        getTabs().forEach(tab => { const active = tab.dataset.pane === id; tab.setAttribute('aria-selected', String(active)); tab.classList.toggle('active', active); });
+        getPanes().forEach(candidate => { const active = candidate === pane; candidate.classList.toggle('active', active); candidate.classList.toggle('immortal-floor-enter', active); candidate.setAttribute('aria-hidden', String(!active)); });
         const departedGuest = activeGuest && activeGuest !== id ? activeGuest : null;
         if (departedGuest) {
           scaffoldRegistry.retire(departedGuest);
           if (nativePaneContracts[departedGuest]?.held) window.nativePaneSkeletonFloor?.reset(departedGuest, headerState.isAdmin ? 'admin' : 'guest');
         }
         activeGuest = id; crossingGuest = null; expose('Seated', detail); applyAdminDomState(); applyTabBarVisibility();
-        const tab = tabs.find(candidate => candidate.dataset.pane === id);
+        const tab = getTabs().find(candidate => candidate.dataset.pane === id);
         tab?.scrollIntoView?.({inline: 'nearest', block: 'nearest'});
         scaffoldRegistry.bind(id);
-        if (id === 'linker' && headerState.isAdmin) adminClients?.refreshLinker(pane);
-        if (id === 'admin' && window.htmx && adminDocumentPatchPendingHydration) {
-          adminDocumentPatchPendingHydration = false;
+        if (id === 'linker' && headerState.isAdmin) getAdminClients()?.refreshLinker(pane);
+        if (id === 'admin' && window.htmx && takePendingAdminHydration()) {
           window.htmx.process(pane);
         }
         reconcileViewportStreamFamily();
@@ -417,7 +423,7 @@
           return true;
         }
         const outgoing = activeGuest;
-        const activePanes = panes.filter(pane => pane.classList.contains('active'));
+        const activePanes = getPanes().filter(pane => pane.classList.contains('active'));
         const outgoingPane = outgoing && activePanes.length === 1 && activePanes[0].dataset.panePanel === outgoing
           && activePanes[0].parentElement === immortalFloorGuestSlot && activePanes[0].isConnected ? activePanes[0] : null;
         const hadHealthyFloor = Boolean(outgoingPane && healthyStructure(outgoingPane, outgoing, outgoingPane.innerHTML));
@@ -462,7 +468,7 @@
             fault(error?.message || 'admission-structure-invalid');
           } else if (hadHealthyFloor && activeGuest === outgoing) {
             crossingGuest = null;
-            const retainedPane = panes.find(p=>p.dataset.panePanel===outgoing);
+            const retainedPane = getPanes().find(p=>p.dataset.panePanel===outgoing);
             if(retainedPane)retainedPane.dataset.viewportFaulted='false';
             expose('Seated', 'The requested view did not refresh. The last healthy view remains open.');
             applyAdminDomState();
@@ -493,7 +499,7 @@
           activeIntent = null;
           crossingGuest = null;
           if (activeGuest) {
-            const pane = panes.find(candidate => candidate.dataset.panePanel === activeGuest);
+            const pane = getPanes().find(candidate => candidate.dataset.panePanel === activeGuest);
             if (state === 'Seated' || healthyStructure(pane, activeGuest, pane?.innerHTML)) {
               if (state !== 'Seated') {
                 expose('Seated');
@@ -533,7 +539,7 @@
       function holdForAdminAdmission() { adminAdmissionHold = Object.freeze({}); return adminAdmissionHold; }
       function releaseAdminAdmission(hold) { if (hold && adminAdmissionHold === hold) adminAdmissionHold = null; }
       function hasHealthySeatedGuest(id) {
-        const activePanes = panes.filter(pane => pane.classList.contains('active'));
+        const activePanes = getPanes().filter(pane => pane.classList.contains('active'));
         const pane = activePanes.length === 1 ? activePanes[0] : null;
         return Boolean(state === 'Seated' && activeGuest === id && pane?.dataset.panePanel === id
           && pane.parentElement === immortalFloorGuestSlot && healthyStructure(pane, id, pane.innerHTML));
@@ -559,7 +565,7 @@
         ['stats', 'upload'].forEach(id => window.nativePaneSkeletonFloor?.reset(id, 'guest'));
         const adminOnlyPaneIds = new Set([
           'admin', 'backblaze', 'linker', 'devices',
-          ...tabs.filter(tab => tab.dataset.adminOnly === 'true').map(tab => tab.dataset.pane)
+          ...getTabs().filter(tab => tab.dataset.adminOnly === 'true').map(tab => tab.dataset.pane)
         ]);
         const adminOnly = id => Boolean(id && adminOnlyPaneIds.has(id));
         if (adminOnly(interruptedIntent?.id)) interruptedIntent = null;
@@ -570,7 +576,7 @@
           retireAdmissionRequest(admissionRequest, 'Admin role retired');
           crossingGuest = null;
           if (!activeWasAdminOnly && activeGuest) {
-            const retainedPane = panes.find(pane => pane.dataset.panePanel === activeGuest);
+            const retainedPane = getPanes().find(pane => pane.dataset.panePanel === activeGuest);
             if (healthyStructure(retainedPane, activeGuest, retainedPane?.innerHTML)) {
               expose('Seated', 'Admin access ended.');
               applyAdminDomState();
@@ -608,3 +614,5 @@
     window.immortalFloor = immortalFloor;
     window.getImmortalFloorState = () => immortalFloor.state;
     function showPane(id, options) { return immortalFloor.activate(id, options); }
+    return { immortalFloor, showPane };
+};

@@ -1,3 +1,7 @@
+document.currentScript.coronatioFactories.dhcp = function ({
+  headerState, networkRosterPrivacy, networkRosterValue, scaffoldReadProjectionAllowed,
+  scaffoldRegistry, showCoronatioToast, viewportFamilyAdmitted,
+}, renderDeviceTiles) {
     // One active binding owns this bounded last-good projection; reads stay independent.
     const identityState = { roster: [], boundary: {}, leases: [], reservations: [], dns: {}, notes: {}, binding: null, ready: { roster: false, boundary: false, leases: false, reservations: false, dns: false }, writeBusy: false,
       get anonymized() { return networkRosterPrivacy.anonymized; },
@@ -140,3 +144,9 @@
     window.addEventListener('coronatio:privileged-state-retired', () => {
       identityState.roster=[];identityState.boundary={};identityState.leases=[];identityState.reservations=[];identityState.dns={};identityState.notes={};identityState.ready={roster:false,boundary:false,leases:false,reservations:false,dns:false};identityState.binding=null;identityState.writeBusy=false;
     });
+    return {
+      dhcpIpNumber, dhcpMasked, identityAddressAvailable, identityAdopt, identityCurrent,
+      identityHas, identityMutationSlot, identityReservation, identitySetControls,
+      identityState, identityWrite, startIdentityReads,
+    };
+};

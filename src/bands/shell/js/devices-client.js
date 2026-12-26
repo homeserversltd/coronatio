@@ -1,3 +1,14 @@
+document.currentScript.coronatioFactories.devices = function ({
+  canonicalNetworkNoteMac, closeCrownDialog, identityLastActivityView, morphLivePane,
+  openCrownDialog, scaffoldRegistry, showCoronatioToast,
+}, {
+  dhcpIpNumber, dhcpMasked, identityAddressAvailable, identityAdopt, identityCurrent,
+  identityHas, identityMutationSlot, identityReservation, identitySetControls,
+  identityState, identityWrite, startIdentityReads,
+}, {
+  dnsArray, dnsCompareAddress, dnsEnvelopeNodes, dnsNameRows, dnsNormalizeBareLabel,
+  dnsReadRoot, dnsRefusal, dnsRequireAccepted,
+}) {
     function firewallRows(payload, key) {
       for (const item of [payload, payload?.payload?.result, payload?.payload, payload?.result, payload?.data, payload?.receipt]) if (Array.isArray(item?.[key])) return item[key];
       if (key === 'hostnames') return payload?.device?.whitelist || payload?.payload?.device?.whitelist || payload?.receipt?.device?.whitelist || null;
@@ -859,3 +870,5 @@
       window.scaffoldRegistry?.retire('devices', 'Admin role retired');
       document.querySelectorAll('[data-pane-panel="devices"]').forEach(pane => { closeDevicesWindow(pane); resetDeviceViews(pane); pane.querySelector('[data-devices-tiles]')?.replaceChildren(); });
     });
+    return { hydrateDevices, renderDeviceTiles };
+};

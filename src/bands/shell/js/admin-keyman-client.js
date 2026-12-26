@@ -1,3 +1,4 @@
+document.currentScript.coronatioFactories.keyman = function ({ closeCrownDialog, openOwnedCrownDialog, showCoronatioToast }, getDiskClient) {
     // Key Management is carried by the attended Crown-to-Caduceus membrane.
     function managerModal(kind, opener) {
       const template = document.querySelector(`template[data-manager-dialog-template="${CSS.escape(kind)}"]`);
@@ -8,6 +9,7 @@
       const owner = drive ? drive._driveOwner : null;
       const devices = owner?.devices;
       const close = options => {
+        const { closeDriveModal, driveSnapshotCurrent } = getDiskClient();
         if (drive?.open && (!driveSnapshotCurrent(owner) || !owner.dataReady || owner.stale || owner.devices !== devices)) {
           closeDriveModal(drive);
           closeManagerModal(dialog, { restoreFocus: false });
@@ -165,6 +167,7 @@
     }
     function managerKeyModal(kind, opener) {
       if (!Object.hasOwn(keymanActions, kind)) return;
+      const { adminDiskSnapshotCurrent, bareDiskName, getAdminDiskSnapshotOwner } = getDiskClient();
       const copy = keymanActions[kind], create = kind === 'create-key', update = kind === 'update-key';
       const modal = managerModal(kind, opener);
       if (!modal) return;
@@ -190,7 +193,7 @@
       };
       let sending = false, reviewedCreation = null, slotRows, warningShown = true, refreshDriveChoices;
       const currentDriveCensus = () => {
-        const owner = adminDiskSnapshotOwner;
+        const owner = getAdminDiskSnapshotOwner();
         return adminDiskSnapshotCurrent(owner) && owner.dataReady && !owner.stale;
       };
       const validate = () => {
@@ -280,7 +283,7 @@
         let offeredDrives;
         refreshDriveChoices = () => {
           if (!modal.isConnected) return false;
-          const owner = adminDiskSnapshotOwner;
+          const owner = getAdminDiskSnapshotOwner();
           const drives = owner?.hasSnapshot ? owner.devices : null;
           if (drives && offeredDrives === drives) { validate(); return currentDriveCensus(); }
           offeredDrives = drives;
@@ -389,3 +392,5 @@
         action.addEventListener('click', () => closeManagerModal(modal));
       }
     }
+    return { managerGuideModal, managerKeyModal, managerModal };
+};

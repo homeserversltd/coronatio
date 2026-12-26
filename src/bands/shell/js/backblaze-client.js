@@ -1,3 +1,7 @@
+document.currentScript.coronatioFactories.backblaze = function ({
+  closeCrownDialog, currentAttendance, headerState, openOwnedCrownDialog,
+  scaffoldRegistry, viewportFamilyAdmitted,
+}) {
 
     const state = {
       binding: null,
@@ -1826,3 +1830,5 @@
     });
 
     function scrubBackblazeProtectedState(pane) { scrubProtectedState(pane); }
+    return { hydrateBackblaze };
+};

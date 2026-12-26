@@ -1,3 +1,4 @@
+document.currentScript.coronatioFactories.paneStructure = function ({ applyAdminDomState, sessionLawfulTab, viewportFamilyAdmitted }) {
     const scaffoldSlotStructures = new WeakMap();
     const scaffoldDynamicAttributes = new Set(['data-scaffold-state', 'data-scaffold-pending', 'data-scaffold-error', 'data-scaffold-updated-at', 'aria-busy', 'aria-invalid', 'aria-selected', 'aria-checked', 'aria-pressed', 'checked', 'selected', 'value', 'open']);
     const scaffoldLiveAttributes = new Set([...scaffoldDynamicAttributes, 'data-scaffold-status']);
@@ -698,3 +699,8 @@
         return root.childElementCount > 0 || Boolean(root.textContent.trim());
       });
     }
+    return {
+      elementsChangedConsumers, healthyCartridgePayload, morphLivePane, nativePaneContracts,
+      nativePaneMorphTarget, nativePanePayload, scaffoldReadProjectionAllowed, scaffoldRegistry,
+    };
+};

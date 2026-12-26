@@ -1,3 +1,7 @@
+document.currentScript.coronatioFactories.nativeHtmx = function ({
+  applyAdminDomState, bindPortalFragmentControls, closeCrownDialog, coronatioAttendanceRuntime,
+  getAdminClients, headerState, sessionLawfulTab, showCoronatioToast, syncUploadTreeSelection,
+}, { morphLivePane, nativePaneContracts, scaffoldReadProjectionAllowed, scaffoldRegistry }) {
     const nativeReadGuests = Object.keys(nativePaneContracts);
     nativeReadGuests.forEach(guest => scaffoldRegistry.registerGuest({
       guest,
@@ -1183,7 +1187,7 @@
       if (owner.target.matches(nativeAdminLogsSlot)) {
         // The morph retains the pager nodes; rebind HTMX to their updated URLs.
         window.htmx?.process(owner.target);
-        adminClients?.localizeAdminLogTimes(owner.target);
+        getAdminClients()?.localizeAdminLogTimes(owner.target);
       }
       if (owner.guest === 'upload') syncUploadTreeSelection();
       if (owner.guest === 'upload') {
@@ -1243,3 +1247,5 @@
       document.body.addEventListener(name, reportNativeHtmxFailure);
       document.body.addEventListener(name, reportGuestSlotFailure);
     });
+    return { isExpiredAttendanceResponse };
+};
