@@ -359,7 +359,7 @@ pub(crate) fn notifications_routes() -> Router<AppState> {
         .route("/api/indicators/notifications", get(notifications_modal_route))
         .route("/api/indicators/notifications/hidden", get(notifications_hidden_route))
         .route("/api/indicators/notifications/badge", get(notifications_badge_route))
-        .route("/api/indicators/notifications/:id/:action", get(notifications_ask_route).post(notifications_action_route))
+        .route("/api/indicators/notifications/{id}/{action}", get(notifications_ask_route).post(notifications_action_route))
 }
 
 async fn notifications_badge_route() -> Response {

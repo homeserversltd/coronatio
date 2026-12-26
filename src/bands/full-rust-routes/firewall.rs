@@ -133,7 +133,7 @@ async fn firewall_children_route(headers: axum::http::HeaderMap) -> Response {
 
 async fn firewall_register_route(
     headers: axum::http::HeaderMap,
-    payload: Option<Json<serde_json::Value>>,
+    OptionalJson(payload): OptionalJson<serde_json::Value>,
 ) -> Response {
     let crown_path = "/api/firewall/children";
     if let Some(refusal) = firewall_admin(&headers, crown_path).await {
@@ -156,7 +156,7 @@ async fn firewall_register_route(
 
 async fn firewall_way_route(
     headers: axum::http::HeaderMap,
-    payload: Option<Json<serde_json::Value>>,
+    OptionalJson(payload): OptionalJson<serde_json::Value>,
 ) -> Response {
     let crown_path = "/api/firewall/way";
     if let Some(refusal) = firewall_admin(&headers, crown_path).await {
@@ -200,7 +200,7 @@ async fn firewall_whitelist_get_route(
 async fn firewall_whitelist_set_route(
     headers: axum::http::HeaderMap,
     Path(mac): Path<String>,
-    payload: Option<Json<serde_json::Value>>,
+    OptionalJson(payload): OptionalJson<serde_json::Value>,
 ) -> Response {
     let crown_path = format!("/api/firewall/children/{mac}/whitelist");
     if let Some(refusal) = firewall_admin(&headers, &crown_path).await {

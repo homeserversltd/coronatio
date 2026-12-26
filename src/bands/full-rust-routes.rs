@@ -2,7 +2,7 @@ fn full_rust_route_table() -> Router<AppState> {
     Router::new()
         .route("/api/tabs/visibility", post(tab_visibility_route))
         .route("/api/tabs/elements", put(element_visibility_route))
-        .route("/api/tabs/elements/:tab_id", get(element_fragment_route))
+        .route("/api/tabs/elements/{tab_id}", get(element_fragment_route))
         .route("/api/stats/elements", get(stats_elements_fragment_route))
         .route("/api/portals/elements", get(portals_elements_fragment_route))
         .route("/api/explain/portal-kind", get(portal_kind_explain_route))
@@ -54,12 +54,12 @@ fn full_rust_route_table() -> Router<AppState> {
         .route("/api/files/upload", post(upload_file_route).layer(axum::extract::DefaultBodyLimit::disable()))
         .route("/api/files/upload/start", post(upload_start_route))
         .route(
-            "/api/files/upload/:upload_id/chunk/:index",
+            "/api/files/upload/{upload_id}/chunk/{index}",
             post(upload_chunk_route)
                 .layer(tower_http::limit::RequestBodyLimitLayer::new(UPLOAD_CHUNK_BODY_LIMIT)),
         )
-        .route("/api/files/upload/:upload_id/complete", post(upload_complete_route))
-        .route("/api/files/upload/:upload_id", delete(upload_delete_route))
+        .route("/api/files/upload/{upload_id}/complete", post(upload_complete_route))
+        .route("/api/files/upload/{upload_id}", delete(upload_delete_route))
         .route("/api/upload/history", get(upload_history_admin_route))
         .route("/api/upload/history/clear", post(upload_admin_mutation_route))
         .route("/api/upload/default-directory", get(upload_default_directory_route).post(upload_default_directory_update_route))
@@ -69,7 +69,7 @@ fn full_rust_route_table() -> Router<AppState> {
         .route("/api/upload/clobber-status", get(upload_clobber_route).post(upload_admin_mutation_route))
         .route("/api/portals", get(portals_config_route).post(portal_add_mutation_route))
         .route(
-            "/api/portals/:portal_name",
+            "/api/portals/{portal_name}",
             put(portal_edit_mutation_route)
                 .delete(portal_delete_mutation_route)
                 // Named portals have mutation handlers, but no API read handler.
@@ -83,7 +83,7 @@ fn full_rust_route_table() -> Router<AppState> {
         )
         .route("/api/portals/factory", get(portals_factory_route))
         .route("/api/service/control", post(portal_service_control_route))
-        .route("/api/portals/images/:filename", get(portal_image_route))
+        .route("/api/portals/images/{filename}", get(portal_image_route))
         .route("/api/status/internet/speedtest", post(internet_speedtest_route))
         .route("/api/status/power/usage", get(power_usage_route))
         .route("/status/power/usage", get(power_usage_route))
@@ -102,14 +102,14 @@ fn full_rust_route_table() -> Router<AppState> {
         .route("/api/dhcp/status", get(dhcp_read_route))
         .route("/api/dhcp/leases", get(dhcp_read_route))
         .route("/api/dhcp/reservations", get(dhcp_read_route).post(dhcp_reservation_create_route))
-        .route("/api/dhcp/reservations/:reservation_id", put(dhcp_reservation_update_route).delete(dhcp_reservation_delete_route))
+        .route("/api/dhcp/reservations/{reservation_id}", put(dhcp_reservation_update_route).delete(dhcp_reservation_delete_route))
         .route("/api/dhcp/config", get(dhcp_read_route))
         .route("/api/dhcp/health", get(dhcp_read_route))
         .route("/api/dhcp/statistics", get(dhcp_read_route))
         .route("/api/dhcp/pool-boundary", get(dhcp_read_route).post(dhcp_pool_boundary_route))
         .route("/api/dns/records", get(dns_records_get_route).post(dns_records_post_route))
         .route("/api/dns/records/status", post(dns_records_status_post_route))
-        .route("/api/dns/records/:name", delete(dns_records_delete_route))
+        .route("/api/dns/records/{name}", delete(dns_records_delete_route))
         .route("/api/v1/network/dns/read", get(dns_caduceus_read_route))
         .route("/api/v1/network/dns/resolver/status", get(dns_caduceus_read_route))
         .route("/api/v1/network/dns/device-name/create", post(dns_caduceus_mutation_route))
@@ -124,8 +124,8 @@ fn full_rust_route_table() -> Router<AppState> {
         .route("/api/firewall/observed", get(firewall_observed_route))
         .route("/api/firewall/children", get(firewall_children_route).post(firewall_register_route))
         .route("/api/firewall/way", post(firewall_way_route))
-        .route("/api/firewall/children/:mac", delete(firewall_unregister_route))
-        .route("/api/firewall/children/:mac/whitelist", get(firewall_whitelist_get_route).put(firewall_whitelist_set_route))
+        .route("/api/firewall/children/{mac}", delete(firewall_unregister_route))
+        .route("/api/firewall/children/{mac}/whitelist", get(firewall_whitelist_get_route).put(firewall_whitelist_set_route))
         .route("/api/backups/ledger", post(backups_ledger_route))
         .route("/api/backups/drives", post(backups_drives_route))
         .route("/api/backups/pairs", post(backups_pairs_route))
@@ -143,12 +143,27 @@ fn full_rust_route_table() -> Router<AppState> {
         .route("/api/backblaze/run", post(backblaze_run_route))
         .route("/api/backblaze/config", get(backblaze_config_get_route).post(backblaze_config_post_route))
         .route("/api/backblaze/buckets", get(backblaze_buckets_get_route).post(backblaze_bucket_post_route))
-        .route("/api/backblaze/buckets/:bucket", delete(backblaze_bucket_delete_route))
-        .route("/api/backblaze/buckets/:bucket/verify", post(backblaze_bucket_verify_route))
-        .route("/api/backblaze/buckets/:bucket/items", get(backblaze_items_get_route).post(backblaze_item_post_route).delete(backblaze_item_delete_route))
-        .route("/api/backblaze/buckets/:bucket/run", post(backblaze_run_bucket_route))
+        .route("/api/backblaze/buckets/{bucket}", delete(backblaze_bucket_delete_route))
+        .route("/api/backblaze/buckets/{bucket}/verify", post(backblaze_bucket_verify_route))
+        .route("/api/backblaze/buckets/{bucket}/items", get(backblaze_items_get_route).post(backblaze_item_post_route).delete(backblaze_item_delete_route))
+        .route("/api/backblaze/buckets/{bucket}/run", post(backblaze_run_bucket_route))
 }
 
+// Axum 0.7 treated any JSON extraction failure as a missing optional body.
+// Keep that policy for handlers that supply their own defaults or refusals.
+struct OptionalJson<T>(Option<Json<T>>);
+
+impl<T, S> axum::extract::FromRequest<S> for OptionalJson<T>
+where
+    T: serde::de::DeserializeOwned,
+    S: Send + Sync,
+{
+    type Rejection = std::convert::Infallible;
+
+    async fn from_request(request: axum::extract::Request, state: &S) -> Result<Self, Self::Rejection> {
+        Ok(Self(Json::<T>::from_request(request, state).await.ok()))
+    }
+}
 
 const MULTIPART_UPLOAD_CHUNK_SIZE: u64 = 4 * 1024 * 1024;
 const MULTIPART_UPLOAD_FRAME_SIZE: usize = 64 * 1024;

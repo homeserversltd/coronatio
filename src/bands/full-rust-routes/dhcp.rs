@@ -168,7 +168,7 @@ fn dhcp_mutation_result_response(
 
 async fn dhcp_reservation_create_route(
     headers: axum::http::HeaderMap,
-    payload: Option<Json<serde_json::Value>>,
+    OptionalJson(payload): OptionalJson<serde_json::Value>,
 ) -> Response {
     let input = payload.map(|Json(value)| value).unwrap_or_else(|| serde_json::json!({}));
     let mut body = serde_json::json!({});
@@ -189,7 +189,7 @@ async fn dhcp_reservation_create_route(
 async fn dhcp_reservation_update_route(
     Path(reservation_id): Path<String>,
     headers: axum::http::HeaderMap,
-    payload: Option<Json<serde_json::Value>>,
+    OptionalJson(payload): OptionalJson<serde_json::Value>,
 ) -> Response {
     let path = format!("/api/dhcp/reservations/{reservation_id}");
     let input = payload
@@ -212,7 +212,7 @@ async fn dhcp_reservation_delete_route(
 
 async fn dhcp_pool_boundary_route(
     headers: axum::http::HeaderMap,
-    payload: Option<Json<serde_json::Value>>,
+    OptionalJson(payload): OptionalJson<serde_json::Value>,
 ) -> Response {
     let input = payload.map(|Json(value)| value).unwrap_or_else(|| serde_json::json!({}));
     let mut body = serde_json::json!({});

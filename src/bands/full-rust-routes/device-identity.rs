@@ -89,7 +89,7 @@ async fn device_dns_read_route(headers: axum::http::HeaderMap) -> Response {
 
 async fn device_claim_route(
     headers: axum::http::HeaderMap,
-    payload: Option<Json<serde_json::Value>>,
+    OptionalJson(payload): OptionalJson<serde_json::Value>,
 ) -> Response {
     let path = "/api/network/device/claim";
     let direct_path = "/api/v1/network/identity/claim";

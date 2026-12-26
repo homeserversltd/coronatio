@@ -75,7 +75,7 @@ const DNS_BLOCKLIST_TIMEOUT: std::time::Duration = std::time::Duration::from_sec
 async fn dns_caduceus_mutation_route(
     headers: axum::http::HeaderMap,
     uri: axum::http::Uri,
-    payload: Option<Json<serde_json::Value>>,
+    OptionalJson(payload): OptionalJson<serde_json::Value>,
 ) -> Response {
     let path = uri.path();
     if let Some(refusal) = mutation_context_refusal(&headers) {
@@ -140,7 +140,7 @@ async fn dns_records_status_post_route(headers: axum::http::HeaderMap) -> Respon
 
 async fn dns_records_post_route(
     headers: axum::http::HeaderMap,
-    payload: Option<Json<DnsRecordInput>>,
+    OptionalJson(payload): OptionalJson<DnsRecordInput>,
 ) -> Response {
     let Some(Json(record)) = payload else {
         return (
