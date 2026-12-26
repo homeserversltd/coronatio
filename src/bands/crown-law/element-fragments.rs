@@ -8,7 +8,7 @@ use crate::bands::caduceus::{
     caduceus_tab_visibility_lkg_set,
 };
 use crate::bands::contracts::PortalEntry;
-use crate::bands::full_rust_routes::read_portals_config;
+use crate::bands::surfaces::read_portals_config;
 use crate::bands::iris::{
     ElementGrant, IrisFacts, RenderPlan, RenderState, Session, STATS_ELEMENT_IDS,
 };

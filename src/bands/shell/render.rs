@@ -831,7 +831,7 @@ pub(crate) fn devices_pane_body() -> String {
                 xenia_kit::explain_card!("reserved", "Reserved", "The first tickets are set aside for devices you pinned.", Does, "Each gets the same number every visit, like a regular with a standing order."),
                 xenia_kit::explain_card!("lease", "Lease pool", "Everyone else pulls the next ticket off the roll, such as a guest's phone.", Limit, "They may get a different number next visit."),
                 xenia_kit::explain_card!("range-row", "The roll", "The roll has 254 tickets and no more.", Does, "The slider moves the line between tickets set aside and tickets on the roll."),
-            ], view_host("devices-numbers", crate::bands::full_rust_routes::DEVICES_NUMBERS, "Loading DHCP numbers…")),
+            ], view_host("devices-numbers", crate::bands::surfaces::DEVICES_NUMBERS, "Loading DHCP numbers…")),
             tab("ad-blocking", "Ad blocking", vec![
                 xenia_kit::explain_card!("adblock-switch", "Blocked callers", "Pages call out to ad and tracking companies as they load.", Does, "With this on, your HomeServer keeps a blocked-callers list and those calls never connect, for every device at home."),
                 xenia_kit::explain_card!("blocklists", "The lists", "A list is a catalog of ad sites, kept by people outside your home.", Put, "Add one for stronger blocking, or remove one if a site you need stops working."),

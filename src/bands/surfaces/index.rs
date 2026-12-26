@@ -148,7 +148,7 @@ use upload::{
 };
 use wake_on_lan::wake_on_lan_wake_route;
 
-pub(crate) fn full_rust_route_table() -> Router<AppState> {
+pub(crate) fn surface_route_table() -> Router<AppState> {
     Router::new()
         .route("/api/tabs/visibility", post(tab_visibility_route))
         .route("/api/tabs/elements", put(element_visibility_route))

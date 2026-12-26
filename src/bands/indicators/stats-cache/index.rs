@@ -1,6 +1,6 @@
 use crate::bands::caduceus::{caduceus_http, caduceus_http_json, CaduceusHttpReadback};
 use crate::bands::contracts::PortalConfigResponse;
-use crate::bands::full_rust_routes::read_portals_config;
+use crate::bands::surfaces::read_portals_config;
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 

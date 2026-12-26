@@ -15,7 +15,7 @@ use crate::bands::crown_law::{
     monitor_pulse_readback, native_crown_panes, registry_readback, render_plan_tabbar,
     render_stats_elements_fragment, topic_catalog_readback, validate_tab_manifest,
 };
-use crate::bands::full_rust_routes::{
+use crate::bands::surfaces::{
     is_safe_service_name, linker_fragment_route, LinkerQuery, portal_service_action_allowed,
     portal_service_is_allowlisted, read_portals_config,
 };

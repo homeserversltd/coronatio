@@ -9,7 +9,7 @@ use crate::bands::caduceus::{
     caduceus_http_with_attendance_and_document,
     caduceus_http_with_attendance_and_document_timeout, CaduceusHttpReadback,
 };
-use crate::bands::full_rust_routes::homeserver_route_family;
+use crate::bands::surfaces::homeserver_route_family;
 
 // Single successor authority and actuator seam for all Coronatio state changes.
 // The current document incarnation and its opaque attendance proof are carried only by that document.

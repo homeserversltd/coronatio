@@ -6,7 +6,7 @@ pub(crate) mod xenia_discovery;
 pub(crate) mod runtime;
 #[path = "routes.rs"]
 pub(crate) mod routes;
-#[path = "caduceus.rs"]
+#[path = "caduceus/index.rs"]
 pub(crate) mod caduceus;
 #[path = "load-trace.rs"]
 pub(crate) mod load_trace;
@@ -22,8 +22,8 @@ pub(crate) mod upload_relay;
 pub(crate) mod pulse;
 #[path = "router-readback.rs"]
 pub(crate) mod router_readback;
-#[path = "full-rust-routes/index.rs"]
-pub(crate) mod full_rust_routes;
+#[path = "surfaces/index.rs"]
+pub(crate) mod surfaces;
 #[path = "iris.rs"]
 pub(crate) mod iris;
 #[path = "crown-law/index.rs"]

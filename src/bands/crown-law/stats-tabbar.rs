@@ -7,7 +7,7 @@ use crate::bands::caduceus::{
 use crate::bands::contracts::{
     AdminServiceStateReadback, StatsDrive, StatsKeaLease, StatsKeaLeases, StatsService,
 };
-use crate::bands::full_rust_routes::{canonical_network_note_mac, device_identity_payload};
+use crate::bands::surfaces::{canonical_network_note_mac, device_identity_payload};
 use crate::bands::iris::{IrisFacts, RenderState, Session, TabGrant};
 use crate::bands::routes::{
     build_tab_contracts, iris_facts_from_homeserver_value, registry_config_value,

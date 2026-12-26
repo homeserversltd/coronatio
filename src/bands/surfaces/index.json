@@ -1,5 +1,5 @@
 {
-  "schema": "coronatio.full-rust-routes.index.v1",
+  "schema": "coronatio.surfaces.index.v1",
   "children": [
     "upload.rs",
     "read.rs",

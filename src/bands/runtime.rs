@@ -1,4 +1,4 @@
-use axum::Router;
+use axum::{Json, Router};
 use axum::http::Method;
 use axum::routing::{any, get, post};
 use crate::bands::{indicators, load_trace, pulse};
@@ -13,14 +13,14 @@ use crate::bands::caduceus::{
     caduceus_update_service_status_route, caduceus_update_service_toggle_route,
     update_manager_history, update_manager_interactable, update_manager_interactables,
     update_manager_module, update_manager_module_mode, update_manager_modules,
-    update_manager_schedule, update_manager_status,
+    update_manager_schedule, update_manager_status, KeymanDoorRequest,
 };
 use crate::bands::contracts::{
     AppState, DEFAULT_STATIC_ROOT, DEFAULT_TAB_ROOT, INSTALLED_STATIC_ROOT,
 };
-use crate::bands::full_rust_routes::{
+use crate::bands::surfaces::{
     DEVICES_NUMBERS, DEVICES_NUMBERS_SAVE, devices_dns_gate, devices_dns_get, devices_dns_post,
-    devices_numbers_get, devices_numbers_save, full_rust_route_table,
+    devices_numbers_get, devices_numbers_save, surface_route_table,
     linker_fragment_route, linker_transition_route, upload_tree_fragment_route,
 };
 use crate::bands::router_readback::{
@@ -214,7 +214,10 @@ fn app(state: AppState) -> Router {
         .route("/api/caduceus/update/history", get(update_manager_history))
         .route("/api/caduceus/interactables", get(update_manager_interactables))
         .route("/api/caduceus/interactables/{id}/{action}", post(update_manager_interactable))
-        .route("/api/caduceus/keyman/create-key", post(caduceus_keyman_create_key_route))
+        .route(
+            "/api/caduceus/keyman/create-key",
+            post::<_, (_, _, Json<KeymanDoorRequest>), _>(caduceus_keyman_create_key_route),
+        )
         .route("/api/caduceus/keyman/update-key", post(caduceus_keyman_update_key_route))
         .route("/api/caduceus/keyman/admin-password", post(caduceus_keyman_admin_password_route))
         .route("/api/caduceus/keyman/key-status", post(caduceus_keyman_key_status_route))
@@ -270,7 +273,7 @@ fn app(state: AppState) -> Router {
         .route("/api/tabs/{tab_id}", any(xenia_proxy_default_route))
         .route("/api/tabs/{tab_id}/", any(xenia_proxy_root_route))
         .route("/api/tabs/{tab_id}/{*path}", any(xenia_proxy_path_route))
-        .merge(full_rust_route_table())
+        .merge(surface_route_table())
         .nest_service("/static", ServeDir::new(static_root()))
         .nest_service("/tabs", ServeDir::new((*state.tab_root).clone()))
         .fallback(face_stage_fallback)

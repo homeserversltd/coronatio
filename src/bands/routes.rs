@@ -1,6 +1,7 @@
 use axum::{Json, Router};
 use axum::body::Bytes;
-use axum::extract::{Query, State};
+use axum::extract::rejection::{FormRejection, JsonRejection};
+use axum::extract::{Form, Query, State};
 use axum::http::{header, HeaderValue, StatusCode};
 use axum::response::{Html, IntoResponse, Response};
 use axum::routing::{get, post};
@@ -13,6 +14,7 @@ use crate::bands::caduceus::{
     caduceus_http_json_with_attendance_and_document_timeout, caduceus_receipt_matches_path,
     caduceus_tab_visibility_lkg_clear, caduceus_tab_visibility_lkg_read,
     caduceus_tab_visibility_lkg_set, CaduceusHttpReadback, update_manager_named_read,
+    AdminServiceCredentials, AdminUserKeyDelete, AdminUserKeyPut, AdminVaultAutoUnlock,
 };
 use crate::bands::contracts::{
     APPLIANCE_CONFIG_JSON, AppState, CoronatioRoot, CoronatioTabContract, FavoriteManifest,
@@ -143,10 +145,22 @@ pub(crate) const ADMIN_USER_KEYS_AUTO_UNLOCK: &str = "/admit/admin/user-keys/vau
 pub(crate) fn admin_user_keys_routes() -> Router<AppState> {
     Router::new()
         .route("/admit/admin/user-keys", get(admin_user_keys_fragment_route))
-        .route(ADMIN_USER_KEYS_PUT, post(admin_user_keys_put_route))
-        .route(ADMIN_USER_KEYS_DELETE, post(admin_user_keys_delete_route))
-        .route(ADMIN_USER_KEYS_SERVICE, post(admin_user_keys_service_route))
-        .route(ADMIN_USER_KEYS_AUTO_UNLOCK, post(admin_user_keys_auto_unlock_route))
+        .route(
+            ADMIN_USER_KEYS_PUT,
+            post::<_, (_, _, Result<Form<AdminUserKeyPut>, FormRejection>), _>(admin_user_keys_put_route),
+        )
+        .route(
+            ADMIN_USER_KEYS_DELETE,
+            post::<_, (_, _, Result<Form<AdminUserKeyDelete>, FormRejection>), _>(admin_user_keys_delete_route),
+        )
+        .route(
+            ADMIN_USER_KEYS_SERVICE,
+            post::<_, (_, _, Result<Form<AdminServiceCredentials>, FormRejection>), _>(admin_user_keys_service_route),
+        )
+        .route(
+            ADMIN_USER_KEYS_AUTO_UNLOCK,
+            post::<_, (_, _, Result<Json<AdminVaultAutoUnlock>, JsonRejection>), _>(admin_user_keys_auto_unlock_route),
+        )
         .route_layer(axum::extract::DefaultBodyLimit::max(8 * 1024))
         .route_layer(axum::middleware::from_fn(face_stage_route_gate))
         .route_layer(axum::middleware::from_fn(admin_user_keys_attendance_gate))

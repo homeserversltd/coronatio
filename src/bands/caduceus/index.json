@@ -1,0 +1,11 @@
+{
+  "schema": "coronatio.caduceus.index.v1",
+  "children": [
+    "admin-fragments.rs",
+    "hyalos.rs",
+    "keyman.rs",
+    "transport.rs",
+    "update-manager.rs"
+  ],
+  "purpose": "Caduceus HTTP transport and domain-specific projections for the crown."
+}

@@ -1,0 +1,188 @@
+use super::transport::caduceus_mutation_readback;
+use axum::Json;
+use axum::body::Bytes;
+use axum::extract::Path;
+use axum::http::StatusCode;
+use axum::response::IntoResponse;
+use crate::bands::mutation_authority::{
+    admin_fragment_caduceus_json_request, admin_fragment_caduceus_request,
+    caduceus_actuate, caduceus_actuate_json, mutation_authority, mutation_response_status,
+};
+use crate::bands::shell::{face_stage_async, FaceStage};
+
+pub(crate) async fn caduceus_update_check_route(headers: axum::http::HeaderMap) -> impl IntoResponse {
+    caduceus_mutation_route(&headers, "update_check", "/api/v1/appliance/harmonia-update-engine/verify-whether-a-harmonia-update-is-available-and-record-the-check").await
+}
+
+pub(crate) async fn caduceus_update_now_route(headers: axum::http::HeaderMap) -> impl IntoResponse {
+    caduceus_mutation_route(&headers, "update_now", "/api/v1/appliance/harmonia-update-engine/converge-this-appliance-to-the-latest-harmonia-sources-now").await
+}
+
+pub(crate) async fn caduceus_update_service_status_route(headers: axum::http::HeaderMap) -> impl IntoResponse {
+    let path = "/api/v1/update/service/status";
+    let readback = admin_fragment_caduceus_request(&headers, "GET", path).await;
+    let status = mutation_response_status(&readback);
+    let ok = readback.ok;
+    let first_missing_signal = readback.first_missing_signal.clone();
+    (
+        status,
+        Json(serde_json::json!({
+            "schema": "coronatio.caduceus.update.service.status.v1",
+            "ok": ok,
+            "readback": readback,
+            "firstMissingSignal": first_missing_signal,
+        })),
+    )
+}
+
+pub(crate) async fn caduceus_update_service_toggle_route(
+    headers: axum::http::HeaderMap,
+    Json(body): Json<serde_json::Value>,
+) -> impl IntoResponse {
+    let path = "/api/v1/update/service/toggle";
+    let readback = caduceus_actuate_json(
+        &mutation_authority(),
+        &headers,
+        path,
+        body,
+    ).await;
+    let status = mutation_response_status(&readback);
+    let ok = readback.ok;
+    let first_missing_signal = readback.first_missing_signal.clone();
+    (
+        status,
+        Json(serde_json::json!({
+            "schema": "coronatio.caduceus.mutation.v1",
+            "ok": ok,
+            "accepted": ok,
+            "route": "update_service_toggle",
+            "readback": readback,
+            "firstMissingSignal": first_missing_signal,
+        })),
+    )
+}
+
+pub(crate) async fn update_manager_named_read(headers: &axum::http::HeaderMap, path: &str) -> (StatusCode, Json<serde_json::Value>) {
+    update_manager_named_read_with_body(headers, path, serde_json::json!({})).await
+}
+
+async fn update_manager_named_read_with_body(
+    headers: &axum::http::HeaderMap,
+    path: &str,
+    body: serde_json::Value,
+) -> (StatusCode, Json<serde_json::Value>) {
+    let readback = admin_fragment_caduceus_json_request(headers, "POST", path, body).await;
+    let status = mutation_response_status(&readback);
+    let ok = readback.ok;
+    (status, Json(serde_json::json!({"ok": ok, "readback": readback})))
+}
+
+pub(crate) async fn update_manager_status(headers: axum::http::HeaderMap) -> impl IntoResponse { update_manager_named_read(&headers, "/api/v1/appliance/harmonia-update-engine/read-the-harmonia-update-profile-state-and-route-presence").await }
+pub(crate) async fn update_manager_modules(headers: axum::http::HeaderMap) -> impl IntoResponse { update_manager_named_read(&headers, "/api/v1/appliance/harmonia-module-profile/list-all-modules-with-enabled-state-and-metadata").await }
+pub(crate) async fn update_manager_history(headers: axum::http::HeaderMap) -> impl IntoResponse { update_manager_named_read(&headers, "/api/v1/appliance/harmonia-update-engine/list-every-harmonia-update-history-entry").await }
+pub(crate) async fn update_manager_interactables(headers: axum::http::HeaderMap) -> impl IntoResponse { update_manager_named_read(&headers, "/api/v1/appliance/harmonia-pending-interactables/list-every-pending-harmonia-interactable").await }
+
+fn update_manager_segment(id: &str) -> Option<String> {
+    if id.is_empty() || id.len() > 512 || id.chars().any(char::is_control) { return None; }
+    let mut encoded = String::new();
+    for b in id.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'~') { encoded.push(b as char); }
+        else { encoded.push_str(&format!("%{b:02X}")); }
+    }
+    Some(encoded)
+}
+
+async fn update_manager_mutation(headers: &axum::http::HeaderMap, path: &str, body: Option<serde_json::Value>) -> (StatusCode, Json<serde_json::Value>) {
+    let authority = mutation_authority();
+    let readback = match body {
+        Some(body) => caduceus_actuate_json(&authority, headers, path, body).await,
+        None => caduceus_actuate(&authority, headers, path).await,
+    };
+    let status = mutation_response_status(&readback);
+    let ok = readback.ok;
+    (status, Json(serde_json::json!({"ok": ok, "accepted": ok, "readback": readback})))
+}
+
+pub(crate) async fn update_manager_module(headers: axum::http::HeaderMap, Path(id): Path<String>, Json(body): Json<serde_json::Value>) -> (StatusCode, Json<serde_json::Value>) {
+    let Some(_) = update_manager_segment(&id) else { return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"ok":false}))); };
+    let Some(enabled) = body.get("enabled").and_then(serde_json::Value::as_bool) else { return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"ok":false}))); };
+    update_manager_mutation(&headers, "/api/v1/appliance/harmonia-module-profile/set-one-module-enabled-state-by-its-id", Some(serde_json::json!({"id":id,"state":if enabled { "on" } else { "off" }}))).await
+}
+
+pub(crate) async fn update_manager_module_mode(
+    headers: axum::http::HeaderMap,
+    Json(body): Json<serde_json::Value>,
+) -> (StatusCode, Json<serde_json::Value>) {
+    let valid = match body.as_object() {
+        Some(fields) if fields.is_empty() => true,
+        Some(fields) if fields.len() == 2 => {
+            let module = fields.get("module").and_then(serde_json::Value::as_str);
+            let mode = fields.get("mode").and_then(serde_json::Value::as_str);
+            // Module IDs follow the Caduceus update/module-mode seat.
+            module.is_some_and(|id| {
+                id.len() <= 64
+                    && id.as_bytes().first().is_some_and(u8::is_ascii_lowercase)
+                    && id.bytes().all(|b| matches!(b, b'a'..=b'z' | b'0'..=b'9' | b'-'))
+            }) && matches!(mode, Some("safe" | "developer"))
+        }
+        _ => false,
+    };
+    if !valid {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"ok": false})));
+    }
+    if matches!(face_stage_async().await, FaceStage::Vault) {
+        return (StatusCode::LOCKED, Json(serde_json::json!({"code": "face-stage-vault"})));
+    }
+    update_manager_mutation(&headers, "/api/v1/update/module-mode", Some(body)).await
+}
+
+pub(crate) async fn update_manager_schedule(
+    headers: axum::http::HeaderMap,
+    body: Bytes,
+) -> (StatusCode, Json<serde_json::Value>) {
+    let bad_request = || (StatusCode::BAD_REQUEST, Json(serde_json::json!({"ok": false})));
+    let Ok(body) = serde_json::from_slice::<serde_json::Value>(&body) else { return bad_request(); };
+    let valid = match body.as_object() {
+        Some(fields) if fields.is_empty() => true,
+        Some(fields) if fields.len() == 1 => match fields.get("calendar") {
+            Some(serde_json::Value::Null) => true,
+            Some(serde_json::Value::String(calendar)) => {
+                !calendar.is_empty() && calendar.len() <= 128 && !calendar.contains(['\r', '\n'])
+            }
+            _ => false,
+        },
+        _ => false,
+    };
+    if !valid { return bad_request(); }
+    if matches!(face_stage_async().await, FaceStage::Vault) {
+        return (StatusCode::LOCKED, Json(serde_json::json!({"code": "face-stage-vault"})));
+    }
+    update_manager_mutation(&headers, "/api/v1/update/schedule", Some(body)).await
+}
+
+pub(crate) async fn update_manager_interactable(headers: axum::http::HeaderMap, Path((id, action)): Path<(String, String)>) -> (StatusCode, Json<serde_json::Value>) {
+    let Some(_) = update_manager_segment(&id) else { return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"ok":false}))); };
+    if !matches!(action.as_str(), "run" | "silence" | "unsilence") { return (StatusCode::NOT_FOUND, Json(serde_json::json!({"ok":false}))); }
+    let path = match action.as_str() {
+        "run" => "/api/v1/appliance/harmonia-pending-interactables/run-one-pending-harmonia-interactable-by-its-id",
+        "silence" => "/api/v1/appliance/harmonia-pending-interactables/set-one-harmonia-interactable-silenced-on-by-its-id",
+        "unsilence" => "/api/v1/appliance/harmonia-pending-interactables/set-one-harmonia-interactable-silenced-off-by-its-id",
+        _ => unreachable!(),
+    };
+    update_manager_mutation(&headers, path, Some(serde_json::json!({"id": id}))).await
+}
+
+async fn caduceus_mutation_route(headers: &axum::http::HeaderMap, route: &str, path: &str) -> (StatusCode, Json<serde_json::Value>) {
+    let readback = caduceus_mutation_readback(headers, path).await;
+    (
+        mutation_response_status(&readback),
+        Json(serde_json::json!({
+            "schema": "coronatio.caduceus.mutation.v1",
+            "ok": readback.ok,
+            "accepted": readback.ok,
+            "route": route,
+            "readback": readback,
+            "firstMissingSignal": readback.first_missing_signal
+        })),
+    )
+}
