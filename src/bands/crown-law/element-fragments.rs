@@ -260,9 +260,9 @@ fn render_stats_elements_fragment_from_facts(session: Session, facts: &IrisFacts
 }
 
 fn render_stats_elements(session: Session, facts: &IrisFacts, include_visibility_controls: bool) -> String {
-    let rendered = stat_element_templates()
+    let rendered = STATS_ELEMENT_IDS
         .into_iter()
-        .filter_map(|(id, html)| render_stat_element_from_grant(session, facts, id, html, include_visibility_controls))
+        .filter_map(|id| render_stat_element_from_grant(session, facts, id, include_visibility_controls))
         .collect::<Vec<_>>()
         .join("\n");
     if session == Session::Guest && rendered.is_empty() {
@@ -277,101 +277,203 @@ fn render_stats_elements(session: Session, facts: &IrisFacts, include_visibility
     rendered
 }
 
-fn stat_element_templates() -> Vec<(&'static str, &'static str)> {
-    const RAW: &str = r####"          <div class="stat-element" data-stat-element-id="cpu-chart" data-visible="true" data-scaffold-slot="stats.cpu" data-scaffold-key="stats.cpu" data-scaffold-fill="stats.cpu" data-scaffold-state="pending" aria-busy="true">
-            <div class="stat-header">__STAT_VISIBILITY_TOGGLE__<h3 class="stat-title">CPU Usage &amp; Load</h3></div>
-            <div class="stat-content"><div class="cpu-stats-container"><div class="cpu-chart" data-chartjs-chart="cpu" data-chart-authority="serverbox-original-homeserver-stats"><div class="chart-container" id="cpu-chart-container"><canvas id="cpuChart" class="coronatio-chart-canvas" data-full-width-canvas="true" data-chart-left-axis="percent-suffix" data-chart-right-axis="celsius-suffix"></canvas></div></div><div class="load-averages"><div class="load-average-values"><div class="load-average-item"><span class="load-label">1 min:</span><span class="load-value" id="load-1min">—</span></div><div class="load-average-item"><span class="load-label">5 min:</span><span class="load-value" id="load-5min">—</span></div><div class="load-average-item"><span class="load-label">15 min:</span><span class="load-value" id="load-15min">—</span></div></div></div></div></div>
-          </div>
-          <div class="stat-element" data-stat-element-id="network-chart" data-visible="true" data-scaffold-slot="stats.network" data-scaffold-key="stats.network" data-scaffold-fill="stats.network" data-scaffold-state="pending" aria-busy="true">
-            <div class="stat-header">__STAT_VISIBILITY_TOGGLE__<h3 class="stat-title">Network Traffic (WAN)</h3></div>
-            <div class="stat-content"><div class="network-stats-container"><div class="network-speed-chart" data-chartjs-chart="network" data-chart-authority="serverbox-original-homeserver-stats"><div class="chart-container" id="network-chart-container"><canvas id="networkChart" class="coronatio-chart-canvas" data-full-width-canvas="true" data-chart-left-axis="byte-rate-suffix" data-chart-right-axis="byte-rate-suffix" data-synchronized-axes="true"></canvas></div></div><div class="network-interfaces ui-table"><table class="network-interfaces-table"><thead><tr><th>Interface</th><th>Total Received</th><th>Total Sent</th></tr></thead><tbody data-network-interfaces></tbody></table></div><div data-stats-history-status hidden aria-live="polite"></div></div></div>
-          </div>
-          <div class="stat-element" data-stat-element-id="io-section" data-visible="true" data-scaffold-slot="stats.io" data-scaffold-key="stats.io" data-scaffold-fill="stats.io" data-scaffold-state="pending" aria-busy="true">
-            <div class="stat-header">__STAT_VISIBILITY_TOGGLE__<h3 class="stat-title">Disk I/O</h3></div>
-            <div class="stat-content"><div class="disk-io-chart"><div class="device-controls" id="io-drive-selector" data-device-controls data-original-control="drive-checkbox"></div><div class="chart-container" id="disk-io-chart-container"><canvas id="io-chart" class="coronatio-chart-canvas" data-full-width-canvas="true"></canvas></div><div class="io-chart-legend" id="io-chart-legend"></div></div></div>
-          </div>
-          <div class="stat-element" data-stat-element-id="memory-usage" data-visible="true" data-scaffold-slot="stats.memory" data-scaffold-key="stats.memory" data-scaffold-fill="stats.memory" data-scaffold-state="pending" aria-busy="true">
-            <div class="stat-header">__STAT_VISIBILITY_TOGGLE__<h3 class="stat-title">Memory Usage</h3></div>
-            <div class="stat-content"><div class="memory-stats"><div class="memory-current"><div class="memory-label">RAM</div><div class="memory-bar ui-progress-bar__container"><div class="memory-bar-fill ui-progress-bar__fill ui-progress-bar__fill--memory" id="memory-bar-fill"><span class="memory-text ui-progress-bar__text" id="memory-percent">—</span></div></div><div class="memory-details"><div id="memory-used">Used: —</div><div id="memory-available">Available: —</div><div id="memory-total">Total: —</div></div></div><div class="memory-current"><div class="memory-label">Swap</div><div class="memory-bar ui-progress-bar__container"><div class="memory-bar-fill memory-bar-fill-swap ui-progress-bar__fill ui-progress-bar__fill--swap" id="swap-bar-fill"><span class="memory-text ui-progress-bar__text" id="swap-percent">—</span></div></div><div class="memory-details"><div id="swap-used">Used: —</div><div id="swap-free">Free: —</div><div id="swap-total">Total: —</div></div></div></div></div>
-          </div>
-          <div class="stat-element" data-stat-element-id="disk-usage" data-visible="true" data-scaffold-slot="stats.storage" data-scaffold-key="stats.storage" data-scaffold-fill="stats.storage" data-scaffold-state="pending" aria-busy="true">
-            <div class="stat-header">__STAT_VISIBILITY_TOGGLE__<h3 class="stat-title">Disk Usage</h3></div>
-            <div class="stat-content"><div class="disk-usage-stats" data-disk-usage-stats></div></div>
-          </div>
-          <div class="stat-element" data-stat-element-id="kea-leases" data-visible="true" data-scaffold-slot="stats.kea-leases" data-scaffold-key="stats.kea-leases" data-scaffold-fill="stats.kea-leases" data-scaffold-state="pending" aria-busy="true">
-            <div class="stat-header">__STAT_VISIBILITY_TOGGLE__<h3 class="stat-title">Network activity</h3></div>
-            <div class="stat-content"><section class="identity-roster-host kea-leases-table ui-table ui-table--responsive" data-identity-roster-host="stats" data-identity-perspective="liveness"><div data-identity-roster>__STATS_NETWORK_LOADING_SPINNER__Loading network activity...</div></section></div>
-          </div>
-          <div class="stat-element" data-stat-element-id="process-usage" data-visible="true" data-scaffold-slot="stats.processes" data-scaffold-key="stats.processes" data-scaffold-fill="stats.processes" data-scaffold-state="pending" aria-busy="true">
-            <div class="stat-header">__STAT_VISIBILITY_TOGGLE__<h3 class="stat-title">CPU Usage by Process</h3></div>
-            <div class="stat-content"><div class="process-usage-list" data-process-usage-list><p>Loading process usage...</p></div></div>
-          </div>
-"####;
-    STATS_ELEMENT_IDS.iter()
-        .filter_map(|id| extract_stat_element_template(RAW, id).map(|html| (*id, html)))
-        .collect()
-}
+fn render_stat_element_from_grant(
+    session: Session,
+    facts: &IrisFacts,
+    element_id: &str,
+    include_visibility_controls: bool,
+) -> Option<String> {
+    use maud::html;
+    use xenia_kit::{fragment::DataSeat, ux::{Hx, LoadingSpinner, Size, VisibilityToggle}};
 
-fn extract_stat_element_template(raw: &'static str, id: &str) -> Option<&'static str> {
-    let needle = format!(r#"<div class="stat-element" data-stat-element-id="{}""#, id);
-    let start = raw.find(&needle)?;
-    let rest = &raw[start + needle.len()..];
-    let next_rel = rest.find(r#"<div class="stat-element" data-stat-element-id=""#);
-    Some(match next_rel {
-        Some(offset) => &raw[start..start + needle.len() + offset],
-        None => &raw[start..],
-    })
-}
-
-fn render_stat_element_from_grant(session: Session, facts: &IrisFacts, element_id: &str, template: &str, include_visibility_controls: bool) -> Option<String> {
     let grant = default_element_grant_from_facts(facts, session, "stats", element_id);
     if grant.state == RenderState::Absent { return None; }
     let visible = grant.state == RenderState::Visible;
-    use xenia_kit::{fragment::DataSeat, ux::{Hx, LoadingSpinner, Size, VisibilityToggle}, Render};
-    let title = match element_id {
-        "cpu-chart" => "CPU Usage & Load",
-        "network-chart" => "Network Traffic (WAN)",
-        "io-section" => "Disk I/O",
-        "memory-usage" => "Memory Usage",
-        "disk-usage" => "Disk Usage",
-        "kea-leases" => "Network activity",
-        "process-usage" => "CPU Usage by Process",
+    let (slot, title, content) = match element_id {
+        "cpu-chart" => ("stats.cpu", "CPU Usage & Load", html! {
+            div class="cpu-stats-container" {
+                div class="cpu-chart" data-chartjs-chart="cpu" data-chart-authority="serverbox-original-homeserver-stats" {
+                    div class="chart-container" id="cpu-chart-container" {
+                        canvas id="cpuChart" class="coronatio-chart-canvas" data-full-width-canvas="true" data-chart-left-axis="percent-suffix" data-chart-right-axis="celsius-suffix" {}
+                    }
+                }
+                div class="load-averages" {
+                    div class="load-average-values" {
+                        div class="load-average-item" {
+                            span class="load-label" {
+                                "1 min:"
+                            }
+                            span class="load-value" id="load-1min" {
+                                "—"
+                            }
+                        }
+                        div class="load-average-item" {
+                            span class="load-label" {
+                                "5 min:"
+                            }
+                            span class="load-value" id="load-5min" {
+                                "—"
+                            }
+                        }
+                        div class="load-average-item" {
+                            span class="load-label" {
+                                "15 min:"
+                            }
+                            span class="load-value" id="load-15min" {
+                                "—"
+                            }
+                        }
+                    }
+                }
+            }
+        }),
+        "network-chart" => ("stats.network", "Network Traffic (WAN)", html! {
+            div class="network-stats-container" {
+                div class="network-speed-chart" data-chartjs-chart="network" data-chart-authority="serverbox-original-homeserver-stats" {
+                    div class="chart-container" id="network-chart-container" {
+                        canvas id="networkChart" class="coronatio-chart-canvas" data-full-width-canvas="true" data-chart-left-axis="byte-rate-suffix" data-chart-right-axis="byte-rate-suffix" data-synchronized-axes="true" {}
+                    }
+                }
+                div class="network-interfaces ui-table" {
+                    table class="network-interfaces-table" {
+                        thead {
+                            tr {
+                                th {
+                                    "Interface"
+                                }
+                                th {
+                                    "Total Received"
+                                }
+                                th {
+                                    "Total Sent"
+                                }
+                            }
+                        }
+                        tbody data-network-interfaces {}
+                    }
+                }
+                div data-stats-history-status hidden aria-live="polite" {}
+            }
+        }),
+        "io-section" => ("stats.io", "Disk I/O", html! {
+            div class="disk-io-chart" {
+                div class="device-controls" id="io-drive-selector" data-device-controls data-original-control="drive-checkbox" {}
+                div class="chart-container" id="disk-io-chart-container" {
+                    canvas id="io-chart" class="coronatio-chart-canvas" data-full-width-canvas="true" {}
+                }
+                div class="io-chart-legend" id="io-chart-legend" {}
+            }
+        }),
+        "memory-usage" => ("stats.memory", "Memory Usage", html! {
+            div class="memory-stats" {
+                div class="memory-current" {
+                    div class="memory-label" {
+                        "RAM"
+                    }
+                    div class="memory-bar ui-progress-bar__container" {
+                        div class="memory-bar-fill ui-progress-bar__fill ui-progress-bar__fill--memory" id="memory-bar-fill" {
+                            span class="memory-text ui-progress-bar__text" id="memory-percent" {
+                                "—"
+                            }
+                        }
+                    }
+                    div class="memory-details" {
+                        div id="memory-used" {
+                            "Used: —"
+                        }
+                        div id="memory-available" {
+                            "Available: —"
+                        }
+                        div id="memory-total" {
+                            "Total: —"
+                        }
+                    }
+                }
+                div class="memory-current" {
+                    div class="memory-label" {
+                        "Swap"
+                    }
+                    div class="memory-bar ui-progress-bar__container" {
+                        div class="memory-bar-fill memory-bar-fill-swap ui-progress-bar__fill ui-progress-bar__fill--swap" id="swap-bar-fill" {
+                            span class="memory-text ui-progress-bar__text" id="swap-percent" {
+                                "—"
+                            }
+                        }
+                    }
+                    div class="memory-details" {
+                        div id="swap-used" {
+                            "Used: —"
+                        }
+                        div id="swap-free" {
+                            "Free: —"
+                        }
+                        div id="swap-total" {
+                            "Total: —"
+                        }
+                    }
+                }
+            }
+        }),
+        "disk-usage" => ("stats.storage", "Disk Usage", html! {
+            div class="disk-usage-stats" data-disk-usage-stats {}
+        }),
+        "kea-leases" => ("stats.kea-leases", "Network activity", html! {
+            section class="identity-roster-host kea-leases-table ui-table ui-table--responsive" data-identity-roster-host="stats" data-identity-perspective="liveness" {
+                div data-identity-roster {
+                    (LoadingSpinner {
+                        size: Size::Medium,
+                        label: Some("Loading network activity".into()),
+                        inline: true,
+                        hidden: false,
+                        hx: Hx::default(),
+                        seats: vec![],
+                    })
+                    "Loading network activity..."
+                }
+            }
+        }),
+        "process-usage" => ("stats.processes", "CPU Usage by Process", html! {
+            div class="process-usage-list" data-process-usage-list {
+                p {
+                    "Loading process usage..."
+                }
+            }
+        }),
         _ => return None,
     };
     let verb = if visible { "Hide" } else { "Show" };
-    let mut html = template.to_string();
-    html = html.replacen(
-        "<div class=\"stat-content\">",
-        "<div class=\"stat-content\"><div class=\"ui-skeleton\" data-native-slot-skeleton aria-hidden=\"true\"><span class=\"ui-skeleton__line ui-skeleton__line--medium\"></span><span class=\"ui-skeleton__line\"></span><span class=\"ui-skeleton__block\"></span></div>",
-        1,
-    );
-    html = replace_data_visible(&html, visible);
-    let spinner = LoadingSpinner {
-        size: Size::Medium,
-        label: Some("Loading network activity".into()),
-        inline: true,
-        hidden: false,
-        hx: Hx::default(),
-        seats: vec![],
-    }.render().into_string();
-    html = html.replace("__STATS_NETWORK_LOADING_SPINNER__", &spinner);
-    if !include_visibility_controls {
-        return Some(html.replace("__STAT_VISIBILITY_TOGGLE__", ""));
-    }
-    let toggle = VisibilityToggle {
-        visible,
-        size: None,
-        label: format!("{verb} {title}"),
-        title: None,
-        tab_column: false,
-        hx: Hx::default(),
-        seats: vec![
-            DataSeat::new("data-admin-only", Some("true".into())).expect("valid admin seat"),
-            DataSeat::new("data-admin-viewport", Some("stats".into())).expect("valid stats viewport seat"),
-            DataSeat::new("data-stat-visibility-toggle", Some(element_id.into())).expect("valid stat visibility seat"),
-        ],
-    }.render().into_string();
-    Some(html.replace("__STAT_VISIBILITY_TOGGLE__", &toggle))
+    Some(html! {
+        div class="stat-element" data-stat-element-id=(element_id)
+            data-visible=(if visible { "true" } else { "false" }) data-scaffold-slot=(slot)
+            data-scaffold-key=(slot) data-scaffold-fill=(slot) data-scaffold-state="pending" aria-busy="true" {
+            div class="stat-header" {
+                @if include_visibility_controls {
+                    (VisibilityToggle {
+                        visible,
+                        size: None,
+                        label: format!("{verb} {title}"),
+                        title: None,
+                        tab_column: false,
+                        hx: Hx::default(),
+                        seats: vec![
+                            DataSeat::new("data-admin-only", Some("true".into())).expect("valid admin seat"),
+                            DataSeat::new("data-admin-viewport", Some("stats".into())).expect("valid stats viewport seat"),
+                            DataSeat::new("data-stat-visibility-toggle", Some(element_id.into())).expect("valid stat visibility seat"),
+                        ],
+                    })
+                }
+                h3 class="stat-title" { (title) }
+            }
+            div class="stat-content" {
+                div class="ui-skeleton" data-native-slot-skeleton aria-hidden="true" {
+                    span class="ui-skeleton__line ui-skeleton__line--medium" {}
+                    span class="ui-skeleton__line" {}
+                    span class="ui-skeleton__block" {}
+                }
+                (content)
+            }
+        }
+    }.into_string())
 }
 
 async fn render_portals_elements_fragment(session: Session, host: &str) -> String {
@@ -554,9 +656,4 @@ fn default_element_grant(tab_visible: bool, element_visible: bool, session: Sess
         state,
         eye: session == Session::Admin,
     }
-}
-
-fn replace_data_visible(html: &str, visible: bool) -> String {
-    let replacement = format!(r#"data-visible="{}""#, visible);
-    html.replacen(r#"data-visible="true""#, &replacement, 1).replacen(r#"data-visible="false""#, &replacement, 1)
 }

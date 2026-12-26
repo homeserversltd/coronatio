@@ -1,8 +1,8 @@
 
 // Attendance is the sole content-admission event for this document. This fragment
 // is never part of a fresh crown shell.
-pub(super) fn shell_admin_pane_body() -> String {
-    use maud::{html, PreEscaped, Render};
+pub(super) fn shell_admin_pane_body(hestia_certificate_opener: maud::Markup) -> maud::Markup {
+    use maud::html;
     use xenia_kit::{
         composite::{InformedBoolean, PaneFrame, PaneTone, ScaleTone},
         fragment::DataSeat,
@@ -16,13 +16,6 @@ pub(super) fn shell_admin_pane_body() -> String {
         ..Button::new("View Full Guide & Critical Warnings")
     };
 
-    let mut pane = String::from(r####"
-
-        <div class="admin-tablet" data-admin-only="true" data-admin-viewport="admin">
-          <section class="mb-6">
-            __SYSTEM_FRAME_START__<div class="system-controls-container" aria-label="System controls">
-              <div class="system-controls" data-admin-action-strip="wrapped-row" data-admin-action-strip-count="6">
-"####);
     let seat = |name, value: Option<&str>| DataSeat::new(name, value.map(str::to_owned)).expect("valid admin seat");
     let power_action = |label: &str, icon: &str, tone, id: &str, confirm: &str| Button {
         tone: Some(tone), size: Some(Size::Medium), button_type: true, left_icon: Some(icon.into()),
@@ -33,7 +26,7 @@ pub(super) fn shell_admin_pane_body() -> String {
         },
         seats: vec![seat("data-admin-action-id", Some(id))], ..Button::new(label)
     };
-    for button in [
+    let system_actions = [
         Button {
             tone: Some(ButtonTone::Primary), size: Some(Size::Medium), button_type: true, left_icon: Some("⬇".into()),
             seats: vec![seat("data-admin-action-id", Some("update")), seat("data-update-manager-open", None)],
@@ -53,32 +46,8 @@ pub(super) fn shell_admin_pane_body() -> String {
             seats: vec![seat("data-admin-action-id", Some("view-logs")), seat("data-admin-only", Some("true"))],
             ..Button::new("View Logs")
         },
-    ] {
-        pane.push_str(&button.render().into_string());
-    }
-    pane.push_str(r####"
-                __HESTIA_CERTIFICATE_OPENER__
-              </div>
-              <div class="system-service-controls" data-admin-service-controls>
-                __SSH_PASSWORD__
-                __SSH_SERVICE__
-                __SAMBA__
-              </div>
-              <div class="update-status-container" data-admin-action-result data-og-affordance="toast-mapped-to-result-strip" aria-live="polite"></div>
-            </div>__SYSTEM_FRAME_END__
-          </section>
-
-          <section class="mb-6">
-            __KEY_FRAME_START__<div class="key-manager">
-              <div class="key-manager-content">
-                <div class="key-manager-left">
-                  <div class="security-status">
-                    __VAULT_CARD__
-                  </div>
-                </div>
-                <div class="key-manager-right"><div class="key-actions">
-"####);
-    for button in [
+    ];
+    let key_actions = [
         Button {
             tone: Some(ButtonTone::Primary),
             size: Some(Size::Medium),
@@ -122,26 +91,7 @@ pub(super) fn shell_admin_pane_body() -> String {
             seats: vec![DataSeat::new("data-admin-only", Some("true".into())).expect("valid seat")],
             ..Button::new("Your Keys")
         },
-    ] {
-        pane.push_str(&button.render().into_string());
-    }
-    pane.push_str(r####"
-                </div></div>
-              </div>
-            </div>__KEY_FRAME_END__
-          </section>
-
-          <section class="mb-6">
-            __DISK_FRAME_START__<div class="disk-manager">
-              <div class="disk-manager-container">
-                <div class="disk-column"><p class="admin-nas-status" data-admin-nas-status aria-live="polite"><span class="ui-skeleton__line ui-skeleton__line--medium" aria-hidden="true"></span></p><div class="disk-list" data-disk-census-readback="/api/v1/storage/disk/census" data-scaffold-slot="admin-disk-census" data-scaffold-placeholder="available devices"><div class="ui-skeleton" aria-hidden="true"><span class="ui-skeleton__line"></span><span class="ui-skeleton__line ui-skeleton__line--short"></span><span class="ui-skeleton__block"></span></div></div></div>
-              </div>
-              <div class="nas-setup-result" data-admin-nas-setup-result aria-live="polite"></div>
-              __DRIVE_TEMPLATES__
-            </div>__DISK_FRAME_END__
-          </section>
-        </div>
-"####);
+    ];
     let service = |id: &str, mut pill: InformedBoolean| {
         pill.disabled = true;
         pill.aria_label = Some(format!("{} — state loading", pill.label));
@@ -152,23 +102,22 @@ pub(super) fn shell_admin_pane_body() -> String {
                 (pill)
                 span data-native-read-status=(id) { span class="toggle-label" aria-live="polite" { "Loading…" } }
             }
-        }.into_string()
+        }
     };
-    pane = pane.replace("__SSH_PASSWORD__", &service("ssh-password-authentication", InformedBoolean {
+    let services = [service("ssh-password-authentication", InformedBoolean {
         icon: Some("🔒".into()), active_tone: ScaleTone::Warning,
         ..InformedBoolean::new("SSH Password Auth", xenia_kit::explain_dot!("SSH Password Auth", "Lets you sign in over SSH with a password instead of a key.", Does, "Turn off when SSH keys are set up."))
-    })).replace("__SSH_SERVICE__", &service("ssh-service", InformedBoolean {
+    }), service("ssh-service", InformedBoolean {
         active_tone: ScaleTone::Success,
         ..InformedBoolean::new("SSH Service", xenia_kit::explain_dot!("SSH Service", "Turns remote terminal access (SSH) on or off for this HomeServer.", Does, "Existing settings are kept when stopped."))
-    })).replace("__SAMBA__", &service("samba-file-sharing", InformedBoolean {
+    }), service("samba-file-sharing", InformedBoolean {
         active_tone: ScaleTone::Success,
         ..InformedBoolean::new("Samba File Sharing", xenia_kit::explain_dot!("Samba File Sharing", "Shares your NAS folders over your local network (SMB).", Does, "Devices on the LAN will lose share access when off."))
-    }));
+    })];
     let vault = Card {
         body: CardBody::Markup(html! { div class="status-item" { span class="status-icon secure" { "🛡" } div class="status-details" { p { "This is the key to your vault. When you boot your HOMESERVER and visit home.arpa, this is what unlocks your encrypted storage system - just like unlocking your smartphone. Your /vault partition contains the sensitive keys stored on the device. Unlock the vault and everything HOMESERVER specifically stores is accessible. This is the device's master key." } } } }),
         footer: vec![guide], ..Card::default()
     };
-    pane = pane.replace("__VAULT_CARD__", &vault.render().into_string());
     let drive_card = Card {
         seats: vec![DataSeat::new("data-drive-card", None).expect("valid seat")],
         body: CardBody::Markup(html! { div class="drive-card-content" { span class="disk-icon" aria-hidden="true" { "▣" } div class="disk-info" { div class="disk-name" {} div class="drive-card-facts" {} p class="drive-card-status" {} p class="drive-card-space" hidden {} span class="drive-space-bar" aria-hidden="true" hidden { span class="drive-space-fill" {} } p class="drive-card-hint" hidden {} } } }),
@@ -185,20 +134,85 @@ pub(super) fn shell_admin_pane_body() -> String {
         seats: vec![DataSeat::new("data-drive-copy", None).expect("valid copy seat")],
         ..Button::new("Copy")
     };
-    pane = pane.replace("__DRIVE_TEMPLATES__", &html! { template data-drive-card-template { (drive_card) } template data-drive-empty-template { (empty_card) } template data-nas-census-refresh-template { (refresh) } template data-drive-copy-template { (copy) } }.into_string());
-    for (start, end, tone, title) in [
-        ("__SYSTEM_FRAME_START__", "__SYSTEM_FRAME_END__", PaneTone::Accent, None),
-        ("__KEY_FRAME_START__", "__KEY_FRAME_END__", PaneTone::Info, Some("⚿ Key Management".to_string())),
-        ("__DISK_FRAME_START__", "__DISK_FRAME_END__", PaneTone::Success, None),
-    ] {
-        let (before, rest) = pane.split_once(start).expect("frame start");
-        let (body, after) = rest.split_once(end).expect("frame end");
-        let frame = PaneFrame { tone, title, body: PreEscaped(body.to_string()), ..PaneFrame::default() };
-        pane = format!("{}{}{}", before, frame.render().into_string(), after);
+
+    let system_frame = PaneFrame {
+        tone: PaneTone::Accent,
+        body: html! {
+            div class="system-controls-container" aria-label="System controls" {
+                div class="system-controls" data-admin-action-strip="wrapped-row" data-admin-action-strip-count="6" {
+                    @for button in &system_actions { (button) }
+                    (hestia_certificate_opener)
+                }
+                div class="system-service-controls" data-admin-service-controls {
+                    @for service in &services { (service) }
+                }
+                div class="update-status-container" data-admin-action-result data-og-affordance="toast-mapped-to-result-strip" aria-live="polite" {}
+            }
+        },
+        ..PaneFrame::default()
+    };
+    let key_frame = PaneFrame {
+        tone: PaneTone::Info,
+        title: Some("⚿ Key Management".into()),
+        body: html! {
+            div class="key-manager" {
+                div class="key-manager-content" {
+                    div class="key-manager-left" {
+                        div class="security-status" {
+                            (vault)
+                        }
+                    }
+                    div class="key-manager-right" {
+                        div class="key-actions" {
+                            @for button in &key_actions { (button) }
+                        }
+                    }
+                }
+            }
+        },
+        ..PaneFrame::default()
+    };
+    let disk_frame = PaneFrame {
+        tone: PaneTone::Success,
+        body: html! {
+            div class="disk-manager" {
+                div class="disk-manager-container" {
+                    div class="disk-column" {
+                        p class="admin-nas-status" data-admin-nas-status aria-live="polite" {
+                            span class="ui-skeleton__line ui-skeleton__line--medium" aria-hidden="true" {}
+                        }
+                        div class="disk-list" data-disk-census-readback="/api/v1/storage/disk/census" data-scaffold-slot="admin-disk-census" data-scaffold-placeholder="available devices" {
+                            div class="ui-skeleton" aria-hidden="true" {
+                                span class="ui-skeleton__line" {}
+                                span class="ui-skeleton__line ui-skeleton__line--short" {}
+                                span class="ui-skeleton__block" {}
+                            }
+                        }
+                    }
+                }
+                div class="nas-setup-result" data-admin-nas-setup-result aria-live="polite" {}
+                template data-drive-card-template { (drive_card) }
+                template data-drive-empty-template { (empty_card) }
+                template data-nas-census-refresh-template { (refresh) }
+                template data-drive-copy-template { (copy) }
+            }
+        },
+        ..PaneFrame::default()
+    };
+    html! {
+        div class="admin-tablet" data-admin-only="true" data-admin-viewport="admin" {
+            section class="mb-6" {
+                (system_frame)
+            }
+            section class="mb-6" {
+                (key_frame)
+            }
+            section class="mb-6" {
+                (disk_frame)
+            }
+        }
+        (shell_admin_dialogs())
     }
-    pane.push_str(&shell_admin_dialogs().into_string());
-    pane.push_str("\n      ");
-    pane
 }
 
 fn shell_admin_dialogs() -> maud::Markup {

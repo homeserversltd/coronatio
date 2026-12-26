@@ -1,4 +1,5 @@
 use axum::body::Bytes;
+use maud::{html, Markup, PreEscaped};
 use crate::bands::crown_law::{
     render_guest_shell_stats_elements, render_plan_tabbar, render_stats_elements_fragment,
 };
@@ -10,7 +11,7 @@ use super::admin_document::shell_admin_pane_body;
 use super::document_1::shell_document_1;
 use super::document_2::{
     backblaze_pane_body, CROWN_VENDOR_HEAD, linker_pane_body, shell_document_2,
-    stats_pane_body, update_outcome_templates, upload_pane_body,
+    stats_pane_body, stats_pane_markup, update_outcome_templates, upload_pane_body,
 };
 use super::document_4_tail::crown_drive_templates;
 
@@ -227,20 +228,22 @@ fn crown_kit_factory() -> String {
 pub(crate) async fn render_crown_shell() -> String {
     let css = &shell_ux_css().path;
     let chrome = &crown_chrome_js().path;
-    let face = render_crown_face_body().await;
-    let drive_templates = crown_drive_templates();
-    format!(
-        r#"{}  <link rel="stylesheet" href="{css}">
-{CROWN_VENDOR_HEAD}</head>
-<body>
-{face}  <script defer src="{CROWN_HTMX_SCRIPT_PATH}" data-htmx-organ="2.0.10"></script>
-  <script defer src="{CROWN_THEME_SCRIPT_PATH}" data-crown-theme></script>
-  <script defer src="{chrome}" data-crown-chrome="og-htmx"></script>
-  {drive_templates}
-</body>
-</html>"#,
-        shell_document_1(),
-    )
+    let face = crown_face_markup().await;
+    html! {
+        // The stage gate shares this document prefix, including its open head.
+        (PreEscaped(shell_document_1()))
+        link rel="stylesheet" href=(css);
+        (PreEscaped(CROWN_VENDOR_HEAD))
+        (PreEscaped("</head>"))
+        body {
+            (face)
+            script defer src=(CROWN_HTMX_SCRIPT_PATH) data-htmx-organ="2.0.10" {}
+            script defer src=(CROWN_THEME_SCRIPT_PATH) data-crown-theme {}
+            script defer src=(chrome) data-crown-chrome="og-htmx" {}
+            (PreEscaped(crown_drive_templates()))
+        }
+        (PreEscaped("</html>"))
+    }.into_string()
 }
 
 pub(crate) async fn render_admin_document_patch() -> String {
@@ -269,7 +272,7 @@ pub(crate) fn admin_pane_body() -> &'static str {
     static ADMIN: OnceLock<String> = OnceLock::new();
     ADMIN.get_or_init(|| {
         [
-            shell_admin_pane_body().replace("__HESTIA_CERTIFICATE_OPENER__", &hestia_certificate_opener()),
+            shell_admin_pane_body(hestia_certificate_opener()).into_string(),
             drive_sheet_template(),
             hestia_certificate_dialog(),
             update_manager_dialog(),
@@ -282,7 +285,7 @@ pub(crate) fn admin_pane_body() -> &'static str {
 
 const HESTIA_CERTIFICATE_DIALOG_ID: &str = "hestia-certificate-dialog";
 
-fn hestia_certificate_opener() -> String {
+fn hestia_certificate_opener() -> Markup {
     use maud::Render;
     use xenia_kit::{
         fragment::DataSeat,
@@ -301,7 +304,6 @@ fn hestia_certificate_opener() -> String {
         ..Button::new("Install Certificate")
     }
     .render()
-    .into_string()
 }
 
 fn hestia_certificate_dialog() -> String {
@@ -1246,24 +1248,17 @@ pub(super) fn headless_disconnect_pane() -> String {
 }
 
 pub(super) async fn render_crown_face_body() -> String {
+    crown_face_markup().await.into_string()
+}
+
+async fn crown_face_markup() -> Markup {
     // Every root document is born guest. Only these slots depend on appliance state.
-    let template = shell_document_2();
-    let (header, rest) = template.split_once("__INDICATOR_SPINE__").expect("indicator slot");
-    let (before_nav, rest) = rest.split_once("__NAV__").expect("navigation slot");
-    let (before_stats, rest) = rest.split_once("__STATS_PANE_BODY__").expect("stats slot");
-    let (before_cartridges, tail) = rest.split_once("__CARTRIDGE_PANES__").expect("cartridge slot");
-    [
-        header,
-        &render_indicator_strip(Session::Guest),
-        before_nav,
-        &render_plan_tabbar(Session::Guest).await,
-        before_stats,
-        &stats_pane_body(&render_guest_shell_stats_elements().await),
-        before_cartridges,
-        &render_cartridge_pane_hosts().await,
-        tail,
-    ]
-    .concat()
+    shell_document_2(
+        PreEscaped(render_indicator_strip(Session::Guest)),
+        PreEscaped(render_plan_tabbar(Session::Guest).await),
+        stats_pane_markup(PreEscaped(&render_guest_shell_stats_elements().await)),
+        PreEscaped(render_cartridge_pane_hosts().await),
+    )
 }
 
 pub(super) fn render_upload_tree_placeholder() -> &'static str {

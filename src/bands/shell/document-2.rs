@@ -240,90 +240,131 @@ pub(super) const CROWN_VENDOR_HEAD: &str = r#"  <link rel="stylesheet" href="/st
   <script src="/static/vendor/chartjs-plugin-datalabels.min.js" data-chart-dependency="chartjs-plugin-datalabels-2.2.0"></script>
 "#;
 
-pub(super) fn shell_document_2() -> &'static str {
-    static DOCUMENT: OnceLock<String> = OnceLock::new();
-    DOCUMENT.get_or_init(|| {
-        let template = r####"  <main class="app" data-product="Coronatio" data-source-material="homeserver-main-site" data-admin-mode="false">
-    <header class="top-bar header">
-      <div class="header-top-row">
-        <div class="header-left"><span class="uptime" data-uptime-indicator title="Server uptime">connecting...</span></div>
-        <div class="header-center">
-          <div class="status-indicators" aria-label="Status indicators" data-indicator-spine="coronatio.indicators.v1">__INDICATOR_SPINE__</div>
-        </div>
-        <div class="header-right">
-          __HEADER_BUTTONS__
-        </div>
-      </div>
-    </header>
-    __ADMIN_PIN_DIALOG__
-    __INFO_DIALOG__
-    __NOTE_AND_MANAGER_DIALOGS__
-    <nav class="tab-bar" aria-label="Coronatio primary tabs" role="tablist" data-admin-mode="false" data-hidden="false">__NAV__</nav>
-    <section class="content" data-immortal-floor-shell data-startup-phase="Booting">
-      <div class="immortal-floor-underlay" data-immortal-floor-layer="0" aria-hidden="true"></div>
-      <aside class="immortal-floor-admission-frame" data-immortal-floor-layer="1" aria-live="polite">
-        <div class="immortal-floor-underlay-card">
-          <span class="immortal-floor-loader" aria-hidden="true"></span>
-          <div>
-            <strong>HOMESERVER</strong>
-            <span data-immortal-floor-message>Preparing your controls…</span>
-            <button type="button" class="ui-button ui-button--secondary ui-button--medium" data-immortal-floor-refresh hidden>Refresh</button>
-          </div>
-        </div>
-      </aside>
-      <div class="immortal-floor-guest-slot" data-immortal-floor-layer="2" data-slot-empty="true">
-      <section class="pane" id="pane-headless" data-pane-panel="headless" data-view-panel="headless" role="tabpanel" aria-label="Disconnected">
-        __HEADLESS_DISCONNECT_PANE__
-      </section>
-      <section class="pane active" id="pane-stats" data-pane-panel="stats" data-view-panel="stats" data-scaffold-root data-guest-id="stats" data-scaffold-version="1" role="tabpanel" aria-label="Stats">
-__STATS_PANE_BODY__
-      </section>
-      <section class="pane" id="pane-portals" data-pane-panel="portals" data-view-panel="portals" role="tabpanel" aria-label="Portals">
-__PORTALS_PANE_BODY__
-      </section>
-      <section class="pane" id="pane-upload" data-pane-panel="upload" data-view-panel="upload" data-scaffold-root data-guest-id="upload" data-scaffold-version="1" role="tabpanel" aria-label="Upload">
-__UPLOAD_PANE_BODY__
-      </section>
-      __CARTRIDGE_PANES__
-      </div>
-    </section>
-  </main>
-  __ADD_PORTAL_DIALOG__
-  __DELETE_PORTAL_DIALOG__
-  __PORTAL_SERVICE_STATUS_DIALOG__
-  __ADD_TAB_MODAL__
-  __CHROME_TEMPLATES__
-  __UPLOAD_STATS_TEMPLATES__
-  <div class="toast-container coronatio-toast-stack" data-coronatio-toast-stack aria-live="polite" aria-atomic="false"></div>
-"####;
-        template
-            .replace("__HEADER_BUTTONS__", &header_buttons().into_string())
-            .replace("__ADMIN_PIN_DIALOG__", &render_admin_pin_dialog())
-            .replace("__INFO_DIALOG__", &render_info_dialog())
-            .replace("__NOTE_AND_MANAGER_DIALOGS__", &maud::html! { (render_edit_note_dialog()) (render_manager_dialogs()) }.into_string())
-            .replace("__HEADLESS_DISCONNECT_PANE__", &headless_disconnect_pane())
-            .replace("__PORTALS_PANE_BODY__", portals_pane_body())
-            .replace("__UPLOAD_PANE_BODY__", upload_pane_body(Session::Guest))
-            .replace("__ADD_PORTAL_DIALOG__", &render_add_portal_dialog()
-                .replace("__PORTAL_NAME_DOT__", &maud::Render::render(&xenia_kit::explain_dot!("Name", "The title shown on this portal's tile.", Limit, "Pick something recognizable; each portal needs its own unique name.")).0)
-                .replace("__PORTAL_DESCRIPTION_DOT__", &maud::Render::render(&xenia_kit::explain_dot!("Description", "A short note shown under the title on the portal tile.", Does, "Helps everyone in your household know what this tile opens.")).0)
-                .replace("__PORTAL_ADDRESS_DOT__", &maud::Render::render(&xenia_kit::explain_dot!("Address", "The web address this tile opens, on your home network or on the web, like https://jellyfin.home.arpa.", Limit, "Always include http:// or https://.")).0)
-                .replace("__PORTAL_KIND_DOT__", &portal_kind_dot(None, false))
-                .replace("__PORTAL_KIND_CHOICE__", &portal_kind_choice())
-                .replace("__PORTAL_MORE_OPTIONS__", &portal_more_options()))
-            .replace("__DELETE_PORTAL_DIALOG__", &render_delete_portal_dialog())
-            .replace("__PORTAL_SERVICE_STATUS_DIALOG__", &render_portal_service_status_dialog())
-            .replace("__ADD_TAB_MODAL__", &add_tab_modal())
-            .replace("__CHROME_TEMPLATES__", &chrome_templates().into_string())
-            .replace("__UPLOAD_STATS_TEMPLATES__", &upload_stats_client_templates())
-    })
+pub(super) fn shell_document_2(
+    indicator_spine: maud::Markup,
+    nav: maud::Markup,
+    stats_pane: maud::Markup,
+    cartridge_panes: maud::Markup,
+) -> maud::Markup {
+    use maud::{html, Markup, PreEscaped, Render};
+    use xenia_kit::ux::{Button, ButtonTone, Size};
+
+    struct FixedShell {
+        header_buttons: Markup,
+        admin_pin_dialog: Markup,
+        info_dialog: Markup,
+        note_and_manager_dialogs: Markup,
+        headless: Markup,
+        add_portal_dialog: Markup,
+        delete_portal_dialog: Markup,
+        portal_service_status_dialog: Markup,
+        add_tab_modal: Markup,
+        client_templates: Markup,
+        refresh: Markup,
+    }
+    static FIXED: OnceLock<FixedShell> = OnceLock::new();
+    let fixed = FIXED.get_or_init(|| FixedShell {
+        header_buttons: header_buttons(),
+        admin_pin_dialog: PreEscaped(render_admin_pin_dialog()),
+        info_dialog: PreEscaped(render_info_dialog()),
+        note_and_manager_dialogs: html! { (render_edit_note_dialog()) (render_manager_dialogs()) },
+        headless: PreEscaped(headless_disconnect_pane()),
+        add_portal_dialog: PreEscaped(render_add_portal_dialog()),
+        delete_portal_dialog: PreEscaped(render_delete_portal_dialog()),
+        portal_service_status_dialog: PreEscaped(render_portal_service_status_dialog()),
+        add_tab_modal: PreEscaped(add_tab_modal()),
+        client_templates: html! { (chrome_templates()) (PreEscaped(upload_stats_client_templates())) },
+        refresh: initially_hidden_button(Button {
+            tone: Some(ButtonTone::Secondary),
+            size: Some(Size::Medium),
+            button_type: true,
+            seats: shell_dialog_seats(&["data-immortal-floor-refresh"]),
+            ..Button::new("Refresh")
+        }.render()),
+    });
+    html! {
+        main class="app" data-product="Coronatio" data-source-material="homeserver-main-site" data-admin-mode="false" {
+            header class="top-bar header" {
+                div class="header-top-row" {
+                    div class="header-left" {
+                        span class="uptime" data-uptime-indicator title="Server uptime" {
+                            "connecting..."
+                        }
+                    }
+                    div class="header-center" {
+                        div class="status-indicators" aria-label="Status indicators" data-indicator-spine="coronatio.indicators.v1" {
+                            (indicator_spine)
+                        }
+                    }
+                    div class="header-right" {
+                        (&fixed.header_buttons)
+                    }
+                }
+            }
+            (&fixed.admin_pin_dialog)
+            (&fixed.info_dialog)
+            (&fixed.note_and_manager_dialogs)
+            nav class="tab-bar" aria-label="Coronatio primary tabs" role="tablist" data-admin-mode="false" data-hidden="false" {
+                (nav)
+            }
+            section class="content" data-immortal-floor-shell data-startup-phase="Booting" {
+                div class="immortal-floor-underlay" data-immortal-floor-layer="0" aria-hidden="true" {}
+                aside class="immortal-floor-admission-frame" data-immortal-floor-layer="1" aria-live="polite" {
+                    div class="immortal-floor-underlay-card" {
+                        span class="immortal-floor-loader" aria-hidden="true" {}
+                        div {
+                            strong {
+                                "HOMESERVER"
+                            }
+                            span data-immortal-floor-message {
+                                "Preparing your controls…"
+                            }
+                            (&fixed.refresh)
+                        }
+                    }
+                }
+                div class="immortal-floor-guest-slot" data-immortal-floor-layer="2" data-slot-empty="true" {
+                    section class="pane" id="pane-headless" data-pane-panel="headless" data-view-panel="headless" role="tabpanel" aria-label="Disconnected" {
+                        (&fixed.headless)
+                    }
+                    section class="pane active" id="pane-stats" data-pane-panel="stats" data-view-panel="stats" data-scaffold-root data-guest-id="stats" data-scaffold-version="1" role="tabpanel" aria-label="Stats" {
+                        (stats_pane)
+                    }
+                    section class="pane" id="pane-portals" data-pane-panel="portals" data-view-panel="portals" role="tabpanel" aria-label="Portals" {
+                        (PreEscaped(portals_pane_body()))
+                    }
+                    section class="pane" id="pane-upload" data-pane-panel="upload" data-view-panel="upload" data-scaffold-root data-guest-id="upload" data-scaffold-version="1" role="tabpanel" aria-label="Upload" {
+                        (PreEscaped(upload_pane_body(Session::Guest)))
+                    }
+                    (cartridge_panes)
+                }
+            }
+        }
+        (&fixed.add_portal_dialog)
+        (&fixed.delete_portal_dialog)
+        (&fixed.portal_service_status_dialog)
+        (&fixed.add_tab_modal)
+        (&fixed.client_templates)
+        div class="toast-container coronatio-toast-stack" data-coronatio-toast-stack aria-live="polite" aria-atomic="false" {}
+    }
+}
+
+// The pinned kit Button accepts data seats but has no hidden flag. The
+// client reveals this very button, so a hidden wrapper would change behavior.
+fn initially_hidden_button(button: maud::Markup) -> maud::Markup {
+    maud::PreEscaped(button.into_string().replacen("<button ", "<button hidden ", 1))
 }
 
 pub(crate) fn stats_pane_body(elements: &str) -> String {
-    format!(r#"        <div class="stats-tablet" data-stats-viewport data-identity-standard="one-to-one">
-          {elements}
-        </div>
-"#)
+    stats_pane_markup(maud::PreEscaped(elements)).into_string()
+}
+
+pub(super) fn stats_pane_markup(elements: maud::PreEscaped<&str>) -> maud::Markup {
+    maud::html! {
+        div class="stats-tablet" data-stats-viewport data-identity-standard="one-to-one" {
+            (elements)
+        }
+    }
 }
 
 pub(crate) fn portals_pane_body() -> &'static str {
@@ -352,7 +393,7 @@ pub(crate) fn upload_pane_body(session: Session) -> &'static str {
 }
 
 fn build_upload_pane_body(session: Session) -> String {
-    use maud::{html, Render};
+    use maud::html;
     use xenia_kit::composite::{PaneFrame, PaneTone};
     use xenia_kit::fragment::DataSeat;
     use xenia_kit::ux::{Button, ButtonTone, Hx, LoadingSpinner, Size};
@@ -390,42 +431,42 @@ fn build_upload_pane_body(session: Session) -> String {
         hidden: false,
         hx: Hx::default(),
         seats: vec![],
-    }.render().into_string();
-    let readout = if session == Session::Admin {
-        r#"<pre class="readout admin-quarry-note" id="upload-readout" data-upload-receipt-readout data-admin-only="true" hidden>Upload Caduceus receipts are diagnostic evidence, not the visible progress UI.</pre>"#
-    } else {
-        ""
     };
     // The dialogs remain resident in both roles: the upload PIN is also a guest prompt.
-    r####"        <div class="upload-tablet" data-upload-viewport data-identity-standard="one-to-one">
-          <div class="upload-progress-list" data-upload-progress-list hidden></div>
-          <div class="upload-controls">
-            <div class="directory-browser" data-upload-regular="directory-browser" data-directory-browser>
-              <div class="directory-browser-header">
-                __UPLOAD_TOOLBAR_BUTTONS__
-              </div>
-              <div class="directory-breadcrumb-container">
-                <div class="breadcrumb-navigation" data-upload-breadcrumbs><button type="button" class="breadcrumb-item current" data-upload-breadcrumb-path="/mnt/nas" aria-current="page">nas</button></div>
-              </div>
-              <div class="directory-loading-initial" data-upload-directory-loading hidden>__UPLOAD_DIRECTORY_LOADING_SPINNER__</div>
-              <div class="directory-tree-container" data-upload-tree data-scaffold-slot="upload-tree" data-scaffold-placeholder="directory entries" role="tree">__UPLOAD_TREE_FRAGMENT__</div>
-            </div>
-            __UPLOAD_FILE_SECTION__
-          </div>
-          __UPLOAD_HISTORY_DIALOG__
-          __UPLOAD_BLACKLIST_DIALOG__
-          __UPLOAD_PIN_DIALOG__
-          __UPLOAD_ADMIN_READOUT__
-        </div>
-"####
-        .replace("__UPLOAD_TOOLBAR_BUTTONS__", &upload_toolbar_buttons(session).into_string())
-        .replace("__UPLOAD_DIRECTORY_LOADING_SPINNER__", &upload_directory_spinner)
-        .replace("__UPLOAD_TREE_FRAGMENT__", render_upload_tree_placeholder())
-        .replace("__UPLOAD_FILE_SECTION__", &file_section.render().into_string())
-        .replace("__UPLOAD_HISTORY_DIALOG__", &render_upload_history_dialog())
-        .replace("__UPLOAD_BLACKLIST_DIALOG__", &render_upload_blacklist_dialog())
-        .replace("__UPLOAD_PIN_DIALOG__", &render_upload_pin_dialog())
-        .replace("__UPLOAD_ADMIN_READOUT__", readout)
+    html! {
+        div class="upload-tablet" data-upload-viewport data-identity-standard="one-to-one" {
+            div class="upload-progress-list" data-upload-progress-list hidden {}
+            div class="upload-controls" {
+                div class="directory-browser" data-upload-regular="directory-browser" data-directory-browser {
+                    div class="directory-browser-header" {
+                        (upload_toolbar_buttons(session))
+                    }
+                    div class="directory-breadcrumb-container" {
+                        div class="breadcrumb-navigation" data-upload-breadcrumbs {
+                            button type="button" class="breadcrumb-item current" data-upload-breadcrumb-path="/mnt/nas" aria-current="page" {
+                                "nas"
+                            }
+                        }
+                    }
+                    div class="directory-loading-initial" data-upload-directory-loading hidden {
+                        (upload_directory_spinner)
+                    }
+                    div class="directory-tree-container" data-upload-tree data-scaffold-slot="upload-tree" data-scaffold-placeholder="directory entries" role="tree" {
+                        (maud::PreEscaped(render_upload_tree_placeholder()))
+                    }
+                }
+                (file_section)
+            }
+            (maud::PreEscaped(render_upload_history_dialog()))
+            (maud::PreEscaped(render_upload_blacklist_dialog()))
+            (maud::PreEscaped(render_upload_pin_dialog()))
+            @if session == Session::Admin {
+                pre class="readout admin-quarry-note" id="upload-readout" data-upload-receipt-readout data-admin-only="true" hidden {
+                    "Upload Caduceus receipts are diagnostic evidence, not the visible progress UI."
+                }
+            }
+        }
+    }.into_string()
 }
 
 pub(crate) fn backblaze_pane_body() -> &'static str {
@@ -1129,7 +1170,7 @@ fn render_add_portal_dialog() -> String {
     use maud::html;
     use xenia_kit::ux::{Button, DialogSize, Form, Input, Size};
     let form_id = "coronatio-add-portal-form";
-    let field = |id: &str, name: &str, label: &str, dot: &str, kind: &str, placeholder: &str| {
+    let field = |id: &str, name: &str, label: &str, dot: maud::Markup, kind: &str, placeholder: &str| {
         let error_id = format!("{id}-error");
         html! {
             div class="form-group" {
@@ -1144,14 +1185,14 @@ fn render_add_portal_dialog() -> String {
     // The kit form supplies the id used by the footer submitter. The delegated seat is in its fields.
     let body = Form::render_dialog(form_id, html! {
         div class="portal-form" data-dialog-form-fields data-portal-add-form {
-            (field("portal-name", "name", "Name", "__PORTAL_NAME_DOT__", "text", "Jellyfin"))
-            (field("portal-description", "description", "Description", "__PORTAL_DESCRIPTION_DOT__", "text", "Family movies and shows"))
-            (field("portal-local-url", "localURL", "Address", "__PORTAL_ADDRESS_DOT__", "url", "https://jellyfin.home.arpa"))
+            (field("portal-name", "name", "Name", maud::Render::render(&xenia_kit::explain_dot!("Name", "The title shown on this portal's tile.", Limit, "Pick something recognizable; each portal needs its own unique name.")), "text", "Jellyfin"))
+            (field("portal-description", "description", "Description", maud::Render::render(&xenia_kit::explain_dot!("Description", "A short note shown under the title on the portal tile.", Does, "Helps everyone in your household know what this tile opens.")), "text", "Family movies and shows"))
+            (field("portal-local-url", "localURL", "Address", maud::Render::render(&xenia_kit::explain_dot!("Address", "The web address this tile opens, on your home network or on the web, like https://jellyfin.home.arpa.", Limit, "Always include http:// or https://.")), "url", "https://jellyfin.home.arpa"))
             div class="form-group" {
-                div class="portal-kind-row" { label { "Kind" } span data-portal-kind-dot { "__PORTAL_KIND_DOT__" } }
-                "__PORTAL_KIND_CHOICE__"
+                div class="portal-kind-row" { label { "Kind" } span data-portal-kind-dot { (maud::PreEscaped(portal_kind_dot(None, false))) } }
+                (maud::PreEscaped(portal_kind_choice()))
             }
-            "__PORTAL_MORE_OPTIONS__"
+            (maud::PreEscaped(portal_more_options()))
             p class="error-text" data-portal-add-error role="alert" hidden {}
         }
     });
