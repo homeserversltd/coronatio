@@ -328,47 +328,56 @@
       scope.querySelectorAll('[data-tab-id]').forEach(tab => { const selected = tab.dataset.tabId === 'devices'; tab.classList.toggle('active', selected); tab.classList.toggle('ui-tab--active', selected); tab.setAttribute('aria-selected', String(selected)); });
       scope.querySelectorAll('[data-tab-panel]').forEach(panel => panel.classList.toggle('active', panel.dataset.tabPanel === 'devices'));
       for (const [id, html] of deviceViewInitial.get(scope) || []) { const panel = scope.querySelector(`[data-tab-panel="${id}"]`); if (panel) panel.innerHTML = html; }
-      scope.querySelectorAll('[data-devices-view-error]').forEach(error => { error.hidden = true; error.textContent = ''; });
       const names = scope.querySelector('[data-devices-built-in-names]'); if (names) names.replaceChildren();
       deviceBuiltInAnswer = null; deviceBuiltInReady = null;
     }
-    function openDeviceView(binding, tab, retry = false) {
-      if (!identityCurrent(binding) || !binding.root.contains(tab) || (!retry && tab.classList.contains('active'))) return;
+    function openDeviceView(binding, tab) {
+      if (!identityCurrent(binding) || !binding.root.contains(tab) || tab.classList.contains('active')) return;
       const scope = tab.closest('[data-tab-scope="devices-views"]'); if (!scope) return;
       const id = tab.dataset.tabId, panel = scope.querySelector(`[data-tab-panel="${id}"]`), read = ++deviceViewRead;
       // A timer, not a microtask: on a real press a microtask runs before the shell's switcher has shown the panel.
       if (id === 'names') { setTimeout(() => { if (identityCurrent(binding) && read === deviceViewRead) renderDeviceBuiltInNames(binding, true); }, 0); return; }
-      const fragment = panel?.querySelector('[data-devices-dns]');
-      if (fragment) {
-        setTimeout(() => {
-          if (read !== deviceViewRead || !identityCurrent(binding) || !panel.classList.contains('active') || !panel.contains(fragment)) return;
-          // Admin patches are installed lazily. Process the actual host before its on-demand trigger.
-          window.htmx?.process(fragment);
-          window.htmx?.trigger(fragment, 'devices-view');
-        }, 0);
-        return;
-      }
-      if (id !== 'numbers') return;
-      const error = panel?.querySelector('[data-devices-view-error]');
-      if (error) { error.hidden = true; error.textContent = ''; }
-      const request = hydrateDhcpBoundary({binding, supersede:true});
-      const showFailure = () => {
-        if (read !== deviceViewRead || !identityCurrent(binding) || !error) return;
-        error.textContent = 'Could not read this view. ';
-        const retryButton = binding.root.querySelector('template[data-devices-view-retry-template]')?.content.firstElementChild?.cloneNode(true);
-        if (retryButton) error.appendChild(retryButton);
-        error.hidden = false;
-      };
-      Promise.resolve(request).then(result => {
-        if (result === false || (Array.isArray(result) && result.some(value => !value))) showFailure();
-      }, showFailure);
+      const fragment = panel?.querySelector('[data-devices-fragment]');
+      if (!fragment) return;
+      setTimeout(() => {
+        if (read !== deviceViewRead || !identityCurrent(binding) || !panel.classList.contains('active') || !panel.contains(fragment)) return;
+        // Admin patches are installed lazily. Process the actual host before its on-demand trigger.
+        window.htmx?.process(fragment);
+        window.htmx?.trigger(fragment, 'devices-view');
+      }, 0);
     }
+    const deviceNumberLabels = new WeakMap();
+    function maskDeviceNumberMarks(root) {
+      root.querySelectorAll('[data-network-marks] [role="img"]').forEach(mark => {
+        if (!deviceNumberLabels.has(mark)) deviceNumberLabels.set(mark, mark.title);
+        const original = deviceNumberLabels.get(mark), ip = original.slice(original.lastIndexOf(', ') + 2);
+        const label = identityState.anonymized ? `${deviceMasked('Device', 'hostname')}, ${deviceMasked(ip, 'ip')}` : original;
+        mark.title = label;
+        mark.setAttribute('aria-label', label);
+      });
+    }
+    document.body.addEventListener('htmx:beforeRequest', event => {
+      const { elt, target } = event.detail || {}, binding = identityState.binding;
+      if (target?.id !== 'devices-numbers') return;
+      if (!identityCurrent(binding) || !binding.root.contains(target) || !target.contains(elt)
+          || !target.closest('[data-tab-panel="numbers"].active')) event.preventDefault();
+    });
+    document.body.addEventListener('htmx:beforeSwap', event => {
+      const target = event.detail?.target, binding = identityState.binding;
+      if (target?.id === 'devices-numbers' && (!identityCurrent(binding) || !binding.root.contains(target))) event.detail.shouldSwap = false;
+    });
+    document.body.addEventListener('htmx:afterSwap', event => {
+      if (event.detail?.target?.id === 'devices-numbers') maskDeviceNumberMarks(event.detail.target);
+    });
     document.body.addEventListener('htmx:afterRequest', event => {
       const {elt, target, successful} = event.detail || {};
-      if (successful !== false || !target?.matches?.('[data-devices-dns]') || !target.contains(elt)
+      if (successful !== false || !target?.matches?.('[data-devices-fragment]') || !target.contains(elt)
           || !identityCurrent(identityState.binding) || !identityState.binding.root.contains(target)) return;
-      const status = target.querySelector('[data-devices-dns-status]');
-      if (status) status.textContent = 'Could not confirm the current DNS settings. Reopen this view to check again.';
+      const status = target.querySelector('[data-devices-fragment-status], [data-devices-dns-status]');
+      if (status) {
+        status.textContent = target.id === 'devices-numbers' ? 'Could not confirm the current DHCP numbers. Reopen Numbers to check again.' : 'Could not confirm the current DNS settings. Reopen this view to check again.';
+        status.hidden = false;
+      }
       const toggle = target.querySelector('[data-dns-adblock]');
       if (toggle) toggle.checked = toggle.defaultChecked;
     });
@@ -381,7 +390,7 @@
       if (!button || !identityCurrent(binding) || binding.guest !== 'devices' || !binding.root.contains(button)) return;
       identityState.anonymized = !identityState.anonymized;
       button.setAttribute('aria-pressed', String(identityState.anonymized));
-      dhcpPaintNetwork(binding);
+      maskDeviceNumberMarks(binding.root);
       renderDeviceBuiltInNames(binding, true);
       renderDeviceTiles(binding);
     }, true);
@@ -794,14 +803,6 @@
     document.addEventListener('click', event => {
       const target = event.target instanceof Element ? event.target : null; if (!target) return;
       const binding = identityState.binding;
-      const retry = target.closest('[data-devices-view-retry]');
-      if (retry && binding?.root.contains(retry)) {
-        const panel = retry.closest('[data-tab-panel]');
-        const scope = panel?.closest('[data-tab-scope="devices-views"]');
-        const tab = scope?.querySelector(`[data-tab-id="${panel.dataset.tabPanel}"]`);
-        if (tab?.classList.contains('active')) openDeviceView(binding, tab, true);
-        return;
-      }
       const view = target.closest('[data-tab-scope="devices-views"] [data-tab-id]');
       if (view && binding) { openDeviceView(binding, view); return; }
       const healthAgain = target.closest('[data-device-health-again]');

@@ -19,7 +19,8 @@ use crate::bands::contracts::{
     AppState, DEFAULT_STATIC_ROOT, DEFAULT_TAB_ROOT, INSTALLED_STATIC_ROOT,
 };
 use crate::bands::full_rust_routes::{
-    devices_dns_gate, devices_dns_get, devices_dns_post, full_rust_route_table,
+    DEVICES_NUMBERS, DEVICES_NUMBERS_SAVE, devices_dns_gate, devices_dns_get, devices_dns_post,
+    devices_numbers_get, devices_numbers_save, full_rust_route_table,
     linker_fragment_route, linker_transition_route, upload_tree_fragment_route,
 };
 use crate::bands::router_readback::{
@@ -286,6 +287,8 @@ fn app(state: AppState) -> Router {
         .route("/admit/admin/action/{action_id}", post(admin_action_fragment_route).get(admin_action_fragment_route)
             .layer(axum::middleware::from_fn(admin_action_fragment_gate)))
         .merge(Router::new()
+            .route(DEVICES_NUMBERS, get(devices_numbers_get))
+            .route(DEVICES_NUMBERS_SAVE, post(devices_numbers_save))
             .route("/admit/devices/ad-blocking", get(devices_dns_get))
             .route("/admit/devices/ad-blocking/toggle", post(devices_dns_post))
             .route("/admit/devices/ad-blocking/update", post(devices_dns_post))
