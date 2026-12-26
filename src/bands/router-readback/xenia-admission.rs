@@ -3,11 +3,12 @@ use axum::body::{Body, Bytes};
 use axum::extract::{Path, Query};
 use axum::http::{header, HeaderValue, Method, StatusCode, Uri};
 use axum::response::{Html, IntoResponse, Response};
+use maud::{html, PreEscaped};
+
 use crate::bands::{iris, xenia_discovery};
 use crate::bands::caduceus::caduceus_hyalos_reflect_best_effort;
 use crate::bands::contracts::CoronatioTabContract;
 use crate::bands::crown_law::{
-    html_escape,
     load_iris_facts_sync,
     native_crown_panes,
     render_stats_elements_fragment,
@@ -501,17 +502,11 @@ async fn admit_process_fragment(
             );
         }
     };
-    let opening = format!(
-        "<style data-xenia-style=\"{}\">",
-        html_escape(&tab.id)
-    );
-    let closing = b"</style>";
-    let Some(total_len) = opening
-        .len()
-        .checked_add(css_bytes.len())
-        .and_then(|length| length.checked_add(closing.len()))
-        .and_then(|length| length.checked_add(fragment_bytes.len()))
-    else {
+    // The lint above requires UTF-8, and the markup-byte check prevents
+    // closing the raw-text style element from within the sheet.
+    let css = std::str::from_utf8(&css_bytes).expect("linted guest CSS is UTF-8");
+    let style = html! { style data-xenia-style=(&tab.id) { (PreEscaped(css)) } }.into_string();
+    let Some(total_len) = style.len().checked_add(fragment_bytes.len()) else {
         return xenia_style_sheet_recovery(
             &tab.id,
             "combined-body-too-large",
@@ -526,9 +521,7 @@ async fn admit_process_fragment(
         );
     }
     let mut styled_fragment = Vec::with_capacity(total_len);
-    styled_fragment.extend_from_slice(opening.as_bytes());
-    styled_fragment.extend_from_slice(&css_bytes);
-    styled_fragment.extend_from_slice(closing);
+    styled_fragment.extend_from_slice(style.as_bytes());
     styled_fragment.extend_from_slice(&fragment_bytes);
     if parts.headers.contains_key(header::CONTENT_LENGTH) {
         let content_length = total_len.to_string();
@@ -546,15 +539,25 @@ fn fragment_probe_fault(status: StatusCode, tab_id: &str, fault_kind: CartridgeF
     render_fragment_fault(status, tab_id, &receipt, rung, message)
 }
 
+fn cartridge_iframe_viewport(id: &str, src: &str, title: &str) -> String {
+    html! {
+        div class="cartridge-viewport" data-cartridge-id=(id) {
+            iframe src=(src) title=(title) sandbox="allow-scripts allow-same-origin allow-forms"
+                referrerpolicy="same-origin" {}
+        }
+    }
+    .into_string()
+}
+
 fn xenia_static_admission(tab: &CoronatioTabContract, static_dir: &str, client_class: &str) -> Response {
     match client_class {
-        "fragment" => Html(format!(
-            r#"<div class="cartridge-viewport" data-cartridge-id="{}" hx-get="{}" hx-trigger="load" hx-swap="innerHTML"></div>"#,
-            html_escape(&tab.id), html_escape(&xenia_static_url(&tab.id, static_dir, "fragment")),
-        )).into_response(),
-        "iframe" => Html(format!(
-            r#"<div class="cartridge-viewport" data-cartridge-id="{}"><iframe src="{}" title="{}" sandbox="allow-scripts allow-same-origin allow-forms" referrerpolicy="same-origin"></iframe></div>"#,
-            html_escape(&tab.id), html_escape(&xenia_static_url(&tab.id, static_dir, "")), html_escape(&tab.display_name),
+        "fragment" => Html(html! {
+            div class="cartridge-viewport" data-cartridge-id=(&tab.id)
+                hx-get=(xenia_static_url(&tab.id, static_dir, "fragment"))
+                hx-trigger="load" hx-swap="innerHTML" {}
+        }.into_string()).into_response(),
+        "iframe" => Html(cartridge_iframe_viewport(
+            &tab.id, &xenia_static_url(&tab.id, static_dir, ""), &tab.display_name,
         )).into_response(),
         _ => xenia_visible_recovery(&tab.id, "client-class", "The guest presentation class is not renderable."),
     }
@@ -572,9 +575,8 @@ async fn admit_xenos(tab: CoronatioTabContract) -> Response {
     let client_class = xenia_client_class(&tab).unwrap_or_else(|| "fragment".to_string());
     match kind.as_str() {
         "iframe" => match (client_class.as_str(), xenia_row_url(&tab.id).await) {
-            ("iframe", Some(url)) => Html(format!(
-                r#"<div class="cartridge-viewport" data-cartridge-id="{}"><iframe src="{}" title="{}" sandbox="allow-scripts allow-same-origin allow-forms" referrerpolicy="same-origin"></iframe></div>"#,
-                html_escape(&tab.id), html_escape(&url), html_escape(&tab.display_name),
+            ("iframe", Some(url)) => Html(cartridge_iframe_viewport(
+                &tab.id, &url, &tab.display_name,
             )).into_response(),
             ("iframe", None) => xenia_visible_recovery(&tab.id, "iframe-row-url", "The guest row has no usable URL."),
             _ => xenia_visible_recovery(&tab.id, "iframe-client-class", "An iframe guest must use the iframe presentation class."),
@@ -604,9 +606,8 @@ async fn admit_xenos(tab: CoronatioTabContract) -> Response {
                 return xenia_visible_recovery(&tab.id, "content-kind", "The discovered response is not renderable HTML.");
             }
             match client_class.as_str() {
-                "iframe" => Html(format!(
-                    r#"<div class="cartridge-viewport" data-cartridge-id="{}"><iframe src="/api/tabs/{}/" title="{}" sandbox="allow-scripts allow-same-origin allow-forms" referrerpolicy="same-origin"></iframe></div>"#,
-                    html_escape(&tab.id), html_escape(&tab.id), html_escape(&tab.display_name),
+                "iframe" => Html(cartridge_iframe_viewport(
+                    &tab.id, &format!("/api/tabs/{}/", tab.id), &tab.display_name,
                 )).into_response(),
                 "fragment" => {
                     let path = xenia_text(&tab, "fragment_path").or_else(|| xenia_text(&tab, "fragmentPath")).unwrap_or_else(|| "/fragment".to_string());
@@ -740,15 +741,19 @@ pub(crate) async fn xenia_proxy_path_route(Path((tab_id, _path)): Path<(String, 
 }
 
 pub(crate) async fn render_cartridge_pane_hosts() -> String {
-    load_appliance_cartridges().await.into_iter().map(|cartridge| format!(
-        r#"<section class="pane" id="pane-{}" data-pane-panel="{}" data-view-panel="{}" role="tabpanel" aria-label="{}"></section>"#,
-        html_escape(&cartridge.id), html_escape(&cartridge.id), html_escape(&cartridge.id), html_escape(&cartridge.title)
-    )).collect::<Vec<_>>().join("")
+    let cartridges = load_appliance_cartridges().await;
+    html! {
+        @for cartridge in cartridges {
+            section class="pane" id=(format!("pane-{}", cartridge.id))
+                data-pane-panel=(&cartridge.id) data-view-panel=(&cartridge.id)
+                role="tabpanel" aria-label=(&cartridge.title) {}
+        }
+    }
+    .into_string()
 }
 
 fn render_cartridge_iframe_fragment(cartridge: &ApplianceCartridge) -> String {
-    format!(r#"<div class="cartridge-viewport" data-cartridge-id="{}"><iframe src="{}" title="{}" sandbox="allow-scripts allow-same-origin allow-forms" referrerpolicy="same-origin"></iframe></div>"#,
-        html_escape(&cartridge.id), html_escape(&cartridge.url), html_escape(&cartridge.title))
+    cartridge_iframe_viewport(&cartridge.id, &cartridge.url, &cartridge.title)
 }
 
 fn fragment_fault(status: StatusCode, tab_id: &str, fault_kind: CartridgeFaultKind) -> Response {
@@ -762,7 +767,6 @@ fn fragment_fault_with_signal(status: StatusCode, tab_id: &str, fault_kind: Cart
 }
 
 fn render_fragment_fault(status: StatusCode, tab_id: &str, receipt: &CartridgeFaultReceipt, signal: &str, message: &str) -> Response {
-    use maud::html;
     use xenia_kit::ux::{Button, ButtonTone, Hx, Swap};
 
     let body = html! {
@@ -803,14 +807,22 @@ pub(crate) fn no_store(mut response: Response) -> Response {
     response
 }
 
+fn tab_not_found_fault(tab_id: &str) -> String {
+    html! {
+        div hidden data-cartridge-fault="true" data-cartridge-fault-kind="tab-not-found"
+            data-tab-id=(tab_id) {}
+    }
+    .into_string()
+}
+
 async fn render_og_pane_fragment(tab_id: &str, session: Session) -> String {
     let Some(pane) = native_crown_panes().into_iter().find(|pane| pane.id == tab_id) else {
         record_cartridge_fault(tab_id, CartridgeFaultKind::TabNotFound);
-        return format!(r#"<div hidden data-cartridge-fault="true" data-cartridge-fault-kind="tab-not-found" data-tab-id="{}"></div>"#, tab_id);
+        return tab_not_found_fault(tab_id);
     };
     if pane.admin_only && session != Session::Admin {
         record_cartridge_fault(tab_id, CartridgeFaultKind::TabNotFound);
-        return format!(r#"<div hidden data-cartridge-fault="true" data-cartridge-fault-kind="tab-not-found" data-tab-id="{}"></div>"#, tab_id);
+        return tab_not_found_fault(tab_id);
     }
     // Keep the legacy admission fragment payloads while sharing the owning pane bodies.
     match tab_id {
@@ -826,7 +838,7 @@ async fn render_og_pane_fragment(tab_id: &str, session: Session) -> String {
         "devices" => devices_pane_body(),
         _ => {
             record_cartridge_fault(tab_id, CartridgeFaultKind::TabNotFound);
-            format!(r#"<div hidden data-cartridge-fault="true" data-cartridge-fault-kind="tab-not-found" data-tab-id="{}"></div>"#, tab_id)
+            tab_not_found_fault(tab_id)
         }
     }
 }
