@@ -142,7 +142,7 @@
       ['admin', 'backblaze', 'devices'].forEach(id => window.nativePaneSkeletonFloor?.retire(id));
       ['upload', 'stats'].forEach(id => window.nativePaneSkeletonFloor?.retire(id, 'admin'));
     }
-    async function installAdminDocumentPatch(patch, tabsHtml, attendance) {
+    async function installAdminDocumentPatch(patch, tabsHtml, attendance, isCurrent) {
       if (typeof patch !== 'string' || typeof tabsHtml !== 'string' || !immortalFloorGuestSlot) return false;
       const template = document.createElement('template');
       template.innerHTML = patch;
@@ -156,7 +156,7 @@
       if (!marker || panesToInstall.length !== paneIds.length || paneIds.some(id => !installedIds.has(id))
           || roleTemplates.length !== 2 || ['upload', 'stats'].some(id => !roleIds.has(id))) return false;
       await loadAdminClientBundle(marker.dataset.crownAdminJs);
-      if (!modalBackdrop.open || modalMode !== 'enter') return false;
+      if (!isCurrent()) return false;
       coronatioAttendanceRuntime.currentAttendance = attendance;
       immortalFloorGuestSlot.querySelectorAll('[data-admin-document-patch-owned], [data-admin-document-patch="true"]').forEach(node => node.remove());
       marker.setAttribute('data-admin-document-patch-owned', 'true');
@@ -202,8 +202,10 @@
       // A document is always born GUEST. No cookie, refresh, or prior document may restore attendance.
       setAdminMode(false, { boot: true });
     }
+    let pinDialogGeneration = 0;
     function openPinModal(mode, opener = document.activeElement) {
       if (!(modalBackdrop instanceof HTMLDialogElement) || modalBackdrop.open) return;
+      pinDialogGeneration++;
       modalMode = mode;
       modalTitle.textContent = mode === 'change' ? 'Change Admin PIN' : 'Enter Admin Mode';
       modalBackdrop.querySelector('[data-pin-enter-panel]').hidden = mode === 'change';
@@ -218,6 +220,7 @@
       (mode === 'change' ? changeCurrentPinInput : currentPinInput).focus();
     }
     function closePinModal(options) {
+      pinDialogGeneration++;
       [currentPinInput, changeCurrentPinInput, newPinInput, confirmPinInput].forEach(input => { input.value = ''; });
       modalMessage.textContent = '';
       closeCrownDialog(modalBackdrop, options);
@@ -2009,34 +2012,23 @@
     function adminScreenLoadFailureMessage() {
       return 'Admin screen failed to load. Reload the page.';
     }
-    async function invalidatePinAttendanceProof(attendance, documentIncarnation, preserveDocumentAttendance = false, waitForResponse = true) {
-      const currentAttendance = coronatioAttendanceRuntime.currentAttendance;
-      coronatioAttendanceRuntime.currentAttendance = null;
-      let invalidation = null;
+    async function invalidatePinAttendanceProof(attendance, documentIncarnation) {
+      if (!attendance || !documentIncarnation) return;
       try {
-        if (typeof attendance === 'string' && attendance && typeof documentIncarnation === 'string' && documentIncarnation) {
-          invalidation = fetch('/api/v1/attendance/invalidate', {
-            method: 'POST',
-            headers: {
-              'X-Caduceus-Document': documentIncarnation,
-              'X-Caduceus-Attendance': attendance,
-            },
-            cache: 'no-store',
-          });
-        }
+        await fetch('/api/v1/attendance/invalidate', {
+          method: 'POST',
+          headers: {
+            'X-Caduceus-Document': documentIncarnation,
+            'X-Caduceus-Attendance': attendance,
+          },
+          cache: 'no-store',
+        });
       } catch (_) {
         // The local projection still becomes guest if invalidation is unavailable.
-      } finally {
-        coronatioAttendanceRuntime.currentAttendance = preserveDocumentAttendance ? currentAttendance : null;
-      }
-      if (invalidation) {
-        const completion = Promise.resolve(invalidation).catch(() => {});
-        if (waitForResponse) await completion;
       }
     }
-    async function discardFailedAdminAdmission(attendance, documentIncarnation) {
+    function discardFailedAdminAdmission() {
       coronatioAttendanceRuntime.currentAttendance = null;
-      try { await invalidatePinAttendanceProof(attendance, documentIncarnation, false, false); } catch (_) {}
       try {
         document.querySelectorAll('[data-admin-document-patch-owned], [data-admin-document-patch="true"]').forEach(node => {
           try { node.remove(); } catch (_) {}
@@ -2049,14 +2041,20 @@
       try { removeAdminDocumentPatch(); } catch (_) {}
       coronatioAttendanceRuntime.currentAttendance = null;
     }
-    async function failAdminAdmission(attendance, documentIncarnation) {
-      try { await discardFailedAdminAdmission(attendance, documentIncarnation); } catch (_) {}
-      coronatioAttendanceRuntime.currentAttendance = null;
-      modalMessage.textContent = adminScreenLoadFailureMessage();
+    async function failAdminAdmission(attendance, documentIncarnation, isCurrent) {
+      if (isCurrent() || (attendance && coronatioAttendanceRuntime.currentAttendance === attendance)) {
+        discardFailedAdminAdmission();
+        if (isCurrent()) modalMessage.textContent = adminScreenLoadFailureMessage();
+      }
+      // Keep submissions serialized until the abandoned proof is retired. The fetch
+      // decorator would replace the explicit proof if another attendance were active.
+      if (!coronatioAttendanceRuntime.currentAttendance) {
+        await invalidatePinAttendanceProof(attendance, documentIncarnation);
+      }
     }
     let pinSubmissionPending = false;
     async function submitPin() {
-      if (pinSubmissionPending) return;
+      if (pinSubmissionPending || !modalBackdrop?.open) return;
       pinSubmissionPending = true;
       const confirmButton = document.querySelector('[data-pin-confirm-button]');
       if (confirmButton) confirmButton.disabled = true;
@@ -2073,22 +2071,31 @@
       }
       if (modalMode === 'enter' && !currentPinInput.value) { modalMessage.textContent = 'Enter PIN'; return; }
       if (modalMode !== 'enter') return;
+      const dialog = modalBackdrop;
+      const generation = pinDialogGeneration;
+      const admissionDocument = coronatioAttendanceRuntime.documentIncarnation;
+      const isCurrent = () => dialog.isConnected && dialog.open && modalMode === 'enter'
+        && generation === pinDialogGeneration && admissionDocument === coronatioAttendanceRuntime.documentIncarnation
+        && !coronatioAttendanceRuntime.inactivityHeadless;
       let response;
       try {
         response = await fetch('/api/v1/attendance/open', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pin: currentPinInput.value }) });
       } catch (_) {
-        modalMessage.textContent = attendancePinFailureMessage(null, null, false);
+        if (isCurrent()) modalMessage.textContent = attendancePinFailureMessage(null, null, false);
         return;
       }
       let result = null;
       let jsonValid = true;
       try { result = await response.json(); } catch (_) { jsonValid = false; }
+      const openedAttendance = typeof result?.attendance === 'string' ? result.attendance : null;
+      if (!isCurrent()) {
+        await failAdminAdmission(openedAttendance, admissionDocument, isCurrent);
+        return;
+      }
       const failure = attendancePinFailureMessage(response, result, jsonValid);
       if (failure) { modalMessage.textContent = failure; return; }
-      const openedAttendance = typeof result?.attendance === 'string' ? result.attendance : null;
-      const admissionDocument = coronatioAttendanceRuntime.documentIncarnation;
       if (response.status !== 200) {
-        await failAdminAdmission(openedAttendance, admissionDocument);
+        await failAdminAdmission(openedAttendance, admissionDocument, isCurrent);
         return;
       }
       // His word 2026-11-08: admin-in clobbers every other attempt until it settles.
@@ -2100,9 +2107,9 @@
             || typeof result.adminPatch !== 'string' || !result.adminPatch
             || typeof result.adminTabs !== 'string' || !result.adminTabs) throw new Error('attendance admin projection contract missing');
         modalMessage.textContent = '✓ Admin access confirmed. Loading…';
-        if (!(await installAdminDocumentPatch(result.adminPatch, result.adminTabs, openedAttendance))) throw new Error('admin document patch was not installed');
+        if (!(await installAdminDocumentPatch(result.adminPatch, result.adminTabs, openedAttendance, isCurrent))) throw new Error('admin document patch was not installed');
         await new Promise(resolve => requestAnimationFrame(resolve));
-        if (modalBackdrop.open && coronatioAttendanceRuntime.currentAttendance === openedAttendance) {
+        if (isCurrent() && coronatioAttendanceRuntime.currentAttendance === openedAttendance) {
           admitted = await setAdminMode(true, { admission: true, hold }) === true;
         }
       } catch (_) {
@@ -2110,8 +2117,8 @@
       } finally {
         immortalFloor.releaseAdminAdmission(hold);
       }
-      if (!admitted) {
-        await failAdminAdmission(openedAttendance, admissionDocument);
+      if (!admitted || !isCurrent() || coronatioAttendanceRuntime.currentAttendance !== openedAttendance) {
+        await failAdminAdmission(openedAttendance, admissionDocument, isCurrent);
         return;
       }
       closePinModal();
