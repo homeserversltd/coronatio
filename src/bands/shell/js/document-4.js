@@ -949,20 +949,56 @@
       }).join('') || '<div id="disk-usage-empty" class="disk-usage-loading"><p>No storage usage reported.</p></div>');
     }
     function statsAuthorizedBinding(binding) { return Boolean(binding && binding.guest === 'stats' && headerState.isAdmin && scaffoldRegistry.current(binding)); }
+    // Stats can show this roster to Guests, even when the Admin clients have never loaded.
+    const networkRosterPrivacy = { anonymized: false };
+    function networkRosterValue(value, kind, anonymized) {
+      const raw = String(value || '—');
+      if (!anonymized) return escapeHtml(raw);
+      if (kind === 'mac') return raw.split(':').map((part, index) => index < 3 ? part : '••').join(':');
+      if (kind === 'ip') return raw.replace(/\.\d+$/, '.•••');
+      return 'Private device';
+    }
+    function identityLastActivityView(row, now) {
+      const value = row?.observed_lease?.last_activity;
+      if ((typeof value !== 'string' && typeof value !== 'number') || (typeof value === 'string' && !value.trim())) return { text: 'Never', title: '' };
+      const seconds = Number(value);
+      const instant = new Date(seconds * 1000);
+      if (!Number.isFinite(seconds) || !Number.isFinite(instant.getTime())) return { text: 'Never', title: '' };
+      const elapsed = Math.max(0, (now - instant.getTime()) / 1000);
+      const days = Math.floor(elapsed / 86400);
+      const text = elapsed < 60 ? 'just now' : elapsed < 3600 ? `${Math.floor(elapsed / 60)} min ago` : elapsed < 86400 ? `${Math.floor(elapsed / 3600)} h ago` : elapsed < 2592000 ? `${days} ${days === 1 ? 'day' : 'days'} ago` : instant.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+      return { text, title: instant.toLocaleString() };
+    }
+    function renderStatsNetworkRoster(binding, { roster, notes }) {
+      if (!scaffoldRegistry.current(binding)) return;
+      const { anonymized } = networkRosterPrivacy;
+      const show = (value, kind) => networkRosterValue(value, kind, anonymized);
+      const targets = binding.root.querySelectorAll('[data-identity-roster-host][data-identity-perspective="liveness"] [data-identity-roster]');
+      targets.forEach(target => {
+        if (!scaffoldReadProjectionAllowed(target, false)) return;
+        const rows = roster.map(row => {
+          const names = (row.dns_names || []).join(', ') || '—';
+          const marks = (row.mismatches || []).map(value => String(value ?? '—')).join(', ') || 'None';
+          const activity = identityLastActivityView(row, Date.now());
+          const canonicalMac = canonicalNetworkNoteMac(row.mac);
+          const note = canonicalMac ? notes[canonicalMac] ?? '' : '';
+          const mac = escapeHtml(row.mac);
+          const pencil = headerState.isAdmin ? `<button type="button" class="edit-note-button" data-edit-note-button data-mac="${mac}" data-note="${escapeHtml(note)}" title="Edit device note" aria-label="Edit note for ${mac}"><i class="fas fa-pencil-alt" aria-hidden="true"></i></button>` : '';
+          return `<tr data-device-mac="${mac}" data-scaffold-key="identity-row:${mac}" data-roster-emphasis="liveness"><td><code>${show(row.mac, 'mac')}</code></td><td title="${anonymized ? '' : escapeHtml(activity.title)}">${show(activity.text, 'hostname')}</td><td>${show(row?.observed_lease?.ip, 'ip')}</td><td>${show(names, 'hostname')}</td><td class="device-note-cell" data-label="Note:"><span class="note-text" data-note-text data-mac="${mac}">${show(note, 'hostname')}</span>${pencil}</td><td>${escapeHtml(row.claim_state || 'unclaimed')}</td><td>${escapeHtml(marks)}</td></tr>`;
+        }).join('') || '<tr data-scaffold-key="identity-empty-liveness"><td colspan="7">No devices reported.</td></tr>';
+        morphLivePane(target, `<table class="identity-roster"><thead><tr><th>MAC</th><th>Last activity</th><th>Observed IP</th><th>Names</th><th>Note</th><th>Claim state</th><th>Mismatches</th></tr></thead><tbody>${rows}</tbody></table>`);
+      });
+    }
     function renderStatsRoster(data, projection) {
       const binding = projection?.binding, run = projection?.run;
       if (!binding || binding.guest !== 'stats' || !scaffoldRegistry.current(binding, run)) return;
       const stale=statsSectionStale(data,'keaLeases'); setStatsRendererLoading('kea-leases',stale,binding.root);
-      const entries = data?.keaLeases?.entries;
-      if (!Array.isArray(entries)) throw new Error('Network activity entries are unavailable');
-      const roster = identityRows(entries);
+      const roster = data?.keaLeases?.entries;
+      if (!Array.isArray(roster)) throw new Error('Network activity entries are unavailable');
+      const notes = Object.fromEntries(roster.map(row => [canonicalNetworkNoteMac(row.mac), row.note ?? '']).filter(([mac]) => mac));
       if (!scaffoldRegistry.current(binding, run)) return;
-      identityState.roster = roster;
-      if (!scaffoldRegistry.current(binding, run)) return;
-      identityState.notes = Object.fromEntries(roster.map(row => [canonicalNetworkNoteMac(row.mac), row.note ?? '']).filter(([mac]) => mac));
-      if (!scaffoldRegistry.current(binding, run)) return;
-      identityState.ready.roster = true;
-      renderIdentityRoster('liveness', binding);
+      if (headerState.isAdmin) adminClients?.acceptStatsRoster(roster, notes);
+      renderStatsNetworkRoster(binding, { roster, notes });
     }
     function normalizeNetworkNotes(payload) { const notes = payload?.networkNotes || payload?.notes || payload?.data?.networkNotes || payload?.data?.notes || payload; return notes && typeof notes === 'object' && !Array.isArray(notes) ? notes : {}; }
     function canonicalNetworkNoteMac(value) { const raw = String(value ?? ''), match = raw.match(/^([0-9a-f]{2})([:-])(?:[0-9a-f]{2}\2){4}[0-9a-f]{2}$/i); return match ? raw.split(match[2]).map(octet => octet.toUpperCase()).join(':') : null; }
@@ -996,7 +1032,8 @@
     async function saveDeviceNote() {
       const binding = scaffoldRegistry.capture('stats');
       const editor = noteEditor;
-      if (!statsAuthorizedBinding(binding) || !noteModal?.open || !editor) return;
+      const clients = adminClients;
+      if (!clients || !statsAuthorizedBinding(binding) || !noteModal?.open || !editor) return;
       const save = noteModal.querySelector('[data-note-confirm]');
       if (save.disabled) return;
       const { mac } = editor, note = noteModal.querySelector('[data-note-textarea]').value;
@@ -1007,9 +1044,8 @@
         const response = await fetch('/api/network/notes', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mac, note }) });
         if (!response.ok) throw new Error(`Save failed (${response.status})`);
         if (!current()) return;
-        const canonicalMac = canonicalNetworkNoteMac(mac);
-        if (canonicalMac) identityState.notes[canonicalMac] = note;
-        renderIdentityRoster('liveness', binding); closeNoteModal(); showCoronatioToast('Device note saved', 'success');
+        renderStatsNetworkRoster(binding, clients.updateStatsRosterNote(canonicalNetworkNoteMac(mac), note));
+        closeNoteModal(); showCoronatioToast('Device note saved', 'success');
       } catch (error) {
         if (current()) { errorNode.textContent = String(error); errorNode.hidden = false; }
       } finally {
@@ -1218,7 +1254,6 @@
       scaffoldRegistry.retry(binding, 'stats-history').finally(() => { if (button.isConnected) button.disabled = false; });
     });
     window.addEventListener('coronatio:privileged-state-retired', () => {
-      identityState.roster = []; identityState.notes = {}; identityState.ready.roster = false;
       retireTestLanIpCatalogForGuest();
       closeNoteModal({ restoreFocus: false });
       document.querySelectorAll('[data-pane-panel="stats"] [data-edit-note-button]').forEach(button => button.remove());

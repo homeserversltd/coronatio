@@ -52,7 +52,7 @@
     const isRecord = value => Boolean(value && typeof value === 'object' && !Array.isArray(value));
     const validSkip = value => typeof value === 'string' && /^[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)?$/.test(value);
     const admitted = () => typeof viewportFamilyAdmitted === 'function' && viewportFamilyAdmitted('backblaze');
-    const roleAuthorized = () => Boolean(headerState?.isAdmin && coronatioAttendanceRuntime?.currentAttendance);
+    const roleAuthorized = () => Boolean(headerState.isAdmin && currentAttendance());
     const root = (binding = state.binding) => binding?.root instanceof Element ? binding.root : null;
     const el = (selector, binding = state.binding) => root(binding)?.querySelector(selector) || null;
     function cloneBackupButton(binding, tone, label, attrs, disabled = false) {

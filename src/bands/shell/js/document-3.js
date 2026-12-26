@@ -75,6 +75,56 @@
         return true;
       });
     }
+    let adminClients = null;
+    let adminClientLoad = null;
+    function loadAdminClientBundle(path) {
+      if (typeof path !== 'string' || !/^\/static\/crown\/admin\.[a-f0-9]{16}\.js$/.test(path)) {
+        throw new Error('Admin client asset path is missing or invalid');
+      }
+      if (adminClientLoad) return adminClientLoad;
+      adminClientLoad = new Promise((resolve, reject) => {
+        const script = document.createElement('script');
+        script.src = new URL(path, location.origin).href;
+        const cleanup = () => {
+          clearTimeout(timeout);
+          script.onload = null;
+          script.onerror = null;
+          script.remove();
+        };
+        const loadFailed = () => {
+          cleanup();
+          adminClientLoad = null;
+          reject(new Error('Admin client asset did not load'));
+        };
+        const timeout = setTimeout(loadFailed, 8000);
+        script.onerror = loadFailed;
+        script.onload = () => {
+          const install = script.installCrownAdminClients;
+          cleanup();
+          if (typeof install !== 'function') {
+            adminClientLoad = null;
+            reject(new Error('Admin client asset did not register'));
+            return;
+          }
+          try {
+            adminClients = install({
+              caduceusReceiptMatchesPath, caduceusStaffReceiptSchema, canonicalNetworkNoteMac,
+              closeCrownDialog, currentAttendance: () => coronatioAttendanceRuntime.currentAttendance,
+              headerState: { get isAdmin() { return headerState.isAdmin; } }, morphLivePane,
+              identityLastActivityView, networkRosterPrivacy, networkRosterValue, openCrownDialog, openOwnedCrownDialog,
+              scaffoldReadProjectionAllowed, scaffoldRegistry, showCoronatioToast,
+              switchScopedTabs, viewportFamilyAdmitted,
+            });
+            resolve();
+          } catch (error) {
+            // Installation may already have attached listeners; never rerun it in this document.
+            reject(error);
+          }
+        };
+        document.head.appendChild(script);
+      });
+      return adminClientLoad;
+    }
     let adminDocumentPatchPendingHydration = false;
     function captureAdminDocumentSkeletons(root) {
       ['admin', 'backblaze', 'devices'].forEach(id => {
@@ -92,7 +142,7 @@
       ['admin', 'backblaze', 'devices'].forEach(id => window.nativePaneSkeletonFloor?.retire(id));
       ['upload', 'stats'].forEach(id => window.nativePaneSkeletonFloor?.retire(id, 'admin'));
     }
-    function installAdminDocumentPatch(patch, tabsHtml) {
+    async function installAdminDocumentPatch(patch, tabsHtml, attendance) {
       if (typeof patch !== 'string' || typeof tabsHtml !== 'string' || !immortalFloorGuestSlot) return false;
       const template = document.createElement('template');
       template.innerHTML = patch;
@@ -105,6 +155,9 @@
       const roleIds = new Set(roleTemplates.map(node => node.dataset.nativeRoleSkeleton));
       if (!marker || panesToInstall.length !== paneIds.length || paneIds.some(id => !installedIds.has(id))
           || roleTemplates.length !== 2 || ['upload', 'stats'].some(id => !roleIds.has(id))) return false;
+      await loadAdminClientBundle(marker.dataset.crownAdminJs);
+      if (!modalBackdrop.open || modalMode !== 'enter') return false;
+      coronatioAttendanceRuntime.currentAttendance = attendance;
       immortalFloorGuestSlot.querySelectorAll('[data-admin-document-patch-owned], [data-admin-document-patch="true"]').forEach(node => node.remove());
       marker.setAttribute('data-admin-document-patch-owned', 'true');
       immortalFloorGuestSlot.appendChild(marker);
@@ -2034,7 +2087,6 @@
       if (failure) { modalMessage.textContent = failure; return; }
       const openedAttendance = typeof result?.attendance === 'string' ? result.attendance : null;
       const admissionDocument = coronatioAttendanceRuntime.documentIncarnation;
-      coronatioAttendanceRuntime.currentAttendance = openedAttendance;
       if (response.status !== 200) {
         await failAdminAdmission(openedAttendance, admissionDocument);
         return;
@@ -2047,10 +2099,12 @@
         if (result?.admin !== true || !openedAttendance
             || typeof result.adminPatch !== 'string' || !result.adminPatch
             || typeof result.adminTabs !== 'string' || !result.adminTabs) throw new Error('attendance admin projection contract missing');
-        if (!installAdminDocumentPatch(result.adminPatch, result.adminTabs)) throw new Error('admin document patch was not installed');
         modalMessage.textContent = '✓ Admin access confirmed. Loading…';
+        if (!(await installAdminDocumentPatch(result.adminPatch, result.adminTabs, openedAttendance))) throw new Error('admin document patch was not installed');
         await new Promise(resolve => requestAnimationFrame(resolve));
-        admitted = await setAdminMode(true, { admission: true, hold }) === true;
+        if (modalBackdrop.open && coronatioAttendanceRuntime.currentAttendance === openedAttendance) {
+          admitted = await setAdminMode(true, { admission: true, hold }) === true;
+        }
       } catch (_) {
         admitted = false;
       } finally {
@@ -2414,8 +2468,8 @@ __NATIVE_HTMX_OWNER__
       if (active === 'stats') { hydrateStats(); connectPulseStream(); }
       if (active === 'upload') hydrateUploadPolicy();
       if (active === 'test') hydrateTestNetworkCatalog();
-      if (active === 'devices') hydrateDevices();
-      if (active === 'backblaze') hydrateBackblaze();
+      if (active === 'devices' && headerState.isAdmin) adminClients?.hydrateDevices();
+      if (active === 'backblaze' && headerState.isAdmin) adminClients?.hydrateBackblaze();
       if (active === 'portals') connectPulseStream();
       if (active === 'admin') {
         if (adminDocumentPatchPendingHydration && window.htmx) adminDocumentPatchPendingHydration = false;
@@ -2506,7 +2560,6 @@ __NATIVE_HTMX_OWNER__
       });
     }
 __IMMORTAL_FLOOR_OWNER__
-    __LINKER_CLIENT__
     async function AdminChromeProjection(previousActive, hold) {
       const selectedGuest = lawfulPaneCandidate(previousActive);
       const activePane = panes.find(pane => pane.dataset.panePanel === selectedGuest && pane.classList.contains('active'));

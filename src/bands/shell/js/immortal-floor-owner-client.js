@@ -391,7 +391,7 @@
         }
         activeGuest = id; crossingGuest = null; expose('Seated', detail); applyAdminDomState(); applyTabBarVisibility();
         scaffoldRegistry.bind(id);
-        if (id === 'linker') window.linkerCursorClient?.refresh(pane);
+        if (id === 'linker' && headerState.isAdmin) adminClients?.refreshLinker(pane);
         if (id === 'admin' && window.htmx && adminDocumentPatchPendingHydration) {
           adminDocumentPatchPendingHydration = false;
           window.htmx.process(pane);

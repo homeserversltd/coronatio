@@ -35,7 +35,7 @@ use crate::bands::mutation_authority::{
 };
 use crate::bands::router_readback::{session_from_headers, session_projection_from_headers};
 use crate::bands::shell::{
-    crown_chrome_js, CROWN_CHROME_SCRIPT_PATH, CROWN_CONTENT_SECURITY_POLICY, CROWN_CSS_PATH,
+    crown_admin_js, crown_chrome_js, CROWN_CHROME_SCRIPT_PATH, CROWN_CONTENT_SECURITY_POLICY, CROWN_CSS_PATH,
     CROWN_HTMX_SCRIPT_PATH, face_stage, face_stage_html_response, face_stage_route_gate,
     FaceStage, is_safe_tab_id, render_crown_shell, render_stage_document, shell_ux_css,
 };
@@ -63,7 +63,10 @@ fn crown_asset_response(body: Bytes, content_type: &'static str, cache: &'static
 }
 
 pub(crate) fn crown_asset_routes() -> Router<AppState> {
-    let mut router = Router::new();
+    let admin = crown_admin_js();
+    let mut router = Router::new().route(&admin.path, get(move || async move {
+        crown_asset_response(admin.body.clone(), CROWN_SCRIPT_TYPE, CROWN_IMMUTABLE_CACHE)
+    }));
     for (asset, alias, content_type) in [
         (shell_ux_css(), CROWN_CSS_PATH, CROWN_STYLE_TYPE),
         (crown_chrome_js(), CROWN_CHROME_SCRIPT_PATH, CROWN_SCRIPT_TYPE),

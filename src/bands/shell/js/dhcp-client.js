@@ -1,10 +1,8 @@
     // One active binding owns this bounded last-good projection; reads stay independent.
-    const identityState = { roster: [], boundary: {}, dhcpBoundary: {}, dhcpBoundaryCommitted: null, dhcpBoundaryChoice: null, leases: [], reservations: [], dns: {}, notes: {}, anonymized: false, binding: null, ready: { roster: false, boundary: false, leases: false, reservations: false, dns: false }, dhcpReady: { statistics: false, pool: false }, statistics: null, writeBusy: false };
-    const identityPerspective = Object.freeze({
-      liveness: Object.freeze({ lead: ['MAC', 'Last activity', 'Observed IP'], emphasis: 'liveness' }),
-    });
-    const identityText = value => String(value ?? '—');
-    const identityRows = payload => { let value = payload; for (let depth = 0; depth < 5; depth += 1) { if (Array.isArray(value)) return value; if (!value || typeof value !== 'object') return []; for (const key of ['devices', 'roster', 'leases', 'reservations', 'items']) if (Array.isArray(value[key])) return value[key]; value = value.payload?.result || value.payload || value.result || value.data?.result || value.data || value.receipt; } return []; };
+    const identityState = { roster: [], boundary: {}, dhcpBoundary: {}, dhcpBoundaryCommitted: null, dhcpBoundaryChoice: null, leases: [], reservations: [], dns: {}, notes: {}, binding: null, ready: { roster: false, boundary: false, leases: false, reservations: false, dns: false }, dhcpReady: { statistics: false, pool: false }, statistics: null, writeBusy: false,
+      get anonymized() { return networkRosterPrivacy.anonymized; },
+      set anonymized(value) { networkRosterPrivacy.anonymized = value; },
+    };
     function identityReadRefusal(value, depth = 0) { if (!value || typeof value !== 'object' || depth > 5) return null; const signal = value.firstMissingSignal && value.firstMissingSignal !== 'none' ? value.firstMissingSignal : null; if (value.ok === false || value.success === false || signal) return signal || value.first_failing_boundary || value.error || value.first_missing_signal || 'network-identity-read-refused'; for (const key of ['payload', 'result', 'data', 'receipt', 'readback']) { const refusal = identityReadRefusal(value[key], depth + 1); if (refusal) return refusal; } return null; }
     function identityResult(body) { const refusal = identityReadRefusal(body); if (refusal) throw new Error(refusal); if (!body || typeof body !== 'object') throw new Error('Network identity response is incomplete'); return body; }
     function identityArray(body) { const result = identityResult(body); if (!Array.isArray(result)) throw new Error('Network identity array is unavailable'); return result; }
@@ -88,35 +86,8 @@
       ];
       return Promise.all(reads);
     }
-    function identityIp(row, key) { return row?.[key]?.ip || '—'; }
-    function dhcpMasked(value, kind) { const raw = String(value || '—'); if (!identityState.anonymized) return escapeHtml(raw); if (kind === 'mac') return raw.split(':').map((part, index) => index < 3 ? part : '••').join(':'); if (kind === 'ip') return raw.replace(/\.\d+$/, '.•••'); return raw ? 'Private device' : '—'; }
+    function dhcpMasked(value, kind) { return networkRosterValue(value, kind, identityState.anonymized); }
     function identityReservation(row) { const reservation = row?.declared_reservation; if (!reservation || typeof reservation !== 'object') return null; const id = reservation.id || reservation.reservationId || reservation.reservation_id || row.reservation_id || row.reservationId || row.mac; return id ? { id: String(id), ip: reservation.ip || reservation['ip-address'] || reservation.ipAddress || '' } : null; }
-    function identityLastActivityView(row, now) {
-      const value = row?.observed_lease?.last_activity;
-      if ((typeof value !== 'string' && typeof value !== 'number') || (typeof value === 'string' && !value.trim())) return { text: 'Never', title: '' };
-      const seconds = Number(value);
-      const instant = new Date(seconds * 1000);
-      if (!Number.isFinite(seconds) || !Number.isFinite(instant.getTime())) return { text: 'Never', title: '' };
-      const elapsed = Math.max(0, (now - instant.getTime()) / 1000);
-      const days = Math.floor(elapsed / 86400);
-      const text = elapsed < 60 ? 'just now' : elapsed < 3600 ? `${Math.floor(elapsed / 60)} min ago` : elapsed < 86400 ? `${Math.floor(elapsed / 3600)} h ago` : elapsed < 2592000 ? `${days} ${days === 1 ? 'day' : 'days'} ago` : instant.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
-      return { text, title: instant.toLocaleString() };
-    }
-        function identityRosterMarkup(row, perspective) { const cfg = identityPerspective[perspective]; const names = (row.dns_names || []).join(', ') || '—'; const marks = (row.mismatches || []).map(identityText).join(', ') || 'None'; const observed = identityIp(row, 'observed_lease'); const activity = identityLastActivityView(row, Date.now()); const canonicalMac = canonicalNetworkNoteMac(row.mac), note = canonicalMac ? identityState.notes[canonicalMac] ?? '' : '', pencil = headerState.isAdmin ? `<button type="button" class="edit-note-button" data-edit-note-button data-mac="${escapeHtml(row.mac)}" data-note="${escapeHtml(note)}" title="Edit device note" aria-label="Edit note for ${escapeHtml(row.mac)}"><i class="fas fa-pencil-alt" aria-hidden="true"></i></button>` : ''; return `<tr data-device-mac="${escapeHtml(row.mac)}" data-scaffold-key="identity-row:${escapeHtml(row.mac)}" data-roster-emphasis="${cfg.emphasis}"><td><code>${dhcpMasked(row.mac, 'mac')}</code></td><td title="${identityState.anonymized ? '' : escapeHtml(activity.title)}">${dhcpMasked(activity.text, 'hostname')}</td><td>${dhcpMasked(observed, 'ip')}</td><td>${dhcpMasked(names, 'hostname')}</td><td class="device-note-cell" data-label="Note:"><span class="note-text" data-note-text data-mac="${escapeHtml(row.mac)}">${dhcpMasked(note, 'hostname')}</span>${pencil}</td><td>${escapeHtml(row.claim_state || 'unclaimed')}</td><td>${escapeHtml(marks)}</td></tr>`; }
-    function renderIdentityRoster(perspective, suppliedBinding = null, preserveReadySlots = false) {
-      const binding = suppliedBinding || (identityCurrent() ? identityState.binding : scaffoldRegistry.capture('stats'));
-      if (!binding || !scaffoldRegistry.current(binding)) return;
-      const targets = binding.root.querySelectorAll(`[data-identity-roster-host][data-identity-perspective="${perspective}"] [data-identity-roster]`);
-      targets.forEach(target => {
-        if (!scaffoldReadProjectionAllowed(target, preserveReadySlots)) return;
-        const cfg = identityPerspective[perspective]; if (!cfg) return;
-        const headings = `<th>${cfg.lead[0]}</th><th>${cfg.lead[1]}</th><th>${cfg.lead[2]}</th><th>Names</th><th>Note</th><th>Claim state</th><th>Mismatches</th>`;
-        const columns = 7; const tableClass = 'identity-roster';
-        const html = `<table class="${tableClass}"><thead><tr>${headings}</tr></thead><tbody>${identityState.roster.map(row => identityRosterMarkup(row, perspective)).join('') || `<tr data-scaffold-key="identity-empty-${perspective}"><td colspan="${columns}">${identityState.ready.roster ? 'No devices reported.' : 'Reading device identities…'}</td></tr>`}</tbody></table>`;
-        morphLivePane(target, html);
-      });
-      if (identityCurrent(binding)) identitySetControls(binding, preserveReadySlots);
-    }
     function identityWrite(binding, key, route, options, dependencies, accept = () => true) {
       const slot = identityMutationSlot(binding); if (!slot) return Promise.resolve(false);
       let failure = null;

@@ -2127,16 +2127,12 @@
       event.preventDefault();
       openDriveModal(adminDiskSnapshotOwner, card.dataset.driveDevice || '');
     });
-    __UPDATE_MANAGER_CLIENT__
     __EXPLAIN_CLIENT__
 __CHOICE_CLIENT__
 __FOLDER_PICKER_CLIENT__
 __SCHEDULE_MODAL_CLIENT__
 __TABLE_SORT_CLIENT__
 __MODAL_DISMISS_CLIENT__
-    __DHCP_CLIENT__
-    __UNBOUND_CLIENT__
-    __BACKBLAZE_CLIENT____DEVICES_CLIENT__
     hydrateFavoriteManifest(); hydrateThemeTruth(); hydrateThemeTokenLab();
     hydrateUptime();
     setInterval(tickUptime, 1000);

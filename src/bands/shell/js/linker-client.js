@@ -201,4 +201,3 @@
 
       return Object.freeze({ refresh });
     })();
-    window.linkerCursorClient = linkerCursorClient;
