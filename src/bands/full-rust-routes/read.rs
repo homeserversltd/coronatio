@@ -1,9 +1,6 @@
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct HomeserverReadGuestResponse { schema: &'static str, ok: bool, success: bool, status: &'static str, first_missing_signal: &'static str }
-
-async fn homeserver_logs_hyalos_response(headers: &axum::http::HeaderMap, method: &str, path: &str) -> Response {
-    match session_projection_from_headers(headers).await {
+async fn homeserver_logs_hyalos_route(headers: axum::http::HeaderMap, method: Method, uri: Uri) -> Response {
+    let path = uri.path();
+    match session_projection_from_headers(&headers).await {
         Session::Admin => {
             let readback = hyalos_tail_readback(None, 100).await;
             let events = readback
@@ -24,7 +21,7 @@ async fn homeserver_logs_hyalos_response(headers: &axum::http::HeaderMap, method
                     "schema": "coronatio.admin.logs.homeserver.v1",
                     "ok": ok,
                     "success": ok,
-                    "method": method,
+                    "method": method.as_str(),
                     "path": path,
                     "family": homeserver_route_family(path),
                     "logs": logs,
@@ -37,53 +34,15 @@ async fn homeserver_logs_hyalos_response(headers: &axum::http::HeaderMap, method
                 .into_response()
         }
         Session::Guest => (
-            StatusCode::OK,
-            Json(HomeserverReadGuestResponse {
-                schema: "coronatio.homeserver.route.read.guest.v1",
-                ok: true,
-                success: true,
-                status: "rust-route",
-                first_missing_signal: "none",
-            }),
+            StatusCode::UNAUTHORIZED,
+            Json(serde_json::json!({
+                "schema": "coronatio.admin.logs.homeserver.v1",
+                "ok": false,
+                "success": false,
+                "firstMissingSignal": "caduceus-attendance-admin-scope-required",
+            })),
         )
             .into_response(),
-    }
-}
-
-async fn homeserver_read_response(headers: &axum::http::HeaderMap, method: &str, path: &str) -> Response {
-    if path == "/api/status/power/usage" || path == "/status/power/usage" {
-        return power_usage_response(headers, method, path).await;
-    }
-    if path == "/api/status/tailscale/config" {
-        return tailscale_config_read_response(headers).await;
-    }
-    if path == "/api/admin/logs/homeserver" {
-        return homeserver_logs_hyalos_response(headers, method, path).await;
-    }
-    let topic = match path {
-        "/api/status" => Some("internet.status"),
-        "/api/status/services" => Some("services.status"),
-        "/api/status/tailscale" => Some("tailscale.status"),
-        "/api/status/vpn/pia" | "/api/status/vpn/transmission" => Some("vpn.status"),
-        _ => None,
-    };
-    if let Some(topic) = topic {
-        let (session, sample) = collect_indicator_topic_for_request(topic, headers).await;
-        return indicator_projection_response(path, topic, session, sample);
-    }
-    match session_projection_from_headers(headers).await {
-        Session::Admin => (
-            StatusCode::OK,
-            Json(serde_json::json!({
-                "schema":"coronatio.homeserver.route.read.v1","ok":true,"success":true,
-                "method":method,"path":path,"family":homeserver_route_family(path),
-                "status":"rust-route","authority":"Coronatio Rust route","firstMissingSignal":"none"
-            })),
-        ).into_response(),
-        Session::Guest => (StatusCode::OK, Json(HomeserverReadGuestResponse {
-            schema:"coronatio.homeserver.route.read.guest.v1", ok:true, success:true,
-            status:"rust-route", first_missing_signal:"none",
-        })).into_response(),
     }
 }
 

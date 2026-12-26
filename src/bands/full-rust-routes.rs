@@ -8,7 +8,6 @@ fn full_rust_route_table() -> Router<AppState> {
         .route("/api/explain/portal-kind", get(portal_kind_explain_route))
         .route("/api/explain/your-own-tab-link", get(your_own_tab_link_route))
         .route("/api/update/mode-guide", get(update_mode_guide_route))
-        .route("/api/vault/status", get(homeserver_rust_read_route))
         .route("/api/v1/storage/disk/census", get(storage_disk_census_route))
         .route("/api/v1/storage/disk/health", post(storage_disk_health_route))
         .route("/api/v1/storage/disk/wipe", post(storage_disk_wipe_route))
@@ -28,39 +27,10 @@ fn full_rust_route_table() -> Router<AppState> {
         .route("/api/v1/storage/backup/forgejo/nas-restore", post(storage_forge_restore_route))
         .route("/api/v1/storage/nas/detach", post(storage_nas_detach_route))
         .route("/api/v1/storage/nas/role/swap", post(storage_nas_role_swap_route))
-        .route("/api/system/log", post(admin_class_generic_mutation_route))
-        .route("/api/system/update", post(admin_class_generic_mutation_route))
-        .route("/api/admin/system/update-password", post(admin_class_generic_mutation_route))
-        .route("/api/admin/logs/homeserver", get(homeserver_rust_read_route))
-        .route("/api/admin/logs/homeserver/clear", post(admin_class_generic_mutation_route))
+        .route("/api/admin/logs/homeserver", get(homeserver_logs_hyalos_route))
         .route("/api/admin/download-root-crt", get(hestia_bundle_download_route))
         .route("/api/admin/cert/status", get(hestia_certificate_status_route))
         .route("/api/admin/refresh-root-crt", post(hestia_refresh_root_route))
-        .route("/api/crypto/getKey", get(homeserver_rust_read_route))
-        .route("/api/admin/crypto/test", post(admin_class_generic_mutation_route))
-        .route("/api/admin/updates/check", get(homeserver_rust_read_route))
-        .route("/api/admin/updates/apply", post(admin_class_generic_mutation_route))
-        .route("/api/admin/updates/force", post(admin_class_generic_mutation_route))
-        .route("/api/admin/updates/modules", get(homeserver_rust_read_route))
-        .route("/api/admin/updates/modules/:module_name/status", get(homeserver_rust_read_route))
-        .route("/api/admin/updates/modules/:module_name/toggle", post(admin_class_generic_mutation_route))
-        .route("/api/admin/updates/modules/:module_name/components/:component_name/toggle", post(admin_class_generic_mutation_route))
-        .route("/api/admin/updates/modules/:module_name/branch", post(admin_class_generic_mutation_route))
-        .route("/api/admin/updates/interactives", get(homeserver_rust_read_route))
-        .route("/api/admin/updates/interactives/:interactive_id/run", post(admin_class_generic_mutation_route))
-        .route("/api/admin/updates/logs", get(homeserver_rust_read_route))
-        .route("/api/admin/updates/logfile", get(homeserver_rust_read_route))
-        .route("/api/admin/updates/system-info", get(homeserver_rust_read_route))
-        .route("/api/admin/updates/schedule", get(homeserver_rust_read_route).post(admin_class_generic_mutation_route))
-        .route("/api/admin/ssh/status", get(homeserver_rust_read_route))
-        .route("/api/admin/ssh/toggle", post(admin_class_generic_mutation_route))
-        .route("/api/admin/services/hard-reset", post(admin_class_generic_mutation_route))
-        .route("/api/admin/system/restart", post(admin_class_generic_mutation_route))
-        .route("/api/admin/system/shutdown", post(admin_class_generic_mutation_route))
-        .route("/api/admin/ssh/service", post(admin_class_generic_mutation_route))
-        .route("/api/admin/ssh/service/status", get(homeserver_rust_read_route))
-        .route("/api/admin/samba/service/status", get(homeserver_rust_read_route))
-        .route("/api/admin/samba/service", post(admin_class_generic_mutation_route))
 
         .route("/api/status/services", get(indicator_legacy_read_route))
         .route("/api/status", get(internet_status_route))
@@ -80,9 +50,7 @@ fn full_rust_route_table() -> Router<AppState> {
         .route("/api/transmission/keys/replace", post(transmission_keys_replace_route))
         .route("/api/transmission/keys/rotate", post(transmission_keys_rotate_route))
         .route("/api/v1/transmission/vpn/settings", get(transmission_vpn_settings_get_route).post(transmission_vpn_settings_post_route))
-        .route("/api/files/browse", get(upload_browse_hierarchical_route))
         .route("/api/files/browse-hierarchical", get(upload_browse_hierarchical_route))
-        .route("/api/upload/browse-hierarchical", get(upload_browse_hierarchical_route))
         .route("/api/files/upload", post(upload_file_route).layer(axum::extract::DefaultBodyLimit::disable()))
         .route("/api/files/upload/start", post(upload_start_route))
         .route(
@@ -92,14 +60,13 @@ fn full_rust_route_table() -> Router<AppState> {
         )
         .route("/api/files/upload/:upload_id/complete", post(upload_complete_route))
         .route("/api/files/upload/:upload_id", delete(upload_delete_route))
-        .route("/api/files/download", get(homeserver_rust_read_route))
         .route("/api/upload/history", get(upload_history_admin_route))
-        .route("/api/upload/history/clear", post(admin_class_generic_mutation_route))
+        .route("/api/upload/history/clear", post(upload_admin_mutation_route))
         .route("/api/upload/default-directory", get(upload_default_directory_route).post(upload_default_directory_update_route))
         .route("/api/upload/blacklist/list", get(upload_blacklist_admin_route))
-        .route("/api/upload/blacklist/update", put(admin_class_generic_mutation_route))
-        .route("/api/upload/pin-required-status", get(upload_pin_required_route).post(admin_class_generic_mutation_route))
-        .route("/api/upload/clobber-status", get(upload_clobber_route).post(admin_class_generic_mutation_route))
+        .route("/api/upload/blacklist/update", put(upload_admin_mutation_route))
+        .route("/api/upload/pin-required-status", get(upload_pin_required_route).post(upload_admin_mutation_route))
+        .route("/api/upload/clobber-status", get(upload_clobber_route).post(upload_admin_mutation_route))
         .route("/api/portals", get(portals_config_route).post(portal_add_mutation_route))
         .route(
             "/api/portals/:portal_name",
@@ -123,10 +90,8 @@ fn full_rust_route_table() -> Router<AppState> {
         .route("/api/status/power/calibration", get(power_calibration_get_route).post(power_calibration_post_route))
         .route("/api/status/power/calibration/reset", post(power_calibration_reset_route))
         .route("/api/status/attendance/limit", get(attendance_limit_get_route))
-        .route("/api/kea-leases", get(homeserver_rust_read_route))
         .route("/api/network/notes", get(network_notes_read_route).put(network_notes_write_route))
         .route("/api/network/health", get(network_health_route))
-        .route("/api/version", get(homeserver_rust_read_route))
         .route("/api/wakeonlan/wake", post(wake_on_lan_wake_route))
         .route("/api/network/device", get(device_roster_route))
         .route("/api/network/device/claim", post(device_claim_route))
@@ -138,7 +103,7 @@ fn full_rust_route_table() -> Router<AppState> {
         .route("/api/dhcp/leases", get(dhcp_read_route))
         .route("/api/dhcp/reservations", get(dhcp_read_route).post(dhcp_reservation_create_route))
         .route("/api/dhcp/reservations/:reservation_id", put(dhcp_reservation_update_route).delete(dhcp_reservation_delete_route))
-        .route("/api/dhcp/config", get(dhcp_read_route).post(network_identity_mutation_route))
+        .route("/api/dhcp/config", get(dhcp_read_route))
         .route("/api/dhcp/health", get(dhcp_read_route))
         .route("/api/dhcp/statistics", get(dhcp_read_route))
         .route("/api/dhcp/pool-boundary", get(dhcp_read_route).post(dhcp_pool_boundary_route))
@@ -181,82 +146,7 @@ fn full_rust_route_table() -> Router<AppState> {
         .route("/api/backblaze/buckets/:bucket", delete(backblaze_bucket_delete_route))
         .route("/api/backblaze/buckets/:bucket/verify", post(backblaze_bucket_verify_route))
         .route("/api/backblaze/buckets/:bucket/items", get(backblaze_items_get_route).post(backblaze_item_post_route).delete(backblaze_item_delete_route))
-
-
         .route("/api/backblaze/buckets/:bucket/run", post(backblaze_run_bucket_route))
-        .route("/api/nasLinker/browse", get(homeserver_rust_read_route))
-        .route("/api/nasLinker/deploy", post(admin_class_generic_mutation_route))
-        .route("/api/nasLinker/delete", delete(admin_class_generic_mutation_route))
-        .route("/api/nasLinker/rename", post(admin_class_generic_mutation_route))
-        .route("/api/nasLinker/newdir", post(admin_class_generic_mutation_route))
-        .route("/api/nasLinker/scan", get(homeserver_rust_read_route))
-        .route("/api/nasLinker/status", get(homeserver_rust_read_route))
-        .route("/api/nasLinker/config", get(homeserver_rust_read_route))
-        .route("/api/backup/status", get(homeserver_rust_read_route))
-        .route("/api/backup/repositories", get(homeserver_rust_read_route))
-        .route("/api/backup/providers/status", get(homeserver_rust_read_route))
-        .route("/api/backup/backup/run", post(admin_class_generic_mutation_route))
-        .route("/api/backup/sync-now", post(admin_class_generic_mutation_route))
-        .route("/api/backup/cloud/test", post(admin_class_generic_mutation_route))
-        .route("/api/backup/config", get(homeserver_rust_read_route).post(admin_class_generic_mutation_route))
-        .route("/api/backup/history", get(homeserver_rust_read_route))
-        .route("/api/backup/backup/list/:provider_name", get(homeserver_rust_read_route))
-        .route("/api/backup/schedule", get(homeserver_rust_read_route).post(admin_class_generic_mutation_route))
-        .route("/api/backup/providers/schema", get(homeserver_rust_read_route))
-        .route("/api/backup/providers/:provider_name/config", get(homeserver_rust_read_route).post(admin_class_generic_mutation_route))
-        .route("/api/backup/providers/:provider_name/test", post(admin_class_generic_mutation_route))
-        .route("/api/backup/providers/:provider_name/info", get(homeserver_rust_read_route))
-        .route("/api/backup/statistics", get(homeserver_rust_read_route))
-        .route("/api/backup/test/cycle", post(admin_class_generic_mutation_route))
-        .route("/api/backup/cleanup", post(admin_class_generic_mutation_route))
-        .route("/api/backup/schedule/config", post(admin_class_generic_mutation_route))
-        .route("/api/backup/schedule/history", get(homeserver_rust_read_route))
-        .route("/api/backup/schedule/templates", get(homeserver_rust_read_route))
-        .route("/api/backup/schedule/cron/available", get(homeserver_rust_read_route))
-        .route("/api/backup/schedule/test", post(admin_class_generic_mutation_route))
-        .route("/api/backup/version", get(homeserver_rust_read_route))
-        .route("/api/backup/auto-update/status", get(homeserver_rust_read_route))
-        .route("/api/backup/auto-update/toggle", post(admin_class_generic_mutation_route))
-        .route("/api/backup/auto-update/check", post(admin_class_generic_mutation_route))
-        .route("/api/backup/keyman/services", get(homeserver_rust_read_route))
-        .route("/api/backup/keyman/credentials/:service_name", get(homeserver_rust_read_route).post(admin_class_generic_mutation_route).put(admin_class_generic_mutation_route).delete(admin_class_generic_mutation_route))
-        .route("/api/backup/keyman/check/:service_name", get(homeserver_rust_read_route))
-        .route("/api/backup/keyman/providers", get(homeserver_rust_read_route))
-        .route("/api/backup/providers/:provider_name/enable", post(admin_class_generic_mutation_route))
-        .route("/api/backup/providers/:provider_name/disable", post(admin_class_generic_mutation_route))
-        .route("/api/backup/debug/status", get(homeserver_rust_read_route))
-        .route("/api/backup/debug/toggle", post(admin_class_generic_mutation_route))
-        .route("/api/backup/key", post(admin_class_generic_mutation_route))
-        .route("/api/backup/header-stats", get(homeserver_rust_read_route))
-        .route("/api/backup/install", post(admin_class_generic_mutation_route))
-        .route("/api/backup/restore", post(admin_class_generic_mutation_route))
-        .route("/api/backup/backups/list", get(homeserver_rust_read_route))
-        .route("/api/backup/uninstall", post(admin_class_generic_mutation_route))
-        .route("/api/miner/coins", get(homeserver_rust_read_route))
-        .route("/api/miner/miners", get(homeserver_rust_read_route))
-        .route("/api/miner/miners/:miner_id/claim", post(admin_class_generic_mutation_route))
-        .route("/api/miner/miners/:miner_id/unclaim", post(admin_class_generic_mutation_route))
-        .route("/api/miner/miners/:miner_id/restart", post(admin_class_generic_mutation_route))
-        .route("/api/miner/miners/:miner_id/coins/:coin_id/status", get(homeserver_rust_read_route))
-        .route("/api/miner/miners/:miner_id/coins/:coin_id/enable", post(admin_class_generic_mutation_route))
-        .route("/api/miner/miners/:miner_id/coins/:coin_id/disable", post(admin_class_generic_mutation_route))
-        .route("/api/miner/fleet/restart", post(admin_class_generic_mutation_route))
-        .route("/api/miner/fleet/update-wallets", post(admin_class_generic_mutation_route))
-        .route("/api/miner/fleet/update-system", post(admin_class_generic_mutation_route))
-        .route("/api/miner/fleet/update-coins", post(admin_class_generic_mutation_route))
-        .route("/api/miner/fleet/update-all", post(admin_class_generic_mutation_route))
-        .route("/api/miner/fleet/sync", post(admin_class_generic_mutation_route))
-        .route("/api/miner/config", get(homeserver_rust_read_route).post(admin_class_generic_mutation_route))
-        .route("/api/miner/config/coin/:coin_id", post(admin_class_generic_mutation_route))
-        .route("/api/miner/config/ssh-password", post(admin_class_generic_mutation_route))
-        .route("/api/miner/stats", get(homeserver_rust_read_route))
-        .route("/api/test/status", get(homeserver_rust_read_route))
-        .route("/api/test/data/sample", get(homeserver_rust_read_route))
-        .route("/api/test/analytics/process", post(admin_class_generic_mutation_route))
-        .route("/api/test/external/fetch", get(homeserver_rust_read_route))
-        .route("/api/test/config", get(homeserver_rust_read_route))
-        .route("/api/test/health", get(homeserver_rust_read_route))
-        .route("/api/conflict/status", get(homeserver_rust_read_route))
 }
 
 
@@ -712,23 +602,32 @@ fn format_duration(mut seconds: u64) -> String {
     }
 }
 
-async fn homeserver_rust_read_route(headers: axum::http::HeaderMap, method: Method, uri: Uri) -> impl IntoResponse { homeserver_read_response(&headers, method.as_str(), uri.path()).await }
-
-async fn homeserver_rust_mutation_route(headers: axum::http::HeaderMap, method: Method, uri: Uri) -> impl IntoResponse { homeserver_mutation_response(&headers, method.as_str(), uri.path()).await }
-
-async fn admin_class_generic_mutation_route(headers: axum::http::HeaderMap, method: Method, uri: Uri, body: Bytes) -> Response {
-    if mutation_context_refusal(&headers).is_some() {
-        return homeserver_mutation_response(&headers, method.as_str(), uri.path()).await;
+async fn upload_admin_mutation_route(headers: axum::http::HeaderMap, method: Method, uri: Uri, body: Bytes) -> Response {
+    let path = uri.path();
+    if let Some(refusal) = mutation_context_refusal(&headers) {
+        let caduceus = mutation_refusal_readback(path, refusal);
+        return (mutation_response_status(&caduceus), Json(serde_json::json!({
+            "schema": "coronatio.homeserver.route.mutation.v1",
+            "ok": false,
+            "accepted": false,
+            "method": method.as_str(),
+            "path": path,
+            "family": homeserver_route_family(path),
+            "authority": "Caduceus staff transition membrane",
+            "caduceus": caduceus,
+            "firstMissingSignal": caduceus.first_missing_signal,
+        }))).into_response();
     }
-    if uri.path() == "/api/upload/history/clear" { return clear_upload_history_route(headers).await; }
-    if uri.path() == "/api/admin/logs/homeserver/clear" {
-        return hyalos_channel_clear_refusal_response("coronatio.admin.logs.homeserver.clear.v1", uri.path());
+    if path == "/api/upload/history/clear" {
+        return clear_upload_history_route(headers).await;
     }
     let payload = serde_json::from_slice(&body).unwrap_or_else(|_| serde_json::json!({}));
-    if uri.path() == "/api/upload/blacklist/update" { return upload_blacklist_update(&headers, payload).await; }
-    if uri.path() == "/api/upload/pin-required-status" { return upload_pin_required_update(&headers, payload).await; }
-    if uri.path() == "/api/upload/clobber-status" { return upload_clobber_update(&headers, payload).await; }
-    homeserver_mutation_response(&headers, method.as_str(), uri.path()).await
+    match path {
+        "/api/upload/blacklist/update" => upload_blacklist_update(&headers, payload).await,
+        "/api/upload/pin-required-status" => upload_pin_required_update(&headers, payload).await,
+        "/api/upload/clobber-status" => upload_clobber_update(&headers, payload).await,
+        _ => StatusCode::NOT_FOUND.into_response(),
+    }
 }
 
 async fn internet_speedtest_route(headers: axum::http::HeaderMap) -> Response {
@@ -760,44 +659,6 @@ async fn internet_speedtest_route(headers: axum::http::HeaderMap) -> Response {
     (mutation_response_status(&readback), Json(readback.body)).into_response()
 }
 
-async fn network_identity_mutation_route(headers: axum::http::HeaderMap, method: Method, uri: Uri) -> Response {
-    homeserver_mutation_response(&headers, method.as_str(), uri.path()).await
-}
-
-fn admin_class_generic_mutation_refusal_response(method: &str, path: &str) -> Response {
-    (StatusCode::UNAUTHORIZED, Json(serde_json::json!({
-        "schema": "coronatio.admin-class-generic.mutation.refusal.v1",
-        "success": false,
-        "accepted": false,
-        "method": method,
-        "path": path,
-        "family": admin_class_generic_refusal_family(path),
-        "error": "admin-session-required",
-        "firstMissingSignal": "admin-session-required"
-    }))).into_response()
-}
-
-fn network_identity_mutation_refusal_response(method: &str, path: &str) -> Response {
-    (StatusCode::UNAUTHORIZED, Json(serde_json::json!({
-        "schema": "coronatio.network-identity.mutation.refusal.v1",
-        "success": false,
-        "accepted": false,
-        "method": method,
-        "path": path,
-        "family": homeserver_route_family(path),
-        "error": "admin-session-required",
-        "firstMissingSignal": "admin-session-required"
-    }))).into_response()
-}
-
-fn admin_class_generic_refusal_family(path: &str) -> &'static str {
-    if path.contains("/backup") { "backup" }
-    else if path.contains("/miner") { "miner" }
-    else if path.contains("/nasLinker") { "nasLinker" }
-    else if path.contains("/vpn") { "vpn" }
-    else { homeserver_route_family(path) }
-}
-
 include!("full-rust-routes/read.rs");
 
 include!("full-rust-routes/dhcp.rs");
@@ -815,33 +676,6 @@ include!("full-rust-routes/network-health.rs");
 include!("full-rust-routes/power.rs");
 include!("full-rust-routes/attendance.rs");
 
-async fn homeserver_mutation_response(headers: &axum::http::HeaderMap, method: &str, path: &str) -> Response {
-    let caduceus = route_translation_debt(
-        &mutation_authority(),
-        headers,
-        method,
-        path,
-        None,
-        None,
-    ).await;
-    (
-        if caduceus.ok { StatusCode::ACCEPTED } else { mutation_response_status(&caduceus) },
-        Json(serde_json::json!({
-            "schema": "coronatio.homeserver.route.mutation.v1",
-            "ok": caduceus.ok,
-            "accepted": caduceus.ok,
-            "method": method,
-            "path": path,
-            "family": homeserver_route_family(path),
-            "authority": "Caduceus staff transition membrane",
-            "caduceus": caduceus,
-            "firstMissingSignal": if caduceus.ok { "none".to_string() } else { caduceus.first_missing_signal }
-        })),
-    )
-        .into_response()
-}
-
-
 include!("full-rust-routes/portals.rs");
 
 include!("full-rust-routes/transmission.rs");
@@ -853,12 +687,10 @@ fn homeserver_route_family(path: &str) -> &'static str {
         "update-and-backup"
     } else if path.contains("tailscale") || path.contains("vpn") || path.contains("network") || path.contains("dhcp") || path.contains("kea") || path.contains("wakeonlan") {
         "network-control"
-    } else if path.contains("upload") || path.contains("files") || path.contains("nasLinker") {
+    } else if path.contains("upload") || path.contains("files") {
         "file-ingress"
     } else if path.contains("portals") || path.contains("service/control") {
         "portal-service"
-    } else if path.contains("miner") {
-        "crown-pane"
     } else if path.contains("tabs") || path.contains("setstarredtab") {
         "tab-registry"
     } else {
