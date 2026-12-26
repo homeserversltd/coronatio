@@ -427,7 +427,7 @@ pub(crate) async fn linker_fragment_route(h: axum::http::HeaderMap, Query(q): Qu
     staged.mode = LinkerMode::Browsing;
     match linker_browse(&h, &mut staged).await {
         Ok(r) => {
-            staged.feedback = format!("Browse complete at {}.", staged.path);
+            staged.feedback.clear();
             staged.retry_read = None;
             *s = staged;
             linker_response(s, Some(&r), StatusCode::OK)

@@ -61,11 +61,11 @@ fn upload_toolbar_buttons(session: Session) -> maud::Markup {
     };
 
     html! {
-        (button("🔄", "Refresh Directory Tree", "data-upload-refresh", false))
+        (button("Refresh", "Refresh Directory Tree", "data-upload-refresh", false))
         @if session == Session::Admin {
-            (button("📌 Default", "Set as Default Directory (Admin)", "data-upload-set-default", true))
-            (button("🚫 Blacklist", "Manage Blacklist (Admin)", "data-upload-blacklist", true))
-            (button("📜 History", "View Upload History (Admin)", "data-upload-history", true))
+            (button("Default", "Set as Default Directory (Admin)", "data-upload-set-default", true))
+            (button("Blacklist", "Manage Blacklist (Admin)", "data-upload-blacklist", true))
+            (button("History", "View Upload History (Admin)", "data-upload-history", true))
             (InformedBoolean {
                 active_tone: ScaleTone::Warning,
                 disabled: true,
@@ -352,7 +352,8 @@ pub(crate) fn upload_pane_body(session: Session) -> &'static str {
 }
 
 fn build_upload_pane_body(session: Session) -> String {
-    use maud::Render;
+    use maud::{html, Render};
+    use xenia_kit::composite::{PaneFrame, PaneTone};
     use xenia_kit::fragment::DataSeat;
     use xenia_kit::ux::{Button, ButtonTone, Hx, LoadingSpinner, Size};
     let upload_submit = Button {
@@ -362,9 +363,7 @@ fn build_upload_pane_body(session: Session) -> String {
         disabled: true,
         seats: vec![DataSeat::new("data-upload-submit", None).expect("valid Upload submit seat")],
         ..Button::new("Upload Selected Files")
-    }
-    .render()
-    .into_string();
+    };
     let upload_file = xenia_kit::ux::FileInput {
         label: "Files".into(), button: "Choose Files".into(), display: "No files selected".into(),
         input_label: "Upload files".into(), display_label: "Selected files".into(), multiple: true,
@@ -372,7 +371,17 @@ fn build_upload_pane_body(session: Session) -> String {
         button_seats: shell_dialog_seats(&["data-upload-file-button"]),
         display_seats: shell_dialog_seats(&["data-upload-file-display"]),
         ..Default::default()
-    }.render().into_string();
+    };
+    let file_section = PaneFrame {
+        tone: PaneTone::Accent,
+        body: html! {
+            div class="file-upload-section" data-upload-regular="file-ingress" data-upload-file-section {
+                (upload_file)
+                (upload_submit)
+            }
+        },
+        ..PaneFrame::default()
+    };
     let upload_directory_spinner = LoadingSpinner {
         size: Size::Large,
         label: Some("Loading directory tree".into()),
@@ -400,10 +409,7 @@ fn build_upload_pane_body(session: Session) -> String {
               <div class="directory-loading-initial" data-upload-directory-loading hidden>__UPLOAD_DIRECTORY_LOADING_SPINNER__</div>
               <div class="directory-tree-container" data-upload-tree data-scaffold-slot="upload-tree" data-scaffold-placeholder="directory entries" role="tree">__UPLOAD_TREE_FRAGMENT__</div>
             </div>
-            <div class="file-upload-section" data-upload-regular="file-ingress" data-upload-file-section>
-              __UPLOAD_FILE_INPUT__
-              __UPLOAD_SUBMIT_BUTTON__
-            </div>
+            __UPLOAD_FILE_SECTION__
           </div>
           __UPLOAD_HISTORY_DIALOG__
           __UPLOAD_BLACKLIST_DIALOG__
@@ -414,8 +420,7 @@ fn build_upload_pane_body(session: Session) -> String {
         .replace("__UPLOAD_TOOLBAR_BUTTONS__", &upload_toolbar_buttons(session).into_string())
         .replace("__UPLOAD_DIRECTORY_LOADING_SPINNER__", &upload_directory_spinner)
         .replace("__UPLOAD_TREE_FRAGMENT__", render_upload_tree_placeholder())
-        .replace("__UPLOAD_FILE_INPUT__", &upload_file)
-        .replace("__UPLOAD_SUBMIT_BUTTON__", &upload_submit)
+        .replace("__UPLOAD_FILE_SECTION__", &file_section.render().into_string())
         .replace("__UPLOAD_HISTORY_DIALOG__", &render_upload_history_dialog())
         .replace("__UPLOAD_BLACKLIST_DIALOG__", &render_upload_blacklist_dialog())
         .replace("__UPLOAD_PIN_DIALOG__", &render_upload_pin_dialog())

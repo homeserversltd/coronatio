@@ -858,7 +858,11 @@
       if (!tbody) return;
       const interfaces = data.network?.interfaces;
       if (Array.isArray(interfaces)) {
-        const rows = interfaces.filter(meaningfulInterface).map(iface => `<tr id="network-interface-${statsDomKey(iface.name)}" data-stats-key="${escapeHtml(iface.name)}"><td><span class="interface-name">${interfaceLabel(iface.name)}</span><span class="interface-label"> (${iface.name})</span></td><td class="data-cell">${fmtBytes(iface.rxBytes)}</td><td class="data-cell">${fmtBytes(iface.txBytes)}</td></tr>`).join('') || '<tr id="network-interface-empty"><td colspan="3">No network interfaces reported.</td></tr>';
+        const rows = interfaces.filter(meaningfulInterface).map(iface => {
+          const label = interfaceLabel(iface.name);
+          const suffix = label === iface.name ? '' : `<span class="interface-label"> (${escapeHtml(iface.name)})</span>`;
+          return `<tr id="network-interface-${statsDomKey(iface.name)}" data-stats-key="${escapeHtml(iface.name)}"><td><span class="interface-name">${escapeHtml(label)}</span>${suffix}</td><td class="data-cell">${fmtBytes(iface.rxBytes)}</td><td class="data-cell">${fmtBytes(iface.txBytes)}</td></tr>`;
+        }).join('') || '<tr id="network-interface-empty"><td colspan="3">No network interfaces reported.</td></tr>';
         morphLivePane(tbody, rows);
       } else {
         const totals = statsNetworkTotals(data);
