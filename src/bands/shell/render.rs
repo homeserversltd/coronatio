@@ -197,6 +197,7 @@ fn build_crown_chrome_js() -> String {
         include_str!("js/immortal-floor-owner-client.js"),
         &crown_indicator_registry_factory(),
         &crown_kit_factory(),
+        include_str!("js/power-meter-client.js"),
         include_str!("js/chrome-face.js"),
     ]
     .join("\n")
