@@ -204,7 +204,7 @@ fn build_crown_chrome_js() -> String {
 fn crown_indicator_registry_factory() -> String {
     let registry = render_indicator_modal_registry(Session::Guest);
     format!(
-        "document.currentScript.coronatioFactories.indicatorRegistry = function () {{\n\
+        "document.currentScript.coronatioFactories.indicatorRegistry = function ({{ headerState, indicatorAdminSection }}) {{\n\
          {registry}\nreturn {{ indicatorModalTemplates, indicatorTopicIds }};\n}};"
     )
 }

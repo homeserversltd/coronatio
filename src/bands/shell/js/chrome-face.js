@@ -490,7 +490,7 @@
     function indicatorAdminSection(inner) {
       return headerState.isAdmin ? `<div data-admin-only data-admin-surface="indicator-modal" data-admin-enhanced="true">${inner}</div>` : '';
     }
-    const { indicatorModalTemplates, indicatorTopicIds } = factories.indicatorRegistry();
+    const { indicatorModalTemplates, indicatorTopicIds } = factories.indicatorRegistry({ headerState, indicatorAdminSection });
     function indicatorModalTemplate(kind) {
       const render = indicatorModalTemplates[kind];
       return render ? render() : '';
