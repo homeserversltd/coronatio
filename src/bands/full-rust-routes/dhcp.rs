@@ -13,7 +13,7 @@ fn dhcp_guest_refusal(path: &str) -> Response {
         .into_response()
 }
 
-fn dhcp_readback(_headers: &axum::http::HeaderMap, path: &str) -> CaduceusHttpReadback {
+async fn dhcp_readback(_headers: &axum::http::HeaderMap, path: &str) -> CaduceusHttpReadback {
     let Some(target) = (match path {
         "/api/dhcp/status" => Some("/api/v1/network/kea-dhcp/status-the-kea-dhcp4-server-unit-and-its-configuration-validity"),
         "/api/dhcp/leases" => Some("/api/v1/network/kea-dhcp/list-the-dhcp-leases-from-the-kea-lease-file"),
@@ -29,7 +29,7 @@ fn dhcp_readback(_headers: &axum::http::HeaderMap, path: &str) -> CaduceusHttpRe
         };
         return translation_debt_readback("GET", path, historical_target, None);
     };
-    caduceus_http_json("POST", target, serde_json::json!({}), None)
+    caduceus_http_json("POST", target, serde_json::json!({}), None).await
 }
 
 fn strip_dhcp_identity(value: &serde_json::Value) -> serde_json::Value {
@@ -95,7 +95,7 @@ async fn dhcp_read_route(headers: axum::http::HeaderMap, uri: Uri) -> Response {
         return dhcp_guest_refusal(path);
     }
 
-    let readback = dhcp_readback(&headers, path);
+    let readback = dhcp_readback(&headers, path).await;
     if !readback.ok {
         return (
             StatusCode::SERVICE_UNAVAILABLE,
@@ -120,17 +120,17 @@ async fn dhcp_read_route(headers: axum::http::HeaderMap, uri: Uri) -> Response {
     (StatusCode::OK, Json(body)).into_response()
 }
 
-fn dhcp_mutation_response(
+async fn dhcp_mutation_response(
     headers: &axum::http::HeaderMap,
     method: &str,
     path: &str,
     target: &str,
     metadata: serde_json::Value,
 ) -> Response {
-    if session_from_headers(headers) != Session::Admin {
+    if session_from_headers(headers).await != Session::Admin {
         return dhcp_guest_refusal(path);
     }
-    let readback = admin_fragment_caduceus_json_request(headers, "POST", target, metadata);
+    let readback = admin_fragment_caduceus_json_request(headers, "POST", target, metadata).await;
     dhcp_mutation_result_response(method, path, readback)
 }
 
@@ -183,7 +183,7 @@ async fn dhcp_reservation_create_route(
         "/api/dhcp/reservations",
         "/api/v1/network/kea-dhcp/add-one-reservation-by-its-mac-with-its-ip-and-hostname",
         body,
-    )
+    ).await
 }
 
 async fn dhcp_reservation_update_route(
@@ -199,7 +199,7 @@ async fn dhcp_reservation_update_route(
     if let Some(ip) = input.get("ip") {
         body["new_ip"] = ip.clone();
     }
-    dhcp_mutation_response(&headers, "PUT", &path, "/api/v1/network/kea-dhcp/set-the-ip-of-one-reservation-by-its-identifier", body)
+    dhcp_mutation_response(&headers, "PUT", &path, "/api/v1/network/kea-dhcp/set-the-ip-of-one-reservation-by-its-identifier", body).await
 }
 
 async fn dhcp_reservation_delete_route(
@@ -207,7 +207,7 @@ async fn dhcp_reservation_delete_route(
     headers: axum::http::HeaderMap,
 ) -> Response {
     let path = format!("/api/dhcp/reservations/{reservation_id}");
-    dhcp_mutation_response(&headers, "DELETE", &path, "/api/v1/network/kea-dhcp/remove-one-reservation-by-its-identifier", serde_json::json!({"identifier": reservation_id}))
+    dhcp_mutation_response(&headers, "DELETE", &path, "/api/v1/network/kea-dhcp/remove-one-reservation-by-its-identifier", serde_json::json!({"identifier": reservation_id})).await
 }
 
 async fn dhcp_pool_boundary_route(
@@ -225,5 +225,5 @@ async fn dhcp_pool_boundary_route(
         "/api/dhcp/pool-boundary",
         "/api/v1/network/kea-dhcp/set-the-max-reservations-of-the-kea-dhcp4-pool-boundary",
         body,
-    )
+    ).await
 }

@@ -76,23 +76,18 @@ pub(crate) fn start_schema_initialization() {
 
 async fn loaded_schema_seats() -> Result<Arc<SchemaSeats>, String> {
     schema_cell()
-        .get_or_init(|| async {
-            match tokio::task::spawn_blocking(read_schema_seats).await {
-                Ok(result) => result.map(Arc::new),
-                Err(_) => Err("load-trace-schema-reader-task-failed".to_owned()),
-            }
-        })
+        .get_or_init(|| async { read_schema_seats().await.map(Arc::new) })
         .await
         .clone()
 }
 
-fn read_schema_seats() -> Result<SchemaSeats, String> {
+async fn read_schema_seats() -> Result<SchemaSeats, String> {
     let context = super::caduceus_http_json(
         "POST",
         "/api/v1/appliance/caduceus-schema-registry/read-one-schema-seat-by-its-id",
         json!({"id": CONTEXT_SCHEMA}),
         None,
-    );
+    ).await;
     if !context.ok {
         return Err("load-trace-context-schema-unavailable".to_owned());
     }
@@ -101,7 +96,7 @@ fn read_schema_seats() -> Result<SchemaSeats, String> {
         "/api/v1/appliance/caduceus-schema-registry/read-one-schema-seat-by-its-id",
         json!({"id": BENCHMARK_SCHEMA}),
         None,
-    );
+    ).await;
     if !benchmark.ok {
         return Err("load-trace-benchmark-schema-unavailable".to_owned());
     }
@@ -784,34 +779,34 @@ pub(crate) struct Dispatch {
     scope: Option<TraceScope>,
     sent_context: Option<Value>,
     correlation_id: Option<String>,
-    header_lines: String,
+    headers: HeaderMap,
 }
 
 impl Dispatch {
-    pub(crate) fn header_lines(&self) -> &str {
-        &self.header_lines
+    pub(crate) fn headers(&self) -> &HeaderMap {
+        &self.headers
     }
 }
 
 pub(crate) fn begin_dispatch() -> Dispatch {
     let Some(scope) = current() else {
-        return Dispatch { scope: None, sent_context: None, correlation_id: None, header_lines: String::new() };
+        return Dispatch { scope: None, sent_context: None, correlation_id: None, headers: HeaderMap::new() };
     };
     let (correlation_id, seats, root_id, active) = {
         let Ok(invocation) = scope.0.lock() else {
-            return Dispatch { scope: None, sent_context: None, correlation_id: None, header_lines: String::new() };
+            return Dispatch { scope: None, sent_context: None, correlation_id: None, headers: HeaderMap::new() };
         };
         (invocation.correlation_id.clone(), invocation.seats.clone(), invocation.root_span_id.clone(), invocation.active)
     };
-    let mut header_lines = String::new();
-    if let Some(correlation_id) = correlation_id.as_deref() {
-        header_lines.push_str(&format!("X-Correlation-Id: {correlation_id}\r\n"));
+    let mut headers = HeaderMap::new();
+    if let Some(value) = correlation_id.as_deref().and_then(|id| HeaderValue::from_str(id).ok()) {
+        headers.insert(CORRELATION_HEADER, value);
     }
     let Some(seats) = seats else {
-        return Dispatch { scope: Some(scope), sent_context: None, correlation_id, header_lines };
+        return Dispatch { scope: Some(scope), sent_context: None, correlation_id, headers };
     };
     if !active {
-        return Dispatch { scope: Some(scope), sent_context: None, correlation_id, header_lines };
+        return Dispatch { scope: Some(scope), sent_context: None, correlation_id, headers };
     }
 
     let prepare_started = Instant::now();
@@ -842,11 +837,13 @@ pub(crate) fn begin_dispatch() -> Dispatch {
     let prepared = append_prepare(&scope, &mut stamp, &seats, prepare_started);
     if let Some(context) = prepared {
         if let Some(bytes) = serialize_context(&context, &seats) {
-            header_lines.push_str(&format!("X-Alkahest-Context: {}\r\n", URL_SAFE_NO_PAD.encode(bytes)));
-            return Dispatch { scope: Some(scope), sent_context: Some(context), correlation_id, header_lines };
+            if let Ok(value) = HeaderValue::from_str(&URL_SAFE_NO_PAD.encode(bytes)) {
+                headers.insert(CONTEXT_HEADER, value);
+            }
+            return Dispatch { scope: Some(scope), sent_context: Some(context), correlation_id, headers };
         }
     }
-    Dispatch { scope: Some(scope), sent_context: None, correlation_id, header_lines }
+    Dispatch { scope: Some(scope), sent_context: None, correlation_id, headers }
 }
 
 fn append_prepare(scope: &TraceScope, stamp: &mut Value, seats: &SchemaSeats, started: Instant) -> Option<Value> {
@@ -1015,39 +1012,29 @@ pub(crate) struct ProviderHeaders {
     pub(crate) signal: Option<String>,
 }
 
-pub(crate) fn parse_provider_headers(headers: &str) -> ProviderHeaders {
+pub(crate) fn parse_provider_headers(headers: &HeaderMap) -> ProviderHeaders {
     let mut result = ProviderHeaders::default();
-    let mut correlation_seen = false;
-    let mut context_seen = false;
-    for line in headers.lines() {
-        let Some((name, value)) = line.split_once(':') else { continue; };
-        if name.trim().eq_ignore_ascii_case(CORRELATION_HEADER) {
-            if correlation_seen {
-                result.signal.get_or_insert_with(|| "load-trace-provider-correlation-duplicated".to_owned());
-                continue;
-            }
-            correlation_seen = true;
-            let value = value.trim();
-            if valid_id(value.as_bytes()).is_some() {
-                result.correlation = Some(value.to_owned());
-            } else {
-                result.signal.get_or_insert_with(|| "load-trace-provider-correlation-invalid".to_owned());
-            }
-        } else if name.trim().eq_ignore_ascii_case(CONTEXT_HEADER) {
-            if context_seen {
-                result.signal.get_or_insert_with(|| "load-trace-provider-context-duplicated".to_owned());
-                continue;
-            }
-            context_seen = true;
-            let value = value.trim();
-            if value.len() > MAX_CONTEXT_HEADER_BYTES {
-                result.signal.get_or_insert_with(|| "load-trace-provider-context-header-too-large".to_owned());
-                continue;
-            }
-            match decode_context(&HeaderValue::from_str(value).unwrap_or_else(|_| HeaderValue::from_static(""))) {
-                Ok(context) => result.context = Some(context),
-                Err(signal) => { result.signal.get_or_insert(signal); }
-            }
+    let correlations = headers.get_all(CORRELATION_HEADER);
+    let mut correlations = correlations.iter();
+    if let Some(value) = correlations.next() {
+        if let Some(id) = valid_id(value.as_bytes()) {
+            result.correlation = Some(id.to_owned());
+        } else {
+            result.signal = Some("load-trace-provider-correlation-invalid".to_owned());
+        }
+        if correlations.next().is_some() {
+            result.signal.get_or_insert_with(|| "load-trace-provider-correlation-duplicated".to_owned());
+        }
+    }
+    let contexts = headers.get_all(CONTEXT_HEADER);
+    let mut contexts = contexts.iter();
+    if let Some(value) = contexts.next() {
+        match decode_context(value) {
+            Ok(context) => result.context = Some(context),
+            Err(signal) => { result.signal.get_or_insert(signal); }
+        }
+        if contexts.next().is_some() {
+            result.signal.get_or_insert_with(|| "load-trace-provider-context-duplicated".to_owned());
         }
     }
     result

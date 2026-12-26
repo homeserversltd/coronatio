@@ -8,11 +8,11 @@ fn boundary_readback() -> BoundaryReadback {
     }
 }
 
-pub(crate) fn caduceus_stats_value(path: &str) -> serde_json::Value {
+pub(crate) async fn caduceus_stats_value(path: &str) -> serde_json::Value {
     if path == "/api/v1/appliance/stats" {
-        indicators::caduceus_stats_value()
+        indicators::caduceus_stats_value().await
     } else {
-        caduceus_http("GET", path).body
+        caduceus_http("GET", path).await.body
     }
 }
 fn stats_number(value: Option<&serde_json::Value>) -> Option<f64> { value.and_then(|value| value.as_f64().or_else(|| value.as_u64().map(|value| value as f64))) }

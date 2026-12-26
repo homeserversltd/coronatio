@@ -42,7 +42,7 @@ fn dns_response(path: &str, readback: CaduceusHttpReadback) -> Response {
     dns_refusal(path, readback)
 }
 
-fn dns_intent(headers: &axum::http::HeaderMap, path: &str, intent: serde_json::Value) -> Response {
+async fn dns_intent(headers: &axum::http::HeaderMap, path: &str, intent: serde_json::Value) -> Response {
     if let Some(refusal) = mutation_context_refusal(headers) {
         return dns_refusal(path, mutation_refusal_readback("/api/v1/network/unbound-dns-drop-in/set-the-unbound-drop-in-file-by-its-target-and-its-drop-in-text", refusal));
     }
@@ -51,20 +51,20 @@ fn dns_intent(headers: &axum::http::HeaderMap, path: &str, intent: serde_json::V
         headers,
         "/api/v1/network/unbound-dns-drop-in/set-the-unbound-drop-in-file-by-its-target-and-its-drop-in-text",
         intent,
-    );
+    ).await;
     dns_response(path, readback)
 }
 
 async fn dns_caduceus_read_route(uri: axum::http::Uri) -> Response {
     let path = uri.path();
     let readback = match path {
-        "/api/v1/network/dns/read" => caduceus_http("GET", path),
+        "/api/v1/network/dns/read" => caduceus_http("GET", path).await,
         "/api/v1/network/dns/resolver/status" => caduceus_http_json(
             "POST",
             "/api/v1/network/unbound-resolver/status-the-unbound-resolver-upstreams-dot-adblock-and-unit-state",
             serde_json::json!({}),
             None,
-        ),
+        ).await,
         _ => translation_debt_readback("GET", path, Some(path), None),
     };
     dns_response(path, readback)
@@ -113,23 +113,21 @@ async fn dns_caduceus_mutation_route(
     };
     let readback = if let Some(timeout) = timeout {
         let target = target.to_owned();
-        tokio::task::spawn_blocking(move || {
+        async {
             if target == "/api/v1/network/unbound-dns-blocklist/converge-the-unbound-blocklist-from-its-declared-sources-now" {
-                caduceus_actuate_with_timeout(&mutation_authority(), &headers, &target, timeout)
+                caduceus_actuate_with_timeout(&mutation_authority(), &headers, &target, timeout).await
             } else {
-                caduceus_actuate_json_with_timeout(&mutation_authority(), &headers, &target, body, timeout)
+                caduceus_actuate_json_with_timeout(&mutation_authority(), &headers, &target, body, timeout).await
             }
-        })
-        .await
-        .unwrap_or_else(|_| mutation_task_failure_readback(path))
+        }.await
     } else {
-        caduceus_actuate_json(&mutation_authority(), &headers, target, body)
+        caduceus_actuate_json(&mutation_authority(), &headers, target, body).await
     };
     dns_response(path, readback)
 }
 
 async fn dns_records_get_route(headers: axum::http::HeaderMap) -> Response {
-    dns_intent(&headers, "/api/dns/records", serde_json::json!({"action": "status"}))
+    dns_intent(&headers, "/api/dns/records", serde_json::json!({"action": "status"})).await
 }
 
 async fn dns_records_status_post_route(headers: axum::http::HeaderMap) -> Response {
@@ -137,7 +135,7 @@ async fn dns_records_status_post_route(headers: axum::http::HeaderMap) -> Respon
         &headers,
         "/api/dns/records/status",
         serde_json::json!({"action": "status"}),
-    )
+    ).await
 }
 
 async fn dns_records_post_route(
@@ -152,9 +150,9 @@ async fn dns_records_post_route(
     };
     dns_intent(&headers, "/api/dns/records", serde_json::json!({
         "action": "ensure-local-data", "name": record.name, "address": record.address
-    }))
+    })).await
 }
 
 async fn dns_records_delete_route(Path(name): Path<String>, headers: axum::http::HeaderMap) -> Response {
-    dns_intent(&headers, &format!("/api/dns/records/{name}"), serde_json::json!({"action": "remove", "name": name}))
+    dns_intent(&headers, &format!("/api/dns/records/{name}"), serde_json::json!({"action": "remove", "name": name})).await
 }

@@ -8,22 +8,22 @@ struct BackblazeStatusRow { bucket: String, running: bool, last_run_at: Option<s
 struct BackblazeSnapshot { id: String, time: String, paths: Vec<String>, tags: Vec<String>, bucket: Option<String> }
 #[derive(Clone)]
 struct BackblazeSnapshotError { bucket: String, step: String, reason: String }
-static BACKBLAZE_STATUS_CACHE: OnceLock<Mutex<Option<(Instant, Vec<BackblazeStatusRow>)>>> = OnceLock::new();
-static BACKBLAZE_SNAPSHOT_CACHE: OnceLock<Mutex<Option<(Instant, String, Vec<BackblazeSnapshot>, Vec<BackblazeSnapshotError>)>>> = OnceLock::new();
-static BACKUP_SCHEDULE_CACHE: OnceLock<Mutex<Vec<(Instant, String, Option<serde_json::Value>, Option<serde_json::Value>)>>> = OnceLock::new();
+static BACKBLAZE_STATUS_CACHE: OnceLock<tokio::sync::Mutex<Option<(Instant, Vec<BackblazeStatusRow>)>>> = OnceLock::new();
+static BACKBLAZE_SNAPSHOT_CACHE: OnceLock<tokio::sync::Mutex<Option<(Instant, String, Vec<BackblazeSnapshot>, Vec<BackblazeSnapshotError>)>>> = OnceLock::new();
+static BACKUP_SCHEDULE_CACHE: OnceLock<tokio::sync::Mutex<Vec<(Instant, String, Option<serde_json::Value>, Option<serde_json::Value>)>>> = OnceLock::new();
 const BACKUP_SCHEDULE_STATUS: &str = "/api/v1/appliance/caduceus-pid2-schedules/status-one-schedule-and-its-last-fire-by-its-schedule-id";
 const BACKUP_SCHEDULE_REGISTER: &str = "/api/v1/appliance/caduceus-pid2-schedules/set-one-schedule-row-by-its-schedule-id-from-a-stdin-envelope";
 const BACKUP_SCHEDULE_UPDATE: &str = "/api/v1/appliance/caduceus-pid2-schedules/set-one-schedule-calendar-and-enabled-state-from-a-patch-by-its-schedule-id";
 const BACKUP_SCHEDULE_RUN: &str = "/api/v1/appliance/caduceus-pid2-schedules/run-one-schedule-by-queuing-one-fire-by-its-schedule-id";
 
 async fn backups_ledger_route(Json(body): Json<serde_json::Value>) -> Response {
-    backblaze_readback_response(caduceus_http_json("POST", "/api/v1/storage/backup/ledger", body, None))
+    backblaze_readback_response(caduceus_http_json("POST", "/api/v1/storage/backup/ledger", body, None).await)
 }
 async fn backups_drives_route() -> Response {
     const PATH: &str = "/api/v1/storage/nas/drives";
-    let reply = tokio::task::spawn_blocking(|| caduceus_http_json_with_attendance_and_document_timeout(
+    let reply = caduceus_http_json_with_attendance_and_document_timeout(
         "POST", PATH, serde_json::json!({}), None, None, Duration::from_secs(28)
-    )).await.unwrap_or_else(|_| mutation_task_failure_readback(PATH));
+    ).await;
     backblaze_readback_response(reply)
 }
 
@@ -54,9 +54,9 @@ fn backups_pair_response(mut reply: CaduceusHttpReadback) -> Response {
 }
 async fn backups_pair_forward(headers: axum::http::HeaderMap, path: &'static str, body: serde_json::Value, seconds: u64, act: bool) -> Response {
     let ask_pin = if path == "/api/v1/storage/backup-box-pairing/ask-one-lan-box-by-its-mac-to-hold-a-backup-drive-checking-its-pin" { body.pointer("/flags/inlet/pin").and_then(serde_json::Value::as_str).map(str::to_owned) } else { None };
-    let mut reply = tokio::task::spawn_blocking(move || caduceus_actuate_json_with_timeout(
+    let mut reply = caduceus_actuate_json_with_timeout(
         &mutation_authority(), &headers, path, body, Duration::from_secs(seconds)
-    )).await.unwrap_or_else(|_| mutation_task_failure_readback(path));
+    ).await;
     if let Some(pin) = ask_pin.filter(|pin| !pin.is_empty()) {
         backblaze_redact_credentials(&mut reply.body, &pin, &pin);
         reply.first_missing_signal = reply.first_missing_signal.replace(&pin, "[redacted]");
@@ -95,23 +95,23 @@ async fn backups_box_drives_eject_route(headers: axum::http::HeaderMap, Json(bod
 }
 async fn backups_box_drives_route() -> Response {
     const PATH: &str = "/api/v1/network/ruyi-road-relay/read-the-backup-drive-card-of-one-ruyi-seat-or-of-every-seat-by-its-mac-or-every";
-    let reply = tokio::task::spawn_blocking(|| caduceus_http_json_with_attendance_and_document_timeout(
+    let reply = caduceus_http_json_with_attendance_and_document_timeout(
         "POST", PATH, serde_json::json!({"target": "every"}), None, None, Duration::from_secs(75)
-    )).await.unwrap_or_else(|_| mutation_task_failure_readback(PATH));
+    ).await;
     backups_pair_response(reply)
 }
 async fn backups_box_drives_verify_route() -> Response {
     const PATH: &str = "/api/v1/network/ruyi-road-relay/verify-the-backup-drive-legitimacy-of-one-ruyi-seat-or-of-every-seat-by-its-mac-or-every";
-    let reply = tokio::task::spawn_blocking(|| caduceus_http_json_with_attendance_and_document_timeout(
+    let reply = caduceus_http_json_with_attendance_and_document_timeout(
         "POST", PATH, serde_json::json!({"target": "every"}), None, None, Duration::from_secs(45)
-    )).await.unwrap_or_else(|_| mutation_task_failure_readback(PATH));
+    ).await;
     backups_pair_response(reply)
 }
 async fn backups_folders_route(headers: axum::http::HeaderMap, Json(body): Json<serde_json::Value>) -> Response {
-    backblaze_readback_response(admin_fragment_caduceus_json_request(&headers, "POST", "/api/v1/storage/nas/list", body))
+    backblaze_readback_response(admin_fragment_caduceus_json_request(&headers, "POST", "/api/v1/storage/nas/list", body).await)
 }
 async fn backups_skip_check_route(headers: axum::http::HeaderMap, Json(body): Json<serde_json::Value>) -> Response {
-    backblaze_readback_response(admin_fragment_caduceus_json_request(&headers, "POST", "/api/v1/storage/backup/forgejo/skip-check", body))
+    backblaze_readback_response(admin_fragment_caduceus_json_request(&headers, "POST", "/api/v1/storage/backup/forgejo/skip-check", body).await)
 }
 
 fn backblaze_error(status: StatusCode, reason: &str) -> Response {
@@ -145,16 +145,16 @@ fn backblaze_redact_credentials(value: &mut serde_json::Value, key: &str, secret
     }
 }
 
-fn backblaze_invalidate() {
-    *BACKBLAZE_STATUS_CACHE.get_or_init(|| Mutex::new(None)).lock().unwrap_or_else(|e| e.into_inner()) = None;
-    *BACKBLAZE_SNAPSHOT_CACHE.get_or_init(|| Mutex::new(None)).lock().unwrap_or_else(|e| e.into_inner()) = None;
-    BACKUP_SCHEDULE_CACHE.get_or_init(|| Mutex::new(Vec::new())).lock().unwrap_or_else(|e| e.into_inner()).clear();
+async fn backblaze_invalidate() {
+    *BACKBLAZE_STATUS_CACHE.get_or_init(|| tokio::sync::Mutex::new(None)).lock().await = None;
+    *BACKBLAZE_SNAPSHOT_CACHE.get_or_init(|| tokio::sync::Mutex::new(None)).lock().await = None;
+    BACKUP_SCHEDULE_CACHE.get_or_init(|| tokio::sync::Mutex::new(Vec::new())).lock().await.clear();
 }
-fn backup_schedule(id: &str) -> Result<(Option<serde_json::Value>, Option<serde_json::Value>), CaduceusHttpReadback> {
-    let mut cache = BACKUP_SCHEDULE_CACHE.get_or_init(|| Mutex::new(Vec::new())).lock().unwrap_or_else(|e| e.into_inner());
+async fn backup_schedule(id: &str) -> Result<(Option<serde_json::Value>, Option<serde_json::Value>), CaduceusHttpReadback> {
+    let mut cache = BACKUP_SCHEDULE_CACHE.get_or_init(|| tokio::sync::Mutex::new(Vec::new())).lock().await;
     cache.retain(|(time,_,_,_)| time.elapsed() < BACKBLAZE_CACHE_TTL);
     if let Some((_,_,row,envelope)) = cache.iter().find(|(_,name,_,_)|name == id) { return Ok((row.clone(),envelope.clone())); }
-    let receipt = caduceus_http_json("POST", BACKUP_SCHEDULE_STATUS, serde_json::json!({"id":id}), None);
+    let receipt = caduceus_http_json("POST", BACKUP_SCHEDULE_STATUS, serde_json::json!({"id":id}), None).await;
     if !receipt.ok { return Err(receipt); }
     let payload = if receipt.body.get("schedule").is_some() {
         &receipt.body
@@ -169,9 +169,9 @@ fn backup_schedule(id: &str) -> Result<(Option<serde_json::Value>, Option<serde_
     Ok((row, envelope))
 }
 fn backup_id(bucket: &str) -> String { format!("backblaze-{bucket}") }
-fn backup_schedule_fresh(id: &str) -> Result<(Option<serde_json::Value>, Option<serde_json::Value>), CaduceusHttpReadback> {
-    BACKUP_SCHEDULE_CACHE.get_or_init(|| Mutex::new(Vec::new())).lock().unwrap_or_else(|e| e.into_inner()).retain(|(_,name,_,_)| name != id);
-    backup_schedule(id)
+async fn backup_schedule_fresh(id: &str) -> Result<(Option<serde_json::Value>, Option<serde_json::Value>), CaduceusHttpReadback> {
+    BACKUP_SCHEDULE_CACHE.get_or_init(|| tokio::sync::Mutex::new(Vec::new())).lock().await.retain(|(_,name,_,_)| name != id);
+    backup_schedule(id).await
 }
 
 fn backup_schedule_response(mut receipt: CaduceusHttpReadback) -> Response {
@@ -192,13 +192,13 @@ fn backup_schedule_response(mut receipt: CaduceusHttpReadback) -> Response {
     }
     backblaze_readback_response(receipt)
 }
-fn backup_schedule_save(headers: &axum::http::HeaderMap, body: &serde_json::Value) -> Response {
+async fn backup_schedule_save(headers: &axum::http::HeaderMap, body: &serde_json::Value) -> Response {
     let Some(id) = body.get("schedule_id").and_then(serde_json::Value::as_str) else { return backblaze_error(StatusCode::BAD_REQUEST, "schedule id is required"); };
     let is_nas = id == "nas-sync";
     let bucket = if is_nas { None } else { id.strip_prefix("backblaze-") };
     if !is_nas {
         let Some(name) = bucket else { return backblaze_error(StatusCode::BAD_REQUEST, "unknown backup job"); };
-        let configured = backblaze_config_value().ok().and_then(|config| backblaze_bucket(&config, name)).is_some();
+        let configured = backblaze_config_value().await.ok().and_then(|config| backblaze_bucket(&config, name)).is_some();
         if !configured { return backblaze_error(StatusCode::BAD_REQUEST, "bucket not configured"); }
     }
     let frequency = body.get("frequency").and_then(serde_json::Value::as_str).unwrap_or("");
@@ -208,11 +208,11 @@ fn backup_schedule_save(headers: &axum::http::HeaderMap, body: &serde_json::Valu
     if frequency != "manual" && (bytes.len()!=5 || bytes[2]!=b':' || !bytes.iter().enumerate().all(|(i,b)| i==2 || b.is_ascii_digit()) || &time[..2]>"23" || &time[3..]>"59") { return backblaze_error(StatusCode::BAD_REQUEST, "invalid time"); }
     let weekday = if frequency == "weekly" { match body.get("weekday").and_then(serde_json::Value::as_str) { Some(day) if matches!(day, "Mon"|"Tue"|"Wed"|"Thu"|"Fri"|"Sat"|"Sun") => serde_json::json!(day), _ => return backblaze_error(StatusCode::BAD_REQUEST, "invalid weekday") } } else { serde_json::Value::Null };
     let calendar = serde_json::json!({"frequency":frequency, "time":time,"weekday":weekday});
-    let (current,kernel) = match backup_schedule_fresh(id) { Ok(v) => v, Err(e) => return backblaze_readback_response(e) };
+    let (current,kernel) = match backup_schedule_fresh(id).await { Ok(v) => v, Err(e) => return backblaze_readback_response(e) };
     if is_nas && current.is_none() {
         let drives = caduceus_http_json_with_attendance_and_document_timeout(
             "POST", "/api/v1/storage/nas/drives", serde_json::json!({}), None, None, Duration::from_secs(28)
-        );
+        ).await;
         let Some(rows) = drives.body.get("drives").and_then(serde_json::Value::as_array).filter(|_| drives.ok) else {
             return backblaze_error(StatusCode::SERVICE_UNAVAILABLE, "The drives could not be read. Nothing was changed.");
         };
@@ -237,17 +237,17 @@ fn backup_schedule_save(headers: &axum::http::HeaderMap, body: &serde_json::Valu
             schedule["job"] = serde_json::json!({"band":"storage/backup/backblaze/bucket-run","action":"run","payload":{"bucket":bucket}});
         }
         let envelope = serde_json::json!({"schema":"caduceus.pid2.schedule.v1","intent_id":"coronatio-backups","transition":"register","version":"1.0.0","timestamp":timestamp,"schedule":schedule});
-        let receipt = backblaze_act(headers, BACKUP_SCHEDULE_REGISTER, envelope);
+        let receipt = backblaze_act(headers, BACKUP_SCHEDULE_REGISTER, envelope).await;
         let ok = receipt.ok && receipt.body.get("ok").and_then(serde_json::Value::as_bool).or_else(|| receipt.body.pointer("/receiptPayload/ok").and_then(serde_json::Value::as_bool)) == Some(true);
         if !ok || frequency == "manual" { return backup_schedule_response(receipt); }
     }
     let mut update = serde_json::json!({"schedule_id":id,"enabled":enabled});
     if frequency != "manual" { update["calendar"] = calendar; }
-    backup_schedule_response(backblaze_act(headers, BACKUP_SCHEDULE_UPDATE, update))
+    backup_schedule_response(backblaze_act(headers, BACKUP_SCHEDULE_UPDATE, update).await)
 }
-fn backblaze_act(headers: &axum::http::HeaderMap, path: &str, body: serde_json::Value) -> CaduceusHttpReadback {
-    let result = caduceus_actuate_json(&mutation_authority(), headers, path, body);
-    if result.ok { backblaze_invalidate(); }
+async fn backblaze_act(headers: &axum::http::HeaderMap, path: &str, body: serde_json::Value) -> CaduceusHttpReadback {
+    let result = caduceus_actuate_json(&mutation_authority(), headers, path, body).await;
+    if result.ok { backblaze_invalidate().await; }
     result
 }
 fn backblaze_bucket_identifier(row: &serde_json::Value) -> Result<&str, String> {
@@ -255,8 +255,8 @@ fn backblaze_bucket_identifier(row: &serde_json::Value) -> Result<&str, String> 
     if name.trim() != name || name.is_empty() || name.contains('/') { return Err("bucket identifier is invalid".into()); }
     Ok(name)
 }
-fn backblaze_config_value() -> Result<serde_json::Value, String> {
-    let (_, root) = load_homeserver_json_sync()?;
+async fn backblaze_config_value() -> Result<serde_json::Value, String> {
+    let (_, root) = load_homeserver_json_sync().await?;
     let root = root.as_object().ok_or("backblaze config is unavailable")?;
     let Some(tabs) = root.get("tabs") else { return Ok(serde_json::json!({"buckets":[]})); };
     let tabs = tabs.as_object().ok_or("backblaze config is unavailable")?;
@@ -319,44 +319,44 @@ fn backblaze_save_body(row: &serde_json::Value) -> Result<serde_json::Value, Str
     managers["forgejo"]["skip"] = serde_json::json!(skip);
     Ok(serde_json::json!({"bucket":bucket,"items":normalized_items,"managers":managers}))
 }
-fn backblaze_config_response() -> Response {
-    match backblaze_config_value() {
+async fn backblaze_config_response() -> Response {
+    match backblaze_config_value().await {
         Ok(config) => (StatusCode::OK, Json(serde_json::json!({"buckets":config["buckets"]}))).into_response(),
         Err(reason) => backblaze_error(StatusCode::SERVICE_UNAVAILABLE, &reason),
     }
 }
-async fn backblaze_buckets_get_route() -> Response { backblaze_config_response() }
-async fn backblaze_config_get_route() -> Response { backblaze_config_response() }
+async fn backblaze_buckets_get_route() -> Response { backblaze_config_response().await }
+async fn backblaze_config_get_route() -> Response { backblaze_config_response().await }
 async fn backblaze_items_get_route(Path(bucket): Path<String>) -> Response {
-    match backblaze_config_value() {
+    match backblaze_config_value().await {
         Ok(config) => match backblaze_bucket(&config, &bucket) { Some(row) => (StatusCode::OK, Json(row)).into_response(), None => backblaze_error(StatusCode::NOT_FOUND, "bucket not configured") },
         Err(reason) => backblaze_error(StatusCode::SERVICE_UNAVAILABLE, &reason),
     }
 }
 async fn backblaze_bucket_post_route(headers: axum::http::HeaderMap, Json(body): Json<serde_json::Value>) -> Response {
     let bucket = match backblaze_bucket_identifier(&body) { Ok(v) => v.to_owned(), Err(e) => return backblaze_error(StatusCode::BAD_REQUEST, &e) };
-    let config = match backblaze_config_value() { Ok(v) => v, Err(e) => return backblaze_error(StatusCode::SERVICE_UNAVAILABLE, &e) };
+    let config = match backblaze_config_value().await { Ok(v) => v, Err(e) => return backblaze_error(StatusCode::SERVICE_UNAVAILABLE, &e) };
     let verb = if backblaze_bucket(&config, &bucket).is_some() { "bucket-credentials" } else { "bucket-add" };
     let path = format!("{BACKBLAZE_DOOR}/{verb}");
     let key = body.get("keyId").or_else(|| body.get("key_id")).and_then(serde_json::Value::as_str);
     let secret = body.get("applicationKey").or_else(|| body.get("application_key")).and_then(serde_json::Value::as_str);
     if key.is_none_or(str::is_empty) || secret.is_none_or(str::is_empty) { return backblaze_error(StatusCode::BAD_REQUEST, "credentials are required"); }
-    let mut receipt = backblaze_act(&headers, &path, serde_json::json!({"actuator":format!("backblaze-{verb}"),"metadata":{"bucket":bucket,"keyId":key,"applicationKey":secret}}));
+    let mut receipt = backblaze_act(&headers, &path, serde_json::json!({"actuator":format!("backblaze-{verb}"),"metadata":{"bucket":bucket,"keyId":key,"applicationKey":secret}})).await;
     backblaze_redact_credentials(&mut receipt.body, key.unwrap_or_default(), secret.unwrap_or_default());
     receipt.first_missing_signal = receipt.first_missing_signal.replace(secret.unwrap_or_default(), "[redacted]").replace(key.unwrap_or_default(), "[redacted]");
     backblaze_readback_response(receipt)
 }
 async fn backblaze_bucket_verify_route(headers: axum::http::HeaderMap, Path(bucket): Path<String>) -> Response {
-    backblaze_readback_response(backblaze_act(&headers, &format!("{BACKBLAZE_DOOR}/bucket-verify"), serde_json::json!({"actuator":"backblaze-bucket-verify","metadata":{"bucket":bucket}})))
+    backblaze_readback_response(backblaze_act(&headers, &format!("{BACKBLAZE_DOOR}/bucket-verify"), serde_json::json!({"actuator":"backblaze-bucket-verify","metadata":{"bucket":bucket}})).await)
 }
 async fn backblaze_bucket_delete_route(headers: axum::http::HeaderMap, Path(bucket): Path<String>) -> Response {
-    backblaze_readback_response(backblaze_act(&headers, &format!("{BACKBLAZE_DOOR}/bucket-remove"), serde_json::json!({"actuator":"backblaze-bucket-remove","metadata":{"bucket":bucket}})))
+    backblaze_readback_response(backblaze_act(&headers, &format!("{BACKBLAZE_DOOR}/bucket-remove"), serde_json::json!({"actuator":"backblaze-bucket-remove","metadata":{"bucket":bucket}})).await)
 }
-async fn backblaze_item_post_route(headers: axum::http::HeaderMap, Path(bucket): Path<String>, Json(item): Json<serde_json::Value>) -> Response { backblaze_item_mutate(headers, bucket, item, "add") }
-async fn backblaze_item_delete_route(headers: axum::http::HeaderMap, Path(bucket): Path<String>, Json(item): Json<serde_json::Value>) -> Response { backblaze_item_mutate(headers, bucket, item, "remove") }
-fn backblaze_item_mutate(headers: axum::http::HeaderMap, bucket: String, item: serde_json::Value, op: &str) -> Response {
+async fn backblaze_item_post_route(headers: axum::http::HeaderMap, Path(bucket): Path<String>, Json(item): Json<serde_json::Value>) -> Response { backblaze_item_mutate(headers, bucket, item, "add").await }
+async fn backblaze_item_delete_route(headers: axum::http::HeaderMap, Path(bucket): Path<String>, Json(item): Json<serde_json::Value>) -> Response { backblaze_item_mutate(headers, bucket, item, "remove").await }
+async fn backblaze_item_mutate(headers: axum::http::HeaderMap, bucket: String, item: serde_json::Value, op: &str) -> Response {
     let Some(path) = item.get("path").and_then(serde_json::Value::as_str).filter(|p| p.trim() == *p && p.starts_with('/')) else { return backblaze_error(StatusCode::BAD_REQUEST, "path must be absolute"); };
-    backblaze_readback_response(backblaze_act(&headers, &format!("{BACKBLAZE_DOOR}/bucket-items/{op}"), serde_json::json!({"bucket":bucket,"path":path})))
+    backblaze_readback_response(backblaze_act(&headers, &format!("{BACKBLAZE_DOOR}/bucket-items/{op}"), serde_json::json!({"bucket":bucket,"path":path})).await)
 }
 async fn backblaze_config_post_route(headers: axum::http::HeaderMap, Json(body): Json<serde_json::Value>) -> Response {
     let Some(rows) = body.get("buckets").and_then(serde_json::Value::as_array) else { return backblaze_error(StatusCode::BAD_REQUEST, "buckets must be an array"); };
@@ -377,7 +377,7 @@ async fn backblaze_config_post_route(headers: axum::http::HeaderMap, Json(body):
     let mut last = None; let mut applied: Vec<String> = Vec::new();
     for body in changes {
         let name = body.get("bucket").and_then(serde_json::Value::as_str).unwrap_or_default().to_owned();
-        let receipt = backblaze_act(&headers, &format!("{BACKBLAZE_DOOR}/bucket-save"), serde_json::json!({"actuator":"backblaze-bucket-save","metadata":body}));
+        let receipt = backblaze_act(&headers, &format!("{BACKBLAZE_DOOR}/bucket-save"), serde_json::json!({"actuator":"backblaze-bucket-save","metadata":body})).await;
         if !receipt.ok {
             let mut receipt = receipt;
             if let Some(object) = receipt.body.as_object_mut() { object.insert("appliedBuckets".into(), serde_json::json!(applied)); }
@@ -389,31 +389,31 @@ async fn backblaze_config_post_route(headers: axum::http::HeaderMap, Json(body):
     match last { Some(receipt) => backblaze_readback_response(receipt), None => (StatusCode::OK, Json(serde_json::json!({"ok":true}))).into_response() }
 }
 async fn backblaze_run_bucket_route(headers: axum::http::HeaderMap, Path(bucket): Path<String>) -> Response {
-    backup_run(&headers, &backup_id(&bucket), Some(&bucket))
+    backup_run(&headers, &backup_id(&bucket), Some(&bucket)).await
 }
-fn backup_run(headers: &axum::http::HeaderMap, id: &str, bucket: Option<&str>) -> Response {
-    match backup_schedule_fresh(id) {
-        Ok((Some(_),_)) => backup_schedule_response(backblaze_act(headers, BACKUP_SCHEDULE_RUN, serde_json::json!({"schedule_id":id}))),
-        Ok((None,_)) => match bucket { Some(bucket) => backblaze_readback_response(backblaze_act(headers, &format!("{BACKBLAZE_DOOR}/bucket-run"), serde_json::json!({"actuator":"backblaze-bucket-run","metadata":{"bucket":bucket}}))), None => backblaze_error(StatusCode::NOT_FOUND, "NAS schedule is not registered") },
+async fn backup_run(headers: &axum::http::HeaderMap, id: &str, bucket: Option<&str>) -> Response {
+    match backup_schedule_fresh(id).await {
+        Ok((Some(_),_)) => backup_schedule_response(backblaze_act(headers, BACKUP_SCHEDULE_RUN, serde_json::json!({"schedule_id":id})).await),
+        Ok((None,_)) => match bucket { Some(bucket) => backblaze_readback_response(backblaze_act(headers, &format!("{BACKBLAZE_DOOR}/bucket-run"), serde_json::json!({"actuator":"backblaze-bucket-run","metadata":{"bucket":bucket}})).await), None => backblaze_error(StatusCode::NOT_FOUND, "NAS schedule is not registered") },
         Err(e) => backblaze_readback_response(e),
     }
 }
 async fn backblaze_run_route(headers: axum::http::HeaderMap, Json(body): Json<serde_json::Value>) -> Response {
-    if body.get("action").and_then(serde_json::Value::as_str) == Some("schedule-save") { return backup_schedule_save(&headers, &body); }
-    if body.get("schedule_id").and_then(serde_json::Value::as_str) == Some("nas-sync") { return backup_run(&headers, "nas-sync", None); }
+    if body.get("action").and_then(serde_json::Value::as_str) == Some("schedule-save") { return backup_schedule_save(&headers, &body).await; }
+    if body.get("schedule_id").and_then(serde_json::Value::as_str) == Some("nas-sync") { return backup_run(&headers, "nas-sync", None).await; }
     let bucket = match body.get("bucket") {
         Some(value) => match value.as_str() { Some(v) => v.to_owned(), None => return backblaze_error(StatusCode::BAD_REQUEST, "bucket must be a string") },
-        None => match backblaze_config_value().and_then(|v| backblaze_bucket_rows(&v).map(|rows| rows.first().and_then(|r| r.get("bucket")).and_then(serde_json::Value::as_str).map(str::to_owned))) {
+        None => match backblaze_config_value().await.and_then(|v| backblaze_bucket_rows(&v).map(|rows| rows.first().and_then(|r| r.get("bucket")).and_then(serde_json::Value::as_str).map(str::to_owned))) {
             Ok(Some(v)) => v, Ok(None) => return backblaze_error(StatusCode::BAD_REQUEST, "no bucket configured"), Err(e) => return backblaze_error(StatusCode::SERVICE_UNAVAILABLE, &e),
         },
     };
-    if body.get("plan").and_then(serde_json::Value::as_bool) == Some(true) { return backblaze_readback_response(backblaze_act(&headers, "/api/v1/storage/backup/forgejo/backup-b2/plan", serde_json::json!({"bucket":bucket}))); }
-    backup_run(&headers, &backup_id(&bucket), Some(&bucket))
+    if body.get("plan").and_then(serde_json::Value::as_bool) == Some(true) { return backblaze_readback_response(backblaze_act(&headers, "/api/v1/storage/backup/forgejo/backup-b2/plan", serde_json::json!({"bucket":bucket})).await); }
+    backup_run(&headers, &backup_id(&bucket), Some(&bucket)).await
 }
-fn backblaze_status_rows() -> Result<Vec<BackblazeStatusRow>, CaduceusHttpReadback> {
-    let mut cache = BACKBLAZE_STATUS_CACHE.get_or_init(|| Mutex::new(None)).lock().unwrap_or_else(|e| e.into_inner());
+async fn backblaze_status_rows() -> Result<Vec<BackblazeStatusRow>, CaduceusHttpReadback> {
+    let mut cache = BACKBLAZE_STATUS_CACHE.get_or_init(|| tokio::sync::Mutex::new(None)).lock().await;
     if let Some((time, rows)) = &*cache { if time.elapsed() < BACKBLAZE_CACHE_TTL { return Ok(rows.clone()); } }
-    let receipt = caduceus_http("GET", &format!("{BACKBLAZE_DOOR}/status"));
+    let receipt = caduceus_http("GET", &format!("{BACKBLAZE_DOOR}/status")).await;
     if !receipt.ok { return Err(receipt); }
     let Some(values) = receipt.body.get("buckets").and_then(serde_json::Value::as_array) else { return Err(CaduceusHttpReadback { ok:false, status:503, path:receipt.path, body:serde_json::json!({"ok":false,"reason":"backup status unavailable"}), first_missing_signal:"backup status unavailable".into() }); };
     if values.len() > 256 { return Err(CaduceusHttpReadback { ok:false, status:503, path:receipt.path, body:serde_json::json!({"ok":false,"reason":"too many backup status rows"}), first_missing_signal:"too many backup status rows".into() }); }
@@ -426,8 +426,8 @@ fn backblaze_status_rows() -> Result<Vec<BackblazeStatusRow>, CaduceusHttpReadba
     *cache = Some((Instant::now(),rows.clone())); Ok(rows)
 }
 async fn backblaze_status_route() -> Response {
-    let config = match backblaze_config_value() { Ok(v) => v, Err(e) => return backblaze_error(StatusCode::SERVICE_UNAVAILABLE, &e) };
-    let statuses = match backblaze_status_rows() { Ok(v) => v, Err(e) => return backblaze_readback_response(e) };
+    let config = match backblaze_config_value().await { Ok(v) => v, Err(e) => return backblaze_error(StatusCode::SERVICE_UNAVAILABLE, &e) };
+    let statuses = match backblaze_status_rows().await { Ok(v) => v, Err(e) => return backblaze_readback_response(e) };
     let mut buckets = match backblaze_bucket_rows(&config) { Ok(v) => v.to_vec(), Err(e) => return backblaze_error(StatusCode::SERVICE_UNAVAILABLE, &e) };
     for row in &mut buckets {
         let name = match backblaze_bucket_identifier(row) { Ok(v) => v.to_owned(), Err(e) => return backblaze_error(StatusCode::SERVICE_UNAVAILABLE, &e) };
@@ -440,10 +440,10 @@ async fn backblaze_status_route() -> Response {
     let mut jobs = Vec::new();
     for bucket in &buckets {
         let name = bucket["bucket"].as_str().unwrap_or_default(); let id = backup_id(name);
-        let row = match backup_schedule(&id) { Ok((row,_)) => row, Err(e) => return backblaze_readback_response(e) };
+        let row = match backup_schedule(&id).await { Ok((row,_)) => row, Err(e) => return backblaze_readback_response(e) };
         jobs.push(serde_json::json!({"kind":"backblaze","bucket":name,"schedule_id":id,"pid2":row}));
     }
-    match backup_schedule("nas-sync") {
+    match backup_schedule("nas-sync").await {
         Ok((Some(row),_)) => jobs.push(serde_json::json!({"kind":"nas","bucket":null,"schedule_id":"nas-sync","pid2":row})),
         Ok((None,_)) => {}, Err(e) => return backblaze_readback_response(e),
     }
@@ -453,11 +453,11 @@ async fn backblaze_status_route() -> Response {
 struct BackblazeSnapshotsQuery { bucket: Option<String> }
 async fn backblaze_snapshots_route(Query(query): Query<BackblazeSnapshotsQuery>) -> Response {
     let Some(bucket) = query.bucket.filter(|b| !b.is_empty()) else { return backblaze_error(StatusCode::BAD_REQUEST, "bucket is required"); };
-    let mut cache = BACKBLAZE_SNAPSHOT_CACHE.get_or_init(|| Mutex::new(None)).lock().unwrap_or_else(|e| e.into_inner());
+    let mut cache = BACKBLAZE_SNAPSHOT_CACHE.get_or_init(|| tokio::sync::Mutex::new(None)).lock().await;
     let cached = cache.as_ref().filter(|(time,name,_,_)| *name == bucket && time.elapsed() < BACKBLAZE_CACHE_TTL).map(|(_,_,rows,errors)| (rows.clone(),errors.clone()));
     let (rows, errors) = if let Some(rows) = cached { rows } else {
         let encoded: String = url::form_urlencoded::byte_serialize(bucket.as_bytes()).collect();
-        let receipt = caduceus_http("GET", &format!("{BACKBLAZE_DOOR}/snapshots?bucket={encoded}"));
+        let receipt = caduceus_http("GET", &format!("{BACKBLAZE_DOOR}/snapshots?bucket={encoded}")).await;
         if !receipt.ok { return backblaze_readback_response(receipt); }
         let Some(values) = receipt.body.get("snapshots").and_then(serde_json::Value::as_array) else { return backblaze_error(StatusCode::SERVICE_UNAVAILABLE, "snapshots unavailable"); };
         if values.len() > 512 { return backblaze_error(StatusCode::SERVICE_UNAVAILABLE, "too many snapshots"); }

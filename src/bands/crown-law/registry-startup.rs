@@ -115,9 +115,9 @@ fn validate_tab_manifest(manifest: &TabManifest) -> Result<(), String> {
     Ok(())
 }
 
-fn registry_readback() -> RegistryReadback {
-    let value = registry_config_value();
-    let native_tab_contracts = build_tab_contracts(&value, &xenia_status(true));
+async fn registry_readback() -> RegistryReadback {
+    let value = registry_config_value().await;
+    let native_tab_contracts = build_tab_contracts(&value, &xenia_status(true).await).await;
     let facts = iris::from_coronatio_contracts(&native_tab_contracts, registry_starred(&value));
     RegistryReadback {
         schema: "coronatio.registry.v1".to_string(),
@@ -211,11 +211,11 @@ fn registry_validation_rules() -> Vec<ValidationRule> {
     ]
 }
 
-fn initial_tab(connection_ok: bool, forced_tab: Option<&str>, is_admin: bool) -> String {
+async fn initial_tab(connection_ok: bool, forced_tab: Option<&str>, is_admin: bool) -> String {
     if !connection_ok {
         return "fallback".to_string();
     }
-    let facts = load_iris_facts_sync();
+    let facts = load_iris_facts_sync().await;
     let plan = iris::plan(&facts, registry_session(is_admin));
     let selectable = plan.tabs.iter().filter(|grant| grant.state == RenderState::Visible).map(|grant| grant.tab_id.clone()).collect::<Vec<_>>();
     if let Some(tab) = forced_tab {
@@ -227,7 +227,7 @@ fn initial_tab(connection_ok: bool, forced_tab: Option<&str>, is_admin: bool) ->
     iris::initial_tab(&plan)
 }
 
-fn startup_readback() -> StartupReadback {
+async fn startup_readback() -> StartupReadback {
     StartupReadback {
         schema: "coronatio.startup.v1".to_string(),
         phases: vec!["idle", "loading-config", "connecting-events", "app-ready", "fallback", "error"]
@@ -236,7 +236,7 @@ fn startup_readback() -> StartupReadback {
             .collect(),
         current_phase: "app-ready".to_string(),
         connection_status: "snapshot-only-ready".to_string(),
-        initial_tab: initial_tab(true, None, false),
+        initial_tab: initial_tab(true, None, false).await,
         default_route_law: "forced tab wins; failed connection uses fallback; valid visible starred tab wins; else first visible tab by order; else fallback".to_string(),
         fallback_tab: "fallback".to_string(),
         tab_bar_law: "admin sessions show the tab bar; regular sessions show it when more than two tabs are visible unless forceTabBarVisibility overrides".to_string(),

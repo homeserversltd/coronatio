@@ -67,9 +67,9 @@ async fn storage_nas_prefire_route(Json(request): Json<StorageNasPrefireRequest>
     const PATH: &str = "/api/v1/storage/nas/prefire";
     let Some(device) = normalized_storage_device(&request.device) else { return storage_drive_refusal("drive-device-name-invalid"); };
     if !matches!(request.role.as_str(), "primary" | "backup") { return storage_drive_refusal("drive-role-invalid"); }
-    let reply = tokio::task::spawn_blocking(move || caduceus_http_json_with_attendance_and_document_timeout(
+    let reply = caduceus_http_json_with_attendance_and_document_timeout(
         "POST", PATH, serde_json::json!({"device": device, "role": request.role}), None, None, Duration::from_secs(28)
-    )).await.unwrap_or_else(|_| mutation_task_failure_readback(PATH));
+    ).await;
     backups_pair_response(reply)
 }
 
@@ -96,7 +96,7 @@ async fn storage_disk_census_route(headers: axum::http::HeaderMap) -> Response {
     let path = "/api/v1/storage/disk-census/read-the-filtered-block-device-census-of-this-body-with-its-space-usage";
     let authority = mutation_authority();
     let context = MutationRequestContext::attended_document_from_headers(&headers);
-    let mut readback = match authority.authorize(&context) {
+    let mut readback = match authority.authorize(&context).await {
         Ok(attendance) => caduceus_http_json_with_attendance_and_document_timeout(
                 "POST",
                 path,
@@ -104,7 +104,7 @@ async fn storage_disk_census_route(headers: axum::http::HeaderMap) -> Response {
                 Some(&attendance.proof),
                 Some(&attendance.document),
                 Duration::from_secs(4),
-            ),
+            ).await,
         Err(refusal) => mutation_refusal_readback(path, refusal),
     };
     storage_project_local_mutation_refusal(&mut readback);
@@ -145,60 +145,46 @@ async fn storage_vault_unlock_route(
     headers: axum::http::HeaderMap,
     Json(request): Json<StorageVaultUnlockRequest>,
 ) -> Response {
-    let result = tokio::task::spawn_blocking(move || {
-        let StorageVaultUnlockRequest { password } = request;
-        if password.is_empty() {
-            return (
-                StatusCode::BAD_REQUEST,
-                Json(serde_json::json!({
-                    "schema": "coronatio.storage.vault.unlock.refusal.v1",
-                    "ok": false,
-                    "firstMissingSignal": "vault-password-required"
-                })),
-            )
-                .into_response();
-        }
-        let path = "/api/v1/storage/vault-unlock/open-the-vault-by-its-passphrase-and-mount-it";
-        let mut readback = match face_stage() {
-            FaceStage::Vault => caduceus_http_json_with_attendance_and_document_timeout(
-                "POST",
-                path,
-                serde_json::json!({ "password": password }),
-                None,
-                None,
-                VAULT_UNLOCK_UPSTREAM_TIMEOUT,
-            ),
-            FaceStage::Face => storage_actuate_json_timeout(
-                &mutation_authority(),
-                &headers,
-                path,
-                serde_json::json!({ "password": password }),
-                VAULT_UNLOCK_UPSTREAM_TIMEOUT,
-            ),
-        };
-        if !readback.ok
-            && matches!(readback.first_missing_signal.as_str(), "caduceus-connect-timeout" | "caduceus-write-timeout" | "caduceus-read-timeout")
-            && readback.body == serde_json::json!({ "error": "caduceus-upstream-failed" })
-        {
-            readback.body["firstMissingSignal"] = serde_json::Value::String(readback.first_missing_signal.clone());
-        }
-        let receipt_ok = readback.ok
-            && storage_receipt_reports_success(&readback.body)
-            && !storage_receipt_has_failure(&readback.body);
-        storage_operation_response(readback, receipt_ok, true)
-    })
-    .await;
-    result.unwrap_or_else(|_| {
-        (
-            StatusCode::SERVICE_UNAVAILABLE,
+    let StorageVaultUnlockRequest { password } = request;
+    if password.is_empty() {
+        return (
+            StatusCode::BAD_REQUEST,
             Json(serde_json::json!({
-                "schema": "coronatio.storage.vault.unlock.error.v1",
+                "schema": "coronatio.storage.vault.unlock.refusal.v1",
                 "ok": false,
-                "firstMissingSignal": "vault-unlock-worker-failed"
+                "firstMissingSignal": "vault-password-required"
             })),
         )
-            .into_response()
-    })
+            .into_response();
+    }
+    let path = "/api/v1/storage/vault-unlock/open-the-vault-by-its-passphrase-and-mount-it";
+    let mut readback = match face_stage().await {
+        FaceStage::Vault => caduceus_http_json_with_attendance_and_document_timeout(
+            "POST",
+            path,
+            serde_json::json!({ "password": password }),
+            None,
+            None,
+            VAULT_UNLOCK_UPSTREAM_TIMEOUT,
+        ).await,
+        FaceStage::Face => storage_actuate_json_timeout(
+            &mutation_authority(),
+            &headers,
+            path,
+            serde_json::json!({ "password": password }),
+            VAULT_UNLOCK_UPSTREAM_TIMEOUT,
+        ).await,
+    };
+    if !readback.ok
+        && matches!(readback.first_missing_signal.as_str(), "caduceus-connect-timeout" | "caduceus-write-timeout" | "caduceus-read-timeout")
+        && readback.body == serde_json::json!({ "error": "caduceus-upstream-failed" })
+    {
+        readback.body["firstMissingSignal"] = serde_json::Value::String(readback.first_missing_signal.clone());
+    }
+    let receipt_ok = readback.ok
+        && storage_receipt_reports_success(&readback.body)
+        && !storage_receipt_has_failure(&readback.body);
+    storage_operation_response(readback, receipt_ok, true)
 }
 
 fn normalized_storage_device(display_name: &str) -> Option<String> {
@@ -252,7 +238,7 @@ fn storage_nas_projection_ok(body: &serde_json::Value) -> bool {
             })
 }
 
-fn storage_actuate_json_timeout(
+async fn storage_actuate_json_timeout(
     authority: &MutationAuthority,
     headers: &axum::http::HeaderMap,
     path: &str,
@@ -260,7 +246,7 @@ fn storage_actuate_json_timeout(
     timeout: Duration,
 ) -> CaduceusHttpReadback {
     let context = MutationRequestContext::from_headers(headers);
-    match authority.authorize(&context) {
+    match authority.authorize(&context).await {
         Ok(attendance) => caduceus_http_json_with_attendance_and_document_timeout(
                 "POST",
                 path,
@@ -268,7 +254,7 @@ fn storage_actuate_json_timeout(
                 Some(&attendance.proof),
                 Some(&attendance.document),
                 timeout,
-            ),
+            ).await,
         Err(refusal) => mutation_refusal_readback(path, refusal),
     }
 }
@@ -313,34 +299,15 @@ async fn storage_nas_setup_route(
 
     let path = NAS_SETUP_PATH;
     let body = serde_json::json!({ "device": device, "role": request.role, "flash": request.flash });
-    let result = tokio::task::spawn_blocking(move || {
-        storage_actuate_json_timeout(
-            &mutation_authority(),
-            &headers,
-            path,
-            body,
-            NAS_SETUP_UPSTREAM_TIMEOUT,
-        )
-    })
-    .await;
-
-    match result {
-        Ok(readback) => {
-            let receipt_ok = readback.ok && storage_nas_receipt_ok(&readback.body);
-            storage_operation_response(readback, receipt_ok, false)
-        }
-        Err(_) => (
-            StatusCode::SERVICE_UNAVAILABLE,
-            Json(serde_json::json!({
-                "schema": "coronatio.storage.nas.setup.error.v1",
-                "ok": false,
-                "converged": false,
-                "failure": "The storage setup request did not return a Caduceus receipt.",
-                "firstMissingSignal": "nas-setup-worker-failed"
-            })),
-        )
-            .into_response(),
-    }
+    let readback = storage_actuate_json_timeout(
+        &mutation_authority(),
+        &headers,
+        path,
+        body,
+        NAS_SETUP_UPSTREAM_TIMEOUT,
+    ).await;
+    let receipt_ok = readback.ok && storage_nas_receipt_ok(&readback.body);
+    storage_operation_response(readback, receipt_ok, false)
 }
 
 fn storage_drive_refusal(signal: &str) -> Response {
@@ -357,11 +324,9 @@ async fn storage_forward_staff_door(
     body: serde_json::Value,
     timeout: Duration,
 ) -> Response {
-    let result = tokio::task::spawn_blocking(move || {
-        storage_actuate_json_timeout(&mutation_authority(), &headers, path, body, timeout)
-    }).await;
-    match result {
-        Ok(readback) if matches!(readback.status, 404 | 405) => (
+    let readback = storage_actuate_json_timeout(&mutation_authority(), &headers, path, body, timeout).await;
+    match readback {
+        readback if matches!(readback.status, 404 | 405) => (
             StatusCode::NOT_IMPLEMENTED,
             Json(serde_json::json!({
                 "schema": "coronatio.storage.drive.unavailable.v1",
@@ -370,18 +335,13 @@ async fn storage_forward_staff_door(
                 "path": path
             })),
         ).into_response(),
-        Ok(readback) => {
+        readback => {
             let receipt_ok = readback.ok
                 && readback.body.get("ok").and_then(serde_json::Value::as_bool) == Some(true)
                 && matches!(readback.first_missing_signal.as_str(), "" | "none")
                 && !storage_receipt_has_failure(&readback.body);
             storage_operation_response(readback, receipt_ok, false)
         }
-        Err(_) => (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
-            "schema": "coronatio.storage.drive.error.v1",
-            "ok": false,
-            "firstMissingSignal": "drive-worker-failed"
-        }))).into_response(),
     }
 }
 
@@ -398,16 +358,15 @@ fn storage_strip_envelopes(value: &mut serde_json::Value) {
 }
 
 async fn storage_forward_secret_door(headers: axum::http::HeaderMap, path: &'static str, body: serde_json::Value) -> Response {
-    let result = tokio::task::spawn_blocking(move || storage_actuate_json_timeout(&mutation_authority(), &headers, path, body, VAULT_UNLOCK_UPSTREAM_TIMEOUT)).await;
-    match result {
-        Ok(readback) if matches!(readback.status, 404 | 405) => (StatusCode::NOT_IMPLEMENTED, Json(serde_json::json!({"ok":false,"firstMissingSignal":"coronatio-caduceus-route-translation-required","path":path}))).into_response(),
-        Ok(mut readback) => {
+    let readback = storage_actuate_json_timeout(&mutation_authority(), &headers, path, body, VAULT_UNLOCK_UPSTREAM_TIMEOUT).await;
+    match readback {
+        readback if matches!(readback.status, 404 | 405) => (StatusCode::NOT_IMPLEMENTED, Json(serde_json::json!({"ok":false,"firstMissingSignal":"coronatio-caduceus-route-translation-required","path":path}))).into_response(),
+        mut readback => {
             let receipt_ok = readback.ok && readback.body.get("ok").and_then(serde_json::Value::as_bool) == Some(true)
                 && matches!(readback.first_missing_signal.as_str(), "" | "none") && !storage_receipt_has_failure(&readback.body);
             storage_strip_envelopes(&mut readback.body);
             storage_operation_response(readback, receipt_ok, true)
         }
-        Err(_) => (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"ok":false,"firstMissingSignal":"drive-worker-failed"}))).into_response(),
     }
 }
 

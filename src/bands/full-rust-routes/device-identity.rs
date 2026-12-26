@@ -5,8 +5,8 @@ fn device_identity_refusal(path: &str) -> Response {
     }))).into_response()
 }
 
-fn device_identity_admin(headers: &axum::http::HeaderMap, path: &str) -> Option<Response> {
-    (session_from_headers(headers) != Session::Admin).then(|| device_identity_refusal(path))
+async fn device_identity_admin(headers: &axum::http::HeaderMap, path: &str) -> Option<Response> {
+    (session_from_headers(headers).await != Session::Admin).then(|| device_identity_refusal(path))
 }
 
 // Caduceus recast routes carry successful results in the actuator envelope.
@@ -22,8 +22,8 @@ fn device_identity_payload(body: serde_json::Value) -> serde_json::Value {
         .unwrap_or(body)
 }
 
-fn device_identity_read(path: &str, target: Option<&str>, headers: &axum::http::HeaderMap) -> Response {
-    if let Some(refusal) = device_identity_admin(headers, path) {
+async fn device_identity_read(path: &str, target: Option<&str>, headers: &axum::http::HeaderMap) -> Response {
+    if let Some(refusal) = device_identity_admin(headers, path).await {
         return refusal;
     }
     let verbatim = matches!(path, "/api/network/device" | "/api/network/dhcp/boundary" | "/api/network/dns/read");
@@ -31,10 +31,10 @@ fn device_identity_read(path: &str, target: Option<&str>, headers: &axum::http::
         Some(target) if path == "/api/network/dhcp/reservations" => caduceus_http_json_with_attendance_and_document(
             "POST", target, serde_json::json!({}), attendance_from_headers(headers).as_ref(),
             document_incarnation_from_headers(headers).as_deref(),
-        ),
-        Some(target) if path == "/api/network/dhcp/leases" => caduceus_http_json("POST", target, serde_json::json!({}), None),
-        Some(target) if verbatim => caduceus_http_json("POST", target, serde_json::json!({}), None),
-        Some(target) => caduceus_http("GET", target),
+        ).await,
+        Some(target) if path == "/api/network/dhcp/leases" => caduceus_http_json("POST", target, serde_json::json!({}), None).await,
+        Some(target) if verbatim => caduceus_http_json("POST", target, serde_json::json!({}), None).await,
+        Some(target) => caduceus_http("GET", target).await,
         None => translation_debt_readback(
             "GET",
             path,
@@ -72,19 +72,19 @@ fn device_identity_read(path: &str, target: Option<&str>, headers: &axum::http::
 }
 
 async fn device_roster_route(headers: axum::http::HeaderMap) -> Response {
-    device_identity_read("/api/network/device", Some("/api/v1/network/identity/device/list"), &headers)
+    device_identity_read("/api/network/device", Some("/api/v1/network/identity/device/list"), &headers).await
 }
 async fn device_boundary_route(headers: axum::http::HeaderMap) -> Response {
-    device_identity_read("/api/network/dhcp/boundary", Some("/api/v1/network/kea-dhcp/read-the-pool-boundary-of-the-kea-dhcp4-subnet"), &headers)
+    device_identity_read("/api/network/dhcp/boundary", Some("/api/v1/network/kea-dhcp/read-the-pool-boundary-of-the-kea-dhcp4-subnet"), &headers).await
 }
 async fn device_leases_route(headers: axum::http::HeaderMap) -> Response {
-    device_identity_read("/api/network/dhcp/leases", Some("/api/v1/network/kea-dhcp/list-the-dhcp-leases-from-the-kea-lease-file"), &headers)
+    device_identity_read("/api/network/dhcp/leases", Some("/api/v1/network/kea-dhcp/list-the-dhcp-leases-from-the-kea-lease-file"), &headers).await
 }
 async fn device_reservations_route(headers: axum::http::HeaderMap) -> Response {
-    device_identity_read("/api/network/dhcp/reservations", Some("/api/v1/network/kea-dhcp/list-the-dhcp-reservations-from-the-kea-configuration"), &headers)
+    device_identity_read("/api/network/dhcp/reservations", Some("/api/v1/network/kea-dhcp/list-the-dhcp-reservations-from-the-kea-configuration"), &headers).await
 }
 async fn device_dns_read_route(headers: axum::http::HeaderMap) -> Response {
-    device_identity_read("/api/network/dns/read", Some("/api/v1/network/unbound-dns-records/list-every-local-dns-record-with-where-it-is-declared"), &headers)
+    device_identity_read("/api/network/dns/read", Some("/api/v1/network/unbound-dns-records/list-every-local-dns-record-with-where-it-is-declared"), &headers).await
 }
 
 async fn device_claim_route(
@@ -93,7 +93,7 @@ async fn device_claim_route(
 ) -> Response {
     let path = "/api/network/device/claim";
     let direct_path = "/api/v1/network/identity/claim";
-    if let Some(refusal) = device_identity_admin(&headers, path) {
+    if let Some(refusal) = device_identity_admin(&headers, path).await {
         return refusal;
     }
     let page = payload.map(|Json(v)| v).unwrap_or_else(|| serde_json::json!({}));
@@ -114,7 +114,7 @@ async fn device_claim_route(
         &headers,
         direct_path,
         serde_json::Value::Object(claim),
-    );
+    ).await;
     if readback.ok {
         return (StatusCode::OK, Json(device_identity_payload(readback.body))).into_response();
     }

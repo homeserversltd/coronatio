@@ -36,7 +36,7 @@ impl Default for MutationAuthority {
 }
 
 impl MutationAuthority {
-    fn authorize(
+    async fn authorize(
         &self,
         context: &MutationRequestContext,
     ) -> Result<MutationAttendance, MutationRefusal> {
@@ -46,7 +46,7 @@ impl MutationAuthority {
         let Some(attendance) = context.attendance.as_ref() else {
             return Err(MutationRefusal { code: "caduceus-attendance-required".to_string(), status: 401 });
         };
-        let call = self.access.attendance_validate(attendance, document);
+        let call = self.access.attendance_validate(attendance, document).await;
         if !call.receipt.ok {
             crate::caduceus_access::bust_attendance_projection(attendance, document, "validation-refused");
             return Err(MutationRefusal { code: call.receipt.code, status: call.receipt.status });
@@ -133,7 +133,7 @@ fn mutation_response_status(readback: &CaduceusHttpReadback) -> axum::http::Stat
     }
 }
 
-fn caduceus_actuate_json(
+async fn caduceus_actuate_json(
     authority: &MutationAuthority,
     headers: &axum::http::HeaderMap,
     path: &str,
@@ -145,10 +145,10 @@ fn caduceus_actuate_json(
         path,
         body,
         std::time::Duration::from_secs(4),
-    )
+    ).await
 }
 
-fn caduceus_actuate_json_with_timeout(
+async fn caduceus_actuate_json_with_timeout(
     authority: &MutationAuthority,
     headers: &axum::http::HeaderMap,
     path: &str,
@@ -156,7 +156,7 @@ fn caduceus_actuate_json_with_timeout(
     timeout: std::time::Duration,
 ) -> CaduceusHttpReadback {
     let context = MutationRequestContext::from_headers(headers);
-    match authority.authorize(&context) {
+    match authority.authorize(&context).await {
         Ok(attendance) => caduceus_http_json_with_attendance_and_document_timeout(
                 "POST",
                 path,
@@ -164,7 +164,7 @@ fn caduceus_actuate_json_with_timeout(
                 Some(&attendance.proof),
                 Some(&attendance.document),
                 timeout,
-            ),
+            ).await,
         Err(refusal) => mutation_refusal_readback(path, refusal),
     }
 }
@@ -179,7 +179,7 @@ fn mutation_task_failure_readback(path: &str) -> CaduceusHttpReadback {
     )
 }
 
-fn caduceus_actuate(
+async fn caduceus_actuate(
     authority: &MutationAuthority,
     headers: &axum::http::HeaderMap,
     path: &str,
@@ -189,44 +189,44 @@ fn caduceus_actuate(
         headers,
         path,
         std::time::Duration::from_secs(4),
-    )
+    ).await
 }
 
-fn caduceus_actuate_with_timeout(
+async fn caduceus_actuate_with_timeout(
     authority: &MutationAuthority,
     headers: &axum::http::HeaderMap,
     path: &str,
     timeout: std::time::Duration,
 ) -> CaduceusHttpReadback {
     let context = MutationRequestContext::from_headers(headers);
-    match authority.authorize(&context) {
+    match authority.authorize(&context).await {
         Ok(attendance) => caduceus_http_with_attendance_and_document_timeout(
                 "POST",
                 path,
                 Some(&attendance.proof),
                 Some(&attendance.document),
                 timeout,
-            ),
+            ).await,
         Err(refusal) => mutation_refusal_readback(path, refusal),
     }
 }
 
-fn admin_fragment_caduceus_request(headers: &axum::http::HeaderMap, method: &str, path: &str) -> CaduceusHttpReadback {
+async fn admin_fragment_caduceus_request(headers: &axum::http::HeaderMap, method: &str, path: &str) -> CaduceusHttpReadback {
     let authority = mutation_authority();
     match authority.authorize(
         &MutationRequestContext::attended_document_from_headers(headers),
-    ) {
+    ).await {
         Ok(attendance) => caduceus_http_with_attendance_and_document(
                 method,
                 path,
                 Some(&attendance.proof),
                 Some(&attendance.document),
-            ),
+            ).await,
         Err(refusal) => mutation_refusal_readback(path, refusal),
     }
 }
 
-fn admin_fragment_caduceus_json_request(
+async fn admin_fragment_caduceus_json_request(
     headers: &axum::http::HeaderMap,
     method: &str,
     path: &str,
@@ -235,14 +235,14 @@ fn admin_fragment_caduceus_json_request(
     let authority = mutation_authority();
     match authority.authorize(
         &MutationRequestContext::attended_document_from_headers(headers),
-    ) {
+    ).await {
         Ok(attendance) => caduceus_http_json_with_attendance_and_document(
                 method,
                 path,
                 body,
                 Some(&attendance.proof),
                 Some(&attendance.document),
-            ),
+            ).await,
         Err(refusal) => mutation_refusal_readback(path, refusal),
     }
 }
@@ -274,7 +274,7 @@ fn translation_debt_readback(
     }
 }
 
-fn caduceus_translation_debt(
+async fn caduceus_translation_debt(
     authority: &MutationAuthority,
     headers: &axum::http::HeaderMap,
     method: &str,
@@ -283,13 +283,13 @@ fn caduceus_translation_debt(
     current_candidate: Option<&str>,
 ) -> CaduceusHttpReadback {
     let context = MutationRequestContext::from_headers(headers);
-    match authority.authorize(&context) {
+    match authority.authorize(&context).await {
         Ok(_) => translation_debt_readback(method, path, historical_target, current_candidate),
         Err(refusal) => mutation_refusal_readback(path, refusal),
     }
 }
 
-fn route_translation_debt(
+async fn route_translation_debt(
     authority: &MutationAuthority,
     headers: &axum::http::HeaderMap,
     method: &str,
@@ -301,16 +301,16 @@ fn route_translation_debt(
         "POST" | "PUT" | "DELETE" => {},
         _ => return mutation_refusal_readback(path, MutationRefusal { code: "coronatio-mutation-method-unmapped".to_string(), status: 0 }),
     }
-    caduceus_translation_debt(authority, headers, method, path, historical_target, current_candidate)
+    caduceus_translation_debt(authority, headers, method, path, historical_target, current_candidate).await
 }
 
-fn authorize_portal_mutation(
+async fn authorize_portal_mutation(
     headers: &axum::http::HeaderMap,
     method: &str,
     path: &str,
 ) -> Result<MutationAttendance, Response> {
     let context = MutationRequestContext::from_headers(headers);
-    mutation_authority().authorize(&context).map_err(|refusal| {
+    mutation_authority().authorize(&context).await.map_err(|refusal| {
         // Preserve the homeserver_mutation_response refusal on the attendance boundary.
         let caduceus = mutation_refusal_readback(path, refusal);
         (
@@ -337,11 +337,6 @@ fn portal_mutation_error(status: StatusCode, signal: &str) -> Response {
     }))).into_response()
 }
 
-async fn run_portal_mutation(action: impl FnOnce() -> Response + Send + 'static) -> Response {
-    tokio::task::spawn_blocking(action).await.unwrap_or_else(|_| {
-        portal_mutation_error(StatusCode::SERVICE_UNAVAILABLE, "caduceus-mutation-task-failed")
-    })
-}
 
 fn portal_mutation_readback_response(readback: CaduceusHttpReadback) -> Response {
     if readback.ok && readback.body.get("ok").and_then(serde_json::Value::as_bool) == Some(true) {
@@ -360,12 +355,12 @@ fn portal_mutation_readback_response(readback: CaduceusHttpReadback) -> Response
     (status, Json(body)).into_response()
 }
 
-fn portal_slug_from_list(name: &str) -> Result<String, Response> {
+async fn portal_slug_from_list(name: &str) -> Result<String, Response> {
     let unavailable = || portal_mutation_error(StatusCode::SERVICE_UNAVAILABLE, "coronatio-portal-store-unavailable");
     let readback = caduceus_http_json(
         "POST", "/api/v1/appliance/portal-registry/list-every-portal-entry-from-the-household-config",
         serde_json::json!({}), None,
-    );
+    ).await;
     if !readback.ok || readback.body.get("ok").and_then(serde_json::Value::as_bool) != Some(true) {
         return Err(unavailable());
     }
@@ -378,8 +373,8 @@ fn portal_slug_from_list(name: &str) -> Result<String, Response> {
 }
 
 async fn portal_add_mutation_route(headers: axum::http::HeaderMap, uri: Uri, body: Bytes) -> Response {
-    run_portal_mutation(move || {
-        let attendance = match authorize_portal_mutation(&headers, "POST", uri.path()) {
+    async {
+        let attendance = match authorize_portal_mutation(&headers, "POST", uri.path()).await {
             Ok(attendance) => attendance,
             Err(response) => return response,
         };
@@ -392,9 +387,9 @@ async fn portal_add_mutation_route(headers: axum::http::HeaderMap, uri: Uri, bod
         };
         let readback = caduceus_http_json_with_attendance_and_document(
             "POST", "/api/v1/appliance/portal-registry/add-one-new-portal-entry-from-an-entry-body-refusing-an-existing-one", body, Some(&attendance.proof), Some(&attendance.document),
-        );
+        ).await;
         portal_mutation_readback_response(readback)
-    }).await
+    }.await
 }
 
 async fn portal_edit_mutation_route(
@@ -403,8 +398,8 @@ async fn portal_edit_mutation_route(
     decoded_name: Result<Path<String>, axum::extract::rejection::PathRejection>,
     body: Bytes,
 ) -> Response {
-    run_portal_mutation(move || {
-        let attendance = match authorize_portal_mutation(&headers, "PUT", uri.path()) {
+    async {
+        let attendance = match authorize_portal_mutation(&headers, "PUT", uri.path()).await {
             Ok(attendance) => attendance,
             Err(response) => return response,
         };
@@ -422,7 +417,7 @@ async fn portal_edit_mutation_route(
             return bad_request("coronatio-portal-edit-name-mismatch");
         }
 
-        let slug = match portal_slug_from_list(&portal_name) {
+        let slug = match portal_slug_from_list(&portal_name).await {
             Ok(slug) => slug,
             Err(response) => return response,
         };
@@ -430,9 +425,9 @@ async fn portal_edit_mutation_route(
         body["slug"] = serde_json::Value::String(slug);
         let readback = caduceus_http_json_with_attendance_and_document(
             "POST", "/api/v1/appliance/portal-registry/set-one-portal-entry-by-its-slug-from-an-entry-body", body, Some(&attendance.proof), Some(&attendance.document),
-        );
+        ).await;
         portal_mutation_readback_response(readback)
-    }).await
+    }.await
 }
 
 async fn portal_delete_mutation_route(
@@ -441,26 +436,26 @@ async fn portal_delete_mutation_route(
     decoded_name: Result<Path<String>, axum::extract::rejection::PathRejection>,
     _body: Bytes,
 ) -> Response {
-    run_portal_mutation(move || {
-        let attendance = match authorize_portal_mutation(&headers, "DELETE", uri.path()) {
+    async {
+        let attendance = match authorize_portal_mutation(&headers, "DELETE", uri.path()).await {
             Ok(attendance) => attendance,
             Err(response) => return response,
         };
         let Ok(Path(portal_name)) = decoded_name else {
             return portal_mutation_error(StatusCode::BAD_REQUEST, "coronatio-portal-delete-path-invalid");
         };
-        let slug = match portal_slug_from_list(&portal_name) {
+        let slug = match portal_slug_from_list(&portal_name).await {
             Ok(slug) => slug,
             Err(response) => return response,
         };
         let readback = caduceus_http_json_with_attendance_and_document(
             "POST", "/api/v1/appliance/portal-registry/remove-one-portal-entry-by-its-slug", serde_json::json!({"slug": slug}), Some(&attendance.proof), Some(&attendance.document),
-        );
+        ).await;
         portal_mutation_readback_response(readback)
-    }).await
+    }.await
 }
 
-fn mutation_config_set(
+async fn mutation_config_set(
     authority: &MutationAuthority,
     headers: &axum::http::HeaderMap,
     path: &str,
@@ -471,7 +466,7 @@ fn mutation_config_set(
         headers,
         "/api/v1/appliance/household-config/set-one-household-config-value-by-its-path",
         serde_json::json!({"path": path, "value": value}),
-    );
+    ).await;
     if readback.ok && path.starts_with("tabs.portals.visibility.") {
         crate::indicators::invalidate_indicator_portal_metadata();
     }

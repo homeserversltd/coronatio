@@ -79,7 +79,7 @@ pub(crate) async fn core_pulse_route(headers: axum::http::HeaderMap) -> Response
     let (stream_id, frames) = subscribe_core_stream(
         Session::Guest,
         Duration::from_secs(CORE_LEASE_SECONDS),
-    );
+    ).await;
     if session == Session::Admin {
         if let (Some(document), Some(parent)) = (
             crate::caduceus_access::document_incarnation_from_headers(&headers),
@@ -207,7 +207,7 @@ fn core_membership_response(
         .into_response()
 }
 
-pub(crate) fn subscribe_core_stream(
+pub(crate) async fn subscribe_core_stream(
     session: Session,
     lease: Duration,
 ) -> (String, stream::BoxStream<'static, (String, String, String)>) {
@@ -303,8 +303,7 @@ pub(crate) fn subscribe_core_stream(
         if entry.topic_id == NOTIFICATIONS_TOPIC {
             // This band's event is an invalidation only; the face pulls its fragment.
             // All viewers share the band's coalesced TTL, rather than a door call per tick.
-            let revision = tokio::task::spawn_blocking(|| notifications_snapshot(false).1)
-                .await.unwrap_or(0).to_string();
+            let revision = notifications_snapshot(false).await.1.to_string();
             let changed = state.last_payload.get(entry.topic_id) != Some(&revision);
             state.last_payload.insert(entry.topic_id, revision);
             let event = if changed { entry.topic_id } else { "core.keepalive" };
@@ -327,7 +326,7 @@ pub(crate) fn subscribe_core_stream(
                 .map(|readback| readback.first_missing_signal.clone());
             let sample = collect_stats_indicator_topic_from_readbacks(
                 entry.topic_id, live.session, current, admin, admin_signal, live.fallback_signal.clone(),
-            );
+            ).await;
             let mut envelope = serde_json::json!({
                 "schema":"coronatio.core.topic.v1",
                 "topicId":entry.topic_id,
@@ -361,15 +360,13 @@ pub(crate) fn subscribe_core_stream(
             let topic_id = entry.topic_id;
             if state.pulse_batch.as_ref().is_none_or(|batch| batch.generation != live.generation) {
                 let batch_live = live.clone();
-                let batch = tokio::task::spawn_blocking(move || read_core_pulse_batch(&batch_live))
-                    .await.unwrap_or_else(|_| failed_core_pulse_batch(live.generation, "caduceus-stats-collector-task-failed"));
+                let batch = read_core_pulse_batch(&batch_live).await;
                 state.pulse_batch = Some(batch);
             }
             let stats_batch = state.pulse_batch.clone();
             let topic_session = live.session;
             let collected = if let Some(batch) = stats_batch.clone() {
-                tokio::task::spawn_blocking(move || Ok(project_core_stats_topic(topic_id, topic_session, batch)))
-                    .await.unwrap_or_else(|_| Err("caduceus-stats-collector-task-failed".to_owned()))
+                Ok(project_core_stats_topic(topic_id, topic_session, batch).await)
             } else { Err("caduceus-stats-collector-task-failed".to_owned()) };
             let still_current = core_live_projection(&state.stream_id)
                 .is_some_and(|current| current.generation == live.generation);
@@ -379,7 +376,7 @@ pub(crate) fn subscribe_core_stream(
                 state.last_payload.clear();
                 state.pulse_batch = None;
                 let guest = if let Some(batch) = stats_batch {
-                    tokio::task::spawn_blocking(move || {
+                    async {
                         let signal = Some("caduceus-attendance-session-transitioned".to_owned());
                         Ok(project_core_stats_topic(
                             topic_id,
@@ -391,10 +388,8 @@ pub(crate) fn subscribe_core_stream(
                                 fallback_signal: signal,
                                 ..batch
                             },
-                        ))
-                    })
-                    .await
-                    .unwrap_or_else(|_| Err("caduceus-stats-collector-task-failed".to_owned()))
+                        ).await)
+                    }.await
                 } else {
                     Err("caduceus-attendance-session-transitioned".to_owned())
                 };
@@ -729,19 +724,20 @@ pub(crate) struct IndicatorTopicSample {
     pub(crate) unavailable_signal: Option<String>,
 }
 
-fn read_core_pulse_batch(live: &CoreLiveProjection) -> CorePulseBatch {
-    let current = caduceus_stats_sample();
+async fn read_core_pulse_batch(live: &CoreLiveProjection) -> CorePulseBatch {
+    let current = caduceus_stats_sample().await;
     let (admin, admin_signal) = if live.session == Session::Admin {
         match live.admin.as_ref() {
             Some(context) if context.generation == live.generation => {
-                let readback = scoped_caduceus_admin_stats_sample(&context.stats_cache, || {
+                let readback = scoped_caduceus_admin_stats_sample(
+                    &context.stats_cache,
                     caduceus_http_with_attendance_and_document(
                         "POST",
                         CADUCEUS_STATS_ADMIN_PATH,
                         Some(&context.attendance),
                         Some(&context.document),
-                    )
-                });
+                    ),
+                ).await;
                 let signal = (!readback.ok).then(|| readback.first_missing_signal.clone());
                 (Some(readback), signal)
             }
@@ -762,17 +758,7 @@ fn read_core_pulse_batch(live: &CoreLiveProjection) -> CorePulseBatch {
     }
 }
 
-fn failed_core_pulse_batch(generation: u64, signal: &str) -> CorePulseBatch {
-    CorePulseBatch {
-        generation,
-        current: failed_stats_readback(signal).into(),
-        admin: None,
-        admin_signal: Some(signal.to_owned()),
-        fallback_signal: Some(signal.to_owned()),
-    }
-}
-
-fn project_core_stats_topic(
+async fn project_core_stats_topic(
     topic_id: &str,
     session: Session,
     batch: CorePulseBatch,
@@ -784,7 +770,7 @@ fn project_core_stats_topic(
         batch.admin,
         batch.admin_signal,
         batch.fallback_signal,
-    )
+    ).await
 }
 
 pub(crate) async fn collect_indicator_topic_for_request(
@@ -793,22 +779,9 @@ pub(crate) async fn collect_indicator_topic_for_request(
 ) -> (Session, IndicatorTopicSample) {
     let session = session_projection_from_headers(headers).await;
     if session != Session::Admin {
-        let topic = topic_id.to_owned();
-        let error_topic = topic.clone();
-        let sample = tokio::task::spawn_blocking(move || {
-            let current = caduceus_stats_sample();
-            Ok(collect_stats_indicator_topic_from_readbacks(
-                &topic,
-                Session::Guest,
-                current,
-                None,
-                None,
-                None,
-            ))
-        })
-        .await
-        .unwrap_or_else(|_| Err("caduceus-stats-collector-task-failed".to_owned()))
-        .unwrap_or_else(|signal| unavailable_topic_sample(&error_topic, signal));
+        let sample = collect_stats_indicator_topic_from_readbacks(
+            topic_id, Session::Guest, caduceus_stats_sample().await, None, None, None,
+        ).await;
         return (Session::Guest, sample);
     }
 
@@ -825,37 +798,21 @@ pub(crate) async fn collect_indicator_topic_for_request(
             unavailable_topic_sample(topic_id, "caduceus-attendance-required".to_owned()),
         );
     };
-    let readback = tokio::task::spawn_blocking(move || {
-        read_scoped_admin_stats_once(&parent_document, parent)
-    })
-    .await
-    .unwrap_or_else(|_| failed_stats_readback("caduceus-attendance-task-failed"));
-    let topic = topic_id.to_owned();
-    let error_topic = topic.clone();
-    let sample = tokio::task::spawn_blocking(move || {
-        let current = caduceus_stats_sample();
-        let admin_signal = (!readback.ok).then(|| readback.first_missing_signal.clone());
-        Ok(collect_stats_indicator_topic_from_readbacks(
-            &topic,
-            Session::Admin,
-            current,
-            Some(readback.into()),
-            admin_signal,
-            None,
-        ))
-    })
-    .await
-    .unwrap_or_else(|_| Err("caduceus-stats-collector-task-failed".to_owned()))
-    .unwrap_or_else(|signal| unavailable_topic_sample(&error_topic, signal));
+    let readback = read_scoped_admin_stats_once(&parent_document, parent).await;
+    let current = caduceus_stats_sample().await;
+    let admin_signal = (!readback.ok).then(|| readback.first_missing_signal.clone());
+    let sample = collect_stats_indicator_topic_from_readbacks(
+        topic_id, Session::Admin, current, Some(readback.into()), admin_signal, None,
+    ).await;
     (Session::Admin, sample)
 }
 
-fn read_scoped_admin_stats_once(
+async fn read_scoped_admin_stats_once(
     parent_document: &str,
     parent: crate::caduceus_access::AttendanceProof,
 ) -> CaduceusHttpReadback {
     let client = crate::caduceus_access::CaduceusAccessClient::default();
-    let call = client.attendance_validate(&parent, parent_document);
+    let call = client.attendance_validate(&parent, parent_document).await;
     if !call.receipt.ok {
         return failed_stats_readback(&call.receipt.code);
     }
@@ -864,14 +821,14 @@ fn read_scoped_admin_stats_once(
         CADUCEUS_STATS_ADMIN_PATH,
         Some(&parent),
         Some(parent_document),
-    )
+    ).await
 }
 
-pub(crate) fn read_scoped_admin_stats_sample(
+pub(crate) async fn read_scoped_admin_stats_sample(
     parent_document: &str,
     parent: crate::caduceus_access::AttendanceProof,
 ) -> CaduceusStatsReadback {
-    read_scoped_admin_stats_once(parent_document, parent).into()
+    read_scoped_admin_stats_once(parent_document, parent).await.into()
 }
 
 fn failed_stats_readback(signal: &str) -> CaduceusHttpReadback {
@@ -884,7 +841,7 @@ fn failed_stats_readback(signal: &str) -> CaduceusHttpReadback {
     }
 }
 
-fn collect_stats_indicator_topic_from_readbacks(
+async fn collect_stats_indicator_topic_from_readbacks(
     topic_id: &str,
     session: Session,
     current: CaduceusStatsReadback,
@@ -914,10 +871,10 @@ fn collect_stats_indicator_topic_from_readbacks(
         }
     }
     let mut sample = match topic_id {
-        "power.status" => project_power_guest(block),
+        "power.status" => project_power_guest(block).await,
         "tailscale.status" => project_tailscale_guest(block),
         "internet.status" => project_internet_guest(block),
-        "services.status" => project_services(block, true, None),
+        "services.status" => project_services(block, true, None).await,
         "vpn.status" => project_vpn_guest(block),
         _ => unavailable_topic_sample(topic_id, format!("unknown topic: {topic_id}")),
     };
@@ -959,7 +916,7 @@ fn collect_stats_indicator_topic_from_readbacks(
         return mark_admin_degraded(sample, signal);
     }
     if topic_id == "services.status" {
-        sample = project_services(block, false, admin_block.get("units"));
+        sample = project_services(block, false, admin_block.get("units")).await;
     }
     merge_admin_indicator_fields(topic_id, &mut sample.snapshot, admin_block);
     sample
@@ -1224,8 +1181,8 @@ fn power_history_projection(
     (historical, history_signal)
 }
 
-fn project_power_guest(block: &serde_json::Map<String, serde_json::Value>) -> IndicatorTopicSample {
-    project_power_guest_with_inputs(block, Some(caduceus_stats_history()))
+async fn project_power_guest(block: &serde_json::Map<String, serde_json::Value>) -> IndicatorTopicSample {
+    project_power_guest_with_inputs(block, Some(caduceus_stats_history().await))
 }
 
 fn project_power_guest_completed(block: &serde_json::Map<String, serde_json::Value>) -> IndicatorTopicSample {
@@ -1309,12 +1266,12 @@ fn project_internet_guest(block: &serde_json::Map<String, serde_json::Value>) ->
     }
 }
 
-fn project_services(
+async fn project_services(
     block: &serde_json::Map<String, serde_json::Value>,
     guest: bool,
     admin_units: Option<&serde_json::Value>,
 ) -> IndicatorTopicSample {
-    project_services_with_metadata(block, guest, admin_units, Some(caduceus_indicator_portals()))
+    project_services_with_metadata(block, guest, admin_units, Some(caduceus_indicator_portals().await))
 }
 
 fn project_services_completed(block: &serde_json::Map<String, serde_json::Value>) -> IndicatorTopicSample {

@@ -1,17 +1,9 @@
 async fn crown_shell_route() -> Response {
-    let rendered = tokio::task::spawn_blocking(|| match face_stage() {
+    let markup = match face_stage().await {
         FaceStage::Vault => render_stage_document(),
-        FaceStage::Face => render_crown_shell(),
-    })
-    .await;
-    match rendered {
-        Ok(markup) => face_stage_html_response(markup),
-        Err(_) => (
-            StatusCode::SERVICE_UNAVAILABLE,
-            Json(serde_json::json!({ "code": "face-stage-render-unavailable" })),
-        )
-            .into_response(),
-    }
+        FaceStage::Face => render_crown_shell().await,
+    };
+    face_stage_html_response(markup)
 }
 
 const CROWN_IMMUTABLE_CACHE: &str = "public, max-age=31536000, immutable";
@@ -142,7 +134,7 @@ async fn health_route() -> impl IntoResponse {
 }
 
 async fn update_manager_appliance_stats(headers: axum::http::HeaderMap) -> impl IntoResponse {
-    update_manager_named_read(&headers, "/api/v1/appliance/appliance-stats-sampler/read-the-latest-appliance-stats-sample-with-model-lanes-and-last-update-check")
+    update_manager_named_read(&headers, "/api/v1/appliance/appliance-stats-sampler/read-the-latest-appliance-stats-sample-with-model-lanes-and-last-update-check").await
 }
 
 async fn api_root_route(State(state): State<AppState>) -> impl IntoResponse {
@@ -225,77 +217,56 @@ async fn panes_route() -> impl IntoResponse {
 async fn stats_history_route() -> impl IntoResponse { stats_history().await }
 
 async fn stats_current_route() -> Response {
-    let result = load_trace::spawn_blocking_with_trace(|| {
-        let current = indicators::caduceus_stats_sample();
-        let projections = indicators::completed_current_indicator_projections(current.clone());
-        let has_completed_sample = current.sample_id.is_some();
-        let available = current.ok || has_completed_sample;
-        let sample = if available { current.body } else { serde_json::Value::Null };
-        let first_missing_signal = if current.first_missing_signal.is_empty() || current.first_missing_signal == "none" {
-            None
-        } else {
-            Some(current.first_missing_signal)
-        };
-        let payload = serde_json::json!({
-            "ok": current.ok,
-            "status": current.status,
-            "sampleId": current.sample_id,
-            "generation": current.generation,
-            "sampledAt": current.sampled_at_unix_ms,
-            "sampleAgeMs": current.age.map(|age| age.as_millis().min(u64::MAX as u128) as u64),
-            "stale": current.stale || !current.ok,
-            "firstMissingSignal": first_missing_signal,
-            "sample": sample,
-            "indicators": projections,
-        });
-        (if available { StatusCode::OK } else { StatusCode::SERVICE_UNAVAILABLE }, payload)
-    }).await;
-    match result {
-        Ok((status, payload)) => (status, Json(payload)).into_response(),
-        Err(_) => (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
-            "ok": false,
-            "stale": true,
-            "firstMissingSignal": "stats-current-task-failed",
-            "sampleId": null,
-            "sampledAt": null,
-            "sampleAgeMs": null,
-            "sample": null,
-            "indicators": null,
-        }))).into_response(),
-    }
+    let current = indicators::caduceus_stats_sample().await;
+    let projections = indicators::completed_current_indicator_projections(current.clone());
+    let has_completed_sample = current.sample_id.is_some();
+    let available = current.ok || has_completed_sample;
+    let sample = if available { current.body } else { serde_json::Value::Null };
+    let first_missing_signal = if current.first_missing_signal.is_empty() || current.first_missing_signal == "none" {
+        None
+    } else {
+        Some(current.first_missing_signal)
+    };
+    let payload = serde_json::json!({
+        "ok": current.ok,
+        "status": current.status,
+        "sampleId": current.sample_id,
+        "generation": current.generation,
+        "sampledAt": current.sampled_at_unix_ms,
+        "sampleAgeMs": current.age.map(|age| age.as_millis().min(u64::MAX as u128) as u64),
+        "stale": current.stale || !current.ok,
+        "firstMissingSignal": first_missing_signal,
+        "sample": sample,
+        "indicators": projections,
+    });
+    let status = if available { StatusCode::OK } else { StatusCode::SERVICE_UNAVAILABLE };
+    (status, Json(payload)).into_response()
 }
 
 async fn stats_roster_route() -> Response {
-    let (identity_result, leases_result) = tokio::join!(
-        load_trace::spawn_blocking_with_trace(|| stats_identity_roster_cached()),
-        load_trace::spawn_blocking_with_trace(|| stats_kea_leases_cached()),
+    let ((identity_at, roster, identity_signal), leases) = tokio::join!(
+        stats_identity_roster_cached(),
+        stats_kea_leases_cached(),
     );
-    let identity = identity_result.ok();
-    let leases = leases_result.ok();
-    let identity_known = identity.as_ref().is_some_and(|(_, roster, _)| roster.status == "available");
-    let identity_signal = identity.as_ref()
-        .and_then(|(_, _, signal)| (!signal.trim().is_empty()).then(|| signal.clone()))
-        .or_else(|| identity.is_none().then(|| "stats-roster-cache-task-failed".to_owned()));
-    let leases_known = leases.as_ref().is_some_and(|readback| readback.sample_id.is_some());
-    let leases_signal = leases.as_ref()
-        .and_then(|readback| (!readback.first_missing_signal.trim().is_empty()).then(|| readback.first_missing_signal.clone()))
-        .or_else(|| leases.as_ref().is_some_and(|readback| readback.stale).then(|| "stats-kea-leases-stale".to_owned()))
-        .or_else(|| leases.is_none().then(|| "stats-kea-cache-task-failed".to_owned()));
-    let identity_entries = identity.as_ref()
-        .map(|(_, roster, _)| serde_json::to_value(&roster.entries).unwrap_or(serde_json::Value::Null))
-        .unwrap_or(serde_json::Value::Null);
-    let raw_lease_entries = leases.as_ref()
-        .filter(|readback| readback.sample_id.is_some())
-        .map(|readback| serde_json::to_value(&readback.entries).unwrap_or(serde_json::Value::Null))
-        .unwrap_or(serde_json::Value::Null);
-    let identity_age_ms = identity.as_ref().filter(|_| identity_known)
-        .map(|(sampled_at, _, _)| sampled_at.elapsed().as_millis().min(u64::MAX as u128) as u64);
+    let identity_known = roster.status == "available";
+    let identity_signal = (!identity_signal.trim().is_empty()).then_some(identity_signal);
+    let leases_known = leases.sample_id.is_some();
+    let leases_signal = (!leases.first_missing_signal.trim().is_empty())
+        .then(|| leases.first_missing_signal.clone())
+        .or_else(|| leases.stale.then(|| "stats-kea-leases-stale".to_owned()));
+    let identity_entries = serde_json::to_value(&roster.entries).unwrap_or(serde_json::Value::Null);
+    let raw_lease_entries = if leases_known {
+        serde_json::to_value(&leases.entries).unwrap_or(serde_json::Value::Null)
+    } else {
+        serde_json::Value::Null
+    };
+    let identity_age_ms = identity_known.then(|| identity_at.elapsed().as_millis().min(u64::MAX as u128) as u64);
     let identity_sampled_at = identity_age_ms.map(|age| {
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default()
             .as_millis().min(u64::MAX as u128) as u64;
         now.saturating_sub(age)
     });
-    let lease_age_ms = leases.as_ref().and_then(|readback| readback.sampled_at)
+    let lease_age_ms = leases.sampled_at
         .map(|at| at.elapsed().as_millis().min(u64::MAX as u128) as u64);
     let lease_sampled_at = lease_age_ms.map(|age| {
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default()
@@ -311,19 +282,19 @@ async fn stats_roster_route() -> Response {
         "firstMissingSignal": first_missing_signal,
         "identityRoster": identity_entries.clone(),
         "entries": identity_entries,
-        "identityStatus": identity.as_ref().map(|(_, roster, _)| roster.status.as_str()).unwrap_or("unavailable"),
+        "identityStatus": roster.status,
         "identitySampleId": null,
         "identitySampledAt": identity_sampled_at,
         "identitySampleAgeMs": identity_age_ms,
         "rawLeases": raw_lease_entries.clone(),
         "leases": raw_lease_entries,
-        "rawLeasesSampleId": leases.as_ref().and_then(|readback| readback.sample_id.as_deref()),
-        "rawLeasesGeneration": leases.as_ref().map(|readback| readback.generation).unwrap_or(0),
+        "rawLeasesSampleId": leases.sample_id.as_deref(),
+        "rawLeasesGeneration": leases.generation,
         "rawLeasesSampledAt": lease_sampled_at,
         "rawLeasesSampleAgeMs": lease_age_ms,
-        "rawLeasesStale": leases.as_ref().map(|readback| readback.stale).unwrap_or(true),
+        "rawLeasesStale": leases.stale,
         "rawLeasesFirstMissingSignal": leases_signal,
-        "lastMissedAt": leases.as_ref().and_then(|readback| readback.last_missed_at),
+        "lastMissedAt": leases.last_missed_at,
     });
     (status, Json(payload)).into_response()
 }
@@ -353,34 +324,22 @@ async fn indicator_admin_route(headers: axum::http::HeaderMap) -> Response {
             "sampleId": null,
         }))).into_response();
     };
-    let readback = load_trace::spawn_blocking_with_trace(move || {
-        indicators::read_scoped_admin_stats_sample(&document, attendance)
-    }).await;
-    match readback {
-        Ok(readback) => {
-            let status = if readback.ok { StatusCode::OK } else {
-                StatusCode::from_u16(readback.status).ok().filter(|status| status.is_client_error() || status.is_server_error())
-                    .unwrap_or(StatusCode::BAD_GATEWAY)
-            };
-            (status, Json(serde_json::json!({
-                "ok": readback.ok,
-                "status": readback.status,
-                "firstMissingSignal": readback.first_missing_signal,
-                "stale": readback.stale,
-                "sample": if readback.ok { Some(readback.body) } else { None },
-                "sampleId": readback.sample_id,
-                "generation": readback.generation,
-                "sampledAt": readback.sampled_at_unix_ms,
-                "sampleAgeMs": readback.age.map(|age| age.as_millis().min(u64::MAX as u128) as u64),
-            }))).into_response()
-        }
-        Err(_) => (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
-            "ok": false,
-            "firstMissingSignal": "caduceus-attendance-task-failed",
-            "sample": null,
-            "sampleId": null,
-        }))).into_response(),
-    }
+    let readback = indicators::read_scoped_admin_stats_sample(&document, attendance).await;
+    let status = if readback.ok { StatusCode::OK } else {
+        StatusCode::from_u16(readback.status).ok().filter(|status| status.is_client_error() || status.is_server_error())
+            .unwrap_or(StatusCode::BAD_GATEWAY)
+    };
+    (status, Json(serde_json::json!({
+        "ok": readback.ok,
+        "status": readback.status,
+        "firstMissingSignal": readback.first_missing_signal,
+        "stale": readback.stale,
+        "sample": if readback.ok { Some(readback.body) } else { None },
+        "sampleId": readback.sample_id,
+        "generation": readback.generation,
+        "sampledAt": readback.sampled_at_unix_ms,
+        "sampleAgeMs": readback.age.map(|age| age.as_millis().min(u64::MAX as u128) as u64),
+    }))).into_response()
 }
 
 async fn stats_route(headers: axum::http::HeaderMap) -> Response {
@@ -388,18 +347,18 @@ async fn stats_route(headers: axum::http::HeaderMap) -> Response {
     match session_projection_from_headers(&headers).await {
         Session::Admin => Json(project_system_stats_admin(&raw)).into_response(),
         Session::Guest => {
-            let facts = load_iris_facts_cached_status_sync();
+            let facts = load_iris_facts_cached_status_sync().await;
             Json(project_system_stats_guest(&raw, &facts)).into_response()
         }
     }
 }
 
 async fn registry_route() -> impl IntoResponse {
-    Json(registry_readback())
+    Json(registry_readback().await)
 }
 
 async fn startup_route() -> impl IntoResponse {
-    Json(startup_readback())
+    Json(startup_readback().await)
 }
 
 async fn lane_policy_route() -> impl IntoResponse {
@@ -482,12 +441,12 @@ async fn set_starred_tab_route(headers: axum::http::HeaderMap, Json(request): Js
             "source": source,
         }))).into_response(),
     };
-    let persisted = caduceus_guest_star_set(&headers, serde_json::Value::String(next.starred.clone()));
+    let persisted = caduceus_guest_star_set(&headers, serde_json::Value::String(next.starred.clone())).await;
     if !persisted.ok {
         return caduceus_config_failure_response(persisted);
     }
     pulse::poke(pulse::PokeTopic::TabsChanged);
-    tab_bar_html_response_from_facts(session_from_headers(&headers), &next)
+    tab_bar_html_response_from_facts(session_from_headers(&headers).await, &next).await
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -514,7 +473,7 @@ async fn tab_visibility_route(headers: axum::http::HeaderMap, Json(request): Jso
     let mut to_hide = Vec::new();
     let mut to_show = Vec::new();
     if element_bearing {
-        let saved = if visible { caduceus_tab_visibility_lkg_read(&tab) } else { None };
+        let saved = if visible { caduceus_tab_visibility_lkg_read(&tab).await } else { None };
         if let Some(target) = facts.tabs.iter().find(|candidate| candidate.id == tab) {
             let is_visible = |id: &String| target.elements.iter().find(|element| &element.id == id)
                 .and_then(|element| element.visibility).unwrap_or(true);
@@ -535,7 +494,7 @@ async fn tab_visibility_route(headers: axum::http::HeaderMap, Json(request): Jso
             } else if iris::effective_tab_visible(target) {
                 let prior_visible: Vec<String> = target.element_roster.iter().filter(|id| is_visible(id)).cloned().collect();
                 if !prior_visible.is_empty() {
-                    caduceus_tab_visibility_lkg_set(&headers, &tab, &prior_visible);
+                    caduceus_tab_visibility_lkg_set(&headers, &tab, &prior_visible).await;
                 }
             }
         }
@@ -550,7 +509,7 @@ async fn tab_visibility_route(headers: axum::http::HeaderMap, Json(request): Jso
     for (elements, element_visible) in [(&to_hide, false), (&to_show, true)] {
         for element in elements {
             let path = format!("tabs.{tab}.visibility.elements.{element}");
-            let persisted = caduceus_config_set(&headers, &path, serde_json::Value::Bool(element_visible));
+            let persisted = caduceus_config_set(&headers, &path, serde_json::Value::Bool(element_visible)).await;
             if !persisted.ok {
                 return caduceus_config_failure_response(persisted);
             }
@@ -558,16 +517,16 @@ async fn tab_visibility_route(headers: axum::http::HeaderMap, Json(request): Jso
         }
     }
     let visibility_path = format!("tabs.{tab}.visibility.tab");
-    let persisted = caduceus_config_set(&headers, &visibility_path, serde_json::Value::Bool(visible));
+    let persisted = caduceus_config_set(&headers, &visibility_path, serde_json::Value::Bool(visible)).await;
     if !persisted.ok {
         return caduceus_config_failure_response(persisted);
     }
     next = iris::apply_tab_visibility(&next, &tab, visible);
     if visible && element_bearing {
-        caduceus_tab_visibility_lkg_clear(&headers, &tab);
+        caduceus_tab_visibility_lkg_clear(&headers, &tab).await;
     }
     if next.starred != facts.starred {
-        let starred = caduceus_config_set(&headers, "tabs.starred", serde_json::Value::String(next.starred.clone()));
+        let starred = caduceus_config_set(&headers, "tabs.starred", serde_json::Value::String(next.starred.clone())).await;
         if !starred.ok {
             return caduceus_config_failure_response(starred);
         }
@@ -576,7 +535,7 @@ async fn tab_visibility_route(headers: axum::http::HeaderMap, Json(request): Jso
     if matches!(tab.as_str(), "stats" | "portals") {
         pulse::poke(pulse::PokeTopic::ElementsChanged);
     }
-    tab_bar_html_response_from_facts(Session::Admin, &next)
+    tab_bar_html_response_from_facts(Session::Admin, &next).await
 }
 
 
@@ -589,7 +548,7 @@ async fn tab_bar_fragment_route(
     headers: axum::http::HeaderMap,
     Query(query): Query<TabBarFragmentQuery>,
 ) -> impl IntoResponse {
-    tab_bar_html_response_with_active(session_projection_from_headers(&headers).await, query.active.as_deref())
+    tab_bar_html_response_with_active(session_projection_from_headers(&headers).await, query.active.as_deref()).await
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -633,16 +592,16 @@ fn cartridge_name_slug(name: &str) -> String {
    slug.trim_end_matches('-').to_string()
 }
 
-fn admin_tab_attendance(headers: &axum::http::HeaderMap, route: &str) -> Result<MutationAttendance, CaduceusHttpReadback> {
-   if session_from_headers(headers) != Session::Admin {
+async fn admin_tab_attendance(headers: &axum::http::HeaderMap, route: &str) -> Result<MutationAttendance, CaduceusHttpReadback> {
+   if session_from_headers(headers).await != Session::Admin {
        return Err(mutation_refusal_readback(route, MutationRefusal { code: "caduceus-attendance-required".to_string(), status: 401 }));
    }
-   mutation_authority().authorize(&MutationRequestContext::from_headers(headers))
+   mutation_authority().authorize(&MutationRequestContext::from_headers(headers)).await
        .map_err(|refusal| mutation_refusal_readback(route, refusal))
 }
 
-fn forward_tab_mutation(route: &str, body: serde_json::Value, attendance: &MutationAttendance) -> CaduceusHttpReadback {
-   let door = match resolve_cartridge_door("POST", route) {
+async fn forward_tab_mutation(route: &str, body: serde_json::Value, attendance: &MutationAttendance) -> CaduceusHttpReadback {
+   let door = match resolve_cartridge_door("POST", route).await {
        Ok(door) => door,
        Err(CartridgeRouteFailure::Unmapped) => return mutation_refusal_readback(route, MutationRefusal { code: "coronatio-caduceus-door-unmapped".to_string(), status: 0 }),
        Err(CartridgeRouteFailure::Unavailable) => return mutation_refusal_readback(route, MutationRefusal { code: "caduceus-doors-unavailable".to_string(), status: 0 }),
@@ -653,8 +612,8 @@ fn forward_tab_mutation(route: &str, body: serde_json::Value, attendance: &Mutat
        _ => None,
    };
    match timeout {
-       Some(timeout) => caduceus_http_json_with_attendance_and_document_timeout(&door.method, &door.path, body, Some(&attendance.proof), Some(&attendance.document), timeout),
-       None => caduceus_http_json_with_attendance_and_document(&door.method, &door.path, body, Some(&attendance.proof), Some(&attendance.document)),
+       Some(timeout) => caduceus_http_json_with_attendance_and_document_timeout(&door.method, &door.path, body, Some(&attendance.proof), Some(&attendance.document), timeout).await,
+       None => caduceus_http_json_with_attendance_and_document(&door.method, &door.path, body, Some(&attendance.proof), Some(&attendance.document)).await,
    }
 }
 
@@ -701,8 +660,8 @@ fn reduce_xenia_repo(input: &str) -> Result<String, (&'static str, &'static str)
 }
 
 async fn xenia_tabs_list_route(headers: axum::http::HeaderMap) -> Response {
-   if let Err(refusal) = admin_tab_attendance(&headers, "/api/v1/xenia-tabs") { return xenia_tab_refusal(refusal); }
-   let tabs: Vec<_> = build_tab_contracts(&registry_config_value(), &xenia_status(true)).into_iter()
+   if let Err(refusal) = admin_tab_attendance(&headers, "/api/v1/xenia-tabs").await { return xenia_tab_refusal(refusal); }
+   let tabs: Vec<_> = build_tab_contracts(&registry_config_value().await, &xenia_status(true).await).await.into_iter()
        .filter(|tab| tab.xenia_entry.is_some())
        .map(|tab| {
            let entry = tab.xenia_entry.as_ref();
@@ -719,25 +678,16 @@ async fn xenia_tabs_list_route(headers: axum::http::HeaderMap) -> Response {
    (StatusCode::OK, Json(serde_json::json!({"tabs": tabs}))).into_response()
 }
 
-async fn xenia_tab_blocking<F>(action: F) -> Response
-where
-   F: FnOnce() -> Response + Send + 'static,
-{
-   tokio::task::spawn_blocking(action).await.unwrap_or_else(|_| {
-       (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"ok": false, "firstMissingSignal": "caduceus-forward-task-failed"}))).into_response()
-   })
-}
-
 async fn xenia_tabs_validate_route(headers: axum::http::HeaderMap, Json(request): Json<XeniaTabRepoRequest>) -> Response {
-   xenia_tab_blocking(move || xenia_repo_mutation(headers, request, "/api/v1/xenia/validate", false)).await
+   xenia_repo_mutation(headers, request, "/api/v1/xenia/validate", false).await
 }
 
 async fn xenia_tabs_admit_route(headers: axum::http::HeaderMap, Json(request): Json<XeniaTabRepoRequest>) -> Response {
-   xenia_tab_blocking(move || xenia_repo_mutation(headers, request, "/api/v1/xenia/admit", true)).await
+   xenia_repo_mutation(headers, request, "/api/v1/xenia/admit", true).await
 }
 
-fn xenia_repo_mutation(headers: axum::http::HeaderMap, request: XeniaTabRepoRequest, route: &str, poke: bool) -> Response {
-   let attendance = match admin_tab_attendance(&headers, route) { Ok(attendance) => attendance, Err(refusal) => return xenia_tab_refusal(refusal) };
+async fn xenia_repo_mutation(headers: axum::http::HeaderMap, request: XeniaTabRepoRequest, route: &str, poke: bool) -> Response {
+   let attendance = match admin_tab_attendance(&headers, route).await { Ok(attendance) => attendance, Err(refusal) => return xenia_tab_refusal(refusal) };
    let repo = match reduce_xenia_repo(&request.repo) {
        Ok(repo) => repo,
        Err((message, suggestion)) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"ok": false, "firstMissingSignal": "xenia-tab-repo-invalid", "message": message, "suggestion": suggestion}))).into_response(),
@@ -746,23 +696,23 @@ fn xenia_repo_mutation(headers: axum::http::HeaderMap, request: XeniaTabRepoRequ
    if let Some(admin_only) = request.admin_only {
        body["admin_only"] = serde_json::json!(admin_only);
    }
-   let readback = forward_tab_mutation(route, body, &attendance);
+   let readback = forward_tab_mutation(route, body, &attendance).await;
    if poke && readback.ok { pulse::poke(pulse::PokeTopic::TabsChanged); }
    if readback.status == 0 { return xenia_tab_refusal(readback); }
    xenia_tab_response(readback)
 }
 
 async fn xenia_tabs_remove_route(headers: axum::http::HeaderMap, Json(request): Json<XeniaTabRemoveRequest>) -> Response {
-   xenia_tab_blocking(move || xenia_remove_mutation(headers, request)).await
+   xenia_remove_mutation(headers, request).await
 }
 
-fn xenia_remove_mutation(headers: axum::http::HeaderMap, request: XeniaTabRemoveRequest) -> Response {
+async fn xenia_remove_mutation(headers: axum::http::HeaderMap, request: XeniaTabRemoveRequest) -> Response {
    let route = "/api/v1/xenia/remove";
-   let attendance = match admin_tab_attendance(&headers, route) { Ok(attendance) => attendance, Err(refusal) => return xenia_tab_refusal(refusal) };
+   let attendance = match admin_tab_attendance(&headers, route).await { Ok(attendance) => attendance, Err(refusal) => return xenia_tab_refusal(refusal) };
    if !is_safe_tab_id(&request.id) {
        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"ok": false, "firstMissingSignal": "xenia-tab-id-invalid"}))).into_response();
    }
-   let readback = forward_tab_mutation(route, serde_json::json!({"id": request.id}), &attendance);
+   let readback = forward_tab_mutation(route, serde_json::json!({"id": request.id}), &attendance).await;
    if readback.ok { pulse::poke(pulse::PokeTopic::TabsChanged); }
    if readback.status == 0 { return xenia_tab_refusal(readback); }
    xenia_tab_response(readback)
@@ -787,7 +737,7 @@ enum CartridgeRouteFailure {
 
 // Compatibility is deliberately confined to the already-live cartridge lane.
 // A flat route advertisement supplies reachability, never attendance or admin rights.
-fn resolve_cartridge_door(method: &str, route: &str) -> Result<CartridgeResolvedRoute, CartridgeRouteFailure> {
+async fn resolve_cartridge_door(method: &str, route: &str) -> Result<CartridgeResolvedRoute, CartridgeRouteFailure> {
     let advertised = match (method, route) {
         ("GET", "/api/v1/cartridges") => "/api/v1/appliance/guest-cartridge-registry/list-all-guest-cartridges-from-the-registry-file",
         ("POST", "/api/v1/cartridges/admit") => "/api/v1/appliance/guest-cartridge-registry/add-one-guest-cartridge-by-its-id",
@@ -797,7 +747,7 @@ fn resolve_cartridge_door(method: &str, route: &str) -> Result<CartridgeResolved
         ("POST", "/api/v1/xenia/remove") => "/api/v1/appliance/xenia-guest-register/uninstall-one-guest-xenos-and-drop-its-register-and-tab-rows-by-its-id",
         _ => return Err(CartridgeRouteFailure::Unmapped),
     };
-    let readback = caduceus_http("POST", "/api/v1/appliance/caduceus-doors/read-the-door-route-list-of-the-active-profile");
+    let readback = caduceus_http("POST", "/api/v1/appliance/caduceus-doors/read-the-door-route-list-of-the-active-profile").await;
     if !readback.ok {
         return Err(CartridgeRouteFailure::Unavailable);
     }
@@ -820,8 +770,8 @@ fn resolve_cartridge_door(method: &str, route: &str) -> Result<CartridgeResolved
 
 async fn cartridges_read_proxy_route() -> Response {
     let route = "/api/v1/cartridges";
-    let readback = match resolve_cartridge_door("GET", route) {
-        Ok(door) => caduceus_http(&door.method, &door.path),
+    let readback = match resolve_cartridge_door("GET", route).await {
+        Ok(door) => caduceus_http(&door.method, &door.path).await,
         Err(CartridgeRouteFailure::Unmapped) => mutation_refusal_readback(route, MutationRefusal { code: "coronatio-caduceus-door-unmapped".to_string(), status: 0 }),
         Err(CartridgeRouteFailure::Unavailable) => mutation_refusal_readback(route, MutationRefusal { code: "caduceus-doors-unavailable".to_string(), status: 0 }),
     };
@@ -829,15 +779,15 @@ async fn cartridges_read_proxy_route() -> Response {
 }
 
 async fn cartridges_admit_proxy_route(headers: axum::http::HeaderMap, Json(request): Json<CartridgeMutationRequest>) -> Response {
-    cartridge_mutation_proxy_response(headers, "/api/v1/cartridges/admit", request, true)
+    cartridge_mutation_proxy_response(headers, "/api/v1/cartridges/admit", request, true).await
 }
 
 async fn cartridges_remove_proxy_route(headers: axum::http::HeaderMap, Json(request): Json<CartridgeMutationRequest>) -> Response {
-    cartridge_mutation_proxy_response(headers, "/api/v1/cartridges/remove", request, false)
+    cartridge_mutation_proxy_response(headers, "/api/v1/cartridges/remove", request, false).await
 }
 
-fn cartridge_mutation_proxy_response(headers: axum::http::HeaderMap, route: &str, request: CartridgeMutationRequest, admitting: bool) -> Response {
-    let attendance = match admin_tab_attendance(&headers, route) {
+async fn cartridge_mutation_proxy_response(headers: axum::http::HeaderMap, route: &str, request: CartridgeMutationRequest, admitting: bool) -> Response {
+    let attendance = match admin_tab_attendance(&headers, route).await {
         Ok(attendance) => attendance,
         Err(refusal) => return cartridge_proxy_response(refusal),
     };
@@ -859,34 +809,34 @@ fn cartridge_mutation_proxy_response(headers: axum::http::HeaderMap, route: &str
         body["guest_class"] = serde_json::json!("iframe");
         body["admin_only"] = serde_json::json!(request.admin_only);
     }
-    let readback = forward_tab_mutation(route, body, &attendance);
+    let readback = forward_tab_mutation(route, body, &attendance).await;
     if readback.ok { pulse::poke(pulse::PokeTopic::TabsChanged); }
     cartridge_proxy_response(readback)
 }
 
-fn tab_bar_html_response_from_facts(session: Session, facts: &IrisFacts) -> Response {
-    let body = render_plan_tabbar_projection_from_facts(facts, session, None, false);
+async fn tab_bar_html_response_from_facts(session: Session, facts: &IrisFacts) -> Response {
+    let body = render_plan_tabbar_projection_from_facts(facts, session, None, false).await;
     let mut response = (StatusCode::OK, Html(body)).into_response();
     response.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     response.headers_mut().insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static(CROWN_CONTENT_SECURITY_POLICY));
     response
 }
 
-fn tab_bar_html_response_with_active(session: Session, active: Option<&str>) -> Response {
-    let body = render_plan_tabbar_fragment_with_active(session, active);
+async fn tab_bar_html_response_with_active(session: Session, active: Option<&str>) -> Response {
+    let body = render_plan_tabbar_fragment_with_active(session, active).await;
     let mut response = (StatusCode::OK, Html(body)).into_response();
     response.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     response.headers_mut().insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static(CROWN_CONTENT_SECURITY_POLICY));
     response
 }
 
-pub(crate) fn load_homeserver_json_sync() -> Result<(String, serde_json::Value), String> {
+pub(crate) async fn load_homeserver_json_sync() -> Result<(String, serde_json::Value), String> {
     let readback = caduceus_http_json(
         "POST",
         "/api/v1/appliance/household-config/read-the-whole-public-household-config",
         serde_json::json!({}),
         None,
-    );
+    ).await;
     if !readback.ok {
         if readback.first_missing_signal == "caduceus-household-config-missing" {
             return Err(format!("appliance config unreadable at {}: {}", APPLIANCE_CONFIG_JSON, std::io::Error::from_raw_os_error(2)));
@@ -901,9 +851,7 @@ pub(crate) fn load_homeserver_json_sync() -> Result<(String, serde_json::Value),
 }
 
 async fn load_homeserver_json() -> Result<(String, serde_json::Value), String> {
-    tokio::task::spawn_blocking(load_homeserver_json_sync)
-        .await
-        .map_err(|error| format!("/etc/appliance/config.json unreadable: {error}"))?
+    load_homeserver_json_sync().await
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -926,9 +874,9 @@ fn safe_cartridge_url(raw: &str) -> Option<String> {
     matches!(parsed.scheme(), "http" | "https").then(|| raw.to_string())
 }
 
-fn load_appliance_cartridges() -> Vec<ApplianceCartridge> {
+async fn load_appliance_cartridges() -> Vec<ApplianceCartridge> {
     let path = "/api/v1/appliance/guest-cartridge-registry/list-all-guest-cartridges-from-the-registry-file";
-    let readback = caduceus_http_json("POST", path, serde_json::json!({}), None);
+    let readback = caduceus_http_json("POST", path, serde_json::json!({}), None).await;
     if !readback.ok || !caduceus_receipt_matches_path(&readback.body, path) { return Vec::new(); }
     let Ok(registry) = serde_json::from_value::<ApplianceCartridgeRegistry>(readback.body) else { return Vec::new(); };
     let mut seen = BTreeSet::new();
@@ -940,8 +888,8 @@ fn load_appliance_cartridges() -> Vec<ApplianceCartridge> {
     }).collect()
 }
 
-fn appliance_cartridge(tab_id: &str) -> Option<ApplianceCartridge> {
-    load_appliance_cartridges().into_iter().find(|cartridge| cartridge.id == tab_id)
+async fn appliance_cartridge(tab_id: &str) -> Option<ApplianceCartridge> {
+    load_appliance_cartridges().await.into_iter().find(|cartridge| cartridge.id == tab_id)
 }
 
 // Keep the last good register snapshot across failed reads and tab changes.
@@ -955,15 +903,12 @@ struct XeniaStatusCache {
     invalidation_generation: u64,
 }
 static XENIA_STATUS_CACHE: OnceLock<Mutex<XeniaStatusCache>> = OnceLock::new();
-static XENIA_STATUS_REFRESH: OnceLock<Mutex<()>> = OnceLock::new();
+static XENIA_STATUS_REFRESH: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 fn xenia_status_cache() -> &'static Mutex<XeniaStatusCache> {
     XENIA_STATUS_CACHE.get_or_init(|| Mutex::new(XeniaStatusCache::default()))
 }
 
-fn xenia_status_refresh_lock() -> &'static Mutex<()> {
-    XENIA_STATUS_REFRESH.get_or_init(|| Mutex::new(()))
-}
 
 fn invalidate_xenia_status_cache() {
     let mut cache = xenia_status_cache().lock().unwrap_or_else(|error| error.into_inner());
@@ -971,7 +916,7 @@ fn invalidate_xenia_status_cache() {
     cache.invalidation_generation = cache.invalidation_generation.wrapping_add(1);
 }
 
-fn xenia_status(refresh: bool) -> serde_json::Value {
+async fn xenia_status(refresh: bool) -> serde_json::Value {
     if !refresh {
         return xenia_status_cache().lock().unwrap_or_else(|error| error.into_inner())
             .last_good.as_ref().map(|(_, value)| value.clone())
@@ -979,7 +924,7 @@ fn xenia_status(refresh: bool) -> serde_json::Value {
     }
 
     // Coalesce concurrent pane entries across the bounded Caduceus UDS read.
-    let _refresh = xenia_status_refresh_lock().lock().unwrap_or_else(|error| error.into_inner());
+    let _refresh = XENIA_STATUS_REFRESH.lock().await;
     let generation = {
         let cache = xenia_status_cache().lock().unwrap_or_else(|error| error.into_inner());
         if let Some((at, value)) = cache.last_good.as_ref() {
@@ -988,7 +933,7 @@ fn xenia_status(refresh: bool) -> serde_json::Value {
         cache.invalidation_generation
     };
 
-    let readback = caduceus_http_json("POST", "/api/v1/appliance/xenia-guest-register/list-all-guest-xenoi-with-runtime-status", serde_json::json!({}), None);
+    let readback = caduceus_http_json("POST", "/api/v1/appliance/xenia-guest-register/list-all-guest-xenoi-with-runtime-status", serde_json::json!({}), None).await;
     let mut cache = xenia_status_cache().lock().unwrap_or_else(|error| error.into_inner());
     if !readback.ok {
         cache.stale = true;
@@ -1009,8 +954,8 @@ fn xenia_status(refresh: bool) -> serde_json::Value {
     value
 }
 
-fn registry_config_value() -> serde_json::Value {
-    load_homeserver_json_sync().map(|(_, value)| value).unwrap_or_else(|_| serde_json::json!({}))
+async fn registry_config_value() -> serde_json::Value {
+    load_homeserver_json_sync().await.map(|(_, value)| value).unwrap_or_else(|_| serde_json::json!({}))
 }
 
 fn registry_starred(value: &serde_json::Value) -> &str {
@@ -1018,10 +963,10 @@ fn registry_starred(value: &serde_json::Value) -> &str {
 }
 
 // One composition point; execution routing and discovery belong to R1.
-fn build_tab_contracts(value: &serde_json::Value, status: &serde_json::Value) -> Vec<CoronatioTabContract> {
+async fn build_tab_contracts(value: &serde_json::Value, status: &serde_json::Value) -> Vec<CoronatioTabContract> {
     let mut tabs = native_tab_contracts();
     let next_order = tabs.iter().map(|tab| tab.order).max().unwrap_or(0) + 1;
-    for (offset, cartridge) in load_appliance_cartridges().into_iter().enumerate() {
+    for (offset, cartridge) in load_appliance_cartridges().await.into_iter().enumerate() {
         if tabs.iter().any(|tab| tab.id == cartridge.id) { continue; }
         tabs.push(CoronatioTabContract { id: cartridge.id.clone(), display_name: cartridge.title, order: next_order + offset as i64, enabled: true, admin_only: cartridge.admin_only, visibility: TabVisibility::default(), install_mode: InstallMode::DynamicCartridge, route: format!("/#{}", cartridge.id), state_route: format!("/admit/{}", cartridge.id), data: None, kind: None, client_class: None, transport: None, granted: None, installed: None, discovered: None, listeners: None, runtime: None, xenia_entry: None });
     }
@@ -1093,12 +1038,12 @@ fn build_tab_contracts(value: &serde_json::Value, status: &serde_json::Value) ->
     tabs
 }
 
-fn favorite_manifest_from_homeserver(value: &serde_json::Value) -> Result<FavoriteManifest, String> {
+async fn favorite_manifest_from_homeserver(value: &serde_json::Value) -> Result<FavoriteManifest, String> {
     let tabs_obj = value
         .get("tabs")
         .and_then(serde_json::Value::as_object)
         .ok_or_else(|| "/etc/appliance/config.json missing tabs object".to_string())?;
-    let facts = iris_facts_from_homeserver_value(value);
+    let facts = iris_facts_from_homeserver_value(value).await;
     let starred_tab = match iris::plan(&facts, Session::Guest).starred {
         StarTarget::Tab(id) => id,
         StarTarget::Fallback => "fallback".to_string(),
@@ -1149,7 +1094,7 @@ fn favorite_manifest_from_homeserver(value: &serde_json::Value) -> Result<Favori
 
 async fn load_favorite_manifest() -> Result<(String, FavoriteManifest), String> {
     let (source, value) = load_homeserver_json().await?;
-    let manifest = favorite_manifest_from_homeserver(&value)?;
+    let manifest = favorite_manifest_from_homeserver(&value).await?;
     Ok((source, manifest))
 }
 
@@ -1167,7 +1112,7 @@ fn validate_favorite_manifest(manifest: &FavoriteManifest) -> Result<(), String>
 
 async fn load_iris_facts() -> Result<(String, IrisFacts), String> {
     let (source, value) = load_homeserver_json().await?;
-    Ok((source, iris_facts_from_homeserver_value(&value)))
+    Ok((source, iris_facts_from_homeserver_value(&value).await))
 }
 
 fn canonical_stats_element_id(id: &str) -> &str {
@@ -1179,8 +1124,8 @@ fn canonical_stats_element_id(id: &str) -> &str {
     }
 }
 
-fn iris_facts_from_homeserver_value(value: &serde_json::Value) -> IrisFacts {
-    iris::from_coronatio_contracts(&build_tab_contracts(value, &xenia_status(true)), registry_starred(value))
+async fn iris_facts_from_homeserver_value(value: &serde_json::Value) -> IrisFacts {
+    iris::from_coronatio_contracts(&build_tab_contracts(value, &xenia_status(true).await).await, registry_starred(value))
 }
 
 fn caduceus_config_failure_response(readback: CaduceusHttpReadback) -> Response {

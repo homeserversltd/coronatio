@@ -60,16 +60,7 @@ async fn transmission_vpn_settings_get_route(headers: axum::http::HeaderMap) -> 
             })),
         ).into_response();
     }
-    let readback = match tokio::task::spawn_blocking(|| caduceus_http("POST", TRANSMISSION_VPN_SETTINGS_READ_TARGET)).await {
-        Ok(readback) => readback,
-        Err(_) => return (
-            StatusCode::SERVICE_UNAVAILABLE,
-            Json(serde_json::json!({
-                "ok": false,
-                "firstMissingSignal": "transmission-vpn-settings-read-task-failed"
-            })),
-        ).into_response(),
-    };
+    let readback = caduceus_http("POST", TRANSMISSION_VPN_SETTINGS_READ_TARGET).await;
     let status = if readback.ok {
         StatusCode::OK
     } else if (400..=599).contains(&readback.status) {
@@ -89,17 +80,13 @@ async fn transmission_vpn_settings_post_route(headers: axum::http::HeaderMap, bo
         return transmission_vpn_settings_invalid_request_response();
     }
     let request_headers = headers.clone();
-    let readback = tokio::task::spawn_blocking(move || {
-        caduceus_actuate_json_with_timeout(
+    let readback = caduceus_actuate_json_with_timeout(
             &mutation_authority(),
             &request_headers,
             TRANSMISSION_VPN_SETTINGS_SET_TARGET,
             payload,
             std::time::Duration::from_secs(30),
-        )
-    })
-    .await
-    .unwrap_or_else(|_| mutation_task_failure_readback(TRANSMISSION_VPN_SETTINGS_SET_TARGET));
+        ).await;
     let local_refusal = readback.body == serde_json::json!({"error": "caduceus-mutation-refused"});
     let status = if readback.ok {
         StatusCode::OK
@@ -151,7 +138,7 @@ fn transmission_vpn_settings_invalid_request_response() -> Response {
 }
 
 async fn transmission_keys_route() -> Response {
-    transmission_keys_read_response(caduceus_http("POST", TRANSMISSION_KEYS_READ_TARGET))
+    transmission_keys_read_response(caduceus_http("POST", TRANSMISSION_KEYS_READ_TARGET).await)
 }
 
 fn transmission_keys_read_response(readback: CaduceusHttpReadback) -> Response {
@@ -226,32 +213,24 @@ async fn transmission_keys_replace_route(headers: axum::http::HeaderMap, body: B
     }
 
     let downstream = serde_json::json!({"service":service,"username":username,"password":password});
-    let readback = tokio::task::spawn_blocking(move || {
-        caduceus_actuate_json_with_timeout(
+    let readback = caduceus_actuate_json_with_timeout(
             &mutation_authority(),
             &headers,
             TRANSMISSION_KEYS_REPLACE_TARGET,
             downstream,
             std::time::Duration::from_secs(180),
-        )
-    })
-    .await
-    .unwrap_or_else(|_| mutation_task_failure_readback(TRANSMISSION_KEYS_REPLACE_TARGET));
+        ).await;
     transmission_keys_mutation_response(readback, &[username, password])
 }
 
 async fn transmission_keys_rotate_route(headers: axum::http::HeaderMap, _body: Bytes) -> Response {
-    let readback = tokio::task::spawn_blocking(move || {
-        caduceus_actuate_json_with_timeout(
+    let readback = caduceus_actuate_json_with_timeout(
             &mutation_authority(),
             &headers,
             TRANSMISSION_KEYS_ROTATE_TARGET,
             serde_json::json!({"service":"transmission"}),
             std::time::Duration::from_secs(180),
-        )
-    })
-    .await
-    .unwrap_or_else(|_| mutation_task_failure_readback(TRANSMISSION_KEYS_ROTATE_TARGET));
+        ).await;
     transmission_keys_mutation_response(readback, &[])
 }
 

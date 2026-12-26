@@ -12,8 +12,8 @@ fn firewall_guest_refusal(path: &str) -> Response {
         .into_response()
 }
 
-fn firewall_seated_read(caduceus_path: &str, body: serde_json::Value) -> CaduceusHttpReadback {
-    caduceus_http_json("POST", caduceus_path, body, None)
+async fn firewall_seated_read(caduceus_path: &str, body: serde_json::Value) -> CaduceusHttpReadback {
+    caduceus_http_json("POST", caduceus_path, body, None).await
 }
 
 fn firewall_payload(
@@ -40,7 +40,7 @@ fn firewall_payload(
     Ok(metadata)
 }
 
-fn firewall_seated_mutation(
+async fn firewall_seated_mutation(
     headers: &axum::http::HeaderMap,
     caduceus_path: &str,
     method: &str,
@@ -48,7 +48,7 @@ fn firewall_seated_mutation(
 ) -> CaduceusHttpReadback {
     let authority = mutation_authority();
     let context = MutationRequestContext::from_headers(headers);
-    match authority.authorize(&context) {
+    match authority.authorize(&context).await {
         Ok(attendance) => {
             match body {
                 Some(body) => caduceus_http_json_with_attendance_and_document_timeout(
@@ -58,14 +58,14 @@ fn firewall_seated_mutation(
                     Some(&attendance.proof),
                     Some(&attendance.document),
                     std::time::Duration::from_secs(25),
-                ),
+                ).await,
                 None => caduceus_http_with_attendance_and_document_timeout(
                     method,
                     caduceus_path,
                     Some(&attendance.proof),
                     Some(&attendance.document),
                     std::time::Duration::from_secs(25),
-                ),
+                ).await,
             }
         }
         Err(refusal) => mutation_refusal_readback(caduceus_path, refusal),
@@ -105,28 +105,28 @@ fn firewall_staff_response(readback: CaduceusHttpReadback, path: &str) -> Respon
         .into_response()
 }
 
-fn firewall_admin(headers: &axum::http::HeaderMap, path: &str) -> Option<Response> {
-    (session_from_headers(headers) != Session::Admin).then(|| firewall_guest_refusal(path))
+async fn firewall_admin(headers: &axum::http::HeaderMap, path: &str) -> Option<Response> {
+    (session_from_headers(headers).await != Session::Admin).then(|| firewall_guest_refusal(path))
 }
 
 async fn firewall_observed_route(headers: axum::http::HeaderMap) -> Response {
     let crown_path = "/api/firewall/observed";
-    if let Some(refusal) = firewall_admin(&headers, crown_path) {
+    if let Some(refusal) = firewall_admin(&headers, crown_path).await {
         return refusal;
     }
     firewall_staff_response(
-        firewall_seated_read("/api/v1/network/nftables-child-filter/list-the-devices-observed-on-the-lan-with-their-child-filter-policy", serde_json::json!({})),
+        firewall_seated_read("/api/v1/network/nftables-child-filter/list-the-devices-observed-on-the-lan-with-their-child-filter-policy", serde_json::json!({})).await,
         crown_path,
     )
 }
 
 async fn firewall_children_route(headers: axum::http::HeaderMap) -> Response {
     let crown_path = "/api/firewall/children";
-    if let Some(refusal) = firewall_admin(&headers, crown_path) {
+    if let Some(refusal) = firewall_admin(&headers, crown_path).await {
         return refusal;
     }
     firewall_staff_response(
-        firewall_seated_read("/api/v1/network/nftables-child-filter/list-every-filtered-child-device-with-its-way-and-hostnames", serde_json::json!({})),
+        firewall_seated_read("/api/v1/network/nftables-child-filter/list-every-filtered-child-device-with-its-way-and-hostnames", serde_json::json!({})).await,
         crown_path,
     )
 }
@@ -136,7 +136,7 @@ async fn firewall_register_route(
     payload: Option<Json<serde_json::Value>>,
 ) -> Response {
     let crown_path = "/api/firewall/children";
-    if let Some(refusal) = firewall_admin(&headers, crown_path) {
+    if let Some(refusal) = firewall_admin(&headers, crown_path).await {
         return refusal;
     }
     let body = match firewall_payload(payload, crown_path) {
@@ -149,7 +149,7 @@ async fn firewall_register_route(
             "/api/v1/network/nftables-child-filter/add-one-filtered-child-device-with-its-way-and-hostnames-by-its-mac",
             "POST",
             Some(body),
-        ),
+        ).await,
         crown_path,
     )
 }
@@ -159,7 +159,7 @@ async fn firewall_way_route(
     payload: Option<Json<serde_json::Value>>,
 ) -> Response {
     let crown_path = "/api/firewall/way";
-    if let Some(refusal) = firewall_admin(&headers, crown_path) {
+    if let Some(refusal) = firewall_admin(&headers, crown_path).await {
         return refusal;
     }
     let body = match firewall_payload(payload, crown_path) {
@@ -167,7 +167,7 @@ async fn firewall_way_route(
         Err(refusal) => return refusal,
     };
     firewall_staff_response(
-        firewall_seated_mutation(&headers, "/api/v1/network/nftables-child-filter/set-the-way-of-one-filtered-child-device-by-its-mac-to-blocked-or-allowlist", "POST", Some(body)),
+        firewall_seated_mutation(&headers, "/api/v1/network/nftables-child-filter/set-the-way-of-one-filtered-child-device-by-its-mac-to-blocked-or-allowlist", "POST", Some(body)).await,
         crown_path,
     )
 }
@@ -177,11 +177,11 @@ async fn firewall_unregister_route(
     Path(mac): Path<String>,
 ) -> Response {
     let crown_path = format!("/api/firewall/children/{mac}");
-    if let Some(refusal) = firewall_admin(&headers, &crown_path) {
+    if let Some(refusal) = firewall_admin(&headers, &crown_path).await {
         return refusal;
     }
     firewall_staff_response(
-        firewall_seated_mutation(&headers, "/api/v1/network/nftables-child-filter/remove-one-filtered-child-device-by-its-mac", "POST", Some(serde_json::json!({"mac": mac}))),
+        firewall_seated_mutation(&headers, "/api/v1/network/nftables-child-filter/remove-one-filtered-child-device-by-its-mac", "POST", Some(serde_json::json!({"mac": mac}))).await,
         &crown_path,
     )
 }
@@ -191,10 +191,10 @@ async fn firewall_whitelist_get_route(
     Path(mac): Path<String>,
 ) -> Response {
     let crown_path = format!("/api/firewall/children/{mac}/whitelist");
-    if let Some(refusal) = firewall_admin(&headers, &crown_path) {
+    if let Some(refusal) = firewall_admin(&headers, &crown_path).await {
         return refusal;
     }
-    firewall_staff_response(firewall_seated_read("/api/v1/network/nftables-child-filter/read-the-hostname-whitelist-of-one-filtered-child-device-by-its-mac", serde_json::json!({"mac": mac})), &crown_path)
+    firewall_staff_response(firewall_seated_read("/api/v1/network/nftables-child-filter/read-the-hostname-whitelist-of-one-filtered-child-device-by-its-mac", serde_json::json!({"mac": mac})).await, &crown_path)
 }
 
 async fn firewall_whitelist_set_route(
@@ -203,7 +203,7 @@ async fn firewall_whitelist_set_route(
     payload: Option<Json<serde_json::Value>>,
 ) -> Response {
     let crown_path = format!("/api/firewall/children/{mac}/whitelist");
-    if let Some(refusal) = firewall_admin(&headers, &crown_path) {
+    if let Some(refusal) = firewall_admin(&headers, &crown_path).await {
         return refusal;
     }
     let payload = match firewall_payload(payload, &crown_path) {
@@ -218,7 +218,7 @@ async fn firewall_whitelist_set_route(
         body["revision"] = revision.clone();
     }
     firewall_staff_response(
-        firewall_seated_mutation(&headers, "/api/v1/network/nftables-child-filter/set-the-hostname-whitelist-of-one-filtered-child-device-by-its-mac-at-its-revision", "POST", Some(body)),
+        firewall_seated_mutation(&headers, "/api/v1/network/nftables-child-filter/set-the-hostname-whitelist-of-one-filtered-child-device-by-its-mac-at-its-revision", "POST", Some(body)).await,
         &crown_path,
     )
 }

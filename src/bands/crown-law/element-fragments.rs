@@ -27,7 +27,7 @@ async fn element_visibility_route(headers: axum::http::HeaderMap, Json(request):
     let raw_element = request.element_id.or(request.element).or(request.id).unwrap_or_default();
     let element = if tab == "portals" {
         let name = raw_element.trim();
-        if name.is_empty() || name.contains(['.', '/', '\\']) || !read_portals_config()
+        if name.is_empty() || name.contains(['.', '/', '\\']) || !read_portals_config().await
             .map(|config| config.portals.iter().any(|portal| portal.name == name))
             .unwrap_or(false)
         {
@@ -66,13 +66,13 @@ async fn element_visibility_route(headers: axum::http::HeaderMap, Json(request):
     if !visible && element_bearing && target.map(iris::effective_tab_visible).unwrap_or(false) {
         let after = iris::apply_element_visibility(&facts, &tab, &element, false);
         if after.tabs.iter().find(|candidate| candidate.id == tab).map(iris::all_elements_hidden).unwrap_or(false) {
-            caduceus_tab_visibility_lkg_set(&headers, &tab, &[element.clone()]);
+            caduceus_tab_visibility_lkg_set(&headers, &tab, &[element.clone()]).await;
         }
     }
     let mut next = facts.clone();
     for other in &hide_others {
         let path = format!("tabs.{tab}.visibility.elements.{other}");
-        let persisted = caduceus_config_set(&headers, &path, serde_json::Value::Bool(false));
+        let persisted = caduceus_config_set(&headers, &path, serde_json::Value::Bool(false)).await;
         if !persisted.ok {
             let status = mutation_response_status(&persisted);
             return (status, Html(format!(r#"<div data-element-visibility-refusal="persist-failed" data-first-missing-signal="{}">{}</div>"#, html_escape(&persisted.first_missing_signal), html_escape(&persisted.first_missing_signal)))).into_response();
@@ -80,7 +80,7 @@ async fn element_visibility_route(headers: axum::http::HeaderMap, Json(request):
         next = iris::apply_element_visibility(&next, &tab, other, false);
     }
     let path = format!("tabs.{tab}.visibility.elements.{element}");
-    let persisted = caduceus_config_set(&headers, &path, serde_json::Value::Bool(visible));
+    let persisted = caduceus_config_set(&headers, &path, serde_json::Value::Bool(visible)).await;
     if !persisted.ok {
         let status = mutation_response_status(&persisted);
         return (status, Html(format!(r#"<div data-element-visibility-refusal="persist-failed" data-first-missing-signal="{}">{}</div>"#, html_escape(&persisted.first_missing_signal), html_escape(&persisted.first_missing_signal)))).into_response();
@@ -88,7 +88,7 @@ async fn element_visibility_route(headers: axum::http::HeaderMap, Json(request):
     next = iris::apply_element_visibility(&next, &tab, &element, visible);
     if wake_target.is_some() {
         let tab_path = format!("tabs.{tab}.visibility.tab");
-        let persisted = caduceus_config_set(&headers, &tab_path, serde_json::Value::Bool(true));
+        let persisted = caduceus_config_set(&headers, &tab_path, serde_json::Value::Bool(true)).await;
         if !persisted.ok {
             let status = mutation_response_status(&persisted);
             return (status, Html(format!(r#"<div data-element-visibility-refusal="persist-failed" data-first-missing-signal="{}">{}</div>"#, html_escape(&persisted.first_missing_signal), html_escape(&persisted.first_missing_signal)))).into_response();
@@ -96,29 +96,29 @@ async fn element_visibility_route(headers: axum::http::HeaderMap, Json(request):
         next = iris::apply_tab_visibility(&next, &tab, true);
     }
     if visible && element_bearing && (wake_target.is_some() || was_all_elements_hidden) {
-        caduceus_tab_visibility_lkg_clear(&headers, &tab);
+        caduceus_tab_visibility_lkg_clear(&headers, &tab).await;
     }
     if next.starred != facts.starred {
-        let starred = caduceus_config_set(&headers, "tabs.starred", serde_json::Value::String(next.starred.clone()));
+        let starred = caduceus_config_set(&headers, "tabs.starred", serde_json::Value::String(next.starred.clone())).await;
         if !starred.ok {
             return caduceus_config_failure_response(starred);
         }
     }
     pulse::poke(pulse::PokeTopic::TabsChanged);
     pulse::poke(pulse::PokeTopic::ElementsChanged);
-    element_fragment_response_from_facts(Session::Admin, &tab, &next)
+    element_fragment_response_from_facts(Session::Admin, &tab, &next).await
 }
 
 async fn element_fragment_route(headers: axum::http::HeaderMap, Path(tab_id): Path<String>) -> impl IntoResponse {
-    element_fragment_response(session_projection_from_headers(&headers).await, &normalize_tab_id(&tab_id))
+    element_fragment_response(session_projection_from_headers(&headers).await, &normalize_tab_id(&tab_id)).await
 }
 
 async fn stats_elements_fragment_route(headers: axum::http::HeaderMap) -> impl IntoResponse {
-    element_fragment_response(session_projection_from_headers(&headers).await, "stats")
+    element_fragment_response(session_projection_from_headers(&headers).await, "stats").await
 }
 
-fn manual_page_url(page: &str) -> Option<String> {
-    let answer = caduceus_http_json("POST", "/api/v1/appliance/appliance-docs/list-every-manual-page-with-its-reading-address", serde_json::json!({}), None);
+async fn manual_page_url(page: &str) -> Option<String> {
+    let answer = caduceus_http_json("POST", "/api/v1/appliance/appliance-docs/list-every-manual-page-with-its-reading-address", serde_json::json!({}), None).await;
     if !answer.ok || answer.body.get("ok").and_then(serde_json::Value::as_bool) != Some(true) { return None; }
     answer.body.get("pages")?.as_array()?.iter()
         .filter(|row| row.get("page").and_then(serde_json::Value::as_str) == Some(page))
@@ -127,31 +127,30 @@ fn manual_page_url(page: &str) -> Option<String> {
 }
 
 async fn portal_kind_explain_route() -> Response {
-    let body = tokio::task::spawn_blocking(|| {
-        let url = manual_page_url("admin/portals.md");
+    let body = async {
+        let url = manual_page_url("admin/portals.md").await;
         portal_kind_dot(url.as_deref(), true)
-    }).await.unwrap_or_else(|_| portal_kind_dot(None, true));
+    }.await;
     no_store(Html(body).into_response())
 }
 
 async fn your_own_tab_link_route() -> Response {
-    let body = tokio::task::spawn_blocking(|| {
-        manual_page_url("services/your-own-tab.md")
+    let body = async {
+        manual_page_url("services/your-own-tab.md").await
             .map(|url| format!(r#"<a href="{}" target="_blank" rel="noopener noreferrer">Read the guide</a>"#, html_escape(&url)))
             .unwrap_or_default()
-    }).await.unwrap_or_default();
+    }.await;
     no_store(Html(body).into_response())
 }
 
 async fn update_mode_guide_route() -> Response {
-    let url = tokio::task::spawn_blocking(|| manual_page_url("how/update-modes.md"))
-        .await.unwrap_or_default();
+    let url = manual_page_url("how/update-modes.md").await;
     no_store(Json(serde_json::json!({ "url": url })).into_response())
 }
 
 async fn portals_elements_fragment_route(headers: axum::http::HeaderMap) -> impl IntoResponse {
     let host = request_access_host(&headers);
-    element_fragment_response_with_host(session_projection_from_headers(&headers).await, "portals", &host)
+    element_fragment_response_with_host(session_projection_from_headers(&headers).await, "portals", &host).await
 }
 
 fn element_refusal_fragment(reason: &str) -> Response {
@@ -169,23 +168,23 @@ fn request_access_host(headers: &axum::http::HeaderMap) -> String {
         .unwrap_or_default()
 }
 
-fn element_fragment_response(session: Session, tab: &str) -> Response {
-    element_fragment_response_with_host(session, tab, "")
+async fn element_fragment_response(session: Session, tab: &str) -> Response {
+    element_fragment_response_with_host(session, tab, "").await
 }
 
-fn element_fragment_response_from_facts(session: Session, tab: &str, facts: &IrisFacts) -> Response {
+async fn element_fragment_response_from_facts(session: Session, tab: &str, facts: &IrisFacts) -> Response {
     let body = match tab {
         "stats" => render_stats_elements_fragment_from_facts(session, facts),
-        "portals" => render_portals_elements_fragment_from_facts(session, "", facts),
+        "portals" => render_portals_elements_fragment_from_facts(session, "", facts).await,
         _ => String::new(),
     };
     (StatusCode::OK, Html(body)).into_response()
 }
 
-fn element_fragment_response_with_host(session: Session, tab: &str, host: &str) -> Response {
+async fn element_fragment_response_with_host(session: Session, tab: &str, host: &str) -> Response {
     let body = match tab {
-        "stats" => render_stats_elements_fragment(session),
-        "portals" => render_portals_elements_fragment(session, host),
+        "stats" => render_stats_elements_fragment(session).await,
+        "portals" => render_portals_elements_fragment(session, host).await,
         _ => String::new(),
     };
     let mut response = (StatusCode::OK, Html(body)).into_response();
@@ -207,13 +206,13 @@ fn normalize_element_id_for_tab(tab: &str, raw: &str) -> String {
     }
 }
 
-fn render_stats_elements_fragment(session: Session) -> String {
-    let facts = load_iris_facts_cached_status_sync();
+async fn render_stats_elements_fragment(session: Session) -> String {
+    let facts = load_iris_facts_cached_status_sync().await;
     render_stats_elements_fragment_from_facts(session, &facts)
 }
 
-fn render_guest_shell_stats_elements() -> String {
-    let facts = load_iris_facts_cached_status_sync();
+async fn render_guest_shell_stats_elements() -> String {
+    let facts = load_iris_facts_cached_status_sync().await;
     render_stats_elements(Session::Guest, &facts, false)
 }
 
@@ -336,15 +335,15 @@ fn render_stat_element_from_grant(session: Session, facts: &IrisFacts, element_i
     Some(html.replace("__STAT_VISIBILITY_TOGGLE__", &toggle))
 }
 
-fn render_portals_elements_fragment(session: Session, host: &str) -> String {
-    let facts = load_iris_facts_cached_status_sync();
-    render_portals_elements_fragment_from_facts(session, host, &facts)
+async fn render_portals_elements_fragment(session: Session, host: &str) -> String {
+    let facts = load_iris_facts_cached_status_sync().await;
+    render_portals_elements_fragment_from_facts(session, host, &facts).await
 }
 
-fn render_portals_elements_fragment_from_facts(session: Session, host: &str, facts: &IrisFacts) -> String {
+async fn render_portals_elements_fragment_from_facts(session: Session, host: &str, facts: &IrisFacts) -> String {
     use xenia_kit::{composite::EmptyState, Render};
     let plan = iris::plan(facts, session);
-    match read_portals_config() {
+    match read_portals_config().await {
         Ok(response) => {
             let factory_portals = response.factory_portals;
             let mut html = response.portals.into_iter()

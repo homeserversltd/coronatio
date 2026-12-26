@@ -1,3 +1,4 @@
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 // Document-attendance projection seam. Coronatio never owns a session, ticket, or capability.
 // PIN material crosses this membrane once to Caduceus; the returned attendance proof is
 // carried by the current document and its opaque value may appear only in a short-lived,
@@ -17,68 +18,67 @@ impl Default for CaduceusAccessClient {
 }
 impl CaduceusAccessClient {
     pub(crate) fn new(socket: impl Into<PathBuf>) -> Self { Self { socket: socket.into(), timeout: CADUCEUS_ACCESS_TIMEOUT } }
-    pub(crate) fn attendance_open_raw_envelope(&self, raw_envelope: &[u8]) -> AttendanceCall { self.call_raw(AttendanceOperation::Open, raw_envelope) }
-    pub(crate) fn attendance_validate(&self, attendance: &AttendanceProof, document: &str) -> AttendanceCall { self.call(AttendanceOperation::Validate, serde_json::json!({"attendance":attendance.expose(),"documentId":document,"documentIncarnation":document})) }
+    pub(crate) async fn attendance_open_raw_envelope(&self, raw_envelope: &[u8]) -> AttendanceCall { self.call_raw(AttendanceOperation::Open, raw_envelope).await }
+    pub(crate) async fn attendance_validate(&self, attendance: &AttendanceProof, document: &str) -> AttendanceCall { self.call(AttendanceOperation::Validate, serde_json::json!({"attendance":attendance.expose(),"documentId":document,"documentIncarnation":document})).await }
 
-    pub(crate) fn attendance_touch(&self, attendance: &AttendanceProof, document: &str) -> AttendanceCall { self.call(AttendanceOperation::Touch, serde_json::json!({"attendance":attendance.expose(),"documentId":document,"documentIncarnation":document})) }
-    pub(crate) fn attendance_change_pin(&self, attendance: &AttendanceProof, document: &str, current_pin: &str, new_pin: &str) -> AttendanceCall { self.call(AttendanceOperation::ChangePin, serde_json::json!({"attendance":attendance.expose(),"documentId":document,"documentIncarnation":document,"currentPin":current_pin,"newPin":new_pin})) }
-    pub(crate) fn attendance_invalidate(&self, attendance: &AttendanceProof, document: &str) -> AttendanceCall { self.call(AttendanceOperation::Invalidate, serde_json::json!({"attendance":attendance.expose(),"documentId":document,"documentIncarnation":document})) }
-    async fn call_async(&self, operation: AttendanceOperation, body: serde_json::Value) -> AttendanceCall {
-        let client = self.clone();
-        tokio::task::spawn_blocking(move || client.call(operation, body))
-            .await
-            .unwrap_or_else(|_| AttendanceCall::refused(operation, 0, "caduceus-attendance-task-failed"))
-    }
+    pub(crate) async fn attendance_touch(&self, attendance: &AttendanceProof, document: &str) -> AttendanceCall { self.call(AttendanceOperation::Touch, serde_json::json!({"attendance":attendance.expose(),"documentId":document,"documentIncarnation":document})).await }
+    pub(crate) async fn attendance_change_pin(&self, attendance: &AttendanceProof, document: &str, current_pin: &str, new_pin: &str) -> AttendanceCall { self.call(AttendanceOperation::ChangePin, serde_json::json!({"attendance":attendance.expose(),"documentId":document,"documentIncarnation":document,"currentPin":current_pin,"newPin":new_pin})).await }
+    pub(crate) async fn attendance_invalidate(&self, attendance: &AttendanceProof, document: &str) -> AttendanceCall { self.call(AttendanceOperation::Invalidate, serde_json::json!({"attendance":attendance.expose(),"documentId":document,"documentIncarnation":document})).await }
     pub(crate) async fn attendance_open_async(&self, pin: String, document: String) -> AttendanceCall {
-        self.call_async(AttendanceOperation::Open, serde_json::json!({"pin":pin,"documentId":document,"documentIncarnation":document})).await
+        self.call(AttendanceOperation::Open, serde_json::json!({"pin":pin,"documentId":document,"documentIncarnation":document})).await
     }
     pub(crate) async fn attendance_validate_async(&self, attendance: AttendanceProof, document: String) -> AttendanceCall {
-        self.call_async(AttendanceOperation::Validate, serde_json::json!({"attendance":attendance.expose(),"documentId":document,"documentIncarnation":document})).await
+        self.call(AttendanceOperation::Validate, serde_json::json!({"attendance":attendance.expose(),"documentId":document,"documentIncarnation":document})).await
     }
     pub(crate) async fn attendance_touch_and_bust_async(&self, attendance: AttendanceProof, document: String) -> AttendanceCall {
+        // Complete the attendance/cache transition even if its caller disconnects.
         let client = self.clone();
-        tokio::task::spawn_blocking(move || {
-            let call = client.attendance_touch(&attendance, &document);
+        tokio::spawn(async move {
+            let call = client.attendance_touch(&attendance, &document).await;
             if !call.receipt.ok { bust_attendance_projection(&attendance, &document, "attendance-ended"); }
             call
         }).await.unwrap_or_else(|_| AttendanceCall::refused(AttendanceOperation::Touch, 0, "caduceus-attendance-task-failed"))
     }
     pub(crate) async fn attendance_change_pin_and_bust_async(&self, attendance: AttendanceProof, document: String, current_pin: String, new_pin: String) -> AttendanceCall {
         let client = self.clone();
-        tokio::task::spawn_blocking(move || {
-            let call = client.attendance_change_pin(&attendance, &document, &current_pin, &new_pin);
+        tokio::spawn(async move {
+            let call = client.attendance_change_pin(&attendance, &document, &current_pin, &new_pin).await;
             if call.receipt.ok { bust_all_attendance_projections("attendance-ended"); }
             call
         }).await.unwrap_or_else(|_| AttendanceCall::refused(AttendanceOperation::ChangePin, 0, "caduceus-attendance-task-failed"))
     }
     pub(crate) async fn attendance_invalidate_and_bust_async(&self, attendance: AttendanceProof, document: String) -> AttendanceCall {
         let client = self.clone();
-        tokio::task::spawn_blocking(move || {
-            let call = client.attendance_invalidate(&attendance, &document);
+        tokio::spawn(async move {
+            let call = client.attendance_invalidate(&attendance, &document).await;
             bust_attendance_projection(&attendance, &document, "attendance-invalidated");
             call
         }).await.unwrap_or_else(|_| AttendanceCall::refused(AttendanceOperation::Invalidate, 0, "caduceus-attendance-task-failed"))
     }
-    fn call(&self, operation: AttendanceOperation, body: serde_json::Value) -> AttendanceCall {
+    async fn call(&self, operation: AttendanceOperation, body: serde_json::Value) -> AttendanceCall {
         let encoded = match serde_json::to_vec(&body) { Ok(v) => v, _ => return AttendanceCall::refused(operation, 0, "caduceus-attendance-request-invalid") };
-        self.call_raw(operation, &encoded)
+        self.call_raw(operation, &encoded).await
     }
-    fn call_raw(&self, operation: AttendanceOperation, encoded: &[u8]) -> AttendanceCall {
+    async fn call_raw(&self, operation: AttendanceOperation, encoded: &[u8]) -> AttendanceCall {
         if encoded.len() > 4096 {
             return AttendanceCall::refused(operation, 0, "caduceus-attendance-request-invalid");
         }
-        let mut stream = match UnixStream::connect(&self.socket) {
-            Ok(stream) => stream,
-            Err(error) => return AttendanceCall::refused(operation, 0, attendance_io_code("connect", &error)),
+        let mut stream = match tokio::time::timeout(self.timeout, tokio::net::UnixStream::connect(&self.socket)).await {
+            Ok(Ok(stream)) => stream,
+            Ok(Err(error)) => return AttendanceCall::refused(operation, 0, attendance_io_code("connect", &error)),
+            Err(_) => return AttendanceCall::refused(operation, 0, "caduceus-attendance-timeout"),
         };
-        if stream.set_read_timeout(Some(self.timeout)).is_err() || stream.set_write_timeout(Some(self.timeout)).is_err() {
-            return AttendanceCall::refused(operation, 0, "caduceus-attendance-socket-config-failed");
-        }
         let request = format!("POST {} HTTP/1.1\r\nHost: caduceus.local\r\nConnection: close\r\nContent-Type: application/json\r\nAccept: application/json\r\nContent-Length: {}\r\n\r\n", operation.path(), encoded.len());
-        if let Err(error) = stream.write_all(request.as_bytes()).and_then(|_| stream.write_all(encoded)) {
-            return AttendanceCall::refused(operation, 0, attendance_io_code("write", &error));
+        let write = async {
+            stream.write_all(request.as_bytes()).await?;
+            stream.write_all(encoded).await
+        };
+        match tokio::time::timeout(self.timeout, write).await {
+            Ok(Ok(())) => {},
+            Ok(Err(error)) => return AttendanceCall::refused(operation, 0, attendance_io_code("write", &error)),
+            Err(_) => return AttendanceCall::refused(operation, 0, "caduceus-attendance-timeout"),
         }
-        parse_attendance_response(operation, &mut stream)
+        parse_attendance_response(operation, &mut stream, self.timeout).await
     }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -263,13 +263,14 @@ fn read_failure_code(error: &std::io::Error) -> &'static str {
     }
 }
 
-fn parse_attendance_response(op: AttendanceOperation, stream: &mut UnixStream) -> AttendanceCall {
-    let mut reader = BufReader::new(stream);
+async fn parse_attendance_response(op: AttendanceOperation, stream: &mut tokio::net::UnixStream, timeout: Duration) -> AttendanceCall {
+    let mut reader = BufReader::new(stream).take((8192 + CADUCEUS_ACCESS_MAX_RESPONSE) as u64);
     let mut status_line = String::new();
-    match reader.read_line(&mut status_line) {
-        Ok(n) if n > 0 => {}
-        Ok(_) => return AttendanceCall::refused(op, 0, "caduceus-attendance-bad-receipt"),
-        Err(error) => return AttendanceCall::refused(op, 0, read_failure_code(&error)),
+    match tokio::time::timeout(timeout, reader.read_line(&mut status_line)).await {
+        Ok(Ok(n)) if (1..=4096).contains(&n) => {}
+        Ok(Ok(_)) => return AttendanceCall::refused(op, 0, "caduceus-attendance-bad-receipt"),
+        Ok(Err(error)) => return AttendanceCall::refused(op, 0, read_failure_code(&error)),
+        Err(_) => return AttendanceCall::refused(op, 0, "caduceus-attendance-timeout"),
     }
     let status = status_line.split_whitespace().nth(1).and_then(|value| value.parse().ok()).unwrap_or(0);
     if status == 0 {
@@ -279,10 +280,11 @@ fn parse_attendance_response(op: AttendanceOperation, stream: &mut UnixStream) -
     let mut header_bytes = 0;
     loop {
         let mut line = String::new();
-        match reader.read_line(&mut line) {
-            Ok(0) => return AttendanceCall::refused(op, status, "caduceus-attendance-bad-receipt"),
-            Err(error) => return AttendanceCall::refused(op, status, read_failure_code(&error)),
-            Ok(_) => {}
+        match tokio::time::timeout(timeout, reader.read_line(&mut line)).await {
+            Ok(Ok(0)) => return AttendanceCall::refused(op, status, "caduceus-attendance-bad-receipt"),
+            Ok(Err(error)) => return AttendanceCall::refused(op, status, read_failure_code(&error)),
+            Err(_) => return AttendanceCall::refused(op, status, "caduceus-attendance-timeout"),
+            Ok(Ok(_)) => {}
         }
         header_bytes += line.len();
         if header_bytes > 4096 {
@@ -302,8 +304,10 @@ fn parse_attendance_response(op: AttendanceOperation, stream: &mut UnixStream) -
         return AttendanceCall::refused(op, status, "caduceus-attendance-bad-receipt");
     }
     let mut body = vec![0; length];
-    if let Err(error) = reader.read_exact(&mut body) {
-        return AttendanceCall::refused(op, status, read_failure_code(&error));
+    match tokio::time::timeout(timeout, reader.read_exact(&mut body)).await {
+        Ok(Ok(_)) => {},
+        Ok(Err(error)) => return AttendanceCall::refused(op, status, read_failure_code(&error)),
+        Err(_) => return AttendanceCall::refused(op, status, "caduceus-attendance-timeout"),
     }
     let Ok(value) = serde_json::from_slice::<serde_json::Value>(&body) else { return AttendanceCall::refused(op, status, "caduceus-attendance-bad-receipt"); };
     let Some(object) = value.as_object() else { return AttendanceCall::refused(op, status, "caduceus-attendance-bad-receipt"); };

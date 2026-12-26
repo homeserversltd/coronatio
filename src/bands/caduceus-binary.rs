@@ -124,12 +124,13 @@ fn hestia_parse_head(
     Ok((status, forwarded, content_length))
 }
 
-fn hestia_read_upstream(stream: &mut UnixStream) -> Result<HestiaUpstreamResponse, &'static str> {
+async fn hestia_read_upstream(stream: &mut tokio::net::UnixStream) -> Result<HestiaUpstreamResponse, &'static str> {
+    use tokio::io::AsyncReadExt;
     let mut raw = Vec::new();
     let mut buffer = [0_u8; 8192];
     let head_end = loop {
         let count = stream
-            .read(&mut buffer)
+            .read(&mut buffer).await
             .map_err(|_| "caduceus-read-failed")?;
         if count == 0 {
             return Err("caduceus-response-invalid");
@@ -160,7 +161,7 @@ fn hestia_read_upstream(stream: &mut UnixStream) -> Result<HestiaUpstreamRespons
             break;
         }
         let count = stream
-            .read(&mut buffer)
+            .read(&mut buffer).await
             .map_err(|_| "caduceus-read-failed")?;
         if count == 0 {
             break;
@@ -181,26 +182,27 @@ fn hestia_read_upstream(stream: &mut UnixStream) -> Result<HestiaUpstreamRespons
     })
 }
 
-fn caduceus_hestia_bundle_read(
+async fn caduceus_hestia_bundle_read(
     platform: HestiaPlatform,
 ) -> Result<HestiaUpstreamResponse, &'static str> {
-    let mut stream = UnixStream::connect(caduceus_socket_path()).map_err(|_| "caduceus-unreachable")?;
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(4)));
-    let _ = stream.set_write_timeout(Some(Duration::from_secs(4)));
+    use tokio::io::AsyncWriteExt;
+    let timeout = Duration::from_secs(4);
+    let mut stream = tokio::time::timeout(timeout, tokio::net::UnixStream::connect(caduceus_socket_path()))
+        .await.map_err(|_| "caduceus-unreachable")?.map_err(|_| "caduceus-unreachable")?;
     let body = serde_json::json!({"platform": platform.as_str()}).to_string();
     let path = "/api/v1/network/house-ca/read-the-house-ca-trust-bundle-for-one-platform-by-its-platform";
     let request = format!("POST {path} HTTP/1.1\r\nHost: caduceus.local\r\nConnection: close\r\nAccept: application/x-x509-ca-cert\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}", body.len());
-    stream
-        .write_all(request.as_bytes())
-        .map_err(|_| "caduceus-write-failed")?;
-    hestia_read_upstream(&mut stream)
+    tokio::time::timeout(timeout, stream.write_all(request.as_bytes()))
+        .await.map_err(|_| "caduceus-write-failed")?.map_err(|_| "caduceus-write-failed")?;
+    tokio::time::timeout(timeout, hestia_read_upstream(&mut stream))
+        .await.map_err(|_| "caduceus-read-failed")?
 }
 
 async fn hestia_bundle_download_route(Query(query): Query<HestiaBundleQuery>) -> Response {
     let Some(platform) = HestiaPlatform::parse(query.platform.as_deref()) else {
         return hestia_public_failure(StatusCode::BAD_REQUEST, "certificate-platform-invalid");
     };
-    let upstream = match caduceus_hestia_bundle_read(platform) {
+    let upstream = match caduceus_hestia_bundle_read(platform).await {
         Ok(upstream) => upstream,
         Err(signal) => {
             let status = if signal.starts_with("caduceus-response-") {
@@ -269,11 +271,9 @@ struct HestiaCertificateStatus {
 }
 
 async fn hestia_certificate_status_route() -> impl IntoResponse {
-    let readback = load_trace::spawn_blocking_with_trace(|| {
-        caduceus_http_json("POST", HESTIA_STATUS_PATH, serde_json::json!({}), None)
-    }).await;
+    let readback = caduceus_http_json("POST", HESTIA_STATUS_PATH, serde_json::json!({}), None).await;
     let (status, body) = match readback {
-        Ok(readback) if readback.ok => {
+        readback if readback.ok => {
             match serde_json::from_value::<HestiaCertificateStatus>(readback.body) {
                 Ok(body) if body.ok => (StatusCode::OK, body),
                 _ => (StatusCode::BAD_GATEWAY, HestiaCertificateStatus::default()),
@@ -285,15 +285,13 @@ async fn hestia_certificate_status_route() -> impl IntoResponse {
 }
 
 async fn hestia_refresh_root_route(headers: axum::http::HeaderMap) -> impl IntoResponse {
-    let readback = load_trace::spawn_blocking_with_trace(move || {
-        caduceus_actuate_json_with_timeout(
+    let readback = caduceus_actuate_json_with_timeout(
             &mutation_authority(),
             &headers,
             HESTIA_ROTATE_PATH,
             serde_json::json!({"i-understand-clients-reinstall": true}),
             HESTIA_ROTATE_UPSTREAM_TIMEOUT,
-        )
-    }).await.unwrap_or_else(|_| mutation_task_failure_readback(HESTIA_ROTATE_PATH));
+        ).await;
 
     let reply_ok = readback.body.get("ok").and_then(serde_json::Value::as_bool);
     if readback.ok {

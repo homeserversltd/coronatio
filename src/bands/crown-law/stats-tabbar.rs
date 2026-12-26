@@ -259,11 +259,10 @@ const STATS_KEA_LEASES_FAILED_TTL: std::time::Duration = std::time::Duration::fr
 struct StatsLeasesCache {
     last_good: Option<(std::time::Instant, Vec<StatsKeaLease>)>,
     observation: Option<(std::time::Instant, bool, String, Option<u64>)>,
-    loading: bool,
     generation: u64,
     sample_generation: u64,
 }
-static STATS_KEA_LEASES_CACHE: OnceLock<(Mutex<StatsLeasesCache>, std::sync::Condvar)> = OnceLock::new();
+static STATS_KEA_LEASES_CACHE: OnceLock<(Mutex<StatsLeasesCache>, tokio::sync::Mutex<()>)> = OnceLock::new();
 
 #[derive(Clone)]
 pub(crate) struct StatsKeaLeasesReadback {
@@ -276,66 +275,47 @@ pub(crate) struct StatsKeaLeasesReadback {
     pub(crate) generation: u64,
 }
 
-pub(crate) fn stats_kea_leases_cached() -> StatsKeaLeasesReadback {
-    let (lock, ready) = STATS_KEA_LEASES_CACHE.get_or_init(|| (Mutex::new(StatsLeasesCache::default()), std::sync::Condvar::new()));
-    let deadline = std::time::Instant::now() + Duration::from_secs(4);
-    loop {
-        let mut cache = lock.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        if let Some((observed_at, available, signal, missed_at)) = cache.observation.as_ref() {
-            let ttl = if *available { STATS_KEA_LEASES_TTL } else { STATS_KEA_LEASES_FAILED_TTL };
-            if observed_at.elapsed() < ttl {
-                let (sampled_at, entries) = cache.last_good.as_ref().map(|(at, rows)| (Some(*at), rows.clone())).unwrap_or((None, Vec::new()));
-                let stale = !*available;
-                let result = StatsKeaLeasesReadback {
-                    entries, sampled_at, stale,
-                    first_missing_signal: if stale { signal.clone() } else { String::new() },
-                    last_missed_at: *missed_at, sample_id: cache.last_good.as_ref().map(|_| format!("stats.raw-leases-{}", cache.sample_generation)), generation: cache.generation,
-                };
-                let sample_id = result.sample_id.clone();
-                let age = result.sampled_at.map(|at| at.elapsed());
-                drop(cache);
-                crate::load_trace::record_cache_state("stats.raw-leases", if stale { "stale" } else { "hit" }, sample_id, age);
-                return result;
-            }
-        }
-        if cache.loading {
-            let waiting = crate::load_trace::current().and_then(|scope| scope.stage_start());
-            let Some(remaining) = deadline.checked_duration_since(std::time::Instant::now()) else {
-                let (sampled_at, entries) = cache.last_good.as_ref().map(|(at, rows)| (Some(*at), rows.clone())).unwrap_or((None, Vec::new()));
-                let result = StatsKeaLeasesReadback {
-                    entries, sampled_at, stale: true, first_missing_signal: "stats-kea-cache-wait-timeout".to_owned(),
-                    last_missed_at: Some(stats_tabbar_unix_millis_now()), sample_id: cache.last_good.as_ref().map(|_| format!("stats.raw-leases-{}", cache.sample_generation)), generation: cache.generation,
-                };
-                let sample_id = result.sample_id.clone();
-                let age = result.sampled_at.map(|at| at.elapsed());
-                drop(cache);
-                if let Some(started) = waiting { crate::load_trace::record_cache_wait(started, "timeout", Some("stats-kea-cache-wait-timeout")); }
-                crate::load_trace::record_cache_state("stats.raw-leases", "timeout", sample_id, age);
-                return result;
-            };
-            let (next, timeout) = ready.wait_timeout(cache, remaining).unwrap_or_else(|error| error.into_inner());
-            cache = next;
-            if timeout.timed_out() && cache.loading {
-                let (sampled_at, entries) = cache.last_good.as_ref().map(|(at, rows)| (Some(*at), rows.clone())).unwrap_or((None, Vec::new()));
-                let result = StatsKeaLeasesReadback {
-                    entries, sampled_at, stale: true, first_missing_signal: "stats-kea-cache-wait-timeout".to_owned(),
-                    last_missed_at: Some(stats_tabbar_unix_millis_now()), sample_id: cache.last_good.as_ref().map(|_| format!("stats.raw-leases-{}", cache.sample_generation)), generation: cache.generation,
-                };
-                let sample_id = result.sample_id.clone();
-                let age = result.sampled_at.map(|at| at.elapsed());
-                drop(cache);
-                if let Some(started) = waiting { crate::load_trace::record_cache_wait(started, "timeout", Some("stats-kea-cache-wait-timeout")); }
-                crate::load_trace::record_cache_state("stats.raw-leases", "timeout", sample_id, age);
-                return result;
-            }
-            drop(cache);
-            if let Some(started) = waiting { crate::load_trace::record_cache_wait(started, "completed", None); }
-            continue;
-        }
-        cache.loading = true;
-        let generation = cache.generation;
+pub(crate) async fn stats_kea_leases_cached() -> StatsKeaLeasesReadback {
+    let (lock, gate) = STATS_KEA_LEASES_CACHE.get_or_init(|| (Mutex::new(StatsLeasesCache::default()), tokio::sync::Mutex::new(())));
+    let waiting = gate.try_lock().is_err().then(|| crate::load_trace::current().and_then(|scope| scope.stage_start())).flatten();
+    let Ok(_fetch) = tokio::time::timeout(Duration::from_secs(4), gate.lock()).await else {
+        let cache = lock.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let (sampled_at, entries) = cache.last_good.as_ref().map(|(at, rows)| (Some(*at), rows.clone())).unwrap_or((None, Vec::new()));
+        let result = StatsKeaLeasesReadback {
+            entries, sampled_at, stale: true, first_missing_signal: "stats-kea-cache-wait-timeout".to_owned(),
+            last_missed_at: Some(stats_tabbar_unix_millis_now()), sample_id: cache.last_good.as_ref().map(|_| format!("stats.raw-leases-{}", cache.sample_generation)), generation: cache.generation,
+        };
+        let sample_id = result.sample_id.clone();
+        let age = result.sampled_at.map(|at| at.elapsed());
         drop(cache);
-        let fetched = std::panic::catch_unwind(std::panic::AssertUnwindSafe(fetch_stats_kea_leases)).unwrap_or_else(|_| Err("stats-kea-source-panicked".to_owned()));
+        if let Some(started) = waiting { crate::load_trace::record_cache_wait(started, "timeout", Some("stats-kea-cache-wait-timeout")); }
+        crate::load_trace::record_cache_state("stats.raw-leases", "timeout", sample_id, age);
+        return result;
+    };
+    if let Some(started) = waiting { crate::load_trace::record_cache_wait(started, "completed", None); }
+    loop {
+        let generation = {
+            let cache = lock.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            if let Some((observed_at, available, signal, missed_at)) = cache.observation.as_ref() {
+                let ttl = if *available { STATS_KEA_LEASES_TTL } else { STATS_KEA_LEASES_FAILED_TTL };
+                if observed_at.elapsed() < ttl {
+                    let (sampled_at, entries) = cache.last_good.as_ref().map(|(at, rows)| (Some(*at), rows.clone())).unwrap_or((None, Vec::new()));
+                    let stale = !*available;
+                    let result = StatsKeaLeasesReadback {
+                        entries, sampled_at, stale,
+                        first_missing_signal: if stale { signal.clone() } else { String::new() },
+                        last_missed_at: *missed_at, sample_id: cache.last_good.as_ref().map(|_| format!("stats.raw-leases-{}", cache.sample_generation)), generation: cache.generation,
+                    };
+                    let sample_id = result.sample_id.clone();
+                    let age = result.sampled_at.map(|at| at.elapsed());
+                    drop(cache);
+                    crate::load_trace::record_cache_state("stats.raw-leases", if stale { "stale" } else { "hit" }, sample_id, age);
+                    return result;
+                }
+            }
+            cache.generation
+        };
+        let fetched = fetch_stats_kea_leases().await;
         let now = std::time::Instant::now();
         let mut cache = lock.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if cache.generation == generation {
@@ -352,15 +332,13 @@ pub(crate) fn stats_kea_leases_cached() -> StatsKeaLeasesReadback {
                 }
             }
         }
-        cache.loading = false;
-        ready.notify_all();
     }
 }
 
-fn stats_kea_leases() -> Vec<StatsKeaLease> { stats_kea_leases_cached().entries }
+async fn stats_kea_leases() -> Vec<StatsKeaLease> { stats_kea_leases_cached().await.entries }
 
-fn fetch_stats_kea_leases() -> Result<Vec<StatsKeaLease>, String> {
-    let readback = caduceus_http_json("POST", "/api/v1/network/kea-dhcp/list-the-dhcp-leases-from-the-kea-lease-file", serde_json::json!({}), None);
+async fn fetch_stats_kea_leases() -> Result<Vec<StatsKeaLease>, String> {
+    let readback = caduceus_http_json("POST", "/api/v1/network/kea-dhcp/list-the-dhcp-leases-from-the-kea-lease-file", serde_json::json!({}), None).await;
     if !readback.ok { return Err(if readback.first_missing_signal.trim().is_empty() { "caduceus-lease-door-unavailable".to_owned() } else { readback.first_missing_signal }); }
     let rows = readback.body.get("payload").and_then(|payload| payload.get("result")).and_then(serde_json::Value::as_array)
         .ok_or_else(|| "caduceus-lease-result-malformed".to_owned())?;
@@ -389,11 +367,10 @@ const STATS_IDENTITY_ROSTER_FAILED_TTL: std::time::Duration = std::time::Duratio
 struct StatsIdentityRosterCache {
     last_good: Option<(std::time::Instant, StatsKeaLeases)>,
     observation: Option<(std::time::Instant, bool, String)>,
-    loading: bool,
     generation: u64,
     sample_generation: u64,
 }
-static STATS_IDENTITY_ROSTER_CACHE: OnceLock<(Mutex<StatsIdentityRosterCache>, std::sync::Condvar)> = OnceLock::new();
+static STATS_IDENTITY_ROSTER_CACHE: OnceLock<(Mutex<StatsIdentityRosterCache>, tokio::sync::Mutex<()>)> = OnceLock::new();
 
 pub(crate) fn invalidate_stats_identity_roster_cache() {
     if let Some((lock, _)) = STATS_IDENTITY_ROSTER_CACHE.get() {
@@ -409,57 +386,41 @@ fn stats_identity_roster_failure(signal: &str) -> (StatsKeaLeases, String) {
     (StatsKeaLeases { status: "unavailable".to_string(), entries: Vec::new() }, signal.to_string())
 }
 
-pub(crate) fn stats_identity_roster_cached() -> (std::time::Instant, StatsKeaLeases, String) {
-    let (lock, ready) = STATS_IDENTITY_ROSTER_CACHE.get_or_init(|| (Mutex::new(StatsIdentityRosterCache::default()), std::sync::Condvar::new()));
-    let deadline = std::time::Instant::now() + Duration::from_secs(4);
-    loop {
-        let mut cache = lock.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        if let Some((observed_at, available, signal)) = cache.observation.as_ref() {
-            let ttl = if *available { STATS_IDENTITY_ROSTER_TTL } else { STATS_IDENTITY_ROSTER_FAILED_TTL };
-            if observed_at.elapsed() < ttl {
-                let (sampled_at, roster) = cache.last_good.as_ref().map(|(at, value)| (*at, value.clone()))
-                    .unwrap_or_else(|| (std::time::Instant::now(), stats_identity_roster_failure(signal).0));
-                let result_signal = if *available { String::new() } else { signal.clone() };
-                let sample_id = cache.last_good.as_ref().map(|_| format!("stats.identity-roster-{}", cache.sample_generation));
-                let age = cache.last_good.as_ref().map(|(at, _)| at.elapsed());
-                let state = if *available { "hit" } else { "stale" };
-                drop(cache);
-                crate::load_trace::record_cache_state("stats.identity-roster", state, sample_id, age);
-                return (sampled_at, roster, result_signal);
-            }
-        }
-        if cache.loading {
-            let waiting = crate::load_trace::current().and_then(|scope| scope.stage_start());
-            let Some(remaining) = deadline.checked_duration_since(std::time::Instant::now()) else {
-                let (sampled_at, roster) = cache.last_good.as_ref().map(|(at, value)| (*at, value.clone()))
-                    .unwrap_or_else(|| (std::time::Instant::now(), stats_identity_roster_failure("stats-roster-cache-wait-timeout").0));
-                let sample_id = cache.last_good.as_ref().map(|_| format!("stats.identity-roster-{}", cache.sample_generation));
-                let age = cache.last_good.as_ref().map(|(at, _)| at.elapsed());
-                drop(cache);
-                if let Some(started) = waiting { crate::load_trace::record_cache_wait(started, "timeout", Some("stats-roster-cache-wait-timeout")); }
-                crate::load_trace::record_cache_state("stats.identity-roster", "timeout", sample_id, age);
-                return (sampled_at, roster, "stats-roster-cache-wait-timeout".to_owned());
-            };
-            let (next, timeout) = ready.wait_timeout(cache, remaining).unwrap_or_else(|error| error.into_inner());
-            cache = next;
-            if timeout.timed_out() && cache.loading {
-                let (sampled_at, roster) = cache.last_good.as_ref().map(|(at, value)| (*at, value.clone()))
-                    .unwrap_or_else(|| (std::time::Instant::now(), stats_identity_roster_failure("stats-roster-cache-wait-timeout").0));
-                let sample_id = cache.last_good.as_ref().map(|_| format!("stats.identity-roster-{}", cache.sample_generation));
-                let age = cache.last_good.as_ref().map(|(at, _)| at.elapsed());
-                drop(cache);
-                if let Some(started) = waiting { crate::load_trace::record_cache_wait(started, "timeout", Some("stats-roster-cache-wait-timeout")); }
-                crate::load_trace::record_cache_state("stats.identity-roster", "timeout", sample_id, age);
-                return (sampled_at, roster, "stats-roster-cache-wait-timeout".to_owned());
-            }
-            drop(cache);
-            if let Some(started) = waiting { crate::load_trace::record_cache_wait(started, "completed", None); }
-            continue;
-        }
-        cache.loading = true;
-        let generation = cache.generation;
+pub(crate) async fn stats_identity_roster_cached() -> (std::time::Instant, StatsKeaLeases, String) {
+    let (lock, gate) = STATS_IDENTITY_ROSTER_CACHE.get_or_init(|| (Mutex::new(StatsIdentityRosterCache::default()), tokio::sync::Mutex::new(())));
+    let waiting = gate.try_lock().is_err().then(|| crate::load_trace::current().and_then(|scope| scope.stage_start())).flatten();
+    let Ok(_fetch) = tokio::time::timeout(Duration::from_secs(4), gate.lock()).await else {
+        let cache = lock.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let (sampled_at, roster) = cache.last_good.as_ref().map(|(at, value)| (*at, value.clone()))
+            .unwrap_or_else(|| (std::time::Instant::now(), stats_identity_roster_failure("stats-roster-cache-wait-timeout").0));
+        let sample_id = cache.last_good.as_ref().map(|_| format!("stats.identity-roster-{}", cache.sample_generation));
+        let age = cache.last_good.as_ref().map(|(at, _)| at.elapsed());
         drop(cache);
-        let fetched = std::panic::catch_unwind(std::panic::AssertUnwindSafe(fetch_stats_identity_roster)).unwrap_or_else(|_| Err("stats-roster-source-panicked".to_owned()));
+        if let Some(started) = waiting { crate::load_trace::record_cache_wait(started, "timeout", Some("stats-roster-cache-wait-timeout")); }
+        crate::load_trace::record_cache_state("stats.identity-roster", "timeout", sample_id, age);
+        return (sampled_at, roster, "stats-roster-cache-wait-timeout".to_owned());
+    };
+    if let Some(started) = waiting { crate::load_trace::record_cache_wait(started, "completed", None); }
+    loop {
+        let generation = {
+            let cache = lock.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            if let Some((observed_at, available, signal)) = cache.observation.as_ref() {
+                let ttl = if *available { STATS_IDENTITY_ROSTER_TTL } else { STATS_IDENTITY_ROSTER_FAILED_TTL };
+                if observed_at.elapsed() < ttl {
+                    let (sampled_at, roster) = cache.last_good.as_ref().map(|(at, value)| (*at, value.clone()))
+                        .unwrap_or_else(|| (std::time::Instant::now(), stats_identity_roster_failure(signal).0));
+                    let result_signal = if *available { String::new() } else { signal.clone() };
+                    let sample_id = cache.last_good.as_ref().map(|_| format!("stats.identity-roster-{}", cache.sample_generation));
+                    let age = cache.last_good.as_ref().map(|(at, _)| at.elapsed());
+                    let state = if *available { "hit" } else { "stale" };
+                    drop(cache);
+                    crate::load_trace::record_cache_state("stats.identity-roster", state, sample_id, age);
+                    return (sampled_at, roster, result_signal);
+                }
+            }
+            cache.generation
+        };
+        let fetched = fetch_stats_identity_roster().await;
         let now = std::time::Instant::now();
         let mut cache = lock.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if cache.generation == generation {
@@ -473,20 +434,18 @@ pub(crate) fn stats_identity_roster_cached() -> (std::time::Instant, StatsKeaLea
                 Err(signal) => cache.observation = Some((now, false, signal)),
             }
         }
-        cache.loading = false;
-        ready.notify_all();
     }
 }
 
-fn fetch_stats_identity_roster() -> Result<StatsKeaLeases, String> {
+async fn fetch_stats_identity_roster() -> Result<StatsKeaLeases, String> {
     let deadline = std::time::Instant::now() + Duration::from_secs(4);
     let Some(remaining) = deadline.checked_duration_since(std::time::Instant::now()) else { return Err("stats-roster-source-deadline-exhausted".to_owned()); };
     let roster = caduceus_http_json_with_attendance_and_document_timeout(
         "POST", "/api/v1/network/identity/device/list", serde_json::json!({}), None, None, remaining,
-    );
+    ).await;
     if !roster.ok || roster.status == 0 { return Err(if roster.first_missing_signal.trim().is_empty() { "caduceus-lease-door-unavailable".to_owned() } else { roster.first_missing_signal }); }
     let Some(remaining) = deadline.checked_duration_since(std::time::Instant::now()) else { return Err("stats-roster-source-deadline-exhausted".to_owned()); };
-    let notes = caduceus_http_timeout("POST", "/api/v1/network/lan-device-notes/read-the-free-text-notes-of-network-devices-from-the-state-file", remaining);
+    let notes = caduceus_http_timeout("POST", "/api/v1/network/lan-device-notes/read-the-free-text-notes-of-network-devices-from-the-state-file", remaining).await;
     if !notes.ok || notes.status == 0 { return Err(if notes.first_missing_signal.trim().is_empty() { "caduceus-network-notes-unavailable".to_owned() } else { notes.first_missing_signal }); }
     let Some(notes) = notes.body.get("notes").and_then(serde_json::Value::as_object) else { return Err("caduceus-network-notes-malformed".to_owned()); };
     let mut body = roster.body;
@@ -551,32 +510,32 @@ fn storage_posture_summary(storage: &[StatsDrive]) -> String {
 
 
 
-fn render_plan_tabbar(session: Session) -> String {
-    render_plan_tabbar_with_active(session, None)
+async fn render_plan_tabbar(session: Session) -> String {
+    render_plan_tabbar_with_active(session, None).await
 }
 
-fn render_plan_tabbar_with_active(session: Session, active: Option<&str>) -> String {
-    render_plan_tabbar_projection(session, active, true)
+async fn render_plan_tabbar_with_active(session: Session, active: Option<&str>) -> String {
+    render_plan_tabbar_projection(session, active, true).await
 }
 
-fn render_plan_tabbar_fragment_with_active(session: Session, active: Option<&str>) -> String {
-    render_plan_tabbar_projection(session, active, false)
+async fn render_plan_tabbar_fragment_with_active(session: Session, active: Option<&str>) -> String {
+    render_plan_tabbar_projection(session, active, false).await
 }
 
-fn render_plan_tabbar_projection(session: Session, active: Option<&str>, active_load_trigger: bool) -> String {
-    let facts = load_iris_facts_sync();
-    render_plan_tabbar_projection_from_facts(&facts, session, active, active_load_trigger)
+async fn render_plan_tabbar_projection(session: Session, active: Option<&str>, active_load_trigger: bool) -> String {
+    let facts = load_iris_facts_sync().await;
+    render_plan_tabbar_projection_from_facts(&facts, session, active, active_load_trigger).await
 }
 
-fn render_plan_tabbar_projection_from_facts(facts: &IrisFacts, session: Session, active: Option<&str>, active_load_trigger: bool) -> String {
+async fn render_plan_tabbar_projection_from_facts(facts: &IrisFacts, session: Session, active: Option<&str>, active_load_trigger: bool) -> String {
     let plan = iris::plan(facts, session);
     let active_tab = active
         .map(normalize_tab_id)
         .filter(|tab| !tab.is_empty())
         .map(|tab| iris::landing_after_session_change(&plan, &plan, &tab))
         .unwrap_or_else(|| iris::initial_tab(&plan));
-    let names = tab_display_names_from_facts(facts);
-    let admission_budgets = tab_admission_budgets_from_facts(facts);
+    let names = tab_display_names_from_facts(facts).await;
+    let admission_budgets = tab_admission_budgets_from_facts(facts).await;
     plan.tabs
         .into_iter()
         .filter(|grant| grant.tab_id != "fallback")
@@ -594,24 +553,24 @@ fn render_plan_tabbar_projection_from_facts(facts: &IrisFacts, session: Session,
         .join("")
 }
 
-fn load_iris_facts_sync() -> IrisFacts {
-    iris_facts_from_homeserver_value(&registry_config_value())
+async fn load_iris_facts_sync() -> IrisFacts {
+    iris_facts_from_homeserver_value(&registry_config_value().await).await
 }
 
-fn load_iris_facts_cached_status_sync() -> IrisFacts {
+async fn load_iris_facts_cached_status_sync() -> IrisFacts {
     // Preserve local presentation reads, but never refresh status on a stats pull.
-    let value = registry_config_value();
-    iris::from_coronatio_contracts(&build_tab_contracts(&value, &xenia_status(false)), registry_starred(&value))
+    let value = registry_config_value().await;
+    iris::from_coronatio_contracts(&build_tab_contracts(&value, &xenia_status(false).await).await, registry_starred(&value))
 }
 
-fn tab_display_names_from_facts(facts: &IrisFacts) -> BTreeMap<String, String> {
-    build_tab_contracts(&registry_config_value(), &xenia_status(false)).into_iter()
+async fn tab_display_names_from_facts(facts: &IrisFacts) -> BTreeMap<String, String> {
+    build_tab_contracts(&registry_config_value().await, &xenia_status(false).await).await.into_iter()
         .filter(|tab| facts.tabs.iter().any(|fact| fact.id == tab.id))
         .map(|tab| (tab.id, tab.display_name)).collect()
 }
 
-fn tab_admission_budgets_from_facts(facts: &IrisFacts) -> BTreeMap<String, u64> {
-    build_tab_contracts(&registry_config_value(), &xenia_status(false)).into_iter()
+async fn tab_admission_budgets_from_facts(facts: &IrisFacts) -> BTreeMap<String, u64> {
+    build_tab_contracts(&registry_config_value().await, &xenia_status(false).await).await.into_iter()
         .filter(|tab| facts.tabs.iter().any(|fact| fact.id == tab.id))
         .filter_map(|tab| {
             let entry = tab.xenia_entry?;

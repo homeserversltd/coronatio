@@ -139,11 +139,11 @@ enum FaceStage {
     Vault,
 }
 
-fn face_stage() -> FaceStage {
+async fn face_stage() -> FaceStage {
     let named = caduceus_http(
         "POST",
         "/api/v1/appliance/exousia-attendance/status-vault-unlock-and-pin-required-in-one-read",
-    );
+    ).await;
     if named.ok {
         if let Some(unlock_required) = named
             .body
@@ -154,7 +154,7 @@ fn face_stage() -> FaceStage {
             return if unlock_required { FaceStage::Vault } else { FaceStage::Face };
         }
     }
-    let readback = caduceus_http("GET", "/api/v1/access/gate");
+    let readback = caduceus_http("GET", "/api/v1/access/gate").await;
     if !readback.ok
         || readback
             .body
@@ -169,9 +169,7 @@ fn face_stage() -> FaceStage {
 }
 
 async fn face_stage_async() -> FaceStage {
-    tokio::task::spawn_blocking(face_stage)
-        .await
-        .unwrap_or(FaceStage::Face)
+    face_stage().await
 }
 
 async fn face_stage_fallback(method: Method, uri: Uri) -> Response {
@@ -192,14 +190,7 @@ async fn face_stage_fallback(method: Method, uri: Uri) -> Response {
         )
             .into_response();
     }
-    match tokio::task::spawn_blocking(render_crown_shell).await {
-        Ok(markup) => face_stage_html_response(markup),
-        Err(_) => (
-            StatusCode::SERVICE_UNAVAILABLE,
-            Json(serde_json::json!({ "code": "face-stage-render-unavailable" })),
-        )
-            .into_response(),
-    }
+    face_stage_html_response(render_crown_shell().await)
 }
 
 fn face_stage_exempts_gate(method: &Method, path: &str) -> bool {
@@ -240,28 +231,18 @@ fn face_stage_html_response(markup: String) -> Response {
 }
 
 async fn crown_stage_route() -> Response {
-    let rendered = tokio::task::spawn_blocking(|| match face_stage() {
+    let markup = match face_stage().await {
         FaceStage::Vault => render_stage_fragment(),
-        FaceStage::Face => render_crown_face_fragment(),
-    })
-    .await;
-    match rendered {
-        Ok(markup) => {
-            let mut response = face_stage_html_response(markup);
-            // A document may have been locked since the previous binary was running.
-            // Give the loader the asset URL that goes with this fresh face fragment.
-            response.headers_mut().insert(
-                "x-coronatio-crown-chrome",
-                HeaderValue::from_str(&crown_chrome_js().path).expect("hashed chrome path is a valid header"),
-            );
-            response
-        }
-        Err(_) => (
-            StatusCode::SERVICE_UNAVAILABLE,
-            Json(serde_json::json!({ "code": "face-stage-render-unavailable" })),
-        )
-            .into_response(),
-    }
+        FaceStage::Face => render_crown_face_fragment().await,
+    };
+    let mut response = face_stage_html_response(markup);
+    // A document may have been locked since the previous binary was running.
+    // Give the loader the asset URL that goes with this fresh face fragment.
+    response.headers_mut().insert(
+        "x-coronatio-crown-chrome",
+        HeaderValue::from_str(&crown_chrome_js().path).expect("hashed chrome path is a valid header"),
+    );
+    response
 }
 
 async fn crown_stage_script_route() -> impl IntoResponse {
@@ -384,8 +365,8 @@ fn render_stage_document() -> String {
     document
 }
 
-fn render_crown_face_fragment() -> String {
-    let body = render_crown_face_body();
+async fn render_crown_face_fragment() -> String {
+    let body = render_crown_face_body().await;
     let drive_templates = crown_drive_templates();
     format!("{}\n  {drive_templates}", body.trim())
 }

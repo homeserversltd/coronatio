@@ -193,10 +193,10 @@ if (document.querySelector('[data-product="Coronatio"]')) window.initializeCoron
     script
 }
 
-fn render_crown_shell() -> String {
+async fn render_crown_shell() -> String {
     let css = &shell_ux_css().path;
     let chrome = &crown_chrome_js().path;
-    let face = render_crown_face_body();
+    let face = render_crown_face_body().await;
     let drive_templates = crown_drive_templates();
     format!(
         r#"{}  <link rel="stylesheet" href="{css}">
@@ -212,7 +212,7 @@ fn render_crown_shell() -> String {
     )
 }
 
-fn render_admin_document_patch() -> String {
+async fn render_admin_document_patch() -> String {
     static PANES: OnceLock<String> = OnceLock::new();
     let panes = PANES.get_or_init(|| {
         let admin = admin_pane_body();
@@ -227,7 +227,7 @@ fn render_admin_document_patch() -> String {
 {upload}      </template>"#)
     });
     // Stats visibility is appliance state, not a per-binary constant.
-    let stats = stats_pane_body(&render_stats_elements_fragment(Session::Admin));
+    let stats = stats_pane_body(&render_stats_elements_fragment(Session::Admin).await);
     format!(r#"{panes}
 <template data-admin-document-patch-owned="true" data-native-role-skeleton="stats" data-role="admin">
 {stats}      </template>"#)
@@ -1365,7 +1365,7 @@ fn headless_disconnect_pane() -> String {
     .into_string()
 }
 
-fn render_crown_face_body() -> String {
+async fn render_crown_face_body() -> String {
     // Every root document is born guest. Only these slots depend on appliance state.
     let template = shell_document_2();
     let (header, rest) = template.split_once("__INDICATOR_SPINE__").expect("indicator slot");
@@ -1376,11 +1376,11 @@ fn render_crown_face_body() -> String {
         header,
         &render_indicator_strip(Session::Guest),
         before_nav,
-        &render_plan_tabbar(Session::Guest),
+        &render_plan_tabbar(Session::Guest).await,
         before_stats,
-        &stats_pane_body(&render_guest_shell_stats_elements()),
+        &stats_pane_body(&render_guest_shell_stats_elements().await),
         before_cartridges,
-        &render_cartridge_pane_hosts(),
+        &render_cartridge_pane_hosts().await,
         tail,
     ]
     .concat()

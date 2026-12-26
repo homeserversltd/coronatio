@@ -506,7 +506,7 @@ fn snapshot(result: &Discovery) -> serde_json::Value {
     })
 }
 
-fn stamp_if_changed(tab_id: &str, result: &Discovery) {
+async fn stamp_if_changed(tab_id: &str, result: &Discovery) {
     let stamp = DiscoveryStamp {
         endpoint: result.endpoint.clone(),
         content_kind: result.content_kind.clone(),
@@ -526,7 +526,7 @@ fn stamp_if_changed(tab_id: &str, result: &Discovery) {
     }
     let tab_id = tab_id.to_string();
     let discovered = snapshot(result);
-    tokio::task::spawn_blocking(move || {
+    tokio::spawn(async move {
         let _ = caduceus_http_json_with_attendance_and_document_timeout(
             "POST",
             "/api/v1/appliance/xenia-guest-register/set-one-guest-xenos-installed-or-discovered-snapshot-by-its-id",
@@ -534,7 +534,7 @@ fn stamp_if_changed(tab_id: &str, result: &Discovery) {
             None,
             None,
             Duration::from_secs(2),
-        );
+        ).await;
     });
 }
 
@@ -654,7 +654,7 @@ pub(super) async fn discover(
             cache.insert(tab.id.clone(), HeldDiscovery { at: Instant::now(), result: result.clone() });
         }
     }
-    stamp_if_changed(&tab.id, &result);
+    stamp_if_changed(&tab.id, &result).await;
     DiscoveryOutcome {
         discovery: result,
         fragment_response,

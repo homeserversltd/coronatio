@@ -83,8 +83,8 @@ mod pulse {
         let signal = signal.trim();
         if signal.is_empty() || signal.eq_ignore_ascii_case("none") { fallback.to_string() } else { signal.to_string() }
     }
-    fn refresh_stats_pool() {
-        let stats = super::indicators::caduceus_stats_sample();
+    async fn refresh_stats_pool() {
+        let stats = super::indicators::caduceus_stats_sample().await;
         let sections = ["cpu", "memory", "network", "storage", "io", "processes"];
         for _ in 0..8 {
             let previous = held_stats().read().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
@@ -179,40 +179,34 @@ mod pulse {
         }
     }
     pub(crate) async fn stats_snapshot() -> StatsSnapshot {
-        let result = super::load_trace::spawn_blocking_with_trace(|| {
-            refresh_stats_pool();
-            let current=stats_current_observation();
-            let (roster_at,roster,roster_signal)=super::stats_identity_roster_cached();
-            let leases=super::stats_kea_leases_cached();
-            let mut snapshot=super::stats_caduceus_snapshot(current.body,roster,leases.entries,current.sampled_at);
-            snapshot.telemetry.sample_age_ms=current.sample_age_ms;
-            snapshot.telemetry.last_missed_at=current.last_missed_at;
-            snapshot.telemetry.roster_sample_age_ms=Some(roster_at.elapsed().as_millis().min(u64::MAX as u128) as u64);
-            snapshot.telemetry.roster_last_missed_at=(!roster_signal.is_empty()).then(unix_millis_now);
-            snapshot.telemetry.roster_first_missing_signal=roster_signal.clone();
-            snapshot.telemetry.first_missing_signal=if !current.first_missing_signal.is_empty(){current.first_missing_signal.clone()}else if !roster_signal.is_empty(){roster_signal.clone()}else if leases.stale{leases.first_missing_signal.clone()}else{String::new()};
-            snapshot.telemetry.section_stale=StatsSectionStale{cpu:current.stale_sections.iter().any(|section|section=="cpu"),memory:current.stale_sections.iter().any(|section|section=="memory"),network:current.stale_sections.iter().any(|section|section=="network"),storage:current.stale_sections.iter().any(|section|section=="storage"),io:current.stale_sections.iter().any(|section|section=="io"),processes:current.stale_sections.iter().any(|section|section=="processes"),kea_leases:!roster_signal.is_empty()||leases.stale};
-            snapshot.telemetry.section_sample_age_ms=current.section_sample_age_ms;
-            snapshot.telemetry.stale_sections=current.stale_sections;
-            snapshot
-        }).await;
-        result.unwrap_or_else(|_|super::stats_caduceus_snapshot(serde_json::Value::Null,StatsKeaLeases{status:"unavailable".to_owned(),entries:Vec::new()},Vec::new(),0))
+        refresh_stats_pool().await;
+        let current=stats_current_observation();
+        let (roster_at,roster,roster_signal)=super::stats_identity_roster_cached().await;
+        let leases=super::stats_kea_leases_cached().await;
+        let mut snapshot=super::stats_caduceus_snapshot(current.body,roster,leases.entries,current.sampled_at);
+        snapshot.telemetry.sample_age_ms=current.sample_age_ms;
+        snapshot.telemetry.last_missed_at=current.last_missed_at;
+        snapshot.telemetry.roster_sample_age_ms=Some(roster_at.elapsed().as_millis().min(u64::MAX as u128) as u64);
+        snapshot.telemetry.roster_last_missed_at=(!roster_signal.is_empty()).then(unix_millis_now);
+        snapshot.telemetry.roster_first_missing_signal=roster_signal.clone();
+        snapshot.telemetry.first_missing_signal=if !current.first_missing_signal.is_empty(){current.first_missing_signal.clone()}else if !roster_signal.is_empty(){roster_signal.clone()}else if leases.stale{leases.first_missing_signal.clone()}else{String::new()};
+        snapshot.telemetry.section_stale=StatsSectionStale{cpu:current.stale_sections.iter().any(|section|section=="cpu"),memory:current.stale_sections.iter().any(|section|section=="memory"),network:current.stale_sections.iter().any(|section|section=="network"),storage:current.stale_sections.iter().any(|section|section=="storage"),io:current.stale_sections.iter().any(|section|section=="io"),processes:current.stale_sections.iter().any(|section|section=="processes"),kea_leases:!roster_signal.is_empty()||leases.stale};
+        snapshot.telemetry.section_sample_age_ms=current.section_sample_age_ms;
+        snapshot.telemetry.stale_sections=current.stale_sections;
+        snapshot
     }
     pub(crate) async fn stats_history() -> impl IntoResponse {
-        let history=super::load_trace::spawn_blocking_with_trace(||super::indicators::caduceus_stats_history()).await;
-        match history {
-            Ok(readback)=>(StatusCode::from_u16(readback.status).unwrap_or(if readback.ok{StatusCode::OK}else{StatusCode::BAD_GATEWAY}),Json(readback.body)),
-            Err(_)=>(StatusCode::BAD_GATEWAY,Json(serde_json::json!({"ok":false,"firstMissingSignal":"caduceus-stats-history-task-failed"}))),
-        }
+        let readback = super::indicators::caduceus_stats_history().await;
+        (StatusCode::from_u16(readback.status).unwrap_or(if readback.ok { StatusCode::OK } else { StatusCode::BAD_GATEWAY }), Json(readback.body))
     }
     pub(crate) async fn stats_current_route_observation() -> StatsCurrentObservation {
-        let _ = super::load_trace::spawn_blocking_with_trace(refresh_stats_pool).await;
+        refresh_stats_pool().await;
         stats_current_observation()
     }
     fn schedule_stats_collection() {
         if STATS_REFRESH_IN_FLIGHT.compare_exchange(false,true,Ordering::AcqRel,Ordering::Acquire).is_err() { return; }
         tokio::spawn(async {
-            let _ = super::load_trace::spawn_blocking_with_trace(refresh_stats_pool).await;
+            refresh_stats_pool().await;
             STATS_REFRESH_IN_FLIGHT.store(false,Ordering::Release);
         });
     }

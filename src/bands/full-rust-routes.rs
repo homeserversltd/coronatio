@@ -633,8 +633,8 @@ async fn upload_history_admin_route(headers: axum::http::HeaderMap) -> Response 
 }
 
 async fn upload_history_route() -> impl IntoResponse {
-    match tokio::task::spawn_blocking(hyalos_upload_history_readback).await {
-        Ok(Some(history)) => (StatusCode::OK, Json(serde_json::json!({
+    match hyalos_upload_history_readback().await {
+        Some(history) => (StatusCode::OK, Json(serde_json::json!({
             "schema": "coronatio.upload.history.v1",
             "ok": true,
             "history": history,
@@ -648,8 +648,7 @@ async fn upload_history_route() -> impl IntoResponse {
 }
 
 async fn clear_upload_history_route(headers: axum::http::HeaderMap) -> Response {
-    let readback = tokio::task::spawn_blocking(move || hyalos_clear_upload_history(&headers))
-        .await.unwrap_or_else(|_| mutation_task_failure_readback("/api/v1/log/clear"));
+    let readback = hyalos_clear_upload_history(&headers).await;
     let ok = readback.ok && (200..300).contains(&readback.status)
         && readback.body.get("ok").and_then(serde_json::Value::as_bool) == Some(true);
     let (status, message) = if ok {
@@ -669,9 +668,9 @@ async fn clear_upload_history_route(headers: axum::http::HeaderMap) -> Response 
 }
 
 async fn uptime_route() -> impl IntoResponse {
-    let readback = load_trace::spawn_blocking_with_trace(indicators::caduceus_stats_sample).await;
+    let readback = indicators::caduceus_stats_sample().await;
     let (uptime_seconds, first_missing_signal) = match readback {
-        Ok(sample) if sample.ok => {
+        sample if sample.ok => {
             let seconds = sample.body.get("uptime")
                 .and_then(|uptime| uptime.get("seconds"))
                 .and_then(serde_json::Value::as_f64)
@@ -679,8 +678,7 @@ async fn uptime_route() -> impl IntoResponse {
             let signal = if seconds.is_some() { "none" } else { "uptime-unavailable" };
             (seconds, signal.to_string())
         }
-        Ok(sample) => (None, sample.first_missing_signal),
-        Err(_) => (None, "caduceus-stats-sample-task-failed".to_string()),
+        sample => (None, sample.first_missing_signal),
     };
     let uptime = uptime_seconds
         .map(format_duration)
@@ -716,26 +714,26 @@ fn format_duration(mut seconds: u64) -> String {
 
 async fn homeserver_rust_read_route(headers: axum::http::HeaderMap, method: Method, uri: Uri) -> impl IntoResponse { homeserver_read_response(&headers, method.as_str(), uri.path()).await }
 
-async fn homeserver_rust_mutation_route(headers: axum::http::HeaderMap, method: Method, uri: Uri) -> impl IntoResponse { homeserver_mutation_response(&headers, method.as_str(), uri.path()) }
+async fn homeserver_rust_mutation_route(headers: axum::http::HeaderMap, method: Method, uri: Uri) -> impl IntoResponse { homeserver_mutation_response(&headers, method.as_str(), uri.path()).await }
 
 async fn admin_class_generic_mutation_route(headers: axum::http::HeaderMap, method: Method, uri: Uri, body: Bytes) -> Response {
     if mutation_context_refusal(&headers).is_some() {
-        return homeserver_mutation_response(&headers, method.as_str(), uri.path());
+        return homeserver_mutation_response(&headers, method.as_str(), uri.path()).await;
     }
     if uri.path() == "/api/upload/history/clear" { return clear_upload_history_route(headers).await; }
     if uri.path() == "/api/admin/logs/homeserver/clear" {
         return hyalos_channel_clear_refusal_response("coronatio.admin.logs.homeserver.clear.v1", uri.path());
     }
     let payload = serde_json::from_slice(&body).unwrap_or_else(|_| serde_json::json!({}));
-    if uri.path() == "/api/upload/blacklist/update" { return upload_blacklist_update(&headers, payload); }
-    if uri.path() == "/api/upload/pin-required-status" { return upload_pin_required_update(&headers, payload); }
-    if uri.path() == "/api/upload/clobber-status" { return upload_clobber_update(&headers, payload); }
-    homeserver_mutation_response(&headers, method.as_str(), uri.path())
+    if uri.path() == "/api/upload/blacklist/update" { return upload_blacklist_update(&headers, payload).await; }
+    if uri.path() == "/api/upload/pin-required-status" { return upload_pin_required_update(&headers, payload).await; }
+    if uri.path() == "/api/upload/clobber-status" { return upload_clobber_update(&headers, payload).await; }
+    homeserver_mutation_response(&headers, method.as_str(), uri.path()).await
 }
 
 async fn internet_speedtest_route(headers: axum::http::HeaderMap) -> Response {
     let path = "/api/status/internet/speedtest";
-    if let Some(refusal) = device_identity_admin(&headers, path) {
+    if let Some(refusal) = device_identity_admin(&headers, path).await {
         return refusal;
     }
     // Caduceus answers the named POST speedtest door with caduceus.network.speedtest.v1:
@@ -744,18 +742,18 @@ async fn internet_speedtest_route(headers: axum::http::HeaderMap) -> Response {
     // firstMissingSignal, so the receipt passes through unchanged. Coronatio's
     // own door stays POST behind the admin session; the downstream verb is
     // the actuator's, not a reason to relax the caller's gate.
-    let readback = tokio::task::spawn_blocking(move || {
+    let readback = async {
         let target = "/api/v1/network/seat-bandwidth/capture-a-speedtest-of-download-upload-and-latency-from-this-seat";
         let context = MutationRequestContext::from_headers(&headers);
-        match mutation_authority().authorize(&context) {
+        match mutation_authority().authorize(&context).await {
             Ok(attendance) => caduceus_http_json_with_attendance_and_document_timeout(
                 "POST", target, serde_json::json!({}),
                 Some(&attendance.proof), Some(&attendance.document),
                 std::time::Duration::from_secs(120),
-            ),
+            ).await,
             Err(refusal) => mutation_refusal_readback(target, refusal),
         }
-    }).await.unwrap_or_else(|_| mutation_task_failure_readback("/api/v1/network/seat-bandwidth/capture-a-speedtest-of-download-upload-and-latency-from-this-seat"));
+    }.await;
     if readback.ok {
         return (StatusCode::OK, Json(readback.body)).into_response();
     }
@@ -763,7 +761,7 @@ async fn internet_speedtest_route(headers: axum::http::HeaderMap) -> Response {
 }
 
 async fn network_identity_mutation_route(headers: axum::http::HeaderMap, method: Method, uri: Uri) -> Response {
-    homeserver_mutation_response(&headers, method.as_str(), uri.path())
+    homeserver_mutation_response(&headers, method.as_str(), uri.path()).await
 }
 
 fn admin_class_generic_mutation_refusal_response(method: &str, path: &str) -> Response {
@@ -817,7 +815,7 @@ include!("full-rust-routes/network-health.rs");
 include!("full-rust-routes/power.rs");
 include!("full-rust-routes/attendance.rs");
 
-fn homeserver_mutation_response(headers: &axum::http::HeaderMap, method: &str, path: &str) -> Response {
+async fn homeserver_mutation_response(headers: &axum::http::HeaderMap, method: &str, path: &str) -> Response {
     let caduceus = route_translation_debt(
         &mutation_authority(),
         headers,
@@ -825,7 +823,7 @@ fn homeserver_mutation_response(headers: &axum::http::HeaderMap, method: &str, p
         path,
         None,
         None,
-    );
+    ).await;
     (
         if caduceus.ok { StatusCode::ACCEPTED } else { mutation_response_status(&caduceus) },
         Json(serde_json::json!({

@@ -1,3 +1,4 @@
+use std::future::Future;
 const CADUCEUS_STATS_PATH: &str = "/api/v1/appliance/appliance-stats-sampler/read-the-latest-appliance-stats-sample-with-model-lanes-and-last-update-check";
 const CADUCEUS_STATS_ADMIN_PATH: &str = "/api/v1/appliance/appliance-stats-sampler/read-the-attended-appliance-stats-admin-sample";
 const CADUCEUS_STATS_HISTORY_PATH: &str = "/api/v1/appliance/appliance-stats-sampler/list-the-appliance-stats-history-samples-by-tier-and-time-window";
@@ -40,7 +41,6 @@ impl From<CaduceusHttpReadback> for CaduceusStatsReadback {
 struct StatsReadCacheCell {
     value: Option<(Instant, CaduceusStatsReadback)>,
     last_good: Option<CaduceusStatsReadback>,
-    loading: bool,
     generation: u64,
 }
 
@@ -56,10 +56,9 @@ enum StatsReadCacheKind {
     History,
 }
 
-static STATS_READ_CACHE: OnceLock<(Mutex<StatsReadCache>, std::sync::Condvar)> = OnceLock::new();
-
-fn stats_read_cache() -> &'static (Mutex<StatsReadCache>, std::sync::Condvar) {
-    STATS_READ_CACHE.get_or_init(|| (Mutex::new(StatsReadCache::default()), std::sync::Condvar::new()))
+fn stats_read_cache() -> &'static Mutex<StatsReadCache> {
+    static CACHE: OnceLock<Mutex<StatsReadCache>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(StatsReadCache::default()))
 }
 
 fn stats_cache_cell(cache: &mut StatsReadCache, kind: StatsReadCacheKind) -> &mut StatsReadCacheCell {
@@ -111,15 +110,24 @@ fn failed_stats_observation(_kind: StatsReadCacheKind, signal: &str, _generation
     }
 }
 
-fn cached_caduceus_readback(
+async fn cached_caduceus_readback(
     kind: StatsReadCacheKind,
     ttl: Duration,
-    fetch: impl FnOnce() -> CaduceusHttpReadback,
+    fetch: impl Future<Output = CaduceusHttpReadback>,
 ) -> CaduceusStatsReadback {
-    let (lock, ready) = stats_read_cache();
-    let deadline = Instant::now() + Duration::from_secs(4);
-    let mut fetch = Some(fetch);
-    loop {
+    static CURRENT: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    static HISTORY: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let gate = match kind { StatsReadCacheKind::Current => &CURRENT, StatsReadCacheKind::History => &HISTORY };
+    let lock = stats_read_cache();
+    let Ok(_fetch) = tokio::time::timeout(Duration::from_secs(4), gate.lock()).await else {
+        let cache = lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let cell = stats_cache_cell_ref(&cache, kind);
+        let result = failed_stats_observation(kind, "stats-cache-wait-timeout", cell.generation, cell.last_good.as_ref());
+        drop(cache);
+        crate::load_trace::record_cache_state(stats_cache_source(kind), "timeout", result.sample_id.clone(), result.age);
+        return result;
+    };
+    let generation = {
         let mut cache = lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         let cell = stats_cache_cell(&mut cache, kind);
         if let Some((observed_at, value)) = cell.value.as_ref() {
@@ -134,82 +142,47 @@ fn cached_caduceus_readback(
                 return result;
             }
         }
-        if cell.loading {
-            let Some(remaining) = deadline.checked_duration_since(Instant::now()) else {
-                let result = failed_stats_observation(kind, "stats-cache-wait-timeout", cell.generation, cell.last_good.as_ref());
-                drop(cache);
-                crate::load_trace::record_cache_state(stats_cache_source(kind), "timeout", result.sample_id.clone(), result.age);
-                return result;
-            };
-            let (next, timeout) = ready.wait_timeout(cache, remaining).unwrap_or_else(|poisoned| poisoned.into_inner());
-            cache = next;
-            if timeout.timed_out() && stats_cache_cell_ref(&cache, kind).loading {
-                let cell = stats_cache_cell_ref(&cache, kind);
-                let result = failed_stats_observation(kind, "stats-cache-wait-timeout", cell.generation, cell.last_good.as_ref());
-                drop(cache);
-                crate::load_trace::record_cache_state(stats_cache_source(kind), "timeout", result.sample_id.clone(), result.age);
-                return result;
+        cell.generation
+    };
+    let fetched = CaduceusStatsReadback::from(fetch.await);
+    let observed_at = Instant::now();
+    let mut cache = lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let cell = stats_cache_cell(&mut cache, kind);
+    let mut result = fetched;
+    if cell.generation == generation {
+        let completed_generation = generation.wrapping_add(1);
+        if result.ok {
+            result.generation = completed_generation;
+            result.sampled_at = Some(observed_at);
+            result.sampled_at_unix_ms = Some(stats_cache_unix_millis());
+            result.sample_id = Some(format!("{}-{completed_generation}", stats_cache_source(kind)));
+            result.age = Some(Duration::ZERO);
+            result.stale = false;
+            cell.last_good = Some(result.clone());
+        } else {
+            result.stale = true;
+            result.sample_id = None;
+            result.sampled_at = None;
+            result.sampled_at_unix_ms = None;
+            result.age = None;
+            result.generation = 0;
+            if let Some(last_good) = cell.last_good.as_ref() {
+                let mut stale = last_good.clone();
+                stale.ok = false;
+                stale.status = result.status;
+                stale.first_missing_signal = result.first_missing_signal.clone();
+                stale.stale = true;
+                stale.age = stale.sampled_at.map(|at| at.elapsed());
+                result = stale;
             }
-            drop(cache);
-            continue;
         }
-        let generation = cell.generation;
-        stats_cache_cell(&mut cache, kind).loading = true;
-        let read = fetch.take().expect("one Caduceus read per cache miss");
-        drop(cache);
-        let fetched = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(read)) {
-            Ok(readback) => CaduceusStatsReadback::from(readback),
-            Err(panic) => {
-                let mut cache = lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-                stats_cache_cell(&mut cache, kind).loading = false;
-                ready.notify_all();
-                drop(cache);
-                std::panic::resume_unwind(panic);
-            }
-        };
-        let observed_at = Instant::now();
-        let mut cache = lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        let cell = stats_cache_cell(&mut cache, kind);
-        let mut result = fetched;
-        if cell.generation == generation {
-            let completed_generation = generation.wrapping_add(1);
-            if result.ok {
-                result.generation = completed_generation;
-                result.sampled_at = Some(observed_at);
-                result.sampled_at_unix_ms = Some(stats_cache_unix_millis());
-                result.sample_id = Some(format!("{}-{completed_generation}", stats_cache_source(kind)));
-                result.age = Some(Duration::ZERO);
-                result.stale = false;
-                cell.last_good = Some(result.clone());
-            } else {
-                result.stale = true;
-                result.sample_id = None;
-                result.sampled_at = None;
-                result.sampled_at_unix_ms = None;
-                result.age = None;
-                result.generation = 0;
-                if let Some(last_good) = cell.last_good.as_ref() {
-                    let mut stale = last_good.clone();
-                    stale.ok = false;
-                    stale.status = result.status;
-                    stale.first_missing_signal = result.first_missing_signal.clone();
-                    stale.stale = true;
-                    stale.age = stale.sampled_at.map(|at| at.elapsed());
-                    result = stale;
-                }
-            }
-            cell.value = Some((observed_at, result.clone()));
-            cell.generation = completed_generation;
-        }
-        cell.loading = false;
-        ready.notify_all();
-        let state = if result.stale { "stale" } else { "miss" };
-        let sample_id = result.sample_id.clone();
-        let age = result.age;
-        drop(cache);
-        crate::load_trace::record_cache_state(stats_cache_source(kind), state, sample_id, age);
-        return result;
+        cell.value = Some((observed_at, result.clone()));
+        cell.generation = completed_generation;
     }
+    drop(cache);
+    let state = if result.stale { "stale" } else { "miss" };
+    crate::load_trace::record_cache_state(stats_cache_source(kind), state, result.sample_id.clone(), result.age);
+    result
 }
 
 pub(crate) fn peek_caduceus_stats_sample() -> Option<CaduceusStatsReadback> {
@@ -221,7 +194,7 @@ pub(crate) fn peek_caduceus_stats_history() -> Option<CaduceusStatsReadback> {
 }
 
 fn peek_stats_readback(kind: StatsReadCacheKind) -> Option<CaduceusStatsReadback> {
-    let (lock, _) = stats_read_cache();
+    let lock = stats_read_cache();
     let cache = lock.try_lock().ok()?;
     let mut value = stats_cache_cell_ref(&cache, kind).value.as_ref()?.1.clone();
     value.age = value.sampled_at.map(|at| at.elapsed());
@@ -229,46 +202,47 @@ fn peek_stats_readback(kind: StatsReadCacheKind) -> Option<CaduceusStatsReadback
 }
 
 fn invalidate_stats_cache_cell(kind: StatsReadCacheKind) {
-    let (lock, ready) = stats_read_cache();
+    let lock = stats_read_cache();
     let mut cache = lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let cell = stats_cache_cell(&mut cache, kind);
     cell.value = None;
     cell.generation = cell.generation.wrapping_add(1);
-    ready.notify_all();
 }
 
 pub(crate) fn invalidate_caduceus_stats_sample() {
     invalidate_stats_cache_cell(StatsReadCacheKind::Current);
 }
 
-pub(crate) fn caduceus_stats_sample() -> CaduceusStatsReadback {
-    cached_caduceus_readback(StatsReadCacheKind::Current, STATS_SAMPLE_TTL, || {
-        caduceus_http("POST", CADUCEUS_STATS_PATH)
-    })
+pub(crate) async fn caduceus_stats_sample() -> CaduceusStatsReadback {
+    cached_caduceus_readback(StatsReadCacheKind::Current, STATS_SAMPLE_TTL, caduceus_http("POST", CADUCEUS_STATS_PATH)).await
 }
 
 #[derive(Default)]
 pub(crate) struct ScopedAdminStatsCache {
     state: Mutex<ScopedAdminStatsCacheState>,
-    ready: std::sync::Condvar,
+    fetch: tokio::sync::Mutex<()>,
 }
 
 #[derive(Default)]
 struct ScopedAdminStatsCacheState {
     value: Option<(Instant, CaduceusStatsReadback)>,
     last_good: Option<CaduceusStatsReadback>,
-    loading: bool,
     generation: u64,
 }
 
-pub(crate) fn scoped_caduceus_admin_stats_sample(
+pub(crate) async fn scoped_caduceus_admin_stats_sample(
     cache: &ScopedAdminStatsCache,
-    fetch: impl FnOnce() -> CaduceusHttpReadback,
+    fetch: impl Future<Output = CaduceusHttpReadback>,
 ) -> CaduceusStatsReadback {
-    let deadline = Instant::now() + Duration::from_secs(4);
-    let mut fetch = Some(fetch);
-    loop {
-        let mut state = cache.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let Ok(_fetch) = tokio::time::timeout(Duration::from_secs(4), cache.fetch.lock()).await else {
+        let state = cache.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let result = failed_scoped_admin_observation(&state, "stats-admin-cache-wait-timeout");
+        drop(state);
+        crate::load_trace::record_cache_state("stats.admin", "timeout", result.sample_id.clone(), result.age);
+        return result;
+    };
+    let generation = {
+        let state = cache.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         if let Some((observed_at, value)) = state.value.as_ref() {
             if observed_at.elapsed() < STATS_SAMPLE_TTL {
                 let mut result = value.clone();
@@ -281,80 +255,48 @@ pub(crate) fn scoped_caduceus_admin_stats_sample(
                 return result;
             }
         }
-        if state.loading {
-            let Some(remaining) = deadline.checked_duration_since(Instant::now()) else {
-                let result = failed_scoped_admin_observation(&state, "stats-admin-cache-wait-timeout");
-                drop(state);
-                crate::load_trace::record_cache_state("stats.admin", "timeout", result.sample_id.clone(), result.age);
-                return result;
-            };
-            let (next, timeout) = cache.ready.wait_timeout(state, remaining).unwrap_or_else(|poisoned| poisoned.into_inner());
-            state = next;
-            if timeout.timed_out() && state.loading {
-                let result = failed_scoped_admin_observation(&state, "stats-admin-cache-wait-timeout");
-                drop(state);
-                crate::load_trace::record_cache_state("stats.admin", "timeout", result.sample_id.clone(), result.age);
-                return result;
+        state.generation
+    };
+    let fetched: CaduceusStatsReadback = fetch.await.into();
+    let now = Instant::now();
+    let mut state = cache.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut result = fetched;
+    if state.generation == generation {
+        let next_generation = generation.wrapping_add(1);
+        if result.ok {
+            result.generation = next_generation;
+            result.sampled_at = Some(now);
+            result.sampled_at_unix_ms = Some(stats_cache_unix_millis());
+            result.sample_id = Some(format!("stats.admin-{next_generation}"));
+            result.age = Some(Duration::ZERO);
+            result.stale = false;
+            state.last_good = Some(result.clone());
+        } else {
+            result.stale = true;
+            result.sample_id = None;
+            result.sampled_at = None;
+            result.sampled_at_unix_ms = None;
+            result.age = None;
+            result.generation = 0;
+            if let Some(last_good) = state.last_good.as_ref() {
+                let mut stale = last_good.clone();
+                stale.ok = false;
+                stale.status = result.status;
+                stale.first_missing_signal = result.first_missing_signal.clone();
+                stale.stale = true;
+                stale.age = stale.sampled_at.map(|at| at.elapsed());
+                result = stale;
             }
-            drop(state);
-            continue;
         }
-        state.loading = true;
-        let generation = state.generation;
-        drop(state);
-        let read = fetch.take().expect("one Caduceus admin read per scoped cache miss");
-        let fetched: CaduceusStatsReadback = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(read)) {
-            Ok(readback) => readback.into(),
-            Err(panic) => {
-                let mut state = cache.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-                state.loading = false;
-                cache.ready.notify_all();
-                drop(state);
-                std::panic::resume_unwind(panic);
-            }
-        };
-        let now = Instant::now();
-        let mut state = cache.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        let mut result = fetched;
-        if state.generation == generation {
-            let next_generation = generation.wrapping_add(1);
-            if result.ok {
-                result.generation = next_generation;
-                result.sampled_at = Some(now);
-                result.sampled_at_unix_ms = Some(stats_cache_unix_millis());
-                result.sample_id = Some(format!("stats.admin-{next_generation}"));
-                result.age = Some(Duration::ZERO);
-                result.stale = false;
-                state.last_good = Some(result.clone());
-            } else {
-                result.stale = true;
-                result.sample_id = None;
-                result.sampled_at = None;
-                result.sampled_at_unix_ms = None;
-                result.age = None;
-                result.generation = 0;
-                if let Some(last_good) = state.last_good.as_ref() {
-                    let mut stale = last_good.clone();
-                    stale.ok = false;
-                    stale.status = result.status;
-                    stale.first_missing_signal = result.first_missing_signal.clone();
-                    stale.stale = true;
-                    stale.age = stale.sampled_at.map(|at| at.elapsed());
-                    result = stale;
-                }
-            }
-            state.value = Some((now, result.clone()));
-            state.generation = next_generation;
-        }
-        state.loading = false;
-        cache.ready.notify_all();
-        let status = if result.stale { "stale" } else { "miss" };
-        let sample_id = result.sample_id.clone();
-        let age = result.age;
-        drop(state);
-        crate::load_trace::record_cache_state("stats.admin", status, sample_id, age);
-        return result;
+        state.value = Some((now, result.clone()));
+        state.generation = next_generation;
     }
+    let status = if result.stale { "stale" } else { "miss" };
+    let sample_id = result.sample_id.clone();
+    let age = result.age;
+    drop(state);
+    crate::load_trace::record_cache_state("stats.admin", status, sample_id, age);
+    result
 }
 
 fn failed_scoped_admin_observation(state: &ScopedAdminStatsCacheState, signal: &str) -> CaduceusStatsReadback {
@@ -382,24 +324,22 @@ fn failed_scoped_admin_observation(state: &ScopedAdminStatsCacheState, signal: &
 }
 
 pub(crate) fn completed_stats_history_peek() -> Option<CaduceusStatsReadback> {
-    let (lock, _) = stats_read_cache();
+    let lock = stats_read_cache();
     let cache = lock.try_lock().ok()?;
     stats_cache_cell_ref(&cache, StatsReadCacheKind::History).value.as_ref().map(|(_, result)| result.clone())
 }
 
-pub(crate) fn caduceus_stats_history() -> CaduceusStatsReadback {
-    cached_caduceus_readback(StatsReadCacheKind::History, STATS_HISTORY_TTL, || {
-        caduceus_http_json("POST", CADUCEUS_STATS_HISTORY_PATH, serde_json::json!({"limit": 60}), None)
-    })
+pub(crate) async fn caduceus_stats_history() -> CaduceusStatsReadback {
+    cached_caduceus_readback(StatsReadCacheKind::History, STATS_HISTORY_TTL, caduceus_http_json("POST", CADUCEUS_STATS_HISTORY_PATH, serde_json::json!({"limit": 60}), None)).await
 }
 
-pub(crate) fn caduceus_stats_value() -> serde_json::Value {
-    caduceus_stats_sample().body
+pub(crate) async fn caduceus_stats_value() -> serde_json::Value {
+    caduceus_stats_sample().await.body
 }
 
 static PORTAL_METADATA_CACHE: OnceLock<Mutex<Option<(Instant, Result<PortalConfigResponse, String>)>>> = OnceLock::new();
 
-pub(crate) fn caduceus_indicator_portals() -> Result<PortalConfigResponse, String> {
+pub(crate) async fn caduceus_indicator_portals() -> Result<PortalConfigResponse, String> {
     let cache = PORTAL_METADATA_CACHE.get_or_init(|| Mutex::new(None));
     if let Some((loaded_at, result)) = cache.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).as_ref() {
         if loaded_at.elapsed() < HOUSEHOLD_METADATA_TTL {
@@ -407,7 +347,7 @@ pub(crate) fn caduceus_indicator_portals() -> Result<PortalConfigResponse, Strin
         }
     }
     let started = Instant::now();
-    let result = read_portals_config();
+    let result = read_portals_config().await;
     let completed = Instant::now();
     let mut slot = cache.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     if slot.as_ref().is_none_or(|(loaded_at, _)| *loaded_at <= started) {

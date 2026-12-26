@@ -5,7 +5,7 @@ struct HomeserverReadGuestResponse { schema: &'static str, ok: bool, success: bo
 async fn homeserver_logs_hyalos_response(headers: &axum::http::HeaderMap, method: &str, path: &str) -> Response {
     match session_projection_from_headers(headers).await {
         Session::Admin => {
-            let readback = hyalos_tail_readback(None, 100);
+            let readback = hyalos_tail_readback(None, 100).await;
             let events = readback
                 .body
                 .get("events")
@@ -206,20 +206,16 @@ async fn tailscale_mutation_route(headers: axum::http::HeaderMap, uri: Uri, body
     };
     let headers = headers.clone();
     let caduceus_path = caduceus_path.to_owned();
-    let call = tokio::task::spawn_blocking(move || {
+    let readback = {
         let authority = mutation_authority();
         match request_body {
             Some(request_body) => caduceus_actuate_json_with_timeout(
                 &authority, &headers, &caduceus_path, request_body, timeout,
-            ),
+            ).await,
             None => caduceus_actuate_with_timeout(
                 &authority, &headers, &caduceus_path, timeout,
-            ),
+            ).await,
         }
-    }).await;
-    let readback = match call {
-        Ok(readback) => readback,
-        Err(_) => return tailscale_mutation_refusal("caduceus-mutation-task-failed"),
     };
     if readback.ok {
         indicators::invalidate_caduceus_stats_sample();

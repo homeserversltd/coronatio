@@ -71,9 +71,9 @@ impl Default for LinkerState {
         }
     }
 }
-static LINKER_STATES: OnceLock<Mutex<BTreeMap<String, LinkerState>>> = OnceLock::new();
-fn linker_states() -> &'static Mutex<BTreeMap<String, LinkerState>> {
-    LINKER_STATES.get_or_init(|| Mutex::new(BTreeMap::new()))
+static LINKER_STATES: OnceLock<tokio::sync::Mutex<BTreeMap<String, LinkerState>>> = OnceLock::new();
+fn linker_states() -> &'static tokio::sync::Mutex<BTreeMap<String, LinkerState>> {
+    LINKER_STATES.get_or_init(|| tokio::sync::Mutex::new(BTreeMap::new()))
 }
 fn linker_key(h: &axum::http::HeaderMap) -> String {
     document_incarnation_from_headers(h).unwrap_or_else(|| "__curl_fallback__".into())
@@ -292,7 +292,7 @@ fn linker_response(
         .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     x
 }
-fn linker_call(
+async fn linker_call(
     h: &axum::http::HeaderMap,
     p: &str,
     b: serde_json::Value,
@@ -302,7 +302,7 @@ fn linker_call(
         h,
         p,
         b,
-    )
+    ).await
 }
 fn linker_read_refusal(s: &mut LinkerState, r: &CaduceusHttpReadback, path: String, filter: String) -> Response {
     s.mode = LinkerMode::Fault;
@@ -315,34 +315,36 @@ fn linker_read_refusal(s: &mut LinkerState, r: &CaduceusHttpReadback, path: Stri
         linker_response(s, Some(r), mutation_response_status(r))
     }
 }
-fn linker_read(
+async fn linker_read(
     h: &axum::http::HeaderMap,
     path: &str,
     query: &[(&str, &str)],
 ) -> CaduceusHttpReadback {
-    let mut encoded = url::form_urlencoded::Serializer::new(String::new());
-    for (name, value) in query {
-        encoded.append_pair(name, value);
-    }
-    let request_path = format!("{path}?{}", encoded.finish());
+    let request_path = {
+        let mut encoded = url::form_urlencoded::Serializer::new(String::new());
+        for (name, value) in query {
+            encoded.append_pair(name, value);
+        }
+        format!("{path}?{}", encoded.finish())
+    };
     caduceus_http_json_with_attendance_and_document(
         "GET",
         &request_path,
         serde_json::json!({}),
         attendance_from_headers(h).as_ref(),
         document_incarnation_from_headers(h).as_deref(),
-    )
+    ).await
 }
-fn linker_browse(
+async fn linker_browse(
     h: &axum::http::HeaderMap,
     s: &mut LinkerState,
 ) -> Result<CaduceusHttpReadback, CaduceusHttpReadback> {
-    let r = linker_read(h, "/api/v1/linker/browse", &[("path", &s.path)]);
+    let r = linker_read(h, "/api/v1/linker/browse", &[("path", &s.path)]).await;
     if !r.ok {
         return Err(r);
     }
     s.entries = linker_entries(&r.body, &s.filter);
-    let scan = linker_read(h, "/api/v1/linker/hardlink-scan", &[("path", &s.path)]);
+    let scan = linker_read(h, "/api/v1/linker/hardlink-scan", &[("path", &s.path)]).await;
     if !scan.ok {
         return Err(scan);
     }
@@ -361,9 +363,9 @@ fn linker_browse(
     Ok(r)
 }
 // None means eligible on this scan; every other disposition keeps the target.
-fn linker_delete_check(h: &axum::http::HeaderMap, target: &str) -> Result<Option<String>, CaduceusHttpReadback> {
+async fn linker_delete_check(h: &axum::http::HeaderMap, target: &str) -> Result<Option<String>, CaduceusHttpReadback> {
     let Some((parent, _)) = target.rsplit_once('/') else { return Ok(Some("kept: not found".into())); };
-    let scan = linker_read(h, "/api/v1/linker/hardlink-scan", &[("path", parent)]);
+    let scan = linker_read(h, "/api/v1/linker/hardlink-scan", &[("path", parent)]).await;
     if !scan.ok { return Err(scan); }
     match linker_entries(&scan.body, "").into_iter().find(|entry| entry.path == target) {
         None => Ok(Some("kept: not found".into())),
@@ -373,7 +375,7 @@ fn linker_delete_check(h: &axum::http::HeaderMap, target: &str) -> Result<Option
 }
 async fn linker_fragment_route(h: axum::http::HeaderMap, Query(q): Query<LinkerQuery>) -> Response {
     let session = session_projection_from_headers(&h).await;
-    let facts = load_iris_facts_sync();
+    let facts = load_iris_facts_sync().await;
     let visible = iris::plan(&facts, session).tabs.into_iter().any(|grant| grant.tab_id == "linker" && grant.state != RenderState::Absent);
     if !visible {
         return if session == Session::Guest && crate::caduceus_access::attendance_from_headers(&h).is_some() {
@@ -391,7 +393,7 @@ async fn linker_fragment_route(h: axum::http::HeaderMap, Query(q): Query<LinkerQ
         return response;
     }
     let k = linker_key(&h);
-    let mut all = linker_states().lock().expect("linker states lock");
+    let mut all = linker_states().lock().await;
     let s = all.entry(k).or_default();
     let mut staged = s.clone();
     if let Some(p) = q.path.filter(|p| !p.trim().is_empty()) {
@@ -401,7 +403,7 @@ async fn linker_fragment_route(h: axum::http::HeaderMap, Query(q): Query<LinkerQ
         staged.filter = f
     }
     staged.mode = LinkerMode::Browsing;
-    match linker_browse(&h, &mut staged) {
+    match linker_browse(&h, &mut staged).await {
         Ok(r) => {
             staged.feedback = format!("Browse complete at {}.", staged.path);
             staged.retry_read = None;
@@ -411,7 +413,7 @@ async fn linker_fragment_route(h: axum::http::HeaderMap, Query(q): Query<LinkerQ
         Err(r) => linker_read_refusal(s, &r, staged.path, staged.filter),
     }
 }
-fn linker_finish(h: &axum::http::HeaderMap, s: &mut LinkerState, r: CaduceusHttpReadback, label: &str, clear_selection: bool) -> Response {
+async fn linker_finish(h: &axum::http::HeaderMap, s: &mut LinkerState, r: CaduceusHttpReadback, label: &str, clear_selection: bool) -> Response {
     if !r.ok && !r.first_missing_signal.starts_with("linker-") {
         s.mode = LinkerMode::Fault;
         s.feedback = r.first_missing_signal.clone();
@@ -419,7 +421,7 @@ fn linker_finish(h: &axum::http::HeaderMap, s: &mut LinkerState, r: CaduceusHttp
     }
     let unknown = matches!(r.first_missing_signal.as_str(), "linker-deploy-outcome-unknown" | "linker-mutation-outcome-unknown");
     if r.ok && clear_selection { s.selected.clear(); s.selected_delete_eligible.clear(); }
-    if let Err(browse) = linker_browse(h, s) {
+    if let Err(browse) = linker_browse(h, s).await {
         return linker_read_refusal(s, &browse, s.path.clone(), s.filter.clone());
     }
     if unknown {
@@ -444,7 +446,7 @@ fn linker_local_refusal(s: &mut LinkerState, message: &str) -> Response {
 async fn linker_transition_route(h: axum::http::HeaderMap, Path(action): Path<String>, Form(f): Form<LinkerForm>) -> Response {
     if let Some(response) = admin_admission_refusal(&h).await { return response; }
     let k = linker_key(&h);
-    let mut all = linker_states().lock().expect("linker states lock");
+    let mut all = linker_states().lock().await;
     let s = all.entry(k).or_default();
     if let Some(x) = mutation_context_refusal(&h) {
         s.mode = LinkerMode::Fault; s.feedback = x.code;
@@ -460,14 +462,14 @@ async fn linker_transition_route(h: axum::http::HeaderMap, Path(action): Path<St
                 }
             } else { s.selected.retain(|x| x != &p); s.selected_delete_eligible.remove(&p); }
             let mut staged = s.clone(); staged.mode = LinkerMode::Browsing;
-            match linker_browse(&h, &mut staged) {
+            match linker_browse(&h, &mut staged).await {
                 Ok(r) => { staged.feedback = "Pocket updated.".into(); staged.retry_read = None; *s = staged; linker_response(s, Some(&r), StatusCode::OK) },
                 Err(r) => linker_read_refusal(s, &r, staged.path, staged.filter),
             }
         }
         "browse" => {
             let mut staged = s.clone(); staged.mode = LinkerMode::Browsing;
-            match linker_browse(&h, &mut staged) {
+            match linker_browse(&h, &mut staged).await {
                 Ok(r) => { staged.retry_read = None; *s = staged; linker_response(s, Some(&r), StatusCode::OK) },
                 Err(r) => linker_read_refusal(s, &r, staged.path, staged.filter),
             }
@@ -478,8 +480,8 @@ async fn linker_transition_route(h: axum::http::HeaderMap, Path(action): Path<St
         "mkdir" => {
             let name = f.new_dir_name.unwrap_or_default();
             if name.trim().is_empty() { s.mode = LinkerMode::Naming; s.naming_refused = true; s.feedback = "Folder name is required.".into(); return linker_response(s, None, StatusCode::OK); }
-            let r = linker_call(&h, "/api/v1/linker/mkdir", serde_json::json!({"path":s.path,"new_dir_name":name}));
-            linker_finish(&h, s, r, "New directory", false)
+            let r = linker_call(&h, "/api/v1/linker/mkdir", serde_json::json!({"path":s.path,"new_dir_name":name})).await;
+            linker_finish(&h, s, r, "New directory", false).await
         }
         "rename" => {
             if f.new_name.is_none() {
@@ -491,15 +493,15 @@ async fn linker_transition_route(h: axum::http::HeaderMap, Path(action): Path<St
             let Some(target) = s.rename_target.clone() else { return linker_local_refusal(s, "No folder named for rename."); };
             let name = f.new_name.unwrap_or_default();
             if name.trim().is_empty() { s.mode = LinkerMode::Naming; s.naming_refused = true; s.feedback = "New name is required.".into(); return linker_response(s, None, StatusCode::OK); }
-            let r = linker_call(&h, "/api/v1/linker/rename", serde_json::json!({"path":target,"new_name":name}));
-            linker_finish(&h, s, r, "Rename", true)
+            let r = linker_call(&h, "/api/v1/linker/rename", serde_json::json!({"path":target,"new_name":name})).await;
+            linker_finish(&h, s, r, "Rename", true).await
         }
         "delete" => {
             if f.confirm.as_deref() != Some("yes") {
                 if s.selected.is_empty() { return linker_local_refusal(s, "Pocket is empty."); }
                 let mut targets = Vec::new();
                 for path in s.selected.clone() {
-                    let note = match linker_delete_check(&h, &path) {
+                    let note = match linker_delete_check(&h, &path).await {
                         Ok(note) => note,
                         Err(r) if r.first_missing_signal.starts_with("linker-") => Some(format!("kept: {}", r.first_missing_signal)),
                         Err(r) => {
@@ -521,7 +523,7 @@ async fn linker_transition_route(h: axum::http::HeaderMap, Path(action): Path<St
             let mut outcomes = Vec::new();
             let mut refused = false;
             for (path, review_note) in targets {
-                let fresh_note = match linker_delete_check(&h, &path) {
+                let fresh_note = match linker_delete_check(&h, &path).await {
                     Ok(note) => note,
                     Err(r) if r.first_missing_signal.starts_with("linker-") => { refused = true; Some(format!("kept: {}", r.first_missing_signal)) },
                     Err(r) => {
@@ -532,28 +534,28 @@ async fn linker_transition_route(h: axum::http::HeaderMap, Path(action): Path<St
                     },
                 };
                 if let Some(note) = fresh_note.or(review_note) { outcomes.push(format!("{path}: {note}")); continue; }
-                let r = linker_call(&h, "/api/v1/linker/delete", serde_json::json!({"path":path}));
+                let r = linker_call(&h, "/api/v1/linker/delete", serde_json::json!({"path":path})).await;
                 if !r.ok && !r.first_missing_signal.starts_with("linker-") { return linker_response(s, Some(&r), mutation_response_status(&r)); }
                 if matches!(r.first_missing_signal.as_str(), "linker-deploy-outcome-unknown" | "linker-mutation-outcome-unknown") {
                     s.selected = original_selected;
                     s.selected_delete_eligible = original_eligibility;
-                    return linker_finish(&h, s, r, "Delete", false);
+                    return linker_finish(&h, s, r, "Delete", false).await;
                 }
                 if r.ok { s.selected.retain(|p| p != &path); s.selected_delete_eligible.remove(&path); outcomes.push(format!("{path}: deleted")); }
                 else { refused = true; outcomes.push(format!("{path}: refused ({})", r.first_missing_signal)); }
             }
             s.review_targets.clear();
-            if let Err(r) = linker_browse(&h, s) { return linker_read_refusal(s, &r, s.path.clone(), s.filter.clone()); }
+            if let Err(r) = linker_browse(&h, s).await { return linker_read_refusal(s, &r, s.path.clone(), s.filter.clone()); }
             s.mode = if refused { LinkerMode::Fault } else { LinkerMode::Result }; s.feedback = outcomes.join(" · ");
             linker_response(s, None, StatusCode::OK)
         }
         "deploy" => {
             if s.selected.is_empty() { return linker_local_refusal(s, "Pocket is empty"); }
             let selected = s.selected.clone();
-            let r = linker_call(&h, "/api/v1/linker/deploy", serde_json::json!({"sources":selected,"destination":s.path,"conflict_strategy":"rename"}));
+            let r = linker_call(&h, "/api/v1/linker/deploy", serde_json::json!({"sources":selected,"destination":s.path,"conflict_strategy":"rename"})).await;
             if !r.ok && !r.first_missing_signal.starts_with("linker-") { return linker_response(s, Some(&r), mutation_response_status(&r)); }
             let unknown = matches!(r.first_missing_signal.as_str(), "linker-deploy-outcome-unknown" | "linker-mutation-outcome-unknown");
-            if unknown { return linker_finish(&h, s, r, "Drop", false); }
+            if unknown { return linker_finish(&h, s, r, "Drop", false).await; }
             let results = r.body.get("details").and_then(|d| d.get("results")).and_then(|v| v.as_array());
             if let Some(results) = results {
                 let mut failed = Vec::new(); let mut succeeded = 0;
@@ -561,11 +563,11 @@ async fn linker_transition_route(h: axum::http::HeaderMap, Path(action): Path<St
                     if results.get(i).and_then(|v| v.get("coreResult")).and_then(|v| v.as_bool()) == Some(true) { succeeded += 1; s.selected.retain(|p| p != path); s.selected_delete_eligible.remove(path); }
                     else { failed.push(path.rsplit('/').next().unwrap_or(path).to_string()); }
                 }
-                if let Err(browse) = linker_browse(&h, s) { return linker_read_refusal(s, &browse, s.path.clone(), s.filter.clone()); }
+                if let Err(browse) = linker_browse(&h, s).await { return linker_read_refusal(s, &browse, s.path.clone(), s.filter.clone()); }
                 s.mode = if failed.is_empty() { LinkerMode::Result } else { LinkerMode::Fault };
                 s.feedback = format!("Dropped {} into {} · {} linked · {} failed{}", selected.len(), s.path, succeeded, failed.len(), if failed.is_empty() { String::new() } else { format!(": {}", failed.join(", ")) });
                 linker_response(s, Some(&r), StatusCode::OK)
-            } else { linker_finish(&h, s, r, "Drop", false) }
+            } else { linker_finish(&h, s, r, "Drop", false).await }
         }
         _ => linker_local_refusal(s, "Unknown linker action."),
     }

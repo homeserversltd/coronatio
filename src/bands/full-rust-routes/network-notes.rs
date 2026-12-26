@@ -33,7 +33,7 @@ fn canonical_network_note_mac(raw: &str) -> Option<String> {
 }
 
 async fn network_notes_read_route() -> Response {
-    let readback = caduceus_http("POST", "/api/v1/network/lan-device-notes/read-the-free-text-notes-of-network-devices-from-the-state-file");
+    let readback = caduceus_http("POST", "/api/v1/network/lan-device-notes/read-the-free-text-notes-of-network-devices-from-the-state-file").await;
     let notes = readback.body.get("notes").cloned();
     match (readback.ok, notes) {
         (true, Some(notes)) if notes.is_object() => (
@@ -73,7 +73,7 @@ async fn network_notes_write_route(headers: axum::http::HeaderMap, body: Bytes) 
     let authority = mutation_authority();
     let attendance = match authority.authorize(
         &MutationRequestContext::from_headers(&headers),
-    ) {
+    ).await {
         Ok(attendance) => attendance,
         Err(refusal) => return network_note_write_response(mutation_refusal_readback("/api/v1/network/lan-device-notes/set-the-free-text-note-of-a-network-device-by-its-mac", refusal), false),
     };
@@ -84,7 +84,7 @@ async fn network_notes_write_route(headers: axum::http::HeaderMap, body: Bytes) 
         requested.clone(),
         Some(&attendance.proof),
         Some(&attendance.document),
-    );
+    ).await;
     let completed = readback.ok
         && readback.status != StatusCode::ACCEPTED.as_u16()
         && readback.body.get("completed").and_then(serde_json::Value::as_bool) == Some(true)

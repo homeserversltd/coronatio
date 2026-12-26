@@ -48,14 +48,14 @@ fn power_usage_unavailable_response(method: &str, path: &str, signal: &str) -> R
 }
 
 async fn power_calibration_get_route() -> Response {
-    let result = tokio::task::spawn_blocking(|| caduceus_http_json(
+    let readback = caduceus_http_json(
         "POST",
         "/api/v1/appliance/power-calibration/read-the-power-calibration-factor-and-its-allowed-range",
         serde_json::json!({}),
         None,
-    )).await;
-    let body = match result {
-        Ok(readback) if (200..300).contains(&readback.status) => {
+    ).await;
+    let body = match readback {
+        readback if (200..300).contains(&readback.status) => {
             let metadata = |key: &str, unavailable: serde_json::Value| {
                 if readback.ok { readback.body[key].clone() } else { unavailable }
             };
@@ -89,12 +89,12 @@ async fn actuate_power_calibration_write(
     payload: serde_json::Value,
 ) -> Result<CaduceusHttpReadback, tokio::task::JoinError> {
     let turn = POWER_CALIBRATION_WRITE_TURN.lock().await;
-    tokio::task::spawn_blocking(move || {
+    tokio::spawn(async move {
         // Keep the turn through staff readback even if the browser drops its request.
         let _turn = turn;
         caduceus_actuate_json_with_timeout(
             &mutation_authority(), &headers, path, payload, std::time::Duration::from_secs(30),
-        )
+        ).await
     }).await
 }
 

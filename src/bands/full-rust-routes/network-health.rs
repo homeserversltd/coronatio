@@ -52,19 +52,12 @@ fn network_health_body(body: &serde_json::Value, seat: bool) -> serde_json::Valu
 }
 
 async fn network_health_route(headers: axum::http::HeaderMap) -> Response {
-    if let Some(refusal) = firewall_admin(&headers, "/api/network/health") {
+    if let Some(refusal) = firewall_admin(&headers, "/api/network/health").await {
         return refusal;
     }
-    let task = tokio::task::spawn_blocking(|| {
-        let asked_at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default().as_secs();
-        let readback = caduceus_http_timeout("GET", "/api/v1/ruyi?stats=1", std::time::Duration::from_secs(25));
-        (asked_at, readback)
-    }).await;
-    let (asked_at, readback) = match task {
-        Ok(result) => result,
-        Err(_) => return network_health_failure(0, "roll-call-task-failed"),
-    };
+    let asked_at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default().as_secs();
+    let readback = caduceus_http_timeout("GET", "/api/v1/ruyi?stats=1", std::time::Duration::from_secs(25)).await;
     if readback.status == 0 {
         return network_health_failure(asked_at, &readback.first_missing_signal);
     }

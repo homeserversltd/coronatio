@@ -29,7 +29,7 @@ async fn route_boundary_fallback(method: Method, uri: Uri) -> impl IntoResponse 
         )
             .into_response();
     }
-    Html(render_crown_shell()).into_response()
+    Html(render_crown_shell().await).into_response()
 }
 
 async fn pane_route(Path(pane_id): Path<String>) -> impl IntoResponse {
@@ -61,7 +61,7 @@ async fn tabs_route(State(state): State<AppState>) -> impl IntoResponse {
             tab_root: state.tab_root.display().to_string(),
             native_panes: native_crown_panes(),
             tabs,
-            native_tab_contracts: registry_readback().native_tab_contracts,
+            native_tab_contracts: registry_readback().await.native_tab_contracts,
         })
         .into_response(),
         Err(error) => (
@@ -285,8 +285,8 @@ fn xenia_static_dir(tab: &CoronatioTabContract) -> Option<String> {
         .map(str::to_string)
 }
 
-fn xenia_row_url(tab_id: &str) -> Option<String> {
-    let value = registry_config_value();
+async fn xenia_row_url(tab_id: &str) -> Option<String> {
+    let value = registry_config_value().await;
     let row = value.get("tabs")?.get(tab_id)?;
     row.get("url").or_else(|| row.get("config").and_then(|config| config.get("url")))
         .and_then(serde_json::Value::as_str).and_then(safe_cartridge_url)
@@ -668,20 +668,17 @@ fn xenia_static_admission(tab: &CoronatioTabContract, static_dir: &str, client_c
 }
 
 async fn paired_xenos(tab_id: &str) -> Option<CoronatioTabContract> {
-    let tab_id = tab_id.to_string();
-    tokio::task::spawn_blocking(move || {
-        let value = registry_config_value();
-        let status = xenia_status(true);
-        build_tab_contracts(&value, &status).into_iter()
-            .find(|tab| tab.id == tab_id && tab.xenia_entry.is_some())
-    }).await.ok().flatten()
+    let value = registry_config_value().await;
+    let status = xenia_status(true).await;
+    build_tab_contracts(&value, &status).await.into_iter()
+        .find(|tab| tab.id == tab_id && tab.xenia_entry.is_some())
 }
 
 async fn admit_xenos(tab: CoronatioTabContract) -> Response {
     let kind = xenia_kind(&tab).unwrap_or_default();
     let client_class = xenia_client_class(&tab).unwrap_or_else(|| "fragment".to_string());
     match kind.as_str() {
-        "iframe" => match (client_class.as_str(), xenia_row_url(&tab.id)) {
+        "iframe" => match (client_class.as_str(), xenia_row_url(&tab.id).await) {
             ("iframe", Some(url)) => Html(format!(
                 r#"<div class="cartridge-viewport" data-cartridge-id="{}"><iframe src="{}" title="{}" sandbox="allow-scripts allow-same-origin allow-forms" referrerpolicy="same-origin"></iframe></div>"#,
                 html_escape(&tab.id), html_escape(&url), html_escape(&tab.display_name),
@@ -755,22 +752,22 @@ async fn admit_tab_route(headers: axum::http::HeaderMap, Path(tab_id): Path<Stri
     let mut response = if !is_safe_tab_id(&tab_id) {
         fragment_fault(StatusCode::BAD_REQUEST, &tab_id, CartridgeFaultKind::UpstreamError)
     } else if tab_id == "linker" {
-        let facts = load_iris_facts_sync();
+        let facts = load_iris_facts_sync().await;
         let visible = iris::plan(&facts, session).tabs.into_iter().any(|grant| grant.tab_id == tab_id && grant.state != RenderState::Absent);
         if visible { linker_fragment_route(headers.clone(), Query(LinkerQuery::default())).await }
         else { hidden_admission_response(&headers, session, &tab_id) }
-    } else if let Some(cartridge) = appliance_cartridge(&tab_id) {
-        let facts = load_iris_facts_sync();
+    } else if let Some(cartridge) = appliance_cartridge(&tab_id).await {
+        let facts = load_iris_facts_sync().await;
         let visible = iris::plan(&facts, session).tabs.into_iter().any(|grant| grant.tab_id == tab_id && grant.state != RenderState::Absent);
         if !visible { hidden_admission_response(&headers, session, &tab_id) }
         else { Html(render_cartridge_iframe_fragment(&cartridge)).into_response() }
     } else if let Some(pane) = native_crown_panes().into_iter().find(|pane| pane.id == tab_id) {
-        let facts = load_iris_facts_sync();
+        let facts = load_iris_facts_sync().await;
         let visible = iris::plan(&facts, session).tabs.into_iter().any(|grant| grant.tab_id == pane.id && grant.state != RenderState::Absent);
-        if visible { Html(render_og_pane_fragment(&tab_id, session)).into_response() }
+        if visible { Html(render_og_pane_fragment(&tab_id, session).await).into_response() }
         else { hidden_admission_response(&headers, session, &tab_id) }
     } else if let Some(xenos) = paired_xenos(&tab_id).await {
-        let facts = load_iris_facts_sync();
+        let facts = load_iris_facts_sync().await;
         let visible = iris::plan(&facts, session).tabs.into_iter().any(|grant| grant.tab_id == tab_id && grant.state != RenderState::Absent);
         if visible { admit_xenos(xenos).await } else { hidden_admission_response(&headers, session, &tab_id) }
     } else {
@@ -793,7 +790,7 @@ async fn xenia_proxy_response(tab_id: String, path: String, method: Method, uri:
         return fragment_fault(StatusCode::NOT_FOUND, &tab_id, CartridgeFaultKind::TabNotFound);
     };
     let session = session_projection_from_headers(&headers).await;
-    let facts = load_iris_facts_sync();
+    let facts = load_iris_facts_sync().await;
     if !iris::plan(&facts, session).tabs.into_iter().any(|grant| grant.tab_id == tab_id && grant.state != RenderState::Absent) {
         return hidden_admission_response(&headers, session, &tab_id);
     }
@@ -849,8 +846,8 @@ async fn xenia_proxy_path_route(Path((tab_id, _path)): Path<(String, String)>, m
     xenia_proxy_response(tab_id, path, method, uri, headers, body).await
 }
 
-fn render_cartridge_pane_hosts() -> String {
-    load_appliance_cartridges().into_iter().map(|cartridge| format!(
+async fn render_cartridge_pane_hosts() -> String {
+    load_appliance_cartridges().await.into_iter().map(|cartridge| format!(
         r#"<section class="pane" id="pane-{}" data-pane-panel="{}" data-view-panel="{}" role="tabpanel" aria-label="{}"></section>"#,
         html_escape(&cartridge.id), html_escape(&cartridge.id), html_escape(&cartridge.id), html_escape(&cartridge.title)
     )).collect::<Vec<_>>().join("")
@@ -913,7 +910,7 @@ fn no_store(mut response: Response) -> Response {
     response
 }
 
-fn render_og_pane_fragment(tab_id: &str, session: Session) -> String {
+async fn render_og_pane_fragment(tab_id: &str, session: Session) -> String {
     let Some(pane) = native_crown_panes().into_iter().find(|pane| pane.id == tab_id) else {
         record_cartridge_fault(tab_id, CartridgeFaultKind::TabNotFound);
         return format!(r#"<div hidden data-cartridge-fault="true" data-cartridge-fault-kind="tab-not-found" data-tab-id="{}"></div>"#, tab_id);
@@ -930,7 +927,7 @@ fn render_og_pane_fragment(tab_id: &str, session: Session) -> String {
             r#"data-portals-fragment="/api/portals/elements" hx-get="/api/portals/elements" hx-trigger="portals-admitted" hx-target="this" hx-swap="innerHTML" hx-request='{"timeout":8000}'"#,
         ),
         "upload" => format!("\n{}      ", upload_pane_body(Session::Admin)),
-        "stats" => format!("\n{}      ", stats_pane_body(&render_stats_elements_fragment(session))),
+        "stats" => format!("\n{}      ", stats_pane_body(&render_stats_elements_fragment(session).await)),
         "backblaze" => backblaze_pane_body().to_owned(),
         "linker" => linker_pane_body().to_owned(),
         "devices" => devices_pane_body(),
@@ -941,9 +938,9 @@ fn render_og_pane_fragment(tab_id: &str, session: Session) -> String {
     }
 }
 
-fn session_from_headers(headers: &axum::http::HeaderMap) -> Session {
+async fn session_from_headers(headers: &axum::http::HeaderMap) -> Session {
     let (Some(document), Some(attendance)) = (crate::caduceus_access::document_incarnation_from_headers(headers), crate::caduceus_access::attendance_from_headers(headers)) else { return Session::Guest; };
-    let call = crate::caduceus_access::CaduceusAccessClient::default().attendance_validate(&attendance, &document);
+    let call = crate::caduceus_access::CaduceusAccessClient::default().attendance_validate(&attendance, &document).await;
     if !call.receipt.ok { crate::caduceus_access::bust_attendance_projection(&attendance, &document, "validation-refused"); }
     call.receipt.ok.then_some(Session::Admin).unwrap_or(Session::Guest)
 }
@@ -963,12 +960,12 @@ fn guest_session_projection(signal: &str) -> serde_json::Value {
     serde_json::json!({"schema":"coronatio.caduceus.attendance.projection.v1","ok":false,"admin":false,"firstMissingSignal":crate::caduceus_access::safe_access_code(signal)})
 }
 
-fn document_admission_projection(call: crate::caduceus_access::AttendanceCall) -> serde_json::Value {
+async fn document_admission_projection(call: crate::caduceus_access::AttendanceCall) -> serde_json::Value {
     let mut projection = session_projection(call);
     if projection.get("ok").and_then(serde_json::Value::as_bool) == Some(true) {
         let object = projection.as_object_mut().expect("attendance projection object");
-        object.insert("adminPatch".to_string(), serde_json::Value::String(render_admin_document_patch()));
-        object.insert("adminTabs".to_string(), serde_json::Value::String(render_plan_tabbar(Session::Admin)));
+        object.insert("adminPatch".to_string(), serde_json::Value::String(render_admin_document_patch().await));
+        object.insert("adminTabs".to_string(), serde_json::Value::String(render_plan_tabbar(Session::Admin).await));
     }
     projection
 }
@@ -1053,7 +1050,7 @@ async fn caduceus_attendance_open_route(headers: axum::http::HeaderMap, body: ax
     let Some(document) = crate::caduceus_access::document_incarnation_from_headers(&headers) else { return attendance_projection_response(&headers, ROUTE, StatusCode::BAD_REQUEST, guest_session_projection("caduceus-attendance-document-required"), None); };
     let call = crate::caduceus_access::CaduceusAccessClient::default().attendance_open_async(pin.to_string(), document.clone()).await;
     let status = attendance_failure_status(&call);
-    attendance_projection_response(&headers, ROUTE, status, document_admission_projection(call), Some(&document))
+    attendance_projection_response(&headers, ROUTE, status, document_admission_projection(call).await, Some(&document))
 }
 
 async fn caduceus_attendance_validate_route(headers: axum::http::HeaderMap) -> Response {
@@ -1226,7 +1223,7 @@ async fn caduceus_agent_service_route(
     if document != expected_document {
         return agent_service_refusal(StatusCode::BAD_REQUEST, "caduceus-agent-target-mismatch", Some(service), Some(action), None);
     }
-    let portals = match read_portals_config() {
+    let portals = match read_portals_config().await {
         Ok(config) => config.portals,
         Err(signal) => return agent_service_refusal(StatusCode::FORBIDDEN, &signal, Some(service), Some(action), None),
     };
@@ -1249,30 +1246,43 @@ async fn caduceus_agent_service_route(
         );
     }
 
-    let access = crate::caduceus_access::CaduceusAccessClient::default();
-    let opened = access.attendance_open_raw_envelope(&body);
-    let Some(attendance) = opened.proof else {
-        return agent_service_refusal(
-            attendance_failure_status(&opened),
-            &opened.receipt.code,
-            Some(service),
-            Some(action),
-            Some(agent_receipt_from_attendance(&opened)),
-        );
+    // Own the scoped attendance until invalidation even if the HTTP caller leaves.
+    let (service, action, document) = (service.to_owned(), action.to_owned(), document.to_owned());
+    let scope = load_trace::current();
+    let work = async move {
+        let access = crate::caduceus_access::CaduceusAccessClient::default();
+        let opened = access.attendance_open_raw_envelope(&body).await;
+        let Some(attendance) = opened.proof else {
+            return agent_service_refusal(
+                attendance_failure_status(&opened),
+                &opened.receipt.code,
+                Some(&service),
+                Some(&action),
+                Some(agent_receipt_from_attendance(&opened)),
+            );
+        };
+        let action_path = format!("/api/v1/appliance/service/{service}/{action}");
+        let action_readback = caduceus_http_json_with_attendance_and_document(
+            "POST",
+            &action_path,
+            serde_json::json!({}),
+            Some(&attendance),
+            Some(&document),
+        ).await;
+        // This is deliberately unconditional: action refusal is not permission to
+        // retain the scoped attendance opened for the sibling agent lane.
+        let invalidation = access.attendance_invalidate(&attendance, &document).await;
+        crate::caduceus_access::bust_attendance_projection(&attendance, &document, "attendance-invalidated");
+        agent_service_response(&service, &action, action_readback, invalidation)
     };
-    let action_path = format!("/api/v1/appliance/service/{service}/{action}");
-    let action_readback = caduceus_http_json_with_attendance_and_document(
-        "POST",
-        &action_path,
-        serde_json::json!({}),
-        Some(&attendance),
-        Some(document),
-    );
-    // This is deliberately unconditional: action refusal is not permission to
-    // retain the scoped attendance opened for the sibling agent lane.
-    let invalidation = access.attendance_invalidate(&attendance, document);
-    crate::caduceus_access::bust_attendance_projection(&attendance, document, "attendance-invalidated");
-    agent_service_response(service, action, action_readback, invalidation)
+    tokio::spawn(async move {
+        match scope {
+            Some(scope) => load_trace::in_scope(scope, work).await,
+            None => work.await,
+        }
+    }).await.unwrap_or_else(|_| agent_service_refusal(
+        StatusCode::SERVICE_UNAVAILABLE, "caduceus-agent-task-failed", None, None, None,
+    ))
 }
 
 const AGENT_SERVICE_DOCUMENT_PREFIX: &str = "/api/v1/appliance/service/{service}/";
@@ -1356,7 +1366,7 @@ fn agent_service_response(
 }
 
 async fn caduceus_agent_posture_route() -> Response {
-    let readback = caduceus_http("POST", "/api/v1/appliance/exousia-attendance/read-exousia-posture-bound-or-unbound");
+    let readback = caduceus_http("POST", "/api/v1/appliance/exousia-attendance/read-exousia-posture-bound-or-unbound").await;
     let source = &readback.body;
     let mut body = serde_json::json!({
         "schema": "coronatio.exousia.agent.posture.v1",

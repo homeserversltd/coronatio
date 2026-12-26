@@ -1,15 +1,11 @@
 use std::time::Instant;
 
 async fn caduceus_status_route(_headers: axum::http::HeaderMap) -> impl IntoResponse {
-    let (health, update, staff) = load_trace::spawn_blocking_with_trace(|| (
-        caduceus_http("GET", "/health"),
-        caduceus_http("POST", "/api/v1/appliance/harmonia-update-engine/read-the-harmonia-update-profile-state-and-route-presence"),
-        caduceus_http("POST", "/api/v1/appliance/caduceus-doors/read-the-door-route-list-of-the-active-profile"),
-    )).await.unwrap_or_else(|_| (
-        caduceus_failure_readback("/health", "caduceus-status-task-failed"),
-        caduceus_failure_readback("/api/v1/appliance/harmonia-update-engine/read-the-harmonia-update-profile-state-and-route-presence", "caduceus-status-task-failed"),
-        caduceus_failure_readback("/api/v1/appliance/caduceus-doors/read-the-door-route-list-of-the-active-profile", "caduceus-status-task-failed"),
-    ));
+    let (health, update, staff) = async { (
+        caduceus_http("GET", "/health").await,
+        caduceus_http("POST", "/api/v1/appliance/harmonia-update-engine/read-the-harmonia-update-profile-state-and-route-presence").await,
+        caduceus_http("POST", "/api/v1/appliance/caduceus-doors/read-the-door-route-list-of-the-active-profile").await,
+    ) }.await;
     let ok = health.ok && update.ok && staff.ok;
     let first_missing_signal = if ok {
         "none".to_string()
@@ -39,16 +35,16 @@ async fn caduceus_status_route(_headers: axum::http::HeaderMap) -> impl IntoResp
 }
 
 async fn caduceus_update_check_route(headers: axum::http::HeaderMap) -> impl IntoResponse {
-    caduceus_mutation_route(&headers, "update_check", "/api/v1/appliance/harmonia-update-engine/verify-whether-a-harmonia-update-is-available-and-record-the-check")
+    caduceus_mutation_route(&headers, "update_check", "/api/v1/appliance/harmonia-update-engine/verify-whether-a-harmonia-update-is-available-and-record-the-check").await
 }
 
 async fn caduceus_update_now_route(headers: axum::http::HeaderMap) -> impl IntoResponse {
-    caduceus_mutation_route(&headers, "update_now", "/api/v1/appliance/harmonia-update-engine/converge-this-appliance-to-the-latest-harmonia-sources-now")
+    caduceus_mutation_route(&headers, "update_now", "/api/v1/appliance/harmonia-update-engine/converge-this-appliance-to-the-latest-harmonia-sources-now").await
 }
 
 async fn caduceus_update_service_status_route(headers: axum::http::HeaderMap) -> impl IntoResponse {
     let path = "/api/v1/update/service/status";
-    let readback = admin_fragment_caduceus_request(&headers, "GET", path);
+    let readback = admin_fragment_caduceus_request(&headers, "GET", path).await;
     let status = mutation_response_status(&readback);
     let ok = readback.ok;
     let first_missing_signal = readback.first_missing_signal.clone();
@@ -73,7 +69,7 @@ async fn caduceus_update_service_toggle_route(
         &headers,
         path,
         body,
-    );
+    ).await;
     let status = mutation_response_status(&readback);
     let ok = readback.ok;
     let first_missing_signal = readback.first_missing_signal.clone();
@@ -90,32 +86,32 @@ async fn caduceus_update_service_toggle_route(
     )
 }
 
-fn update_manager_read(headers: &axum::http::HeaderMap, path: &str) -> (StatusCode, Json<serde_json::Value>) {
-    let readback = admin_fragment_caduceus_request(headers, "GET", path);
+async fn update_manager_read(headers: &axum::http::HeaderMap, path: &str) -> (StatusCode, Json<serde_json::Value>) {
+    let readback = admin_fragment_caduceus_request(headers, "GET", path).await;
     let status = mutation_response_status(&readback);
     let ok = readback.ok;
     (status, Json(serde_json::json!({"ok": ok, "readback": readback})))
 }
 
-fn update_manager_named_read(headers: &axum::http::HeaderMap, path: &str) -> (StatusCode, Json<serde_json::Value>) {
-    update_manager_named_read_with_body(headers, path, serde_json::json!({}))
+async fn update_manager_named_read(headers: &axum::http::HeaderMap, path: &str) -> (StatusCode, Json<serde_json::Value>) {
+    update_manager_named_read_with_body(headers, path, serde_json::json!({})).await
 }
 
-fn update_manager_named_read_with_body(
+async fn update_manager_named_read_with_body(
     headers: &axum::http::HeaderMap,
     path: &str,
     body: serde_json::Value,
 ) -> (StatusCode, Json<serde_json::Value>) {
-    let readback = admin_fragment_caduceus_json_request(headers, "POST", path, body);
+    let readback = admin_fragment_caduceus_json_request(headers, "POST", path, body).await;
     let status = mutation_response_status(&readback);
     let ok = readback.ok;
     (status, Json(serde_json::json!({"ok": ok, "readback": readback})))
 }
 
-async fn update_manager_status(headers: axum::http::HeaderMap) -> impl IntoResponse { update_manager_named_read(&headers, "/api/v1/appliance/harmonia-update-engine/read-the-harmonia-update-profile-state-and-route-presence") }
-async fn update_manager_modules(headers: axum::http::HeaderMap) -> impl IntoResponse { update_manager_named_read(&headers, "/api/v1/appliance/harmonia-module-profile/list-all-modules-with-enabled-state-and-metadata") }
-async fn update_manager_history(headers: axum::http::HeaderMap) -> impl IntoResponse { update_manager_named_read(&headers, "/api/v1/appliance/harmonia-update-engine/list-every-harmonia-update-history-entry") }
-async fn update_manager_interactables(headers: axum::http::HeaderMap) -> impl IntoResponse { update_manager_named_read(&headers, "/api/v1/appliance/harmonia-pending-interactables/list-every-pending-harmonia-interactable") }
+async fn update_manager_status(headers: axum::http::HeaderMap) -> impl IntoResponse { update_manager_named_read(&headers, "/api/v1/appliance/harmonia-update-engine/read-the-harmonia-update-profile-state-and-route-presence").await }
+async fn update_manager_modules(headers: axum::http::HeaderMap) -> impl IntoResponse { update_manager_named_read(&headers, "/api/v1/appliance/harmonia-module-profile/list-all-modules-with-enabled-state-and-metadata").await }
+async fn update_manager_history(headers: axum::http::HeaderMap) -> impl IntoResponse { update_manager_named_read(&headers, "/api/v1/appliance/harmonia-update-engine/list-every-harmonia-update-history-entry").await }
+async fn update_manager_interactables(headers: axum::http::HeaderMap) -> impl IntoResponse { update_manager_named_read(&headers, "/api/v1/appliance/harmonia-pending-interactables/list-every-pending-harmonia-interactable").await }
 
 fn update_manager_segment(id: &str) -> Option<String> {
     if id.is_empty() || id.len() > 512 || id.chars().any(char::is_control) { return None; }
@@ -127,11 +123,11 @@ fn update_manager_segment(id: &str) -> Option<String> {
     Some(encoded)
 }
 
-fn update_manager_mutation(headers: &axum::http::HeaderMap, path: &str, body: Option<serde_json::Value>) -> (StatusCode, Json<serde_json::Value>) {
+async fn update_manager_mutation(headers: &axum::http::HeaderMap, path: &str, body: Option<serde_json::Value>) -> (StatusCode, Json<serde_json::Value>) {
     let authority = mutation_authority();
     let readback = match body {
-        Some(body) => caduceus_actuate_json(&authority, headers, path, body),
-        None => caduceus_actuate(&authority, headers, path),
+        Some(body) => caduceus_actuate_json(&authority, headers, path, body).await,
+        None => caduceus_actuate(&authority, headers, path).await,
     };
     let status = mutation_response_status(&readback);
     let ok = readback.ok;
@@ -141,7 +137,7 @@ fn update_manager_mutation(headers: &axum::http::HeaderMap, path: &str, body: Op
 async fn update_manager_module(headers: axum::http::HeaderMap, Path(id): Path<String>, Json(body): Json<serde_json::Value>) -> (StatusCode, Json<serde_json::Value>) {
     let Some(_) = update_manager_segment(&id) else { return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"ok":false}))); };
     let Some(enabled) = body.get("enabled").and_then(serde_json::Value::as_bool) else { return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"ok":false}))); };
-    update_manager_mutation(&headers, "/api/v1/appliance/harmonia-module-profile/set-one-module-enabled-state-by-its-id", Some(serde_json::json!({"id":id,"state":if enabled { "on" } else { "off" }})))
+    update_manager_mutation(&headers, "/api/v1/appliance/harmonia-module-profile/set-one-module-enabled-state-by-its-id", Some(serde_json::json!({"id":id,"state":if enabled { "on" } else { "off" }}))).await
 }
 
 async fn update_manager_module_mode(
@@ -168,7 +164,7 @@ async fn update_manager_module_mode(
     if matches!(face_stage_async().await, FaceStage::Vault) {
         return (StatusCode::LOCKED, Json(serde_json::json!({"code": "face-stage-vault"})));
     }
-    update_manager_mutation(&headers, "/api/v1/update/module-mode", Some(body))
+    update_manager_mutation(&headers, "/api/v1/update/module-mode", Some(body)).await
 }
 
 async fn update_manager_schedule(
@@ -192,7 +188,7 @@ async fn update_manager_schedule(
     if matches!(face_stage_async().await, FaceStage::Vault) {
         return (StatusCode::LOCKED, Json(serde_json::json!({"code": "face-stage-vault"})));
     }
-    update_manager_mutation(&headers, "/api/v1/update/schedule", Some(body))
+    update_manager_mutation(&headers, "/api/v1/update/schedule", Some(body)).await
 }
 
 async fn update_manager_interactable(headers: axum::http::HeaderMap, Path((id, action)): Path<(String, String)>) -> (StatusCode, Json<serde_json::Value>) {
@@ -204,7 +200,7 @@ async fn update_manager_interactable(headers: axum::http::HeaderMap, Path((id, a
         "unsilence" => "/api/v1/appliance/harmonia-pending-interactables/set-one-harmonia-interactable-silenced-off-by-its-id",
         _ => unreachable!(),
     };
-    update_manager_mutation(&headers, path, Some(serde_json::json!({"id": id})))
+    update_manager_mutation(&headers, path, Some(serde_json::json!({"id": id}))).await
 }
 
 #[derive(Deserialize)]
@@ -287,9 +283,7 @@ async fn keyman_mutation_readback(
     path: &'static str,
     body: serde_json::Value,
 ) -> CaduceusHttpReadback {
-    load_trace::spawn_blocking_with_trace(move || {
-        caduceus_actuate_json_with_timeout(&mutation_authority(), &headers, path, body, KEYMAN_MUTATION_TIMEOUT)
-    }).await.unwrap_or_else(|_| mutation_task_failure_readback(path))
+    caduceus_actuate_json_with_timeout(&mutation_authority(), &headers, path, body, KEYMAN_MUTATION_TIMEOUT).await
 }
 
 async fn caduceus_keyman_create_key_route(headers: axum::http::HeaderMap, Json(request): Json<KeymanDoorRequest>) -> impl IntoResponse {
@@ -347,19 +341,19 @@ async fn caduceus_keyman_key_status_route(headers: axum::http::HeaderMap, Json(_
         &mutation_authority(), &headers,
         "/api/v1/storage/keyman-vault/status-the-keyman-vault-key-state",
         serde_json::json!({}),
-    ))
+    ).await)
 }
 
-fn caduceus_mutation_readback(headers: &axum::http::HeaderMap, path: &str) -> CaduceusHttpReadback {
+async fn caduceus_mutation_readback(headers: &axum::http::HeaderMap, path: &str) -> CaduceusHttpReadback {
     caduceus_actuate(
         &mutation_authority(),
         &headers,
         path,
-    )
+    ).await
 }
 
-fn caduceus_mutation_route(headers: &axum::http::HeaderMap, route: &str, path: &str) -> (StatusCode, Json<serde_json::Value>) {
-    let readback = caduceus_mutation_readback(headers, path);
+async fn caduceus_mutation_route(headers: &axum::http::HeaderMap, route: &str, path: &str) -> (StatusCode, Json<serde_json::Value>) {
+    let readback = caduceus_mutation_readback(headers, path).await;
     (
         mutation_response_status(&readback),
         Json(serde_json::json!({
@@ -373,22 +367,22 @@ fn caduceus_mutation_route(headers: &axum::http::HeaderMap, route: &str, path: &
     )
 }
 
-fn caduceus_config_set(headers: &axum::http::HeaderMap, path: &str, value: serde_json::Value) -> CaduceusHttpReadback {
+async fn caduceus_config_set(headers: &axum::http::HeaderMap, path: &str, value: serde_json::Value) -> CaduceusHttpReadback {
     mutation_config_set(
         &mutation_authority(),
         &headers,
         path,
         value,
-    )
+    ).await
 }
 
-fn caduceus_tab_visibility_lkg_read(tab: &str) -> Option<Vec<String>> {
+async fn caduceus_tab_visibility_lkg_read(tab: &str) -> Option<Vec<String>> {
     let readback = caduceus_http_json(
         "POST",
         "/api/v1/appliance/tab-visibility-lkg/read-the-last-known-good-visible-elements-of-one-tab",
         serde_json::json!({"tab": tab}),
         None,
-    );
+    ).await;
     if !readback.ok || readback.body.get("ok").and_then(serde_json::Value::as_bool) != Some(true)
         || readback.body.get("present").and_then(serde_json::Value::as_bool) != Some(true) {
         return None;
@@ -396,23 +390,23 @@ fn caduceus_tab_visibility_lkg_read(tab: &str) -> Option<Vec<String>> {
     serde_json::from_value(readback.body.get("elements")?.clone()).ok()
 }
 
-fn caduceus_tab_visibility_lkg_set(headers: &axum::http::HeaderMap, tab: &str, elements: &[String]) {
+async fn caduceus_tab_visibility_lkg_set(headers: &axum::http::HeaderMap, tab: &str, elements: &[String]) {
     let readback = caduceus_actuate_json(
         &mutation_authority(), headers,
         "/api/v1/appliance/tab-visibility-lkg/set-the-last-known-good-visible-elements-of-one-tab",
         serde_json::json!({"tab": tab, "elements": elements}),
-    );
+    ).await;
     if !readback.ok {
         eprintln!("tab visibility LKG set failed: {}", readback.first_missing_signal);
     }
 }
 
-fn caduceus_tab_visibility_lkg_clear(headers: &axum::http::HeaderMap, tab: &str) {
+async fn caduceus_tab_visibility_lkg_clear(headers: &axum::http::HeaderMap, tab: &str) {
     let readback = caduceus_actuate_json(
         &mutation_authority(), headers,
         "/api/v1/appliance/tab-visibility-lkg/clear-the-last-known-good-visible-elements-of-one-tab",
         serde_json::json!({"tab": tab}),
-    );
+    ).await;
     if !readback.ok {
         eprintln!("tab visibility LKG clear failed: {}", readback.first_missing_signal);
     }
@@ -421,16 +415,16 @@ fn caduceus_tab_visibility_lkg_clear(headers: &axum::http::HeaderMap, tab: &str)
 // IRIS T01/T02 permits a guest to choose an already guest-visible regular tab.
 // This is deliberately separate from caduceus_config_set: every other config
 // mutation remains bound to the Coronatio attendance authority.
-fn caduceus_guest_star_set(headers: &axum::http::HeaderMap, value: serde_json::Value) -> CaduceusHttpReadback {
+async fn caduceus_guest_star_set(headers: &axum::http::HeaderMap, value: serde_json::Value) -> CaduceusHttpReadback {
     if crate::caduceus_access::attendance_from_headers(headers).is_some() {
-        return caduceus_config_set(headers, "tabs.starred", value);
+        return caduceus_config_set(headers, "tabs.starred", value).await;
     }
     caduceus_http_json(
         "POST",
         "/api/v1/appliance/household-config/set-one-household-config-value-by-its-path",
         serde_json::json!({"path": "tabs.starred", "value": value}),
         None,
-    )
+    ).await
 }
 
 
@@ -460,137 +454,21 @@ fn caduceus_socket_path() -> std::path::PathBuf {
     crate::caduceus_access::staff_socket_path()
 }
 
-#[repr(C)]
-struct CoronatioSockAddrUn {
-    family: u16,
-    path: [i8; 108],
-}
-
-#[repr(C)]
-struct CoronatioPollFd {
-    fd: i32,
-    events: i16,
-    revents: i16,
-}
-
-#[link(name = "c")]
-extern "C" {
-    fn socket(domain: i32, socket_type: i32, protocol: i32) -> i32;
-    fn connect(fd: i32, address: *const CoronatioSockAddrUn, length: u32) -> i32;
-    fn poll(fds: *mut CoronatioPollFd, count: usize, timeout_ms: i32) -> i32;
-    fn getsockopt(fd: i32, level: i32, option: i32, value: *mut i32, length: *mut u32) -> i32;
-    fn close(fd: i32) -> i32;
-}
-
-fn bounded_unix_connect(path: &std::path::Path, timeout: Duration) -> std::io::Result<UnixStream> {
-    use std::{ffi::CString, os::unix::{ffi::OsStrExt, io::FromRawFd}};
-    let path = CString::new(path.as_os_str().as_bytes())
-        .map_err(|_| std::io::Error::new(std::io::ErrorKind::InvalidInput, "socket path contains NUL"))?;
-    let bytes = path.as_bytes_with_nul();
-    if bytes.len() > 108 { return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "socket path too long")); }
-    let fd = unsafe { socket(1, 1 | 0o4000 | 0o2000000, 0) };
-    if fd < 0 { return Err(std::io::Error::last_os_error()); }
-    let mut address = CoronatioSockAddrUn { family: 1, path: [0; 108] };
-    for (slot, byte) in address.path.iter_mut().zip(bytes.iter().copied()) { *slot = byte as i8; }
-    let started = Instant::now();
-    let connected = unsafe { connect(fd, &address, std::mem::size_of::<CoronatioSockAddrUn>() as u32) };
-    if connected < 0 {
-        let error = std::io::Error::last_os_error();
-        if !matches!(error.raw_os_error(), Some(11 | 115)) {
-            unsafe { close(fd); }
-            return Err(error);
-        }
-        loop {
-            let Some(remaining) = timeout.checked_sub(started.elapsed()) else {
-                unsafe { close(fd); }
-                return Err(std::io::Error::new(std::io::ErrorKind::TimedOut, "Caduceus socket connect timed out"));
-            };
-            let millis = remaining.as_millis().max(1).min(i32::MAX as u128) as i32;
-            let mut poll_fd = CoronatioPollFd { fd, events: 0x0004, revents: 0 };
-            let result = unsafe { poll(&mut poll_fd, 1, millis) };
-            if result == 0 {
-                unsafe { close(fd); }
-                return Err(std::io::Error::new(std::io::ErrorKind::TimedOut, "Caduceus socket connect timed out"));
-            }
-            if result < 0 {
-                let error = std::io::Error::last_os_error();
-                if error.raw_os_error() == Some(4) { continue; }
-                unsafe { close(fd); }
-                return Err(error);
-            }
-            let mut socket_error = 0_i32;
-            let mut length = std::mem::size_of::<i32>() as u32;
-            if unsafe { getsockopt(fd, 1, 4, &mut socket_error, &mut length) } < 0 {
-                let error = std::io::Error::last_os_error();
-                unsafe { close(fd); }
-                return Err(error);
-            }
-            if socket_error != 0 {
-                unsafe { close(fd); }
-                return Err(std::io::Error::from_raw_os_error(socket_error));
-            }
-            break;
-        }
-    }
-    let stream = unsafe { UnixStream::from_raw_fd(fd) };
-    stream.set_nonblocking(false)?;
-    Ok(stream)
-}
-
-fn remaining_io_timeout(started: Instant, timeout: Duration) -> std::io::Result<Duration> {
-    timeout.checked_sub(started.elapsed()).filter(|remaining| !remaining.is_zero())
-        .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::TimedOut, "Caduceus request deadline elapsed"))
-}
-
-fn write_request_until(stream: &mut UnixStream, request: &[u8], started: Instant, timeout: Duration) -> std::io::Result<()> {
-    let mut written = 0;
-    while written < request.len() {
-        stream.set_write_timeout(Some(remaining_io_timeout(started, timeout)?))?;
-        match std::io::Write::write(stream, &request[written..]) {
-            Ok(0) => return Err(std::io::Error::new(std::io::ErrorKind::WriteZero, "Caduceus request write returned zero")),
-            Ok(count) => written += count,
-            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
-            Err(error) => return Err(error),
-        }
-    }
-    Ok(())
-}
-
-fn read_response_until(stream: &mut UnixStream, started: Instant, timeout: Duration) -> std::io::Result<String> {
-    let mut response = Vec::new();
-    let mut chunk = [0_u8; 8192];
-    loop {
-        stream.set_read_timeout(Some(remaining_io_timeout(started, timeout)?))?;
-        match std::io::Read::read(stream, &mut chunk) {
-            Ok(0) => break,
-            Ok(count) => response.extend_from_slice(&chunk[..count]),
-            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
-            Err(error) => return Err(error),
-        }
-    }
-    String::from_utf8(response).map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))
-}
-
-fn deadline_error(error: &std::io::Error, started: Instant, timeout: Duration) -> bool {
-    error.kind() == std::io::ErrorKind::TimedOut
-        || (error.kind() == std::io::ErrorKind::WouldBlock && remaining_io_timeout(started, timeout).is_err())
-}
-
 fn caduceus_transport_readback() -> &'static str { "caduceus-uds" }
 
-fn caduceus_http(method: &str, path: &str) -> CaduceusHttpReadback {
-    caduceus_http_timeout(method, path, Duration::from_secs(4))
+async fn caduceus_http(method: &str, path: &str) -> CaduceusHttpReadback {
+    caduceus_http_timeout(method, path, Duration::from_secs(4)).await
 }
 
-fn caduceus_http_timeout(method: &str, path: &str, timeout: Duration) -> CaduceusHttpReadback {
-    caduceus_http_with_attendance_and_document_timeout(method, path, None, None, timeout)
+async fn caduceus_http_timeout(method: &str, path: &str, timeout: Duration) -> CaduceusHttpReadback {
+    caduceus_http_with_attendance_and_document_timeout(method, path, None, None, timeout).await
 }
 
-fn caduceus_http_with_attendance(method: &str, path: &str, attendance: Option<&crate::caduceus_access::AttendanceProof>) -> CaduceusHttpReadback {
-    caduceus_http_with_attendance_and_document(method, path, attendance, None)
+async fn caduceus_http_with_attendance(method: &str, path: &str, attendance: Option<&crate::caduceus_access::AttendanceProof>) -> CaduceusHttpReadback {
+    caduceus_http_with_attendance_and_document(method, path, attendance, None).await
 }
 
-fn caduceus_http_with_attendance_and_document(
+async fn caduceus_http_with_attendance_and_document(
     method: &str,
     path: &str,
     attendance: Option<&crate::caduceus_access::AttendanceProof>,
@@ -602,63 +480,30 @@ fn caduceus_http_with_attendance_and_document(
         attendance,
         document,
         Duration::from_secs(4),
-    )
+    ).await
 }
 
-fn caduceus_http_with_attendance_and_document_timeout(
+async fn caduceus_http_with_attendance_and_document_timeout(
     method: &str,
     path: &str,
     attendance: Option<&crate::caduceus_access::AttendanceProof>,
     document: Option<&str>,
     timeout: Duration,
 ) -> CaduceusHttpReadback {
-    let started = Instant::now();
-    let mut stream = match bounded_unix_connect(&caduceus_socket_path(), timeout) {
-        Ok(stream) => stream,
-        Err(error) => return failed_caduceus_call(path, if error.kind() == std::io::ErrorKind::TimedOut { "caduceus-connect-timeout" } else { "caduceus-unreachable" }, started, None),
-    };
-    let io_timeout = match remaining_io_timeout(started, timeout) {
-        Ok(remaining) => remaining,
-        Err(_) => return failed_caduceus_call(path, "caduceus-connect-timeout", started, None),
-    };
-    let _ = stream.set_read_timeout(Some(io_timeout));
-    let _ = stream.set_write_timeout(Some(io_timeout));
-    let attendance_header = attendance
-            .map(|proof| format!("x-caduceus-attendance: {}\r\n", proof.expose()))
-        .unwrap_or_default();
-    let document_header = document
-        .map(|value| format!("x-caduceus-document: {value}\r\n"))
-        .unwrap_or_default();
-    let trace_dispatch = load_trace::begin_dispatch();
-    let trace_headers = trace_dispatch.header_lines();
-    let request = format!(
-        "{method} {path} HTTP/1.1\r\nHost: caduceus.local\r\nConnection: close\r\n{document_header}{attendance_header}{trace_headers}Content-Length: 0\r\n\r\n"
-    );
-    if let Err(error) = write_request_until(&mut stream, request.as_bytes(), started, timeout) {
-        let signal = if deadline_error(&error, started, timeout) { "caduceus-write-timeout" } else { "caduceus-write-failed" };
-        return failed_caduceus_call(path, signal, started, Some(&trace_dispatch));
-    }
-    let response = match read_response_until(&mut stream, started, timeout) {
-        Ok(response) => response,
-        Err(error) => {
-            let signal = if deadline_error(&error, started, timeout) { "caduceus-read-timeout" } else { "caduceus-read-failed" };
-            return failed_caduceus_call(path, signal, started, Some(&trace_dispatch));
-        }
-    };
-    parse_caduceus_response(path, &response, started.elapsed(), trace_dispatch)
+    caduceus_http_request(method, path, None, attendance, document, timeout).await
 }
 
-fn caduceus_http_json(
+async fn caduceus_http_json(
     method: &str,
     path: &str,
     body: serde_json::Value,
     attendance: Option<&crate::caduceus_access::AttendanceProof>,
 ) -> CaduceusHttpReadback {
-    caduceus_http_json_with_attendance(method, path, body, attendance)
+    caduceus_http_json_with_attendance(method, path, body, attendance).await
 }
 
-fn caduceus_http_json_with_attendance(method: &str, path: &str, body: serde_json::Value, attendance: Option<&crate::caduceus_access::AttendanceProof>) -> CaduceusHttpReadback {
-    caduceus_http_json_with_attendance_and_document(method, path, body, attendance, None)
+async fn caduceus_http_json_with_attendance(method: &str, path: &str, body: serde_json::Value, attendance: Option<&crate::caduceus_access::AttendanceProof>) -> CaduceusHttpReadback {
+    caduceus_http_json_with_attendance_and_document(method, path, body, attendance, None).await
 }
 
 fn caduceus_hyalos_reflect_best_effort(
@@ -677,13 +522,12 @@ fn caduceus_hyalos_reflect_best_effort(
         attributes_redacted: Option<serde_json::Value>,
     }
 
-    static SENDER: OnceLock<std::sync::mpsc::SyncSender<HyalosReflect>> = OnceLock::new();
+    static SENDER: OnceLock<tokio::sync::mpsc::Sender<HyalosReflect>> = OnceLock::new();
+    let Ok(runtime) = tokio::runtime::Handle::try_current() else { return; };
     let sender = SENDER.get_or_init(|| {
-        let (sender, receiver) = std::sync::mpsc::sync_channel::<HyalosReflect>(128);
-        let _ = std::thread::Builder::new()
-            .name("coronatio-hyalos".to_string())
-            .spawn(move || {
-                while let Ok(event) = receiver.recv() {
+        let (sender, mut receiver) = tokio::sync::mpsc::channel::<HyalosReflect>(128);
+        runtime.spawn(async move {
+                while let Some(event) = receiver.recv().await {
                     let mut body = serde_json::json!({
                         "organ": "coronatio",
                         "kind": event.kind,
@@ -703,7 +547,7 @@ fn caduceus_hyalos_reflect_best_effort(
                         None,
                         None,
                         Duration::from_secs(2),
-                    );
+                    ).await;
                 }
             });
         sender
@@ -711,7 +555,7 @@ fn caduceus_hyalos_reflect_best_effort(
     let _ = sender.try_send(HyalosReflect { kind, level, message, correlation_id, attributes_redacted });
 }
 
-fn caduceus_http_json_with_attendance_and_document(
+async fn caduceus_http_json_with_attendance_and_document(
     method: &str,
     path: &str,
     body: serde_json::Value,
@@ -725,10 +569,10 @@ fn caduceus_http_json_with_attendance_and_document(
         attendance,
         document,
         Duration::from_secs(4),
-    )
+    ).await
 }
 
-fn caduceus_http_json_with_attendance_and_document_timeout(
+async fn caduceus_http_json_with_attendance_and_document_timeout(
     method: &str,
     path: &str,
     body: serde_json::Value,
@@ -736,64 +580,176 @@ fn caduceus_http_json_with_attendance_and_document_timeout(
     document: Option<&str>,
     timeout: Duration,
 ) -> CaduceusHttpReadback {
-    let started = Instant::now();
-    let mut stream = match bounded_unix_connect(&caduceus_socket_path(), timeout) {
-        Ok(stream) => stream,
-        Err(error) => return failed_caduceus_call(path, if error.kind() == std::io::ErrorKind::TimedOut { "caduceus-connect-timeout" } else { "caduceus-unreachable" }, started, None),
-    };
-    let io_timeout = match remaining_io_timeout(started, timeout) {
-        Ok(remaining) => remaining,
-        Err(_) => return failed_caduceus_call(path, "caduceus-connect-timeout", started, None),
-    };
-    let _ = stream.set_read_timeout(Some(io_timeout));
-    let _ = stream.set_write_timeout(Some(io_timeout));
-    let body_text = serde_json::to_string(&body).unwrap_or_else(|_| "{}".to_string());
-    let attendance_header = attendance
-            .map(|proof| format!("x-caduceus-attendance: {}\r\n", proof.expose()))
-        .unwrap_or_default();
-    let document_header = document
-        .map(|value| format!("x-caduceus-document: {value}\r\n"))
-        .unwrap_or_default();
-    let trace_dispatch = load_trace::begin_dispatch();
-    let trace_headers = trace_dispatch.header_lines();
-    let request = format!(
-        "{method} {path} HTTP/1.1\r\nHost: caduceus.local\r\nConnection: close\r\nContent-Type: application/json\r\n{document_header}{attendance_header}{trace_headers}Content-Length: {}\r\n\r\n{}",
-        body_text.len(), body_text
-    );
-    if let Err(error) = write_request_until(&mut stream, request.as_bytes(), started, timeout) {
-        let signal = if deadline_error(&error, started, timeout) { "caduceus-write-timeout" } else { "caduceus-write-failed" };
-        return failed_caduceus_call(path, signal, started, Some(&trace_dispatch));
-    }
-    let response = match read_response_until(&mut stream, started, timeout) {
-        Ok(response) => response,
-        Err(error) => {
-            let signal = if deadline_error(&error, started, timeout) { "caduceus-read-timeout" } else { "caduceus-read-failed" };
-            return failed_caduceus_call(path, signal, started, Some(&trace_dispatch));
-        }
-    };
-    parse_caduceus_response(path, &response, started.elapsed(), trace_dispatch)
+    caduceus_http_request(method, path, Some(body), attendance, document, timeout).await
 }
 
-fn parse_caduceus_response(path: &str, response: &str, io_duration: Duration, dispatch: load_trace::Dispatch) -> CaduceusHttpReadback {
-    let (head, body_text) = response
-        .split_once("\r\n\r\n")
-        .unwrap_or(("", response));
-    let Some(status) = head
-        .lines()
-        .next()
-        .and_then(|line| line.split_whitespace().nth(1))
-        .and_then(|raw| raw.parse::<u16>().ok()) else {
-        load_trace::record_dispatch_failure(&dispatch, io_duration, "caduceus-empty-response");
-        return CaduceusHttpReadback {
-            ok: false,
-            status: 0,
-            path: path.to_string(),
-            body: serde_json::json!({"error": "caduceus-upstream-failed"}),
-            first_missing_signal: "caduceus-empty-response".to_owned(),
+const CADUCEUS_RESPONSE_LIMIT: usize = 16 * 1024 * 1024;
+
+// Hyper owns HTTP framing. Observe write completion only to preserve the
+// existing distinction between request-write and response-read failures.
+struct CaduceusIo<'a> {
+    stream: tokio::net::UnixStream,
+    request_flushed: &'a std::sync::atomic::AtomicBool,
+}
+
+impl tokio::io::AsyncRead for CaduceusIo<'_> {
+    fn poll_read(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+        buf: &mut tokio::io::ReadBuf<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        std::pin::Pin::new(&mut self.stream).poll_read(cx, buf)
+    }
+}
+
+impl tokio::io::AsyncWrite for CaduceusIo<'_> {
+    fn poll_write(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+        buf: &[u8],
+    ) -> std::task::Poll<std::io::Result<usize>> {
+        self.request_flushed.store(false, std::sync::atomic::Ordering::Relaxed);
+        std::pin::Pin::new(&mut self.stream).poll_write(cx, buf)
+    }
+
+    fn poll_flush(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        let result = std::pin::Pin::new(&mut self.stream).poll_flush(cx);
+        if matches!(result, std::task::Poll::Ready(Ok(()))) {
+            self.request_flushed.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+        result
+    }
+
+    fn poll_shutdown(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        std::pin::Pin::new(&mut self.stream).poll_shutdown(cx)
+    }
+}
+
+async fn caduceus_exchange(
+    stream: tokio::net::UnixStream,
+    request: hyper::Request<http_body_util::Full<Bytes>>,
+    deadline: tokio::time::Instant,
+) -> Result<(StatusCode, axum::http::HeaderMap, Vec<u8>), &'static str> {
+    use http_body_util::BodyExt;
+    use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+
+    let request_flushed = AtomicBool::new(false);
+    let exchange = async {
+        let io = hyper_util::rt::TokioIo::new(CaduceusIo { stream, request_flushed: &request_flushed });
+        let (mut sender, connection) = hyper::client::conn::http1::handshake(io)
+            .await.map_err(|_| "caduceus-write-failed")?;
+        let receive = async {
+            let (parts, mut incoming) = sender.send_request(request).await.map_err(|error| {
+                if error.is_incomplete_message() || error.is_parse() {
+                    "caduceus-empty-response"
+                } else if request_flushed.load(Relaxed) {
+                    "caduceus-read-failed"
+                } else {
+                    "caduceus-write-failed"
+                }
+            })?.into_parts();
+            if hyper::body::Body::size_hint(&incoming).lower() > CADUCEUS_RESPONSE_LIMIT as u64 {
+                return Err("caduceus-response-too-large");
+            }
+            let mut body = Vec::new();
+            while let Some(frame) = incoming.frame().await {
+                if let Ok(data) = frame.map_err(|_| "caduceus-read-failed")?.into_data() {
+                    if body.len().saturating_add(data.len()) > CADUCEUS_RESPONSE_LIMIT {
+                        return Err("caduceus-response-too-large");
+                    }
+                    body.extend_from_slice(&data);
+                }
+            }
+            Ok((parts.status, parts.headers, body))
         };
+        // Drive the connection in this same future. Cancelling or timing out
+        // drops the socket, including while reading the response body.
+        tokio::pin!(receive);
+        tokio::select! {
+            biased;
+            result = &mut receive => result,
+            _ = connection => receive.await,
+        }
     };
+    tokio::time::timeout_at(deadline, exchange).await.map_err(|_| {
+        if request_flushed.load(Relaxed) { "caduceus-read-timeout" } else { "caduceus-write-timeout" }
+    })?
+}
+
+async fn caduceus_http_request(
+    method: &str,
+    path: &str,
+    body: Option<serde_json::Value>,
+    attendance: Option<&crate::caduceus_access::AttendanceProof>,
+    document: Option<&str>,
+    timeout: Duration,
+) -> CaduceusHttpReadback {
+    let started = Instant::now();
+    let deadline = tokio::time::Instant::from_std(started) + timeout;
+    let stream = match tokio::time::timeout_at(deadline, tokio::net::UnixStream::connect(caduceus_socket_path())).await {
+        Ok(Ok(stream)) => stream,
+        Err(_) => return failed_caduceus_call(path, "caduceus-connect-timeout", started, None),
+        Ok(Err(error)) if error.kind() == std::io::ErrorKind::TimedOut => {
+            return failed_caduceus_call(path, "caduceus-connect-timeout", started, None);
+        }
+        Ok(Err(_)) => return failed_caduceus_call(path, "caduceus-unreachable", started, None),
+    };
+    let dispatch = load_trace::begin_dispatch();
+    let mut request = hyper::Request::builder()
+        .method(method)
+        .uri(path)
+        .version(axum::http::Version::HTTP_11)
+        .header(header::HOST, "caduceus.local")
+        .header(header::CONNECTION, "close");
+    if let Some(document) = document {
+        request = request.header("x-caduceus-document", document);
+    }
+    if let Some(attendance) = attendance {
+        let Ok(mut value) = HeaderValue::from_str(attendance.expose()) else {
+            return failed_caduceus_call(path, "caduceus-write-failed", started, Some(&dispatch));
+        };
+        value.set_sensitive(true);
+        request = request.header("x-caduceus-attendance", value);
+    }
+    if let Some(headers) = request.headers_mut() {
+        headers.extend(dispatch.headers().clone());
+    }
+    let body = if let Some(body) = body {
+        request = request.header(header::CONTENT_TYPE, "application/json");
+        serde_json::to_vec(&body).unwrap_or_else(|_| b"{}".to_vec())
+    } else {
+        Vec::new()
+    };
+    let request = request.header(header::CONTENT_LENGTH, body.len())
+        .body(http_body_util::Full::new(Bytes::from(body)));
+    let Ok(request) = request else {
+        return failed_caduceus_call(path, "caduceus-write-failed", started, Some(&dispatch));
+    };
+    match caduceus_exchange(stream, request, deadline).await {
+        Ok((status, headers, body)) => match std::str::from_utf8(&body) {
+            Ok(body) => project_caduceus_response(path, status.as_u16(), &headers, body, started.elapsed(), dispatch),
+            Err(_) => failed_caduceus_call(path, "caduceus-read-failed", started, Some(&dispatch)),
+        },
+        Err(signal) => failed_caduceus_call(path, signal, started, Some(&dispatch)),
+    }
+}
+
+fn project_caduceus_response(
+    path: &str,
+    status: u16,
+    headers: &axum::http::HeaderMap,
+    body_text: &str,
+    io_duration: Duration,
+    dispatch: load_trace::Dispatch,
+) -> CaduceusHttpReadback {
     let status_valid = (100..=599).contains(&status);
-    let provider = load_trace::parse_provider_headers(head);
+    let provider = load_trace::parse_provider_headers(headers);
     let decode_started = load_trace::current().and_then(|scope| scope.stage_start());
     let parsed_body = serde_json::from_str(body_text).unwrap_or_else(|_| serde_json::json!({"raw": body_text}));
     let (body, body_context) = load_trace::capture_provider_body(parsed_body);
@@ -860,14 +816,14 @@ fn caduceus_failure_readback(path: &str, signal: &str) -> CaduceusHttpReadback {
 }
 
 
-fn hyalos_tail_readback(kind: Option<&str>, count: usize) -> CaduceusHttpReadback {
+async fn hyalos_tail_readback(kind: Option<&str>, count: usize) -> CaduceusHttpReadback {
     let mut body = serde_json::json!({"count": count.clamp(1, 1000)});
     if let Some(kind) = kind { body["kind"] = serde_json::json!(kind); }
-    caduceus_http_json("POST", "/api/v1/appliance/hyalos-appliance-log/read-the-newest-appliance-log-lines-filtered-by-kind-organ-world-level-and-ok", body, None)
+    caduceus_http_json("POST", "/api/v1/appliance/hyalos-appliance-log/read-the-newest-appliance-log-lines-filtered-by-kind-organ-world-level-and-ok", body, None).await
 }
 
-fn hyalos_upload_history_readback() -> Option<Vec<serde_json::Value>> {
-    let readback = caduceus_http_json("POST", "/api/v1/appliance/hyalos-appliance-log/read-the-newest-appliance-log-lines-filtered-by-kind-organ-world-level-and-ok", serde_json::json!({"kind": "upload", "organ": "file-ingress", "count": 100}), None);
+async fn hyalos_upload_history_readback() -> Option<Vec<serde_json::Value>> {
+    let readback = caduceus_http_json("POST", "/api/v1/appliance/hyalos-appliance-log/read-the-newest-appliance-log-lines-filtered-by-kind-organ-world-level-and-ok", serde_json::json!({"kind": "upload", "organ": "file-ingress", "count": 100}), None).await;
     if !readback.ok || !(200..300).contains(&readback.status) {
         return None;
     }
@@ -938,13 +894,13 @@ fn hyalos_upload_history_size(bytes: u64) -> String {
     format!("{:.1} {unit}", bytes as f64 / scale as f64)
 }
 
-fn hyalos_clear_upload_history(headers: &axum::http::HeaderMap) -> CaduceusHttpReadback {
+async fn hyalos_clear_upload_history(headers: &axum::http::HeaderMap) -> CaduceusHttpReadback {
     admin_fragment_caduceus_json_request(
         headers,
         "POST",
         "/api/v1/log/clear",
         serde_json::json!({"kind": "change", "verb": "upload"}),
-    )
+    ).await
 }
 
 fn hyalos_channel_clear_refusal_response(schema: &str, path: &str) -> Response {
@@ -1006,12 +962,12 @@ async fn admin_user_keys_attendance_gate(
     if context.document.is_none() || context.attendance.is_none() {
         return StatusCode::NOT_FOUND.into_response();
     }
-    match load_trace::spawn_blocking_with_trace(move || mutation_authority().authorize(&context)).await {
-        Ok(Ok(attendance)) => {
+    match mutation_authority().authorize(&context).await {
+        Ok(attendance) => {
             request.extensions_mut().insert(attendance);
             next.run(request).await
         }
-        Ok(Err(refusal)) if refusal.status == 401 => expired_attendance_fragment_response(),
+        Err(refusal) if refusal.status == 401 => expired_attendance_fragment_response(),
         _ => StatusCode::NOT_FOUND.into_response(),
     }
 }
@@ -1047,7 +1003,7 @@ fn valid_user_key_name(name: &str) -> bool {
     (1..=64).contains(&name.len()) && name.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
 }
 
-fn admin_user_keys_call(
+async fn admin_user_keys_call(
     attendance: &MutationAttendance,
     path: &str,
     payload: serde_json::Value,
@@ -1056,7 +1012,7 @@ fn admin_user_keys_call(
     caduceus_http_json_with_attendance_and_document_timeout(
         "POST", path, payload, Some(&attendance.proof), Some(&attendance.document),
         Duration::from_secs(timeout_seconds),
-    )
+    ).await
 }
 
 async fn admin_user_keys_fragment_route(axum::Extension(attendance): axum::Extension<MutationAttendance>) -> Response {
@@ -1133,27 +1089,27 @@ enum AdminUserKeysAction {
 }
 
 impl AdminUserKeysAction {
-    fn status(self, attendance: &MutationAttendance) -> Result<&'static str, ()> {
+    async fn status(self, attendance: &MutationAttendance) -> Result<&'static str, ()> {
         use serde_json::Value;
         // Allow the declared Caduceus deadlines to finish. Mutation replies are
         // never rendered, even when upstream returns diagnostic text.
         let (readback, success, unconfirmed) = match self {
             Self::Put { name, about, value } => (
-                admin_user_keys_call(attendance, KEYMAN_USER_KEYS_PUT, serde_json::json!({"name": name, "about": about, "value": value}), 72),
+                admin_user_keys_call(attendance, KEYMAN_USER_KEYS_PUT, serde_json::json!({"name": name, "about": about, "value": value}), 72).await,
                 "Key saved.", "The vault did not confirm the save.",
             ),
             Self::Delete { name } => (
-                admin_user_keys_call(attendance, KEYMAN_USER_KEYS_DELETE, serde_json::json!({"name": name}), 62),
+                admin_user_keys_call(attendance, KEYMAN_USER_KEYS_DELETE, serde_json::json!({"name": name}), 62).await,
                 "Key deleted.", "The vault did not confirm the deletion.",
             ),
             Self::Service(AdminServiceCredentials { service, username, password, .. }) => {
                 let success = if service == "pia" { "PIA VPN credentials updated." } else { "Transmission credentials updated." };
                 let payload = serde_json::json!({"service": service, "username": username, "password": password});
-                (admin_user_keys_call(attendance, TRANSMISSION_KEYS_REPLACE_TARGET, payload, 180),
+                (admin_user_keys_call(attendance, TRANSMISSION_KEYS_REPLACE_TARGET, payload, 180).await,
                     success, "The service credential update could not be confirmed.")
             }
             Self::AutoUnlock { enabled, passphrase } => {
-                match vault_auto_unlock_gate() {
+                match vault_auto_unlock_gate().await {
                     Some((Some(true), Some(_))) => {},
                     Some((Some(false), _)) => return Ok("The vault must be mounted first."),
                     _ => return Ok("The vault auto-unlock status is unavailable."),
@@ -1161,7 +1117,7 @@ impl AdminUserKeysAction {
                 let payload = if enabled { serde_json::json!({"enabled": true}) }
                     else if let Some(passphrase) = passphrase { serde_json::json!({"enabled": false, "passphrase": passphrase}) }
                     else { serde_json::json!({"enabled": false}) };
-                let result = admin_user_keys_call(attendance, VAULT_AUTO_UNLOCK_POSTURE, payload, 120);
+                let result = admin_user_keys_call(attendance, VAULT_AUTO_UNLOCK_POSTURE, payload, 120).await;
                 if result.status == 401 { return Err(()); }
                 if result.ok && (200..300).contains(&result.status)
                     && result.body.get("ok").and_then(Value::as_bool) == Some(true)
@@ -1185,13 +1141,13 @@ impl AdminUserKeysAction {
     }
 }
 
-fn vault_auto_unlock_gate() -> Option<(Option<bool>, Option<bool>)> {
+async fn vault_auto_unlock_gate() -> Option<(Option<bool>, Option<bool>)> {
     use serde_json::Value;
-    let named = caduceus_http("POST", "/api/v1/appliance/exousia-attendance/status-vault-unlock-and-pin-required-in-one-read");
+    let named = caduceus_http("POST", "/api/v1/appliance/exousia-attendance/status-vault-unlock-and-pin-required-in-one-read").await;
     let gate = if named.ok && (200..300).contains(&named.status) && named.body.pointer("/vault/mounted").and_then(Value::as_bool).is_some() {
         named
     } else {
-        caduceus_http("GET", "/api/v1/access/gate")
+        caduceus_http("GET", "/api/v1/access/gate").await
     };
     if !gate.ok || !(200..300).contains(&gate.status) || gate.body.pointer("/vault/readable").and_then(Value::as_bool) != Some(true) {
         return None;
@@ -1205,24 +1161,25 @@ async fn refresh_admin_user_keys(
     action: Result<Option<AdminUserKeysAction>, &'static str>,
 ) -> Response {
     // Keep upstream reply fields out of load traces on this sensitive surface.
-    let markup = tokio::task::spawn_blocking(move || {
+    let markup = async {
         let status = match action {
-            Ok(action) => action.map(|action| action.status(&attendance)).transpose()?,
+            Ok(Some(action)) => Some(action.status(&attendance).await?),
+            Ok(None) => None,
             Err(message) => Some(message),
         };
-        let readback = admin_user_keys_call(&attendance, KEYMAN_USER_KEYS_LIST, serde_json::json!({}), 32);
+        let readback = admin_user_keys_call(&attendance, KEYMAN_USER_KEYS_LIST, serde_json::json!({}), 32).await;
         if readback.status == 401 { return Err(()); }
         let entries = (readback.ok && (200..300).contains(&readback.status))
             .then(|| readback.body.get("entries").and_then(serde_json::Value::as_array))
             .flatten();
-        let service_keys = caduceus_http("POST", TRANSMISSION_KEYS_READ_TARGET);
+        let service_keys = caduceus_http("POST", TRANSMISSION_KEYS_READ_TARGET).await;
         let presence = if service_keys.ok && (200..300).contains(&service_keys.status) {
             transmission_keys_presence(&service_keys.body)
         } else {
             (None, None)
         };
-        Ok(render_admin_user_keys(entries.map(Vec::as_slice), presence, status, vault_auto_unlock_gate()))
-    }).await.unwrap_or_else(|_| Ok(render_admin_user_keys(None, (None, None), Some("Keys could not be refreshed."), None)));
+        Ok(render_admin_user_keys(entries.map(Vec::as_slice), presence, status, vault_auto_unlock_gate().await))
+    }.await;
     let markup = match markup { Ok(markup) => markup, Err(()) => return expired_attendance_fragment_response() };
     admin_html_fragment_response(StatusCode::OK, markup)
 }
@@ -1477,8 +1434,8 @@ async fn admin_logs_fragment_route(headers: axum::http::HeaderMap, uri: Uri) -> 
     let (offset, limit, kind) = admin_log_pagination(&uri);
     let path = "/api/v1/appliance/hyalos-appliance-log/list-one-page-of-the-appliance-log-by-its-offset-and-limit";
     let context = MutationRequestContext::attended_document_from_headers(&headers);
-    let (readback, level) = load_trace::spawn_blocking_with_trace(move || {
-        let attendance = match mutation_authority().authorize(&context) {
+    let (readback, level) = async {
+        let attendance = match mutation_authority().authorize(&context).await {
             Ok(attendance) => attendance,
             Err(refusal) => return (mutation_refusal_readback(path, refusal), None),
         };
@@ -1486,17 +1443,18 @@ async fn admin_logs_fragment_route(headers: axum::http::HeaderMap, uri: Uri) -> 
         let document = Some(attendance.document.as_str());
         let mut body = serde_json::json!({"offset": offset, "limit": limit});
         if let Some(kind) = kind { body["kind"] = kind.into(); }
-        let readback = caduceus_http_json_with_attendance_and_document("POST", path, body, proof, document);
-        let level = readback.ok.then(|| {
+        let readback = caduceus_http_json_with_attendance_and_document("POST", path, body, proof, document).await;
+        let level = if readback.ok {
             // The page waits for this optional level read for at most its timeout.
-            caduceus_http_json_with_attendance_and_document_timeout(
+            Some(caduceus_http_json_with_attendance_and_document_timeout(
                 "POST", "/api/v1/appliance/hyalos-appliance-log/read-the-appliance-log-level", serde_json::json!({}), proof, document, Duration::from_millis(750),
-            )
-        }).filter(|reply| reply.ok && (200..300).contains(&reply.status))
+            ).await)
+        } else { None };
+        let level = level.filter(|reply| reply.ok && (200..300).contains(&reply.status))
             .and_then(|reply| reply.body.get("level").and_then(serde_json::Value::as_u64))
             .filter(|level| (1..=5).contains(level));
         (readback, level)
-    }).await.unwrap_or_else(|_| (caduceus_failure_readback(path, "caduceus-log-read-task-failed"), None));
+    }.await;
     if readback.status == 401 { return expired_attendance_fragment_response(); }
     log_admin_action_admission(&headers, "/admit/admin/action/view-logs", &readback, StatusCode::OK);
     admin_html_fragment_response(StatusCode::OK, admin_logs_page_fragment(&readback, level, offset, limit, kind))
@@ -1506,9 +1464,7 @@ async fn admin_logs_clear_fragment_route(headers: axum::http::HeaderMap) -> Resp
     if let Some(response) = admin_admission_refusal(&headers).await { return response; }
     const PATH: &str = "/api/v1/log/clear";
     let attended_headers = headers.clone();
-    let mut readback = load_trace::spawn_blocking_with_trace(move || {
-        caduceus_actuate_json(&mutation_authority(), &attended_headers, PATH, serde_json::json!({}))
-    }).await.unwrap_or_else(|_| mutation_task_failure_readback(PATH));
+    let mut readback = caduceus_actuate_json(&mutation_authority(), &attended_headers, PATH, serde_json::json!({})).await;
     let cleared = readback.ok
         && (200..300).contains(&readback.status)
         && readback.body.get("ok").and_then(serde_json::Value::as_bool) == Some(true);
@@ -1615,9 +1571,7 @@ fn admin_restart_row(row: &serde_json::Value) -> Option<String> {
 async fn admin_restart_list_fragment_route(headers: axum::http::HeaderMap) -> Response {
     if let Some(response) = admin_admission_refusal(&headers).await { return response; }
     const PATH: &str = "/api/v1/appliance/restartable";
-    let readback = load_trace::spawn_blocking_with_trace(move || {
-        admin_fragment_caduceus_request(&headers, "GET", PATH)
-    }).await.unwrap_or_else(|_| caduceus_failure_readback(PATH, "caduceus-restartable-task-failed"));
+    let readback = admin_fragment_caduceus_request(&headers, "GET", PATH).await;
     if readback.status == 401 { return expired_attendance_fragment_response(); }
     let rows = readback.body.get("restartable").and_then(serde_json::Value::as_array)
         .filter(|_| admin_control_confirmed(&readback))
@@ -1638,11 +1592,9 @@ async fn admin_restart_list_fragment_route(headers: axum::http::HeaderMap) -> Re
 async fn admin_restart_service_fragment_route(headers: axum::http::HeaderMap, Path(name): Path<String>) -> Response {
     if let Some(response) = admin_admission_refusal(&headers).await { return response; }
     const PATH: &str = "/api/v1/appliance/restartable-services/restart-one-listed-face-or-guest-service-by-its-restartable-name";
-    let readback = load_trace::spawn_blocking_with_trace(move || {
-        caduceus_actuate_json_with_timeout(
+    let readback = caduceus_actuate_json_with_timeout(
             &mutation_authority(), &headers, PATH, serde_json::json!({"name": name}), ADMIN_SERVICE_ACTION_TIMEOUT,
-        )
-    }).await.unwrap_or_else(|_| mutation_task_failure_readback(PATH));
+        ).await;
     if readback.status == 401 { return expired_attendance_fragment_response(); }
     let ok = admin_control_confirmed(&readback);
     let (status, signal) = if ok {
@@ -1660,11 +1612,9 @@ async fn admin_restart_service_fragment_route(headers: axum::http::HeaderMap, Pa
 }
 
 async fn admin_ssh_service_toggle_fragment(headers: axum::http::HeaderMap) -> Response {
-    let (status_readback, ok, message, first_missing_signal) = load_trace::spawn_blocking_with_trace(move || {
-        let read_status = || {
-            admin_fragment_caduceus_request(&headers, "GET", ADMIN_SSH_STATUS_PATH)
-        };
-        let before = read_status();
+    let (status_readback, ok, message, first_missing_signal) = async {
+        let read_status = || admin_fragment_caduceus_request(&headers, "GET", ADMIN_SSH_STATUS_PATH);
+        let before = read_status().await;
         let active = before.body.pointer("/readback/service/active")
             .and_then(serde_json::Value::as_bool)
             .filter(|_| admin_control_confirmed(&before));
@@ -1672,7 +1622,7 @@ async fn admin_ssh_service_toggle_fragment(headers: axum::http::HeaderMap) -> Re
             let path = if active { "/api/v1/settings/ssh/off" } else { "/api/v1/settings/ssh/on" };
             let readback = caduceus_actuate_json_with_timeout(
                 &mutation_authority(), &headers, path, serde_json::json!({}), ADMIN_SERVICE_ACTION_TIMEOUT,
-            );
+            ).await;
             if admin_control_confirmed(&readback) {
                 (true, "Caduceus accepted the mutation; card re-read real state.", "none".to_string())
             } else {
@@ -1685,12 +1635,8 @@ async fn admin_ssh_service_toggle_fragment(headers: axum::http::HeaderMap) -> Re
                 admin_control_failure_signal(&before, "ssh-service-readback-unknown"),
             )
         };
-        (read_status(), ok, message, signal)
-    }).await.unwrap_or_else(|_| {
-        let readback = mutation_task_failure_readback(ADMIN_SSH_STATUS_PATH);
-        let signal = readback.first_missing_signal.clone();
-        (readback, false, "SSH Service could not be changed.", signal)
-    });
+        (read_status().await, ok, message, signal)
+    }.await;
     if status_readback.status == 401 { return expired_attendance_fragment_response(); }
     let result = AdminMutationResult {
         action: "ssh-service".to_string(),
@@ -1742,11 +1688,9 @@ async fn admin_toggle_fragment_route(headers: axum::http::HeaderMap, Path(toggle
         }
     };
     let read_id = toggle_id.clone();
-    let (status_readback, ok, message, first_missing_signal) = load_trace::spawn_blocking_with_trace(move || {
-        let read_status = || {
-            admin_fragment_caduceus_request(&headers, "GET", status_path)
-        };
-        let mut before = read_status();
+    let (status_readback, ok, message, first_missing_signal) = async {
+        let read_status = || admin_fragment_caduceus_request(&headers, "GET", status_path);
+        let mut before = read_status().await;
         let state = caduceus_admin_service_state(&read_id, &before);
         // An unavailable card also has enabled=false; that is not permission to ask for on.
         if !admin_control_confirmed(&before) || state.state == "Unavailable" {
@@ -1758,19 +1702,15 @@ async fn admin_toggle_fragment_route(headers: axum::http::HeaderMap, Path(toggle
         let path = if state.enabled { off_path } else { on_path };
         let readback = caduceus_actuate_json_with_timeout(
             &mutation_authority(), &headers, path, serde_json::json!({}), ADMIN_SERVICE_ACTION_TIMEOUT,
-        );
+        ).await;
         let ok = admin_control_confirmed(&readback);
         let (message, signal) = if ok {
             ("Caduceus accepted the mutation; card re-read real state.".to_string(), "none".to_string())
         } else {
             (format!("{label} could not be changed."), admin_control_failure_signal(&readback, "caduceus-action-unconfirmed"))
         };
-        (read_status(), ok, message, signal)
-    }).await.unwrap_or_else(|_| {
-        let readback = mutation_task_failure_readback(status_path);
-        let signal = readback.first_missing_signal.clone();
-        (readback, false, format!("{label} could not be changed."), signal)
-    });
+        (read_status().await, ok, message, signal)
+    }.await;
     if status_readback.status == 401 { return expired_attendance_fragment_response(); }
     let result = AdminMutationResult {
         action: toggle_id.clone(),
@@ -1804,9 +1744,9 @@ async fn admin_service_card_fragment_route(headers: axum::http::HeaderMap, Path(
         );
     };
     let readback = if matches!(toggle_id.as_str(), "ssh-password-authentication" | "ssh-service" | "samba-file-sharing") {
-        admin_fragment_caduceus_request(&headers, "GET", path)
+        admin_fragment_caduceus_request(&headers, "GET", path).await
     } else {
-        admin_fragment_caduceus_json_request(&headers, "POST", path, serde_json::json!({}))
+        admin_fragment_caduceus_json_request(&headers, "POST", path, serde_json::json!({})).await
     };
     if readback.status == 401 { return expired_attendance_fragment_response(); }
     admin_html_fragment_response(StatusCode::OK, render_admin_service_card_result_html(&toggle_id, Some(&readback), None))
@@ -1852,20 +1792,18 @@ async fn admin_action_fragment_route(headers: axum::http::HeaderMap, Path(action
     };
     let readback = if power {
         let attended_headers = headers.clone();
-        let mut readback = load_trace::spawn_blocking_with_trace(move || {
-            caduceus_actuate_json_with_timeout(
+        let mut readback = caduceus_actuate_json_with_timeout(
                 &mutation_authority(), &attended_headers, path, serde_json::json!({}), ADMIN_SERVICE_ACTION_TIMEOUT,
-            )
-        }).await.unwrap_or_else(|_| mutation_task_failure_readback(path));
+            ).await;
         readback.ok = admin_control_confirmed(&readback);
         if !readback.ok {
             readback.first_missing_signal = admin_control_failure_signal(&readback, "caduceus-action-unconfirmed");
         }
         readback
     } else if action_id == "update" {
-        caduceus_mutation_readback(&headers, path)
+        caduceus_mutation_readback(&headers, path).await
     } else {
-        admin_fragment_caduceus_request(&headers, method, path)
+        admin_fragment_caduceus_request(&headers, method, path).await
     };
     if readback.status == 401 { return expired_attendance_fragment_response(); }
     let status = if mutation { mutation_response_status(&readback) } else { StatusCode::OK };

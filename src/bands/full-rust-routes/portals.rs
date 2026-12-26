@@ -1,5 +1,5 @@
 async fn portals_config_route() -> impl IntoResponse {
-    match read_portals_config() {
+    match read_portals_config().await {
         Ok(response) => (StatusCode::OK, Json(response)).into_response(),
         Err(signal) => (
             StatusCode::OK,
@@ -18,7 +18,7 @@ async fn portals_config_route() -> impl IntoResponse {
 }
 
 async fn portals_factory_route() -> impl IntoResponse {
-    let (source, factory_portals, first_missing_signal) = read_factory_portal_names();
+    let (source, factory_portals, first_missing_signal) = read_factory_portal_names().await;
     (
         StatusCode::OK,
         Json(PortalFactoryResponse {
@@ -31,8 +31,8 @@ async fn portals_factory_route() -> impl IntoResponse {
     )
 }
 
-fn read_portals_config() -> Result<PortalConfigResponse, String> {
-    let (source, value) = load_homeserver_json_sync().map_err(|error| {
+async fn read_portals_config() -> Result<PortalConfigResponse, String> {
+    let (source, value) = load_homeserver_json_sync().await.map_err(|error| {
         if error.starts_with("appliance config unreadable at ") {
             format!("homeserver-config-missing:{}", APPLIANCE_CONFIG_JSON)
         } else {
@@ -40,7 +40,7 @@ fn read_portals_config() -> Result<PortalConfigResponse, String> {
         }
     })?;
     let portals = extract_portals(&value);
-    let (factory_source, factory_portals, factory_signal) = read_factory_portal_names();
+    let (factory_source, factory_portals, factory_signal) = read_factory_portal_names().await;
     Ok(PortalConfigResponse {
         schema: "coronatio.portals.config.v1".to_string(),
         route: "/api/portals".to_string(),
@@ -53,13 +53,13 @@ fn read_portals_config() -> Result<PortalConfigResponse, String> {
     })
 }
 
-fn read_factory_portal_names() -> (Option<String>, Vec<String>, String) {
+async fn read_factory_portal_names() -> (Option<String>, Vec<String>, String) {
     let readback = caduceus_http_json(
         "POST",
         "/api/v1/appliance/portal-registry/list-the-factory-portal-names-from-the-birth-config",
         serde_json::json!({}),
         None,
-    );
+    ).await;
     if !readback.ok {
         return (None, Vec::new(), readback.first_missing_signal);
     }
@@ -273,7 +273,7 @@ async fn portal_service_control_route(headers: axum::http::HeaderMap, Json(paylo
     if let Some(refusal) = mutation_context_refusal(&headers) {
         return services_mutation_context_refusal_response("POST", "/api/service/control", refusal);
     }
-    let portals = match read_portals_config() {
+    let portals = match read_portals_config().await {
         Ok(config) => config.portals,
         Err(signal) => return portal_service_allowlist_refusal_response(&service, signal),
     };
@@ -290,18 +290,13 @@ async fn portal_service_control_route(headers: axum::http::HeaderMap, Json(paylo
         "status" => std::time::Duration::from_secs(4),
         _ => std::time::Duration::from_secs(4),
     };
-    let refusal_path = path.clone();
-    let caduceus = tokio::task::spawn_blocking(move || {
-        caduceus_actuate_json_with_timeout(
+    let caduceus = caduceus_actuate_json_with_timeout(
             &mutation_authority(),
             &headers,
             &path,
             serde_json::json!({}),
             timeout,
-        )
-    })
-    .await
-    .unwrap_or_else(|_| mutation_task_failure_readback(&refusal_path));
+        ).await;
     portal_service_mutation_response(caduceus)
 }
 

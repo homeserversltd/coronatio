@@ -36,16 +36,16 @@ struct NotificationsCache {
     revision: u64,
 }
 
-static NOTIFICATIONS_CACHE: OnceLock<Mutex<NotificationsCache>> = OnceLock::new();
+static NOTIFICATIONS_CACHE: OnceLock<tokio::sync::Mutex<NotificationsCache>> = OnceLock::new();
 
-fn notifications_cache() -> &'static Mutex<NotificationsCache> {
-    NOTIFICATIONS_CACHE.get_or_init(|| Mutex::new(NotificationsCache { observed: None, revision: 0 }))
+fn notifications_cache() -> &'static tokio::sync::Mutex<NotificationsCache> {
+    NOTIFICATIONS_CACHE.get_or_init(|| tokio::sync::Mutex::new(NotificationsCache { observed: None, revision: 0 }))
 }
 
 // One bounded, recomputable view, never the upstream body or a notification ledger.
 // The lock coalesces simultaneous viewers; the Caduceus client bounds I/O and bytes.
-fn notifications_snapshot(invalidate: bool) -> (NotificationsView, u64) {
-    let mut cache = notifications_cache().lock().unwrap();
+async fn notifications_snapshot(invalidate: bool) -> (NotificationsView, u64) {
+    let mut cache = notifications_cache().lock().await;
     if !invalidate {
         if let Some((at, view)) = &cache.observed {
             if at.elapsed() < NOTIFICATIONS_TTL {
@@ -53,7 +53,7 @@ fn notifications_snapshot(invalidate: bool) -> (NotificationsView, u64) {
             }
         }
     }
-    let readback = caduceus_http_json("POST", NOTIFICATIONS_PATH, serde_json::json!({}), None);
+    let readback = caduceus_http_json("POST", NOTIFICATIONS_PATH, serde_json::json!({}), None).await;
     let view = notifications_view(&readback);
     if cache.observed.as_ref().is_none_or(|(_, prior)| prior != &view) {
         cache.revision = cache.revision.wrapping_add(1);
@@ -363,22 +363,19 @@ pub(crate) fn notifications_routes() -> Router<AppState> {
 }
 
 async fn notifications_badge_route() -> Response {
-    let (view, _) = tokio::task::spawn_blocking(|| notifications_snapshot(false)).await
-        .unwrap_or((NotificationsView { items: Vec::new(), available: false }, 0));
+    let (view, _) = notifications_snapshot(false).await;
     notification_html_response(notifications_badge(&view))
 }
 
 async fn notifications_modal_route(headers: axum::http::HeaderMap) -> Response {
     let session = session_projection_from_headers(&headers).await;
-    let (view, _) = tokio::task::spawn_blocking(|| notifications_snapshot(false)).await
-        .unwrap_or((NotificationsView { items: Vec::new(), available: false }, 0));
+    let (view, _) = notifications_snapshot(false).await;
     notification_html_response(notifications_modal_html(&view, session, None, None, false, None))
 }
 
 async fn notifications_hidden_route(headers: axum::http::HeaderMap) -> Response {
     let session = session_projection_from_headers(&headers).await;
-    let (view, _) = tokio::task::spawn_blocking(|| notifications_snapshot(false)).await
-        .unwrap_or((NotificationsView { items: Vec::new(), available: false }, 0));
+    let (view, _) = notifications_snapshot(false).await;
     notification_html_response(notifications_modal_html(&view, session, None, None, true, None))
 }
 
@@ -408,8 +405,7 @@ async fn notifications_ask_route(
     if action != "update-now" { return StatusCode::NOT_FOUND.into_response(); }
     let hidden = query.get("view").is_some_and(|value| value == "hidden");
     let session = session_projection_from_headers(&headers).await;
-    let (view, _) = tokio::task::spawn_blocking(|| notifications_snapshot(false)).await
-        .unwrap_or((NotificationsView { items: Vec::new(), available: false }, 0));
+    let (view, _) = notifications_snapshot(false).await;
     let result = if session != Session::Admin { Err(UPDATE_ADMIN) } else { notification_update_row(&view, &id, true).map(|_| ()) };
     let notice = result.as_ref().err().map(|message| (*message, false));
     notification_html_response(notifications_modal_html(&view, session, notice, None, hidden, result.is_ok().then_some(id.as_str())))
@@ -436,8 +432,7 @@ async fn notifications_update_route(headers: axum::http::HeaderMap, id: String, 
     let session = session_projection_from_headers(&headers).await;
     let pin = if session == Session::Admin { notification_update_pin(&headers, &body).and_then(|pin| if pin.len() <= 512 { Ok(pin) } else { Err(()) }) } else { Err(()) };
     drop(body);
-    let (mut view, _) = tokio::task::spawn_blocking(|| notifications_snapshot(false)).await
-        .unwrap_or((NotificationsView { items: Vec::new(), available: false }, 0));
+    let (mut view, _) = notifications_snapshot(false).await;
     let selection = if session != Session::Admin { Err(UPDATE_ADMIN) }
         else if pin.is_err() { Err(UPDATE_INVALID) }
         else { notification_update_row(&view, &id, false) };
@@ -448,11 +443,11 @@ async fn notifications_update_route(headers: axum::http::HeaderMap, id: String, 
             let pin = pin.unwrap_or_default();
             let request_headers = headers.clone();
             let path = "/api/v1/network/ruyi-road-relay/update-one-ruyi-seat-now-by-its-mac-with-its-own-administrative-pin";
-            let readback = tokio::task::spawn_blocking(move || {
+            let readback = async {
                 let mut payload = serde_json::json!({"target": target});
                 if !pin.is_empty() { payload["flags"] = serde_json::json!({"exousia":{"pin":pin}}); }
-                caduceus_actuate_json_with_timeout(&mutation_authority(), &request_headers, path, payload, Duration::from_secs(8))
-            }).await.unwrap_or_else(|_| mutation_task_failure_readback(path));
+                caduceus_actuate_json_with_timeout(&mutation_authority(), &request_headers, path, payload, Duration::from_secs(8)).await
+            }.await;
             let signal = readback.body.get("signal").and_then(serde_json::Value::as_str)
                 .unwrap_or(&readback.first_missing_signal).to_owned();
             let answer = if readback.status == 0 || readback.first_missing_signal == "caduceus-mutation-task-failed" {
@@ -465,8 +460,7 @@ async fn notifications_update_route(headers: axum::http::HeaderMap, id: String, 
                  readback.body.get("pinRequired").and_then(serde_json::Value::as_bool).unwrap_or(false))
             };
             if readback.status != 0 && readback.first_missing_signal != "caduceus-mutation-task-failed" {
-                view = tokio::task::spawn_blocking(|| notifications_snapshot(true)).await
-                    .unwrap_or((NotificationsView { items: Vec::new(), available: false }, 0)).0;
+                view = notifications_snapshot(true).await.0;
             }
             answer
         }
@@ -480,8 +474,7 @@ async fn notifications_update_route(headers: axum::http::HeaderMap, id: String, 
 async fn notifications_copy_route(headers: axum::http::HeaderMap, id: String, query: std::collections::HashMap<String, String>) -> Response {
     let hidden = query.get("view").is_some_and(|value| value == "hidden");
     let session = session_projection_from_headers(&headers).await;
-    let (view, _) = tokio::task::spawn_blocking(|| notifications_snapshot(true)).await
-        .unwrap_or((NotificationsView { items: Vec::new(), available: false }, 0));
+    let (view, _) = notifications_snapshot(true).await;
     let item = view.items.iter().find(|item| item.id == id && item.act.as_ref().is_some_and(|act| act.verb == "copy-now"));
     let (message, ok) = if session != Session::Admin { (UPDATE_ADMIN.to_owned(), false) }
     else if !view.available { (UPDATE_UNREACHABLE.to_owned(), false) }
@@ -489,9 +482,9 @@ async fn notifications_copy_route(headers: axum::http::HeaderMap, id: String, qu
         let tag = item.hostname.clone();
         let mac = item.act.as_ref().unwrap().target_mac.clone();
         const PATH: &str = "/api/v1/storage/backup/pair/copy-now";
-        let reply = tokio::task::spawn_blocking(move || caduceus_actuate_json_with_timeout(
+        let reply = caduceus_actuate_json_with_timeout(
             &mutation_authority(), &headers, PATH, serde_json::json!({"mac":mac}), Duration::from_secs(45)
-        )).await.unwrap_or_else(|_| mutation_task_failure_readback(PATH));
+        ).await;
         let signal = reply.body.get("signal").or_else(|| reply.body.get("firstMissingSignal")).and_then(serde_json::Value::as_str).unwrap_or(&reply.first_missing_signal);
         let ok = reply.ok && reply.body.get("ok").and_then(serde_json::Value::as_bool) == Some(true) && reply.body.get("state").and_then(serde_json::Value::as_str) == Some("Queued");
         let message = if ok { format!("Copy started on {tag}.") } else { match signal {
@@ -558,10 +551,10 @@ async fn notifications_action_route(
     let request_headers = headers.clone();
     let request_path = path.clone();
     let unattended = matches!(action.as_str(), "hide" | "unhide");
-    let readback = tokio::task::spawn_blocking(move || {
-        if unattended { caduceus_http_json("POST", &request_path, request_body, None) }
-        else { caduceus_actuate_json(&mutation_authority(), &request_headers, &request_path, request_body) }
-    }).await.unwrap_or_else(|_| mutation_task_failure_readback(&path));
+    let readback = async {
+        if unattended { caduceus_http_json("POST", &request_path, request_body, None).await }
+        else { caduceus_actuate_json(&mutation_authority(), &request_headers, &request_path, request_body).await }
+    }.await;
     let ok = readback.ok && readback.body.get("ok").and_then(serde_json::Value::as_bool) == Some(true)
         && readback.body.get("converged").and_then(serde_json::Value::as_bool) != Some(false)
         && (!unattended || caduceus_receipt_matches_path(&readback.body, &readback.path));
@@ -584,8 +577,7 @@ async fn notifications_action_route(
         "id":id.chars().take(128).collect::<String>(),"outcome":if ok {"ok"} else {"refused"},
         "durationMs":started.elapsed().as_millis(),"signal":deed_signal,
         "firstMissingField":if matches!(signal, "link-up-name-invalid" | "link-up-name-taken") { Some("names") } else { None }}));
-    let (view, _) = tokio::task::spawn_blocking(move || notifications_snapshot(ok || unattended)).await
-        .unwrap_or((NotificationsView { items: Vec::new(), available: false }, 0));
+    let (view, _) = notifications_snapshot(ok || unattended).await;
     let session = session_projection_from_headers(&headers).await;
     let mut response = notification_html_response(notifications_modal_html(
         &view, session, Some((message, ok)), (!ok && action == "accept").then_some((id.as_str(), names.as_slice())),
