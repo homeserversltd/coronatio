@@ -69,11 +69,15 @@ document.currentScript.coronatioFactories.keyman = function ({ closeCrownDialog,
       });
       node.hidden = !lines.length;
     }
-    function keymanExplain(node, kind, ...lines) {
-      const rule = window.CrownExplainLint?.(kind, lines.join(' '));
+    function keymanExplainAllowed(kind, text) {
+      const rule = window.CrownExplainLint?.(kind, text);
       if (rule) console.warn(`explain: withheld key management ${kind} (${rule})`);
-      keymanLines(node, rule ? [] : lines);
       return !rule;
+    }
+    function keymanExplain(node, kind, ...lines) {
+      const allowed = keymanExplainAllowed(kind, lines.join(' '));
+      keymanLines(node, allowed ? lines : []);
+      return allowed;
     }
     function keymanReplaceLines(target) {
       const changes = {
@@ -82,19 +86,14 @@ document.currentScript.coronatioFactories.keyman = function ({ closeCrownDialog,
         both: ['What will change: The system vault and mounted drives use the new password. The sticker password and other saved unlock passwords stop working on them.', 'Disconnected drives are unchanged; use Sync Vault Key to Drive after reconnecting them.'],
       };
       return [
-        'WARNING: Replace sticker password makes it stop opening the selected vault or drives and removes other saved unlock passwords there.',
+        'Replace sticker password makes it stop opening the selected vault or drives and removes other saved unlock passwords there.',
         ...(changes[target] || []),
         'This does not change your HomeServer administrator password, shared-folder password, web app logins, or Admin Mode PIN.',
       ];
     }
     function keymanExplainCards(node, lines) {
-      node.replaceChildren();
-      const shown = lines.map(line => {
-        const part = document.createElement('p');
-        node.append(part);
-        return keymanExplain(part, 'card', line);
-      }).every(Boolean);
-      node.hidden = !shown;
+      const shown = lines.map(line => keymanExplainAllowed('card', line)).every(Boolean);
+      keymanLines(node, shown ? lines : []);
       return shown;
     }
     function keymanFailureReason(result) {
@@ -352,7 +351,7 @@ document.currentScript.coronatioFactories.keyman = function ({ closeCrownDialog,
           const replaceWarningWrap = field('[data-keyman-replace-warning-wrap]');
           const replace = strategy.value === 'replace_primary';
           if (!replace) keymanLines(replaceWarning, []);
-          const risk = !replace || keymanExplain(replaceWarning, 'card', `WARNING: This permanent change means the device sticker password will no longer unlock ${chosen}. Extra recovery keys will be removed, and forgotten passwords cannot be recovered.`);
+          const risk = !replace || keymanExplain(replaceWarning, 'card', `This permanent change means the device sticker password will no longer unlock ${chosen}. Extra recovery keys will be removed, and forgotten passwords cannot be recovered.`);
           replaceWarningWrap.hidden = !replace || !risk;
           keymanLines(state, []);
           showApproval({ target: target.value, strategy: strategy.value, readable: question && permanent && risk });

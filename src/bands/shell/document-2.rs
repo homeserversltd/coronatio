@@ -614,7 +614,7 @@ fn render_edit_note_dialog() -> maud::Markup {
 fn render_manager_dialogs() -> maud::Markup {
     use maud::{html, Markup};
     use xenia_kit::fragment::DataSeat;
-    use xenia_kit::composite::BubbleCard;
+    use xenia_kit::composite::{DangerCallout, DangerCalloutSeats};
     use xenia_kit::ux::{ActionRow, Button, ButtonTone, Checkbox, Dialog, DialogId, DialogSeats, DialogSize, Input, Select, SelectOption, Size};
 
     let manager = |kind: &str, title: &str, size, body: Markup, action: &str| {
@@ -658,9 +658,15 @@ fn render_manager_dialogs() -> maud::Markup {
                 div {
                     (select("Key Operation:", "data-manager-strategy", &[("replace_primary", "Replace sticker password"), ("safe_rotation", "Keep old password working too (recommended)"), ("flexible_addition", "Add another password")], "safe_rotation"))
                     p data-keyman-strategy-line hidden {}
-                    section class="warning-section" data-keyman-replace-inline hidden {
-                        (BubbleCard { title: "WARNING".into(), body: html! { div data-keyman-replace-lines {} }, ..BubbleCard::default() })
-                    }
+                    (DangerCallout {
+                        title: "WARNING".into(), hidden: true,
+                        seats: DangerCalloutSeats {
+                            root: shell_dialog_seats(&["data-keyman-replace-inline"]),
+                            body: shell_dialog_seats(&["data-keyman-replace-lines"]),
+                            ..Default::default()
+                        },
+                        ..Default::default()
+                    })
                 }
                 div data-keyman-current-vault hidden { (password("Current Vault Password:", "data-manager-old-vault-password", "current-password", Some("Enter current vault password"))) }
                 div data-keyman-current-devices hidden {}
@@ -674,9 +680,15 @@ fn render_manager_dialogs() -> maud::Markup {
             section data-keyman-approval hidden {
                 p data-keyman-approval-target {}
                 p data-keyman-permanent {}
-                div data-keyman-replace-warning-wrap hidden {
-                    (BubbleCard { title: "WARNING".into(), body: html! { p class="warning-section" data-keyman-replace-warning hidden {} }, ..BubbleCard::default() })
-                }
+                (DangerCallout {
+                    title: "WARNING".into(), hidden: true,
+                    seats: DangerCalloutSeats {
+                        root: shell_dialog_seats(&["data-keyman-replace-warning-wrap"]),
+                        body: shell_dialog_seats(&["data-keyman-replace-warning"]),
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                })
                 div data-keyman-replace-ack-wrap hidden {
                     (Checkbox { label: "I understand the device sticker password will no longer unlock the selected target(s) and this cannot be undone.".into(), seats: shell_dialog_seats(&["data-keyman-replace-ack"]), ..Checkbox::default() })
                 }
@@ -724,7 +736,7 @@ fn render_manager_dialogs() -> maud::Markup {
             })
         }
         (manager("nas-setup", "Make this my NAS", DialogSize::Medium, html! {
-            (xenia_kit::composite::DangerCallout {
+            (DangerCallout {
                 title: "ALL DATA WILL BE PERMANENTLY LOST".into(),
                 body: "Formatting erases EVERYTHING on this drive and cannot be undone. Back up anything you want to keep before continuing.".into(),
                 ..Default::default()
@@ -1080,9 +1092,9 @@ fn render_admin_pin_dialog() -> String {
         seats: shell_dialog_seats(&["data-pin-change-form"]),
         body: html! {
             div data-dialog-form-fields {
-                (Input { disabled: true, ..shell_dialog_pin("data-pin-change-current", "Current PIN", "current-password") })
-                (Input { disabled: true, ..shell_dialog_pin("data-pin-new", "New PIN", "new-password") })
-                (Input { disabled: true, ..shell_dialog_pin("data-pin-confirm", "Confirm new PIN", "new-password") })
+                (Input { label: Some("Current PIN".into()), disabled: true, ..shell_dialog_pin("data-pin-change-current", "Current PIN", "current-password") })
+                (Input { label: Some("New PIN".into()), disabled: true, ..shell_dialog_pin("data-pin-new", "New PIN", "new-password") })
+                (Input { label: Some("Confirm new PIN".into()), disabled: true, ..shell_dialog_pin("data-pin-confirm", "Confirm new PIN", "new-password") })
             }
         },
         ..Form::default()
