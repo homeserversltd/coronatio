@@ -3,6 +3,7 @@ use crate::bands::caduceus_access::AttendanceCacheService;
 use axum::extract::State;
 use crate::bands::contracts::AppState;
 use axum::Json;
+use axum::body::Bytes;
 use axum::extract::{Path, Query};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
@@ -15,13 +16,15 @@ use crate::bands::mutation_authority::{
     caduceus_actuate_json_with_timeout, mutation_authority, mutation_response_status,
 };
 use crate::bands::routes::load_homeserver_json_sync;
+use futures_util::future::join_all;
 use serde::Deserialize;
+use serde_json::Value;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 // Backblaze is a face for the Caduceus doors; the config seat is read-only here.
 const BACKBLAZE_DOOR: &str = "/api/v1/storage/backup/backblaze";
-const BACKBLAZE_CACHE_TTL: std::time::Duration = std::time::Duration::from_secs(10);
+const BACKBLAZE_CACHE_TTL: Duration = Duration::from_secs(30);
 
 #[derive(Clone)]
 struct BackblazeStatusRow { bucket: String, running: bool, last_run_at: Option<serde_json::Value>, last_run_ok: Option<bool>, connected: Option<bool> }
@@ -29,9 +32,22 @@ struct BackblazeStatusRow { bucket: String, running: bool, last_run_at: Option<s
 struct BackblazeSnapshot { id: String, time: String, paths: Vec<String>, tags: Vec<String>, bucket: Option<String> }
 #[derive(Clone)]
 struct BackblazeSnapshotError { bucket: String, step: String, reason: String }
-static BACKBLAZE_STATUS_CACHE: OnceLock<tokio::sync::Mutex<Option<(Instant, Vec<BackblazeStatusRow>)>>> = OnceLock::new();
-static BACKBLAZE_SNAPSHOT_CACHE: OnceLock<tokio::sync::Mutex<Option<(Instant, String, Vec<BackblazeSnapshot>, Vec<BackblazeSnapshotError>)>>> = OnceLock::new();
-static BACKUP_SCHEDULE_CACHE: OnceLock<tokio::sync::Mutex<Vec<(Instant, String, Option<serde_json::Value>, Option<serde_json::Value>)>>> = OnceLock::new();
+type ScheduleRead = (Option<Value>, Option<Value>);
+type SnapshotRead = (Vec<BackblazeSnapshot>, Vec<BackblazeSnapshotError>);
+
+#[derive(Default)]
+struct BackblazeCache {
+    // A refresh that raced a mutation must not repopulate the cleared cache.
+    generation: u64,
+    status: Option<(Instant, Vec<BackblazeStatusRow>)>,
+    snapshots: Option<(Instant, String, SnapshotRead)>,
+    schedules: Vec<(Instant, String, ScheduleRead)>,
+}
+
+fn backblaze_cache() -> &'static tokio::sync::Mutex<BackblazeCache> {
+    static CACHE: OnceLock<tokio::sync::Mutex<BackblazeCache>> = OnceLock::new();
+    CACHE.get_or_init(Default::default)
+}
 const BACKUP_SCHEDULE_STATUS: &str = "/api/v1/appliance/caduceus-pid2-schedules/status-one-schedule-and-its-last-fire-by-its-schedule-id";
 const BACKUP_SCHEDULE_REGISTER: &str = "/api/v1/appliance/caduceus-pid2-schedules/set-one-schedule-row-by-its-schedule-id-from-a-stdin-envelope";
 const BACKUP_SCHEDULE_UPDATE: &str = "/api/v1/appliance/caduceus-pid2-schedules/set-one-schedule-calendar-and-enabled-state-from-a-patch-by-its-schedule-id";
@@ -114,12 +130,74 @@ pub(super) async fn backups_pair_copy_route(State(state): State<AppState>, heade
 pub(super) async fn backups_box_drives_eject_route(State(state): State<AppState>, headers: axum::http::HeaderMap, Json(body): Json<serde_json::Value>) -> Response {
     backups_pair_forward(&state.attendance_cache, headers, "/api/v1/network/ruyi-road-relay/eject-the-backup-drive-of-one-ruyi-seat-by-its-mac", serde_json::json!({"mac":body.get("mac")}), 60, true).await
 }
-pub(super) async fn backups_box_drives_route() -> Response {
+pub(super) async fn backups_box_drives_route(body: Bytes) -> Response {
+    const MAX_TARGETS: usize = 16;
+    let macs = if body.is_empty() {
+        None
+    } else {
+        let Ok(Value::Object(mut request)) = serde_json::from_slice::<Value>(&body) else {
+            return backblaze_error(StatusCode::BAD_REQUEST, "expected a JSON object");
+        };
+        request.remove("macs")
+    };
+
     const PATH: &str = "/api/v1/network/ruyi-road-relay/read-the-backup-drive-card-of-one-ruyi-seat-or-of-every-seat-by-its-mac-or-every";
-    let reply = caduceus_http_json_with_attendance_and_document_timeout(
-        "POST", PATH, serde_json::json!({"target": "every"}), None, None, Duration::from_secs(75)
-    ).await;
-    backups_pair_response(reply)
+    let read = |target: String| caduceus_http_json_with_attendance_and_document_timeout(
+        "POST", PATH, serde_json::json!({"target": target}), None, None, Duration::from_secs(75),
+    );
+    let Some(macs) = macs else {
+        return backups_pair_response(read("every".into()).await);
+    };
+    let Value::Array(macs) = macs else {
+        return backblaze_error(StatusCode::BAD_REQUEST, "macs must be an array");
+    };
+    let mut targets = Vec::new();
+    for mac in macs {
+        let Some(mac) = mac.as_str().and_then(|mac| super::canonical_network_note_mac(mac.trim())) else {
+            return backblaze_error(StatusCode::BAD_REQUEST, "macs must contain valid MAC addresses");
+        };
+        if !targets.contains(&mac) {
+            if targets.len() == MAX_TARGETS {
+                return backblaze_error(StatusCode::BAD_REQUEST, "too many box drive targets");
+            }
+            targets.push(mac);
+        }
+    }
+
+    let mut answers = Vec::new();
+    let mut seat = Value::Null;
+    let mut failure = None;
+    let mut observed = targets.is_empty();
+    for reply in join_all(targets.into_iter().map(read)).await {
+        if reply.ok {
+            let body = if reply.body.get("answers").is_some() {
+                &reply.body
+            } else {
+                reply.body.get("receiptPayload").unwrap_or(&reply.body)
+            };
+            if let Some(rows) = body.get("answers").and_then(Value::as_array) {
+                observed = true;
+                answers.extend(rows.iter().cloned());
+                if seat.is_null() {
+                    seat = body.get("seat").cloned().unwrap_or_default();
+                }
+                continue;
+            }
+        }
+        if failure.is_none() {
+            failure = Some(if reply.ok {
+                backblaze_error(StatusCode::BAD_GATEWAY, "box drive answers unavailable")
+            } else {
+                backups_pair_response(reply)
+            });
+        }
+    }
+    if !observed {
+        return failure.unwrap_or_else(|| backblaze_error(StatusCode::BAD_GATEWAY, "box drive answers unavailable"));
+    }
+    let mut body = serde_json::json!({"ok": true, "answers": answers, "seat": seat});
+    backups_scrub(&mut body);
+    Json(body).into_response()
 }
 pub(super) async fn backups_box_drives_verify_route() -> Response {
     const PATH: &str = "/api/v1/network/ruyi-road-relay/verify-the-backup-drive-legitimacy-of-one-ruyi-seat-or-of-every-seat-by-its-mac-or-every";
@@ -167,14 +245,21 @@ fn backblaze_redact_credentials(value: &mut serde_json::Value, key: &str, secret
 }
 
 async fn backblaze_invalidate() {
-    *BACKBLAZE_STATUS_CACHE.get_or_init(|| tokio::sync::Mutex::new(None)).lock().await = None;
-    *BACKBLAZE_SNAPSHOT_CACHE.get_or_init(|| tokio::sync::Mutex::new(None)).lock().await = None;
-    BACKUP_SCHEDULE_CACHE.get_or_init(|| tokio::sync::Mutex::new(Vec::new())).lock().await.clear();
+    let mut cache = backblaze_cache().lock().await;
+    *cache = BackblazeCache { generation: cache.generation.wrapping_add(1), ..Default::default() };
 }
-async fn backup_schedule(id: &str) -> Result<(Option<serde_json::Value>, Option<serde_json::Value>), CaduceusHttpReadback> {
-    let mut cache = BACKUP_SCHEDULE_CACHE.get_or_init(|| tokio::sync::Mutex::new(Vec::new())).lock().await;
-    cache.retain(|(time,_,_,_)| time.elapsed() < BACKBLAZE_CACHE_TTL);
-    if let Some((_,_,row,envelope)) = cache.iter().find(|(_,name,_,_)|name == id) { return Ok((row.clone(),envelope.clone())); }
+async fn backup_schedule(id: &str) -> Result<ScheduleRead, CaduceusHttpReadback> {
+    backup_schedule_read(id, false).await
+}
+async fn backup_schedule_read(id: &str, fresh: bool) -> Result<ScheduleRead, CaduceusHttpReadback> {
+    let generation = {
+        let mut cache = backblaze_cache().lock().await;
+        cache.schedules.retain(|(time, name, _)| time.elapsed() < BACKBLAZE_CACHE_TTL && !(fresh && name == id));
+        if let Some((_, _, read)) = cache.schedules.iter().find(|(_, name, _)| name == id) {
+            return Ok(read.clone());
+        }
+        cache.generation
+    };
     let receipt = caduceus_http_json("POST", BACKUP_SCHEDULE_STATUS, serde_json::json!({"id":id}), None).await;
     if !receipt.ok { return Err(receipt); }
     let payload = if receipt.body.get("schedule").is_some() {
@@ -185,14 +270,18 @@ async fn backup_schedule(id: &str) -> Result<(Option<serde_json::Value>, Option<
     let envelope = payload.pointer("/schedule/envelope").filter(|value| value.is_object()).cloned();
     let paused = envelope.as_ref().and_then(|value| value.pointer("/schedule/paused")).filter(|value| value.is_object()).cloned();
     let row = if payload.get("schedule") == Some(&serde_json::Value::Null) { None } else if let Some(schedule) = payload.get("schedule").and_then(serde_json::Value::as_object) { let field = |name: &str| schedule.get(name).cloned().unwrap_or(serde_json::Value::Null); let fire = payload.get("last_fire").filter(|v|v.is_object()).map(|v|serde_json::json!({"state":v.get("state"),"trigger":v.get("trigger"),"started_at":v.get("started_at"),"finished_at":v.get("finished_at"),"duration_ms":v.get("duration_ms"),"first_missing_signal":v.get("first_missing_signal"),"reason":v.get("reason")})); Some(serde_json::json!({"schedule":{"enabled":field("enabled"),"frequency":field("frequency"),"time":field("time"),"weekday":field("weekday"),"calendar":field("calendar"),"paused":paused},"next_fire":payload.get("next_fire"),"last_fire":fire})) } else { return Err(CaduceusHttpReadback {ok:false,status:503,path:receipt.path,body:serde_json::json!({"ok":false,"reason":"schedule status unavailable"}),first_missing_signal:"schedule status unavailable".into()}); };
-    if cache.len() >= 256 { cache.remove(0); }
-    cache.push((Instant::now(), id.to_owned(), row.clone(), envelope.clone()));
-    Ok((row, envelope))
+    let read = (row, envelope);
+    let mut cache = backblaze_cache().lock().await;
+    if cache.generation == generation {
+        cache.schedules.retain(|(_, name, _)| name != id);
+        if cache.schedules.len() >= 256 { cache.schedules.remove(0); }
+        cache.schedules.push((Instant::now(), id.to_owned(), read.clone()));
+    }
+    Ok(read)
 }
 fn backup_id(bucket: &str) -> String { format!("backblaze-{bucket}") }
-async fn backup_schedule_fresh(id: &str) -> Result<(Option<serde_json::Value>, Option<serde_json::Value>), CaduceusHttpReadback> {
-    BACKUP_SCHEDULE_CACHE.get_or_init(|| tokio::sync::Mutex::new(Vec::new())).lock().await.retain(|(_,name,_,_)| name != id);
-    backup_schedule(id).await
+async fn backup_schedule_fresh(id: &str) -> Result<ScheduleRead, CaduceusHttpReadback> {
+    backup_schedule_read(id, true).await
 }
 
 fn backup_schedule_response(mut receipt: CaduceusHttpReadback) -> Response {
@@ -432,8 +521,13 @@ pub(super) async fn backblaze_run_route(State(state): State<AppState>, headers: 
     backup_run(&state.attendance_cache, &headers, &backup_id(&bucket), Some(&bucket)).await
 }
 async fn backblaze_status_rows() -> Result<Vec<BackblazeStatusRow>, CaduceusHttpReadback> {
-    let mut cache = BACKBLAZE_STATUS_CACHE.get_or_init(|| tokio::sync::Mutex::new(None)).lock().await;
-    if let Some((time, rows)) = &*cache { if time.elapsed() < BACKBLAZE_CACHE_TTL { return Ok(rows.clone()); } }
+    let generation = {
+        let cache = backblaze_cache().lock().await;
+        if let Some((time, rows)) = &cache.status {
+            if time.elapsed() < BACKBLAZE_CACHE_TTL { return Ok(rows.clone()); }
+        }
+        cache.generation
+    };
     let receipt = caduceus_http("GET", &format!("{BACKBLAZE_DOOR}/status")).await;
     if !receipt.ok { return Err(receipt); }
     let Some(values) = receipt.body.get("buckets").and_then(serde_json::Value::as_array) else { return Err(CaduceusHttpReadback { ok:false, status:503, path:receipt.path, body:serde_json::json!({"ok":false,"reason":"backup status unavailable"}), first_missing_signal:"backup status unavailable".into() }); };
@@ -444,7 +538,11 @@ async fn backblaze_status_rows() -> Result<Vec<BackblazeStatusRow>, CaduceusHttp
         let Some(running) = value.get("running").and_then(serde_json::Value::as_bool) else { return Err(CaduceusHttpReadback {ok:false,status:503,path:receipt.path,body:serde_json::json!({"ok":false,"reason":"invalid backup status row"}),first_missing_signal:"invalid backup status row".into()}); };
         rows.push(BackblazeStatusRow {bucket:bucket.to_owned(), running, last_run_at:value.get("last_run_at").cloned().filter(|v| v.is_number() || v.is_string()), last_run_ok:value.get("last_run_ok").and_then(serde_json::Value::as_bool), connected:value.get("connected").and_then(serde_json::Value::as_bool)});
     }
-    *cache = Some((Instant::now(),rows.clone())); Ok(rows)
+    let mut cache = backblaze_cache().lock().await;
+    if cache.generation == generation {
+        cache.status = Some((Instant::now(), rows.clone()));
+    }
+    Ok(rows)
 }
 pub(super) async fn backblaze_status_route() -> Response {
     let config = match backblaze_config_value().await { Ok(v) => v, Err(e) => return backblaze_error(StatusCode::SERVICE_UNAVAILABLE, &e) };
@@ -458,13 +556,18 @@ pub(super) async fn backblaze_status_route() -> Response {
     }
     let running = statuses.iter().any(|s| s.running);
     let last = statuses.iter().filter(|s| s.last_run_at.as_ref().and_then(serde_json::Value::as_i64).is_some()).max_by_key(|s| s.last_run_at.as_ref().and_then(serde_json::Value::as_i64));
+    let names = buckets.iter().map(|bucket| bucket["bucket"].as_str().unwrap_or_default());
+    let ids: Vec<_> = names.clone().map(backup_id).collect();
+    let (schedules, nas) = tokio::join!(
+        join_all(ids.iter().map(|id| backup_schedule(id))),
+        backup_schedule("nas-sync"),
+    );
     let mut jobs = Vec::new();
-    for bucket in &buckets {
-        let name = bucket["bucket"].as_str().unwrap_or_default(); let id = backup_id(name);
-        let row = match backup_schedule(&id).await { Ok((row,_)) => row, Err(e) => return backblaze_readback_response(e) };
+    for ((name, id), schedule) in names.zip(&ids).zip(schedules) {
+        let row = match schedule { Ok((row,_)) => row, Err(e) => return backblaze_readback_response(e) };
         jobs.push(serde_json::json!({"kind":"backblaze","bucket":name,"schedule_id":id,"pid2":row}));
     }
-    match backup_schedule("nas-sync").await {
+    match nas {
         Ok((Some(row),_)) => jobs.push(serde_json::json!({"kind":"nas","bucket":null,"schedule_id":"nas-sync","pid2":row})),
         Ok((None,_)) => {}, Err(e) => return backblaze_readback_response(e),
     }
@@ -474,8 +577,13 @@ pub(super) async fn backblaze_status_route() -> Response {
 pub(super) struct BackblazeSnapshotsQuery { bucket: Option<String> }
 pub(super) async fn backblaze_snapshots_route(Query(query): Query<BackblazeSnapshotsQuery>) -> Response {
     let Some(bucket) = query.bucket.filter(|b| !b.is_empty()) else { return backblaze_error(StatusCode::BAD_REQUEST, "bucket is required"); };
-    let mut cache = BACKBLAZE_SNAPSHOT_CACHE.get_or_init(|| tokio::sync::Mutex::new(None)).lock().await;
-    let cached = cache.as_ref().filter(|(time,name,_,_)| *name == bucket && time.elapsed() < BACKBLAZE_CACHE_TTL).map(|(_,_,rows,errors)| (rows.clone(),errors.clone()));
+    let (cached, generation) = {
+        let cache = backblaze_cache().lock().await;
+        let cached = cache.snapshots.as_ref()
+            .filter(|(time, name, _)| *name == bucket && time.elapsed() < BACKBLAZE_CACHE_TTL)
+            .map(|(_, _, read)| read.clone());
+        (cached, cache.generation)
+    };
     let (rows, errors) = if let Some(rows) = cached { rows } else {
         let encoded: String = url::form_urlencoded::byte_serialize(bucket.as_bytes()).collect();
         let receipt = caduceus_http("GET", &format!("{BACKBLAZE_DOOR}/snapshots?bucket={encoded}")).await;
@@ -497,7 +605,11 @@ pub(super) async fn backblaze_snapshots_route(Query(query): Query<BackblazeSnaps
                 errors.push(BackblazeSnapshotError { bucket:bucket.to_owned(),step:step.to_owned(),reason:reason.to_owned() });
             }
         }
-        *cache = Some((Instant::now(), bucket.clone(), rows.clone(), errors.clone())); (rows, errors)
+        let mut cache = backblaze_cache().lock().await;
+        if cache.generation == generation {
+            cache.snapshots = Some((Instant::now(), bucket, (rows.clone(), errors.clone())));
+        }
+        (rows, errors)
     };
     let snapshots: Vec<_> = rows.into_iter().map(|row|serde_json::json!({"id":row.id,"time":row.time,"paths":row.paths,"tags":row.tags,"bucket":row.bucket})).collect();
     let errors: Vec<_> = errors.into_iter().map(|row|serde_json::json!({"bucket":row.bucket,"step":row.step,"reason":row.reason})).collect();

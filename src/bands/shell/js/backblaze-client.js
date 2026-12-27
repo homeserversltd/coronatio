@@ -451,19 +451,28 @@ document.currentScript.coronatioFactories.backblaze = function ({
       } finally { if (!scan) actions.delete(controller); }
     }
     async function loadBoxDrives(binding = state.binding, force = false) {
-      if (!force && !state.pairs.some(isAcceptedDrivePair)) return;
+      const macKey = mac => mac.trim().toLowerCase().replaceAll('-', ':');
+      const drivePairMacs = () => state.pairs.filter(isAcceptedDrivePair)
+        .map(pair => pair.mac).filter(mac => typeof mac === 'string' && mac.trim());
+      const accepted = new Set(drivePairMacs().map(macKey));
+      if (!force && !accepted.size) return;
+      const requestedPairs = () => drivePairMacs().filter(mac => force || accepted.has(macKey(mac)));
       const controller = actionController(binding);
       try {
-        const body = await getJson('/api/backups/box-drives', { method: 'POST', signal: controller.signal }, binding);
+        const init = { method: 'POST', signal: controller.signal };
+        if (!force) {
+          init.headers = { 'Content-Type': 'application/json' };
+          init.body = JSON.stringify({ macs: [...accepted] });
+        }
+        const body = await getJson('/api/backups/box-drives', init, binding);
         if (!current(binding)) return false;
         if (body?.ok === false || !Array.isArray(body?.answers)) throw new Error('Drive cards unavailable');
-        const accepted = new Set(state.pairs.filter(isAcceptedDrivePair).map(pair => pair.mac));
-        state.boxDrives = new Map((Array.isArray(body?.answers) ? body.answers : []).filter(row => accepted.has(row.mac)).map(row => [row.mac, row]));
-        for (const mac of accepted) if (!state.boxDrives.has(mac)) state.boxDrives.set(mac, { signal: 'unavailable', answer: null });
+        const answers = new Map(body.answers.filter(row => typeof row?.mac === 'string').map(row => [macKey(row.mac), row]));
+        for (const mac of requestedPairs()) state.boxDrives.set(mac, answers.get(macKey(mac)) ?? { signal: 'unavailable', answer: null });
         renderDriveCards(binding);
         return true;
       } catch (_) {
-        if (current(binding)) { for (const pair of state.pairs.filter(isAcceptedDrivePair)) state.boxDrives.set(pair.mac, {signal:'unavailable', answer:null}); renderDriveCards(binding); }
+        if (current(binding)) { for (const mac of requestedPairs()) state.boxDrives.set(mac, {signal:'unavailable', answer:null}); renderDriveCards(binding); }
         return false;
       } finally { actions.delete(controller); }
     }
