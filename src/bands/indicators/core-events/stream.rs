@@ -192,13 +192,18 @@ pub(crate) async fn subscribe_core_stream(
         let entry = catalog()[state.index];
         state.index += 1;
         if entry.topic_id == NOTIFICATIONS_TOPIC {
-            // This band's event is an invalidation only; the face pulls its fragment.
+            // The revision identifies the invalidation, not notification content.
             // All viewers share the band's coalesced TTL, rather than a door call per tick.
             let revision = notifications_snapshot(false).await.1.to_string();
             let changed = state.last_payload.get(entry.topic_id) != Some(&revision);
-            state.last_payload.insert(entry.topic_id, revision);
-            let event = if changed { entry.topic_id } else { "core.keepalive" };
-            return Some(((event.to_owned(), format!("{}:{}", state.stream_id, state.index), "{}".to_owned()), Some(state)));
+            let (event, data) = if changed {
+                let data = serde_json::json!({"revision": revision}).to_string();
+                state.last_payload.insert(entry.topic_id, revision);
+                (entry.topic_id, data)
+            } else {
+                ("core.keepalive", "{}".to_owned())
+            };
+            return Some(((event.to_owned(), format!("{}:{}", state.stream_id, state.index), data), Some(state)));
         }
         if entry.topic_id == "internet.status" {
             // The shared stats collector owns reads; internet only reflects its cache.

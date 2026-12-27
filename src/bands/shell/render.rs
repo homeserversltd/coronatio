@@ -1266,7 +1266,14 @@ async fn crown_face_markup(xenia_status: &XeniaStatusService) -> Markup {
         PreEscaped(snapshot.render_tabbar(Session::Guest, None)),
         stats_pane_markup(PreEscaped(&render_guest_shell_stats_elements(&snapshot.facts))),
         PreEscaped(render_cartridge_pane_hosts(&snapshot.cartridges)),
+        host_uptime_seconds(),
+        crate::bands::surfaces::cached_attendance_limit_seconds(),
     )
+}
+
+fn host_uptime_seconds() -> Option<u64> {
+    let sample = std::fs::read_to_string("/proc/uptime").ok()?;
+    sample.split_whitespace().next()?.split('.').next()?.parse().ok()
 }
 
 pub(super) fn render_upload_tree_placeholder() -> &'static str {

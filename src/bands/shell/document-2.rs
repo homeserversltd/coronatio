@@ -243,6 +243,8 @@ pub(super) fn shell_document_2(
     nav: maud::Markup,
     stats_pane: maud::Markup,
     cartridge_panes: maud::Markup,
+    uptime_seconds: Option<u64>,
+    attendance_limit_seconds: Option<u64>,
 ) -> maud::Markup {
     use maud::{html, Markup, PreEscaped, Render};
     use xenia_kit::ux::{Button, ButtonTone, Size};
@@ -281,12 +283,22 @@ pub(super) fn shell_document_2(
         }.render()),
     });
     html! {
-        main class="app" data-product="Coronatio" data-source-material="homeserver-main-site" data-admin-mode="false" {
+        main class="app" data-product="Coronatio" data-source-material="homeserver-main-site" data-admin-mode="false" data-attendance-limit-seconds=[attendance_limit_seconds] {
             header class="top-bar header" {
                 div class="header-top-row" {
                     div class="header-left" {
-                        span class="uptime" data-uptime-indicator title="Server uptime" {
-                            "connecting..."
+                        span class="uptime" data-uptime-indicator data-uptime-seconds=[uptime_seconds] title="Server uptime" {
+                            @if let Some(seconds) = uptime_seconds {
+                                @let days = seconds / 86_400;
+                                @let hours = seconds % 86_400 / 3_600;
+                                @let minutes = seconds % 3_600 / 60;
+                                @if days > 0 { (days) "d " }
+                                @if hours > 0 { (hours) "h " }
+                                @if minutes > 0 { (minutes) "m " }
+                                (seconds % 60) "s"
+                            } @else {
+                                "connecting..."
+                            }
                         }
                     }
                     div class="header-center" {

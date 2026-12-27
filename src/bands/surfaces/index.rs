@@ -31,6 +31,7 @@ mod portals;
 #[path = "transmission.rs"]
 mod transmission;
 
+pub(crate) use attendance::cached_attendance_limit_seconds;
 pub(crate) use device_identity::device_identity_payload;
 pub(crate) use dhcp::{DEVICES_NUMBERS, DEVICES_NUMBERS_SAVE, devices_numbers_get, devices_numbers_save};
 pub(crate) use linker::{linker_fragment_route, linker_transition_route, LinkerQuery};

@@ -2014,6 +2014,12 @@
       coronatioAttendanceRuntime.inactivityLimitPending = false;
       const readInactivityLimit = async () => {
         if (coronatioAttendanceRuntime.inactivitySeconds !== null || coronatioAttendanceRuntime.inactivityLimitPending) return;
+        const rendered = document.querySelector('main.app')?.dataset.attendanceLimitSeconds;
+        const renderedSeconds = Number(rendered);
+        if (/^\d+$/.test(rendered ?? '') && Number.isSafeInteger(renderedSeconds) && renderedSeconds > 0) {
+          coronatioAttendanceRuntime.inactivitySeconds = renderedSeconds;
+          return;
+        }
         coronatioAttendanceRuntime.inactivityLimitPending = true;
         try {
           const response = await fetch('/api/status/attendance/limit', { cache: 'no-store' });
@@ -2089,6 +2095,16 @@
     window.addEventListener('coronatio:privileged-state-retired', crownStore.clear);
     const coreTopicIds = indicatorTopicIds;
     function applyCoreTopic(topicId, envelope) {
+      if (topicId === 'notifications.status') {
+        const chip = document.querySelector('[data-indicator="notifications"]');
+        const revision = envelope?.revision;
+        if (typeof revision === 'string' && revision !== '' && chip?.dataset.notificationsRevision === revision) return;
+        if (window.htmx) {
+          if (chip && typeof revision === 'string' && revision !== '') chip.dataset.notificationsRevision = revision;
+          window.htmx.trigger(document.body, topicId);
+        }
+        return;
+      }
       const snapshotData = envelope?.snapshot;
       const snapshot = envelope?.status === 'snapshot' && snapshotData && typeof snapshotData === 'object' && !Array.isArray(snapshotData);
       const fallbackSignal = ({
@@ -2200,13 +2216,11 @@
       });
     }
     bootstrapAdminMode();
-    void requestVpnLook();
-    // The first notifications.status event seeds the badge. Keep a one-shot
-    // read for clients without EventSource, where that event cannot arrive.
+    // Without EventSource, pull once only if SSR could not seed the badge.
     if (window.EventSource) connectCoreStream();
     else {
       const notificationChip = document.querySelector('[data-indicator="notifications"]');
-      if (notificationChip && window.htmx) {
+      if (notificationChip && !notificationChip.dataset.notificationsRevision && window.htmx) {
         window.htmx.process(notificationChip);
         window.htmx.trigger(document.body, 'notifications.status');
       }
@@ -2530,7 +2544,12 @@
       const browserFavorite = browserFavoriteTab();
       if (!selected && startAt <= 1 && canStarTab(browserFavorite)) selected = browserFavorite;
       let applianceFavorite = renderedApplianceFavoriteTab();
-      if (!selected && startAt <= 2) { try { const favorite = await fetch('/api/favorites', { cache: 'no-store' }).then(response => response.ok ? response.json() : null); if (favorite?.starredTab) { applianceFavorite = favorite.starredTab; if (canStarTab(applianceFavorite)) selected = applianceFavorite; } } catch (_) {} }
+      if (!selected && startAt <= 2 && !applianceFavorite) {
+        try {
+          const favorite = await fetch('/api/favorites', { cache: 'no-store' }).then(response => response.ok ? response.json() : null);
+          applianceFavorite = favorite?.starredTab || null;
+        } catch (_) {}
+      }
       selected = selected || (canStarTab(applianceFavorite) ? applianceFavorite : regular[0]);
       paintEffectiveFavoriteTab(applianceFavorite);
       for (const candidate of [selected, ...regular.filter(id => id !== selected)]) {
@@ -3236,6 +3255,15 @@
     }
     async function hydrateUptime() { const uptime = document.querySelector('[data-uptime-indicator]');
       if (!uptime) return;
+      const rendered = uptime.dataset.uptimeSeconds;
+      const renderedSeconds = Number(rendered);
+      if (/^\d+$/.test(rendered ?? '') && Number.isSafeInteger(renderedSeconds) && renderedSeconds >= 0) {
+        uptimeBaseSeconds = renderedSeconds;
+        uptimeBaseStamp = Date.now();
+        tickUptime();
+        uptime.dataset.uptimeLoaded = 'true';
+        return;
+      }
       try {
         const data = await fetch('/api/uptime').then(r => r.json()).catch(() => null);
         const seconds = Number(data?.uptimeSeconds ?? data?.seconds ?? NaN);

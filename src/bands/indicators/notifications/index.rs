@@ -150,20 +150,32 @@ pub(crate) fn notifications_manifest() -> IndicatorManifest {
 
 fn render_notifications_indicator(_ctx: IndicatorRenderContext) -> String {
     use maud::{PreEscaped, Render};
+    use xenia_kit::fragment::DataSeat;
     use xenia_kit::ux::{Hx, IndicatorChip, Swap};
 
+    let mut seats = indicator_chip_seats("notifications", "Notifications");
+    let badge = notifications_cache().try_lock().ok().and_then(|cache| {
+        let (at, view) = cache.observed.as_ref()?;
+        (at.elapsed() < NOTIFICATIONS_TTL).then(|| (notifications_badge(view), cache.revision))
+    });
+    let icon = if let Some((markup, revision)) = badge {
+        seats.push(DataSeat::new("data-notifications-revision", Some(revision.to_string())).expect("static seat"));
+        markup
+    } else {
+        NOTIFICATIONS_ICON.into()
+    };
     IndicatorChip {
         kind_class: Some("notifications-indicator".into()),
         title: Some("Notifications".into()),
         aria_label: "Notifications".into(),
-        icon: PreEscaped(NOTIFICATIONS_ICON.into()),
+        icon: PreEscaped(icon),
         hx: Hx {
             get: Some("/api/indicators/notifications/badge".into()),
             trigger: Some("notifications.status from:body".into()),
             swap: Some(Swap::InnerHtml),
             ..Hx::default()
         },
-        seats: indicator_chip_seats("notifications", "Notifications"),
+        seats,
         ..IndicatorChip::default()
     }.render().into_string()
 }
