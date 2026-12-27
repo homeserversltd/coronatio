@@ -3282,16 +3282,12 @@
       return new Promise((resolve, reject) => {
         const script = document.createElement('script');
         const fail = () => {
-          window.clearTimeout(timeout);
           script.remove();
           reject(new Error(`Stats script unavailable: ${path}`));
         };
-        const timeout = window.setTimeout(fail, 5000);
-        script.onload = () => {
-          if (!isReady()) { fail(); return; }
-          window.clearTimeout(timeout);
-          resolve();
-        };
+        // The slot read has its own deadline. Keep the shared load pending until
+        // the browser settles it; removing a pending script may not stop execution.
+        script.onload = () => { if (isReady()) resolve(); else fail(); };
         script.onerror = fail;
         script.src = path;
         document.head.appendChild(script);
