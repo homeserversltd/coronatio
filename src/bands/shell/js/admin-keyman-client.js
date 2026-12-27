@@ -54,7 +54,7 @@ document.currentScript.coronatioFactories.keyman = function ({ closeCrownDialog,
       'Changing the administrator password also changes how you sign in to this HomeServer and use SSH password sign-in.',
       'Keep the new password somewhere safe. If you forget it, you may need physical access to the HomeServer and help to regain access.',
       'Use a password you can safely keep and retrieve. This password is for administrator access, not for unlocking encrypted drives.',
-      'Changing this password also updates the password used for shared folders, so the new password works for both.',
+      'This does not change your Admin Mode PIN, encrypted vault/drive unlock passphrases (managed separately here), or individual web app accounts (such as FileBrowser, Forgejo, Navidrome, Piwigo, Calibre-Web, Transmission, or Vaultwarden).',
     ];
     const keymanActions = {
       'create-key': { busy: 'Setting Key...', success: 'Encryption key set successfully. Remember to securely store this key!', failure: 'Failed to set encryption key' },

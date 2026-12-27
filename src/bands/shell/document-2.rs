@@ -774,7 +774,7 @@ fn render_key_manager_guide() -> maud::Markup {
                 }
                 div class="key-guide-op" {
                     p { strong { "Update Admin Password" } }
-                    p { "Changes the password used to sign in as the HomeServer administrator and the password used for shared folders. It does not change the passwords that unlock the vault or drives." }
+                    p { "Changes the password used to sign in as the HomeServer administrator and the password used for shared folders. It does not change encrypted vault or drive unlock passphrases." }
                 }
                 div class="key-guide-op" {
                     p { strong { "Sync Vault Key to Drive" } }
