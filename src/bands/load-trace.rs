@@ -25,6 +25,7 @@ const CORRELATION_HEADER: &str = "x-correlation-id";
 const CONTEXT_HEADER: &str = "x-alkahest-context";
 const MAX_CONTEXT_BYTES: usize = 16_384;
 const MAX_CONTEXT_HEADER_BYTES: usize = 24 * 1024;
+const MAX_RESPONSE_CONTEXT_HEADER_BYTES: usize = 2048;
 const MAX_CORRELATION_BYTES: usize = 256;
 const MAX_STAMPS: usize = 64;
 const MAX_BENCHMARK_ROWS_PER_STAMP: usize = 1;
@@ -513,7 +514,8 @@ impl TraceScope {
         let context_header = accepted.as_ref().and_then(|context| {
             let seats = snapshot.seats.as_deref()?;
             let bytes = serialize_context(context, seats)?;
-            Some(URL_SAFE_NO_PAD.encode(bytes))
+            let encoded = URL_SAFE_NO_PAD.encode(bytes);
+            (encoded.len() <= MAX_RESPONSE_CONTEXT_HEADER_BYTES).then_some(encoded)
         });
         if let Some(context) = accepted {
             if snapshot.incomplete.is_none() && append_signal.is_none() {
@@ -535,7 +537,8 @@ fn output_from_saved(saved: (Option<HeaderValue>, Option<Value>, Option<String>,
     ));
     let context_header = context.as_ref().and_then(|context| {
         let seats = seats.as_deref()?;
-        Some(URL_SAFE_NO_PAD.encode(serialize_context(context, seats)?))
+        let encoded = URL_SAFE_NO_PAD.encode(serialize_context(context, seats)?);
+        (encoded.len() <= MAX_RESPONSE_CONTEXT_HEADER_BYTES).then_some(encoded)
     });
     TraceOutput { correlation, context_header, body_context }
 }
