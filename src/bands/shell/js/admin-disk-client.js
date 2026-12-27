@@ -23,6 +23,16 @@ document.currentScript.coronatioFactories.disk = function ({
       }
       return `${scaled.toFixed(1)} ${units[unit]}`;
     }
+    function formatPrefireContents(contents) {
+      if (!Array.isArray(contents)) return '';
+      const partitions = contents.filter(item => !/^(gpt|pmbr|dos|mbr)$/i.test(item?.type));
+      const rows = partitions.length ? partitions : contents;
+      return [...new Set(rows.map(item => [
+        item?.partlabel || 'Unlabelled',
+        item?.type || 'Unknown type',
+        Number.isFinite(item?.sizeBytes) ? diskFormatBytes(item.sizeBytes) : 'Unknown size'
+      ].join(' · ')))].join('; ');
+    }
     function diskSpaceDisplayValue(value) {
       if (!value || typeof value !== 'object' || Array.isArray(value)) return diskDisplayValue(value);
       const availableBytes = value.availableBytes;
@@ -607,7 +617,12 @@ document.currentScript.coronatioFactories.disk = function ({
       const pin = modal.querySelector('[data-nas-setup-pin]');
       const confirm = modal.querySelector('[data-manager-confirm]');
       const state = modal.querySelector('[data-nas-setup-state]');
-      if (flash) confirm.textContent = 'Flash it';
+      const dismiss = modal.querySelector('[data-manager-cancel]');
+      const backup = role === 'backup';
+      modal.querySelector('.crown-dialog__title').textContent = backup ? 'Set up backup drive' : 'Make this my NAS';
+      confirm.textContent = flash ? 'Flash it' : backup ? 'Erase and set up backup drive' : 'Erase and set up NAS';
+      confirm.hidden = false;
+      dismiss.textContent = 'Cancel';
       let pinVerificationInFlight = false;
       const current = () => modal.isConnected && modal.open && driveSnapshotCurrent(owner) && owner.dataReady
         && !owner.stale && !owner.nasSetupStateUnknown && !adminNasSetupInFlight
@@ -659,7 +674,11 @@ document.currentScript.coronatioFactories.disk = function ({
           result = await response.json().catch(() => null);
           const success = nasReceiptSucceeded(result, responseOk);
           state.textContent = success ? 'NAS is ready.' : driveSignalWords(result?.firstMissingSignal);
-          if (role === 'primary' && success) owner.primaryNasExists = true;
+          if (success) {
+            confirm.hidden = true;
+            dismiss.textContent = 'Done';
+            if (role === 'primary') owner.primaryNasExists = true;
+          }
           if (!success) owner.nasSetupStateUnknown = true;
           renderNasSetupReceipt(owner, result, responseOk, responseStatus);
           setAdminNasSetupStatus(owner, success ? 'NAS is ready.' : 'NAS setup could not finish. Disk status is unknown; read it again before another setup.', success ? 'ready' : 'unknown', !success);
@@ -901,7 +920,7 @@ document.currentScript.coronatioFactories.disk = function ({
     const driveLifecycleConfirmations = {
       'swap-nas': ['/api/v1/storage/nas/role/swap', 'This switches the roles of your primary and backup NAS drives.'],
       'unassign-nas': ['/api/v1/storage/disk/partlabel/unassign', 'This removes the NAS role from this drive without erasing its files.'],
-      'wipe-drive': ['/api/v1/storage/disk/wipe', 'This can make all data on the drive inaccessible. It is not a secure erase.']
+      'wipe-drive': ['/api/v1/storage/disk/wipe', 'Removes the partition table and filesystem signatures so this drive can be reused.']
     };
     function openDriveLifecycleConfirmation(drive, opener, key, name, row, eligible) {
       if (!eligible() || adminNasSetupInFlight || drive.querySelector('dialog#drive-lifecycle-confirmation')) return;
@@ -1073,7 +1092,9 @@ document.currentScript.coronatioFactories.disk = function ({
         'copy-nas': ['Import files into your HomeServer', 'Copies everything from this drive into your main HomeServer drive.'],
         'eject-drive': ['Unplug without losing files', 'Finishes saving and disconnects this drive cleanly so you can pull the cable without corrupting files.'],
         'eject-nas': ['Unplug without losing files', 'Finishes saving and disconnects this drive cleanly so you can pull the cable without corrupting files.'],
-        'try-again': ['Connect this drive again', 'Reconnects this drive so your HomeServer can read and save files to it again.']
+        'try-again': ['Connect this drive again', 'Reconnects this drive so your HomeServer can read and save files to it again.'],
+        'make-nas': ['Set up your main storage', 'Prepares this blank drive as the main place your HomeServer stores files.'],
+        'make-backup': ['Keep a second copy on this HomeServer', 'Prepares this blank drive to back up files from your main drive.']
       };
       const secondaryButton = document.querySelector('template[data-drive-option-template]')?.content.firstElementChild;
       const dangerButton = document.querySelector('template[data-drive-danger-option-template]')?.content.firstElementChild;
@@ -1088,7 +1109,7 @@ document.currentScript.coronatioFactories.disk = function ({
         for (const key of available) {
           const requiresConfirmation = Object.hasOwn(driveLifecycleConfirmations, key);
           const destructive = requiresConfirmation || key === 'restore-forge' || key === 'flash-backup';
-          const advanced = destructive || key === 'drive-health' || key === 'make-nas' || key === 'make-backup' || key === 'unlock-foreign';
+          const advanced = destructive || key === 'drive-health' || key === 'unlock-foreign';
           const button = (destructive ? dangerButton : secondaryButton)?.cloneNode(true);
           if (!button) continue;
           button.dataset.driveOption = key; button.textContent = labels[key];
@@ -1115,7 +1136,7 @@ document.currentScript.coronatioFactories.disk = function ({
           }
         }
         optionsSection.hidden = options.childElementCount === 0;
-        danger.hidden = false;
+        danger.hidden = dangerOptions.childElementCount === 0 && !prefireNote.textContent.trim();
       };
       modal.addEventListener('close', () => { if (modal.isConnected && !modal.open) dismiss(); });
       document.body.appendChild(modal);
@@ -1132,7 +1153,7 @@ document.currentScript.coronatioFactories.disk = function ({
           else if (body?.fits === false && Number.isFinite(body?.mainSizeBytes)) prefireNote.textContent = `Too small for your NAS (needs at least ${diskFormatBytes(body.mainSizeBytes * 0.9667)})`;
           else if (!response.ok || body?.ok !== true) prefireNote.textContent = driveSignalWords(body?.firstMissingSignal || 'nas-prefire-unavailable');
           else {
-            const parts = Array.isArray(body.contents) ? body.contents.map(item => [item?.partlabel || 'Unlabelled', item?.type || 'Unknown type', Number.isFinite(item?.sizeBytes) ? diskFormatBytes(item.sizeBytes) : 'Unknown size'].join(' · ')).join('; ') : '';
+            const parts = body.blank ? '' : formatPrefireContents(body.contents);
             prefireNote.textContent = `${prefireRole === 'backup' ? 'Fits your NAS. ' : ''}${body.blank ? 'Blank drive.' : (parts || 'This drive holds something.')}`;
           }
           renderOptions(response.ok ? body : null);

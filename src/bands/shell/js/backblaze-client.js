@@ -50,7 +50,7 @@ document.currentScript.coronatioFactories.backblaze = function ({
       readErrors: {}
     };
     const actions = new Set();
-    let pairScan = null;
+    let pairScan = null, boxDriveGeneration = 0;
     let pairPoll = null, pairEpoch = 0, pairChecking = null, managedMac = null, managedVerify = null;
     const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
     const isRecord = value => Boolean(value && typeof value === 'object' && !Array.isArray(value));
@@ -444,7 +444,10 @@ document.currentScript.coronatioFactories.backblaze = function ({
         const accepted = new Set(state.pairs.filter(isAcceptedDrivePair).map(pair => pair.mac));
         state.boxDrives = new Map([...state.boxDrives].filter(([mac]) => accepted.has(mac)));
         renderPairWaiting(binding); renderDriveCards(binding);
-        if ([...accepted].some(mac => !state.boxDrives.has(mac))) void loadBoxDrives(binding);
+        if ([...accepted].some(mac => {
+          const answer = state.boxDrives.get(mac)?.answer;
+          return answer?.present !== true || !(Number(answer?.sizeBytes) > 0) || !answer?.model;
+        })) void loadBoxDrives(binding);
       } catch (error) {
         if (!controller.signal.aborted && current(binding)) { state.pairsReady = false; renderPairWaiting(binding); }
         throw error;
@@ -455,7 +458,10 @@ document.currentScript.coronatioFactories.backblaze = function ({
       const drivePairMacs = () => state.pairs.filter(isAcceptedDrivePair)
         .map(pair => pair.mac).filter(mac => typeof mac === 'string' && mac.trim());
       const accepted = new Set(drivePairMacs().map(macKey));
-      if (!force && !accepted.size) return;
+      if (!current(binding) || (!force && !accepted.size)) return;
+      // A read started before Done was dismissed must not replace the post-dismissal reading.
+      const generation = ++boxDriveGeneration;
+      const currentRead = () => current(binding) && generation === boxDriveGeneration;
       const requestedPairs = () => drivePairMacs().filter(mac => force || accepted.has(macKey(mac)));
       const controller = actionController(binding);
       try {
@@ -465,14 +471,19 @@ document.currentScript.coronatioFactories.backblaze = function ({
           init.body = JSON.stringify({ macs: [...accepted] });
         }
         const body = await getJson('/api/backups/box-drives', init, binding);
-        if (!current(binding)) return false;
+        if (!currentRead()) return false;
         if (body?.ok === false || !Array.isArray(body?.answers)) throw new Error('Drive cards unavailable');
         const answers = new Map(body.answers.filter(row => typeof row?.mac === 'string').map(row => [macKey(row.mac), row]));
         for (const mac of requestedPairs()) state.boxDrives.set(mac, answers.get(macKey(mac)) ?? { signal: 'unavailable', answer: null });
         renderDriveCards(binding);
+        renderManagedDrive(binding);
         return true;
       } catch (_) {
-        if (current(binding)) { for (const mac of requestedPairs()) state.boxDrives.set(mac, {signal:'unavailable', answer:null}); renderDriveCards(binding); }
+        if (currentRead()) {
+          for (const mac of requestedPairs()) state.boxDrives.set(mac, {signal:'unavailable', answer:null});
+          renderDriveCards(binding);
+          renderManagedDrive(binding);
+        }
         return false;
       } finally { actions.delete(controller); }
     }
@@ -485,14 +496,17 @@ document.currentScript.coronatioFactories.backblaze = function ({
       const card = el('template[data-backup-box-chiplet-template]', binding)?.content.firstElementChild?.cloneNode(true);
       if (!card) return null;
       card.querySelector('[data-box-title]').textContent = `Backup drive · in ${name}`;
-      card.querySelector('[data-box-subtitle]').textContent = drive?.model || health;
+      const subtitle = card.querySelector('[data-box-subtitle]');
+      subtitle.textContent = drive?.model || '';
+      subtitle.hidden = !subtitle.textContent;
       card.querySelector('[data-box-status] .ui-status-mark__word').textContent = health;
       card.querySelector('[data-box-status] .ui-status-mark').dataset.tone = drive?.health === 'passed' ? 'good' : drive?.health === 'failed' ? 'stopped' : 'idle';
       card.querySelector('[data-box-meta]').textContent = pair.report_outcome ? `Last copy ${pair.report_outcome} · ${formatDate(pair.report_at)}` : 'No copy yet';
       const meter = card.querySelector('[data-box-meter]');
-      meter.hidden = !(size > 0 && drive?.usedBytes != null && Number.isFinite(used));
+      const sizeKnown = Number.isFinite(size) && size > 0;
+      meter.hidden = !(sizeKnown && drive?.usedBytes != null && Number.isFinite(used));
       if (!meter.hidden) { meter.max = size; meter.value = Math.max(0, Math.min(size, used)); }
-      card.querySelector('[data-box-usage]').textContent = meter.hidden ? 'Capacity unavailable' : `${formatBytes(used)} used of ${formatBytes(size)}`;
+      card.querySelector('[data-box-usage]').textContent = !meter.hidden ? `${formatBytes(used)} used of ${formatBytes(size)}` : sizeKnown ? formatBytes(size) : 'Capacity unavailable';
       card.querySelector('.ui-drive-chiplet__face').dataset.pairManage = pair.mac;
       card.querySelector('[data-box-actions]').append(cloneBackupButton(binding, 'secondary', 'Manage…', {'data-pair-manage': pair.mac}));
       return card;
@@ -792,6 +806,8 @@ document.currentScript.coronatioFactories.backblaze = function ({
       });
     }
     function clearPairAsk(binding) {
+      const done = backupModal('pair-ask', binding)?.querySelector('[data-pair-done-step]');
+      const refreshDrive = current(binding) && done && !done.hidden && state.selectedPair && isAcceptedDrivePair(state.selectedPair);
       pairEpoch++; if (pairPoll !== null) clearInterval(pairPoll); pairPoll = null;
       pairScan?.abort();
       const pin = el('[data-pair-ask-pin]', binding);
@@ -799,6 +815,7 @@ document.currentScript.coronatioFactories.backblaze = function ({
       modalResult('pair-ask', '', binding);
       state.boxCandidates = [];
       state.selectedPair = null;
+      if (refreshDrive) void loadBoxDrives(binding);
     }
     function openModal(name, trigger = null, binding = state.binding) {
       if (!current(binding) || !roleAuthorized()) return;
@@ -1703,8 +1720,9 @@ document.currentScript.coronatioFactories.backblaze = function ({
       const health = el('[data-pair-manage-health] .ui-status-mark', binding);
       if (health) { health.dataset.tone = drive?.health === 'passed' ? 'good' : drive?.health === 'failed' ? 'stopped' : 'idle'; health.querySelector('.ui-status-mark__word').textContent = drive?.health === 'passed' ? 'Healthy' : drive?.health === 'failed' ? 'Failing — replace soon' : 'Not checked yet'; }
       const meter = el('[data-pair-manage-meter]', binding), size = Number(drive?.sizeBytes), used = Number(drive?.usedBytes);
-      const capacityKnown = Number.isFinite(size) && size > 0 && drive?.usedBytes != null && Number.isFinite(used);
-      setText('[data-pair-manage-space]', capacityKnown ? `${formatBytes(used)} used · ${formatBytes(Math.max(0, size - used))} free of ${formatBytes(size)}` : 'Capacity unavailable', binding);
+      const sizeKnown = Number.isFinite(size) && size > 0;
+      const capacityKnown = sizeKnown && drive?.usedBytes != null && Number.isFinite(used);
+      setText('[data-pair-manage-space]', capacityKnown ? `${formatBytes(used)} used · ${formatBytes(Math.max(0, size - used))} free of ${formatBytes(size)}` : sizeKnown ? formatBytes(size) : 'Capacity unavailable', binding);
       if (meter) { meter.hidden = !capacityKnown; if (!meter.hidden) { meter.max = size; meter.value = Math.max(0, Math.min(size, used)); } }
       setText('[data-pair-eject-description]', `Finishes saving on ${name} so you can safely unplug the USB cable without corrupting files.`, binding);
       setText('[data-pair-remove-description]', `Takes ${name} off your backup list. Files already on that drive stay untouched.`, binding);
@@ -1769,7 +1787,8 @@ document.currentScript.coronatioFactories.backblaze = function ({
       event.preventDefault(); void askPair(state.binding);
     });
     document.body.addEventListener('close', event => {
-      if (event.target instanceof HTMLDialogElement && event.target.matches('dialog[data-backups-modal="pair-ask"]') && !event.target.open) clearPairAsk(state.binding);
+      const binding = state.binding;
+      if (event.target === backupModal('pair-ask', binding) && !event.target.open) clearPairAsk(binding);
     }, true);
     document.body.addEventListener('click', event => {
       const target = event.target instanceof Element ? event.target : null;
