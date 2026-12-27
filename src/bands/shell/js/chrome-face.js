@@ -560,6 +560,16 @@
       }
       renderInternetModalSeats();
     }
+    function servicesStatusLabel(data) {
+      if (data?.ok === false || data?.success === false) return 'Services status unavailable';
+      switch (data?.status) {
+        case 'up': return 'Services: running';
+        case 'down': return 'Services: stopped';
+        case 'partial': return 'Services: some are not running';
+        case 'unknown': return 'Services: status unknown';
+        default: return 'Services status unavailable';
+      }
+    }
     function setServicesIndicatorState(data) {
       const button = document.querySelector('[data-indicator="services"]');
       if (!button) return;
@@ -567,9 +577,8 @@
       button.classList.remove('loading', 'ok', 'warn', 'error');
       const indicatorClass = status === 'up' ? 'ok' : (status === 'partial' || status === 'unknown' ? 'warn' : (status === 'unavailable' || status === 'down' ? 'error' : 'loading'));
       button.classList.add(indicatorClass);
-      const signal = readSignal(data, 'firstMissingSignal');
-      button.title = status === 'unavailable' ? `Services status unavailable${signal ? ': ' + signal : ''}` : `Services: ${status}${signal ? ' · ' + signal : ''}`;
-      button.setAttribute('aria-label', 'Services Status ' + status);
+      button.title = servicesStatusLabel(data);
+      button.setAttribute('aria-label', button.title);
     }
     let infoModalGeneration = 0;
     function isInfoModalOpen() {
@@ -814,6 +823,7 @@
       return !response.ok || !data || typeof data !== 'object' || Array.isArray(data) || data?.ok === false || data?.success === false || data?.refused === true;
     }
     function routeReadLabel(route, data) {
+      if (route === '/api/status/services') return servicesStatusLabel(data);
       const ok = data && (data.ok === true || data.success === true);
       const signal = readSignal(data, 'firstMissingSignal', 'first_missing_signal');
       const missing = signal ? ' · ' + signal : '';
@@ -822,7 +832,6 @@
         return internetStatusModalText();
       }
       if (route === '/api/status/tailscale') return tailscaleStatusText(tailscaleStatusClass(data));
-      if (route === '/api/status/services') return ok ? 'Services status: ' + String(data.status || 'unavailable') + missing : (signal || 'Services status unavailable');
       return ok ? 'Internet status: ' + String(data.status || 'unavailable') + missing : (signal || 'Internet status unavailable');
     }
     const powerMeter = factories.powerMeter({
@@ -1300,7 +1309,6 @@
     }
     function hydrateServicesModal(data) {
       const modal = infoBody.querySelector('[data-modal-kind-body="services"]');
-      const signal = readSignal(data, 'firstMissingSignal');
       const successful = Boolean(data && (data.ok === true || data.success === true));
       const list = modal?.querySelector('.service-status-list');
       const services = Array.isArray(data?.services) ? data.services : [];
@@ -1315,10 +1323,10 @@
         const templateRow = itemTemplate?.content?.firstElementChild;
         if (!successful || !services.length || !templateRow) {
           const message = !successful
-            ? 'Services status unavailable: ' + (signal || 'services-status-unavailable')
+            ? 'Services status is temporarily unavailable.'
             : (!services.length ? (data?.allHidden === true
               ? 'All services are hidden in guest view. Enter Admin Mode to view them.'
-              : 'No service rows returned.') : 'Service rows unavailable: server template missing.');
+              : 'No services to show.') : 'Services status is temporarily unavailable.');
           renderServiceStatusEmpty(list, modal, message);
         } else {
           const rows = services.map(service => {

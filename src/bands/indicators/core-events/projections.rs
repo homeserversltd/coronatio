@@ -1,5 +1,4 @@
 use crate::bands::contracts::{PortalConfigResponse, PortalEntry};
-use std::time::{SystemTime, UNIX_EPOCH};
 use super::super::stats_cache::{
     caduceus_indicator_portals,
     caduceus_stats_history,
@@ -331,7 +330,7 @@ pub(super) fn project_vpn_guest(block: &serde_json::Map<String, serde_json::Valu
         1 => "warn",
         _ => "error",
     };
-    let mut sample = IndicatorTopicSample {
+    IndicatorTopicSample {
         snapshot: serde_json::json!({
             "ok":valid,"success":valid,"status":if valid { "available" } else { "unavailable" },
             "vpnStatus":vpn,
@@ -342,21 +341,7 @@ pub(super) fn project_vpn_guest(block: &serde_json::Map<String, serde_json::Valu
         }),
         indicator_state: Some(if valid { indicator_state } else { "unavailable" }),
         unavailable_signal: (!valid).then_some(signal),
-    };
-    // The VPN block is event-fed: ts records the read, not its freshness horizon.
-    if valid && block.get("on").and_then(serde_json::Value::as_bool) == Some(true) {
-        let now = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_secs();
-        let fresh_until = block.get("freshUntil").and_then(serde_json::Value::as_u64);
-        if fresh_until.is_none_or(|deadline| deadline < now) {
-            sample.snapshot["firstMissingSignal"] = serde_json::json!("caduceus-stats-vpn-past-fresh-until");
-            sample.snapshot["stale"] = serde_json::Value::Bool(true);
-            sample.indicator_state = Some("warn");
-        }
     }
-    sample
 }
 
 fn stats_signal_from_object(

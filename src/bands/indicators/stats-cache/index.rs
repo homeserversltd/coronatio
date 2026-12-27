@@ -9,6 +9,8 @@ const CADUCEUS_STATS_PATH: &str = "/api/v1/appliance/appliance-stats-sampler/rea
 pub(super) const CADUCEUS_STATS_ADMIN_PATH: &str = "/api/v1/appliance/appliance-stats-sampler/read-the-attended-appliance-stats-admin-sample";
 const CADUCEUS_STATS_HISTORY_PATH: &str = "/api/v1/appliance/appliance-stats-sampler/list-the-appliance-stats-history-samples-by-tier-and-time-window";
 const STATS_SAMPLE_TTL: Duration = Duration::from_secs(1);
+const STATS_UNAVAILABLE_AFTER_MISSES: u8 = 3;
+const STATS_LAST_GOOD_HOLD: Duration = Duration::from_secs(10);
 const STATS_HISTORY_TTL: Duration = Duration::from_secs(5);
 const HOUSEHOLD_METADATA_TTL: Duration = Duration::from_secs(30);
 
@@ -44,10 +46,53 @@ impl From<CaduceusHttpReadback> for CaduceusStatsReadback {
 }
 
 #[derive(Default)]
-struct StatsReadCacheCell {
-    value: Option<(Instant, CaduceusStatsReadback)>,
+pub(super) struct StatsReadCacheCell {
+    pub(super) value: Option<(Instant, CaduceusStatsReadback)>,
     last_good: Option<CaduceusStatsReadback>,
+    consecutive_failures: u8,
     generation: u64,
+}
+
+impl StatsReadCacheCell {
+    fn held_observation(&self) -> Option<CaduceusStatsReadback> {
+        if self.consecutive_failures >= STATS_UNAVAILABLE_AFTER_MISSES {
+            return None;
+        }
+        let last_good = self.last_good.as_ref()?;
+        // This bounds transport recovery, not the age of any Caduceus block.
+        let age = last_good.sampled_at?.elapsed();
+        if age >= STATS_LAST_GOOD_HOLD {
+            return None;
+        }
+        let mut held = last_good.clone();
+        held.age = Some(age);
+        Some(held)
+    }
+
+    fn failed_fetch(&mut self, mut failure: CaduceusStatsReadback, hold: bool) -> CaduceusStatsReadback {
+        let transient = failure.status == 0 || (500..600).contains(&failure.status);
+        self.consecutive_failures = self.consecutive_failures.saturating_add(1);
+        if hold && transient {
+            if let Some(held) = self.held_observation() {
+                return held;
+            }
+        } else if hold {
+            // An explicit refusal isn't a loopback miss. Never revive it on a later miss.
+            self.last_good = None;
+        }
+        failure.stale = true;
+        if let Some(last_good) = self.last_good.as_ref() {
+            let mut stale = last_good.clone();
+            stale.ok = false;
+            stale.status = failure.status;
+            stale.stale = true;
+            stale.first_missing_signal = failure.first_missing_signal;
+            stale.age = stale.sampled_at.map(|at| at.elapsed());
+            stale
+        } else {
+            failure
+        }
+    }
 }
 
 #[derive(Default)]
@@ -92,7 +137,7 @@ fn stats_cache_unix_millis() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis().min(u64::MAX as u128) as u64
 }
 
-fn failed_stats_observation(_kind: StatsReadCacheKind, signal: &str, _generation: u64, last_good: Option<&CaduceusStatsReadback>) -> CaduceusStatsReadback {
+fn failed_stats_observation(signal: &str, last_good: Option<&CaduceusStatsReadback>) -> CaduceusStatsReadback {
     if let Some(last_good) = last_good {
         let mut stale = last_good.clone();
         stale.ok = false;
@@ -124,11 +169,14 @@ async fn cached_caduceus_readback(
     static CURRENT: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     static HISTORY: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     let gate = match kind { StatsReadCacheKind::Current => &CURRENT, StatsReadCacheKind::History => &HISTORY };
+    let hold = matches!(kind, StatsReadCacheKind::Current);
     let lock = stats_read_cache();
     let Ok(_fetch) = tokio::time::timeout(Duration::from_secs(4), gate.lock()).await else {
         let cache = lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         let cell = stats_cache_cell_ref(&cache, kind);
-        let result = failed_stats_observation(kind, "stats-cache-wait-timeout", cell.generation, cell.last_good.as_ref());
+        // Waiters can share one in-flight fetch; don't count them as separate misses.
+        let result = hold.then(|| cell.held_observation()).flatten()
+            .unwrap_or_else(|| failed_stats_observation("stats-cache-wait-timeout", cell.last_good.as_ref()));
         drop(cache);
         crate::bands::load_trace::record_cache_state(stats_cache_source(kind), "timeout", result.sample_id.clone(), result.age);
         return result;
@@ -164,23 +212,10 @@ async fn cached_caduceus_readback(
             result.sample_id = Some(format!("{}-{completed_generation}", stats_cache_source(kind)));
             result.age = Some(Duration::ZERO);
             result.stale = false;
+            cell.consecutive_failures = 0;
             cell.last_good = Some(result.clone());
         } else {
-            result.stale = true;
-            result.sample_id = None;
-            result.sampled_at = None;
-            result.sampled_at_unix_ms = None;
-            result.age = None;
-            result.generation = 0;
-            if let Some(last_good) = cell.last_good.as_ref() {
-                let mut stale = last_good.clone();
-                stale.ok = false;
-                stale.status = result.status;
-                stale.first_missing_signal = result.first_missing_signal.clone();
-                stale.stale = true;
-                stale.age = stale.sampled_at.map(|at| at.elapsed());
-                result = stale;
-            }
+            result = cell.failed_fetch(result, hold);
         }
         cell.value = Some((observed_at, result.clone()));
         cell.generation = completed_generation;
@@ -221,15 +256,8 @@ pub(crate) async fn caduceus_stats_sample() -> CaduceusStatsReadback {
 
 #[derive(Default)]
 pub(crate) struct ScopedAdminStatsCache {
-    pub(super) state: Mutex<ScopedAdminStatsCacheState>,
+    pub(super) state: Mutex<StatsReadCacheCell>,
     fetch: tokio::sync::Mutex<()>,
-}
-
-#[derive(Default)]
-pub(super) struct ScopedAdminStatsCacheState {
-    pub(super) value: Option<(Instant, CaduceusStatsReadback)>,
-    last_good: Option<CaduceusStatsReadback>,
-    generation: u64,
 }
 
 pub(crate) async fn scoped_caduceus_admin_stats_sample(
@@ -238,7 +266,8 @@ pub(crate) async fn scoped_caduceus_admin_stats_sample(
 ) -> CaduceusStatsReadback {
     let Ok(_fetch) = tokio::time::timeout(Duration::from_secs(4), cache.fetch.lock()).await else {
         let state = cache.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        let result = failed_scoped_admin_observation(&state, "stats-admin-cache-wait-timeout");
+        let result = state.held_observation()
+            .unwrap_or_else(|| failed_stats_observation("stats-admin-cache-wait-timeout", state.last_good.as_ref()));
         drop(state);
         crate::bands::load_trace::record_cache_state("stats.admin", "timeout", result.sample_id.clone(), result.age);
         return result;
@@ -272,23 +301,10 @@ pub(crate) async fn scoped_caduceus_admin_stats_sample(
             result.sample_id = Some(format!("stats.admin-{next_generation}"));
             result.age = Some(Duration::ZERO);
             result.stale = false;
+            state.consecutive_failures = 0;
             state.last_good = Some(result.clone());
         } else {
-            result.stale = true;
-            result.sample_id = None;
-            result.sampled_at = None;
-            result.sampled_at_unix_ms = None;
-            result.age = None;
-            result.generation = 0;
-            if let Some(last_good) = state.last_good.as_ref() {
-                let mut stale = last_good.clone();
-                stale.ok = false;
-                stale.status = result.status;
-                stale.first_missing_signal = result.first_missing_signal.clone();
-                stale.stale = true;
-                stale.age = stale.sampled_at.map(|at| at.elapsed());
-                result = stale;
-            }
+            result = state.failed_fetch(result, true);
         }
         state.value = Some((now, result.clone()));
         state.generation = next_generation;
@@ -299,30 +315,6 @@ pub(crate) async fn scoped_caduceus_admin_stats_sample(
     drop(state);
     crate::bands::load_trace::record_cache_state("stats.admin", status, sample_id, age);
     result
-}
-
-fn failed_scoped_admin_observation(state: &ScopedAdminStatsCacheState, signal: &str) -> CaduceusStatsReadback {
-    if let Some(last_good) = state.last_good.as_ref() {
-        let mut stale = last_good.clone();
-        stale.ok = false;
-        stale.stale = true;
-        stale.first_missing_signal = signal.to_owned();
-        stale.age = stale.sampled_at.map(|at| at.elapsed());
-        stale
-    } else {
-        CaduceusStatsReadback {
-            ok: false,
-            status: 503,
-            body: serde_json::json!({"ok":false,"firstMissingSignal":signal}),
-            first_missing_signal: signal.to_owned(),
-            sampled_at: None,
-            sampled_at_unix_ms: None,
-            sample_id: None,
-            generation: 0,
-            stale: true,
-            age: None,
-        }
-    }
 }
 
 pub(crate) fn completed_stats_history_peek() -> Option<CaduceusStatsReadback> {

@@ -4,7 +4,6 @@ use axum::http::StatusCode;
 use crate::bands::caduceus::{caduceus_http_with_attendance_and_document, CaduceusHttpReadback};
 use crate::bands::iris::Session;
 use crate::bands::router_readback::session_projection_from_headers;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use super::super::stats_cache::{
     CADUCEUS_STATS_ADMIN_PATH,
     caduceus_stats_sample,
@@ -191,12 +190,6 @@ pub(super) async fn collect_stats_indicator_topic_from_readbacks(
         let signal = stats_signal(current.body.get(block_name), "caduceus-stats-block-missing");
         return unavailable_topic_sample(topic_id, signal);
     };
-    // VPN and gateway internet are kernel-event-fed; ts is not a freshness horizon.
-    if !matches!(block_name, "vpn" | "internet") {
-        if let Some(signal) = stale_block_signal(block, stats_block_stale_after(block_name), block_name) {
-            return unavailable_topic_sample(topic_id, signal);
-        }
-    }
     let mut sample = match topic_id {
         "power.status" => project_power_guest(block).await,
         "tailscale.status" => project_tailscale_guest(block),
@@ -235,13 +228,6 @@ pub(super) async fn collect_stats_indicator_topic_from_readbacks(
         });
         return mark_admin_degraded(sample, signal);
     };
-    if let Some(signal) = stale_block_signal(
-        admin_block,
-        stats_admin_block_stale_after(block_name),
-        block_name,
-    ) {
-        return mark_admin_degraded(sample, signal);
-    }
     if topic_id == "services.status" {
         sample = project_services(block, false, admin_block.get("units")).await;
     }
@@ -271,27 +257,19 @@ fn topic_block_name(topic_id: &str) -> Option<&'static str> {
 pub(crate) fn completed_current_indicator_projections(current: CaduceusStatsReadback) -> serde_json::Value {
     let source_stale = current.stale || !current.ok;
     let source_signal = if current.first_missing_signal.is_empty() { "caduceus-stats-current-not-fresh".to_owned() } else { current.first_missing_signal.clone() };
-    let has_body = current.body.as_object().is_some_and(|object| !object.is_empty());
     let mut topics = serde_json::Map::new();
     for topic_id in ["power.status", "tailscale.status", "internet.status", "services.status", "vpn.status"] {
         let Some(block_name) = topic_block_name(topic_id) else { continue; };
-        let sample = if !has_body {
+        let sample = if !current.ok {
             unavailable_topic_sample(topic_id, source_signal.clone())
         } else if let Some(block) = current.body.get(block_name).and_then(serde_json::Value::as_object) {
-            if block_name == "vpn" {
-                project_vpn_guest(block)
-            } else if block_name == "internet" {
-                project_internet_guest(block)
-            } else if let Some(signal) = stale_block_signal(block, stats_block_stale_after(block_name), block_name) {
-                unavailable_topic_sample(topic_id, signal)
-            } else {
-                match topic_id {
-                    "power.status" => project_power_guest_completed(block),
-                    "tailscale.status" => project_tailscale_guest(block),
-                    "internet.status" => project_internet_guest(block),
-                    "services.status" => project_services_completed(block),
-                    _ => unavailable_topic_sample(topic_id, "unknown topic".to_owned()),
-                }
+            match topic_id {
+                "power.status" => project_power_guest_completed(block),
+                "tailscale.status" => project_tailscale_guest(block),
+                "internet.status" => project_internet_guest(block),
+                "services.status" => project_services_completed(block),
+                "vpn.status" => project_vpn_guest(block),
+                _ => unavailable_topic_sample(topic_id, "unknown topic".to_owned()),
             }
         } else {
             unavailable_topic_sample(topic_id, stats_signal(current.body.get(block_name), "caduceus-stats-block-missing"))
@@ -299,9 +277,7 @@ pub(crate) fn completed_current_indicator_projections(current: CaduceusStatsRead
         let mut snapshot = sample.snapshot;
         if let Some(object) = snapshot.as_object_mut() {
             object.insert("sampleAgeMs".to_owned(), current.age.map(|age| serde_json::json!(age.as_millis().min(u64::MAX as u128) as u64)).unwrap_or(serde_json::Value::Null));
-            if topic_id != "vpn.status" || !object.contains_key("stale") {
-                object.insert("stale".to_owned(), serde_json::Value::Bool(source_stale || sample.unavailable_signal.is_some()));
-            }
+            object.insert("stale".to_owned(), serde_json::Value::Bool(source_stale || sample.unavailable_signal.is_some()));
             if topic_id == "vpn.status" {
                 if let Some(state) = sample.indicator_state {
                     object.insert("indicatorState".to_owned(), serde_json::Value::String(state.to_owned()));
@@ -324,23 +300,6 @@ pub(crate) fn completed_current_indicator_projections(current: CaduceusStatsRead
     })
 }
 
-fn stats_block_stale_after(block: &str) -> Duration {
-    match block {
-        "tailscale" | "services" => Duration::from_secs(15),
-        "internet" => Duration::from_secs(21),
-        "power" => Duration::from_secs(10),
-        _ => Duration::from_secs(15),
-    }
-}
-
-fn stats_admin_block_stale_after(block: &str) -> Duration {
-    match block {
-        "internet" => Duration::from_secs(24 * 60 * 60 + 300),
-        "power" => Duration::from_secs(10),
-        _ => Duration::from_secs(15),
-    }
-}
-
 pub(super) fn stats_signal(block: Option<&serde_json::Value>, fallback: &str) -> String {
     block
         .and_then(|value| value.get("firstMissingSignal"))
@@ -348,45 +307,6 @@ pub(super) fn stats_signal(block: Option<&serde_json::Value>, fallback: &str) ->
         .filter(|signal| !signal.is_empty() && *signal != "none")
         .unwrap_or(fallback)
         .to_owned()
-}
-
-fn stale_block_signal(
-    block: &serde_json::Map<String, serde_json::Value>,
-    stale_after: Duration,
-    name: &str,
-) -> Option<String> {
-    let ts = block
-        .get("ts")
-        .and_then(|value| value.as_i64().or_else(|| value.as_u64().and_then(|v| i64::try_from(v).ok())));
-    let Some(ts) = ts else {
-        return Some(stats_signal(
-            Some(&serde_json::Value::Object(block.clone())),
-            "caduceus-stats-block-timestamp-missing",
-        ));
-    };
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs() as i64;
-    let block_value = serde_json::Value::Object(block.clone());
-    if ts <= 0 {
-        Some(stats_signal(
-            Some(&block_value),
-            "caduceus-stats-block-timestamp-missing",
-        ))
-    } else if ts > now.saturating_add(1) {
-        Some(stats_signal(
-            Some(&block_value),
-            "caduceus-stats-block-timestamp-invalid",
-        ))
-    } else if now.saturating_sub(ts) > stale_after.as_secs() as i64 {
-        Some(stats_signal(
-            Some(&block_value),
-            &format!("caduceus-stats-{name}-stale"),
-        ))
-    } else {
-        None
-    }
 }
 
 pub(super) fn unavailable_topic_sample(topic_id: &str, signal: String) -> IndicatorTopicSample {
