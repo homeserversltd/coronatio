@@ -7,13 +7,14 @@ use crate::bands::caduceus::{
 };
 use crate::bands::contracts::{
     AdminServiceStateReadback, CoronatioTabContract, StatsDrive, StatsKeaLease, StatsKeaLeases, StatsService,
+    ThemeCatalogResponse,
 };
 use crate::bands::surfaces::{canonical_network_note_mac, device_identity_payload};
 use crate::bands::iris::{IrisFacts, RenderState, Session, TabGrant};
 use crate::bands::routes::{
     build_tab_contracts, build_tab_contracts_from_inputs, iris_facts_from_homeserver_value,
     load_homeserver_json_sync, read_appliance_cartridges, registry_config_value, registry_starred,
-    ApplianceCartridge,
+    theme_catalog_response, ApplianceCartridge,
 };
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -488,6 +489,7 @@ pub(super) fn storage_posture_summary(storage: &[StatsDrive]) -> String {
 pub(crate) struct ShellPresentation {
     pub(crate) facts: IrisFacts,
     pub(crate) cartridges: Vec<ApplianceCartridge>,
+    pub(crate) theme_catalog: Option<ThemeCatalogResponse>,
     tabs: Vec<CoronatioTabContract>,
 }
 
@@ -499,11 +501,14 @@ impl ShellPresentation {
             xenia_status.status(true),
         );
         let complete = config.is_ok() && cartridges.is_some() && status.is_object();
+        // Reuse the presentation's public config read, without another upstream crossing.
+        let theme_catalog = config.as_ref().ok()
+            .and_then(|(source, value)| theme_catalog_response(source, value).ok());
         let config = config.map(|(_, value)| value).unwrap_or_default();
         let cartridges = cartridges.unwrap_or_default();
         let tabs = build_tab_contracts_from_inputs(&config, &status, &cartridges);
         let facts = iris::from_coronatio_contracts(&tabs, registry_starred(&config));
-        (Self { facts, cartridges, tabs }, complete)
+        (Self { facts, cartridges, theme_catalog, tabs }, complete)
     }
 
     pub(crate) fn render_tabbar(&self, session: Session, active: Option<&str>) -> String {

@@ -2,7 +2,7 @@ use crate::bands::xenia_discovery::XeniaStatusService;
 use axum::body::Bytes;
 use maud::{html, Markup, PreEscaped};
 use crate::bands::crown_law::{
-    render_guest_shell_stats_elements, render_stats_elements_fragment, shell_presentation,
+    render_guest_shell_stats_elements, render_stats_elements_fragment, shell_presentation, ShellPresentation,
 };
 use crate::bands::indicators::{render_indicator_modal_registry, render_indicator_strip};
 use crate::bands::iris::Session;
@@ -235,7 +235,10 @@ fn crown_kit_factory() -> String {
 pub(crate) async fn render_crown_shell(xenia_status: &XeniaStatusService) -> String {
     let css = &shell_ux_css().path;
     let chrome = &crown_chrome_js().path;
-    let face = crown_face_markup(xenia_status).await;
+    let snapshot = shell_presentation(xenia_status).await;
+    let face = crown_face_markup(&snapshot);
+    let theme_catalog = snapshot.theme_catalog.as_ref()
+        .and_then(|catalog| serde_json::to_string(catalog).ok());
     html! {
         // The stage gate shares this document prefix, including its open head.
         (PreEscaped(shell_document_1()))
@@ -245,6 +248,12 @@ pub(crate) async fn render_crown_shell(xenia_status: &XeniaStatusService) -> Str
         body {
             (face)
             script defer src=(CROWN_HTMX_SCRIPT_PATH) data-htmx-organ="2.0.10" {}
+            @if let Some(json) = theme_catalog {
+                // Keep raw script text valid JSON without HTML closing tags or comments.
+                script type="application/json" data-theme-catalog {
+                    (PreEscaped(json.replace("</", r"<\/").replace("<!--", r"\u003c!--")))
+                }
+            }
             script defer src=(&crown_theme_js().path) data-crown-theme {}
             script defer src=(chrome) data-crown-chrome="og-htmx" {}
             (PreEscaped(crown_drive_templates()))
@@ -1255,12 +1264,11 @@ pub(super) fn headless_disconnect_pane() -> String {
 }
 
 pub(super) async fn render_crown_face_body(xenia_status: &XeniaStatusService) -> String {
-    crown_face_markup(xenia_status).await.into_string()
+    let snapshot = shell_presentation(xenia_status).await;
+    crown_face_markup(&snapshot).into_string()
 }
 
-async fn crown_face_markup(xenia_status: &XeniaStatusService) -> Markup {
-    // Fetch independent inputs concurrently, then render every guest slot from the same facts.
-    let snapshot = shell_presentation(xenia_status).await;
+fn crown_face_markup(snapshot: &ShellPresentation) -> Markup {
     shell_document_2(
         PreEscaped(render_indicator_strip(Session::Guest)),
         PreEscaped(snapshot.render_tabbar(Session::Guest, None)),

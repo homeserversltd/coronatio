@@ -1148,14 +1148,7 @@ pub(crate) fn caduceus_config_failure_response(readback: CaduceusHttpReadback) -
 
 pub(crate) async fn themes_route() -> impl IntoResponse {
     match load_theme_catalog().await {
-        Ok((source, catalog)) => Json(ThemeCatalogResponse {
-            schema: "coronatio.theme-catalog.response.v1".to_string(),
-            source,
-            default: catalog.default,
-            required: REQUIRED_THEME_KEYS.iter().map(|key| (*key).to_string()).collect(),
-            themes: catalog.themes,
-        })
-        .into_response(),
+        Ok(catalog) => Json(catalog).into_response(),
         Err(error) => (
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(serde_json::json!({
@@ -1169,8 +1162,12 @@ pub(crate) async fn themes_route() -> impl IntoResponse {
     }
 }
 
-async fn load_theme_catalog() -> Result<(String, ThemeCatalog), String> {
+async fn load_theme_catalog() -> Result<ThemeCatalogResponse, String> {
     let (source, value) = load_homeserver_json().await?;
+    theme_catalog_response(&source, &value)
+}
+
+pub(crate) fn theme_catalog_response(source: &str, value: &serde_json::Value) -> Result<ThemeCatalogResponse, String> {
     let default = value
         .get("global")
         .and_then(|global| global.get("theme"))
@@ -1178,7 +1175,13 @@ async fn load_theme_catalog() -> Result<(String, ThemeCatalog), String> {
         .and_then(serde_json::Value::as_str);
     let catalog = firmware_theme_catalog(default)?;
     validate_theme_catalog(&catalog)?;
-    Ok((format!("{} global.theme.name; firmware catalog", source), catalog))
+    Ok(ThemeCatalogResponse {
+        schema: "coronatio.theme-catalog.response.v1".to_string(),
+        source: format!("{} global.theme.name; firmware catalog", source),
+        default: catalog.default,
+        required: REQUIRED_THEME_KEYS.iter().map(|key| (*key).to_string()).collect(),
+        themes: catalog.themes,
+    })
 }
 
 const FIRMWARE_THEME_CATALOG: &str = xenia_kit::style::THEME_CATALOG;
