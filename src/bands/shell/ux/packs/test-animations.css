@@ -55,7 +55,7 @@
 @keyframes indranet-stripes { to { background-position: 23px 0; } }
 @keyframes indranet-spin { to { transform: rotate(360deg); } }
 .motion-lifecycle { display: grid; gap: 1rem; }
-.motion-phase { font: 700 1.1rem/1.2 monospace; color: var(--primary); }
+.motion-phase { font: 700 1.1rem/1.2 monospace; color: var(--text); }
 .motion-lifecycle-jewel { transition-property: opacity, transform; transition-duration: var(--motion-duration-base); transition-timing-function: var(--motion-ease-standard); }
 .motion-lifecycle[data-motion-phase="ENTER"] .motion-lifecycle-jewel { opacity: .5; transform: translateY(8px); }
 .motion-lifecycle[data-motion-phase="HOLD"] .motion-lifecycle-jewel { opacity: 1; transform: translateY(0) scale(1.06); }

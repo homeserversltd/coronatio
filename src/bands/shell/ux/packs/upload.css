@@ -347,7 +347,7 @@
 }
 
 .entry-icon {
-  color: var(--primary);
+  color: var(--text);
   font-size: 1.1em;
 }
 
@@ -357,7 +357,7 @@
 }
 
 .entry-selected {
-  color: var(--primary);
+  color: var(--text);
   font-size: 1.1em;
 }
 
@@ -812,7 +812,7 @@
 }
 
 .directory-entry[aria-expanded="true"] .expand-control {
-  color: var(--primary);
+  color: var(--text);
 }
 
 .directory-entry[aria-expanded="false"] .expand-control {
@@ -864,7 +864,7 @@
 }
 
 .breadcrumb-item.current {
-  color: var(--primary);
+  color: var(--text);
   background-color: var(--primaryHover);
 }
 
