@@ -412,7 +412,7 @@ document.currentScript.coronatioFactories.updateManager = function ({
           const validCount = value => Number.isSafeInteger(value) && value >= 0;
           const ready = answer?.ok === true && typeof answer.pending === 'boolean' && (!answer.pending || validCount(pendingCount));
           const failed = runFailed(latest);
-          const headline = !ready ? 'Update status unavailable' : failed ? 'Last update failed' : answer.pending ? `${pendingCount} updates waiting` : 'Up to date';
+          const headline = !ready ? 'Update status unavailable' : failed ? 'Last update failed' : answer.pending ? `${pendingCount} ${pendingCount === 1 ? 'update' : 'updates'} waiting` : 'Up to date';
           const checked = typeof stored?.checked_at === 'number' ? new Date(stored.checked_at * 1000) : new Date(stored?.checked_at);
           const details = [];
           if (stored?.checked_at != null && !Number.isNaN(checked.valueOf())) details.push(`checked ${checked.toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'})}`);
