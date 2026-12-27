@@ -13,6 +13,7 @@ document.currentScript.coronatioFactories.immortalFloor = function ({
       let activeIntent = null; let interruptedIntent = null;
       // The admin admission has the right of way (pali:coronatio-admin-pin-admission-crossing-tablet, 2026-11-08).
       let adminAdmissionHold = null;
+      let queuedAdminTab = null;
 
       const ready = new Promise(resolve => requestAnimationFrame(() => {
         if (immortalFloorShell && tabBar && getPanes().length) {
@@ -394,7 +395,8 @@ document.currentScript.coronatioFactories.immortalFloor = function ({
         const departedGuest = activeGuest && activeGuest !== id ? activeGuest : null;
         if (departedGuest) {
           scaffoldRegistry.retire(departedGuest);
-          if (nativePaneContracts[departedGuest]?.held) window.nativePaneSkeletonFloor?.reset(departedGuest, headerState.isAdmin ? 'admin' : 'guest');
+          const keepBackups = departedGuest === 'backblaze' && headerState.isAdmin && coronatioAttendanceRuntime.currentAttendance;
+          if (nativePaneContracts[departedGuest]?.held && !keepBackups) window.nativePaneSkeletonFloor?.reset(departedGuest, headerState.isAdmin ? 'admin' : 'guest');
         }
         activeGuest = id; crossingGuest = null; expose('Seated', detail); applyAdminDomState(); applyTabBarVisibility();
         const tab = getTabs().find(candidate => candidate.dataset.pane === id);
@@ -408,8 +410,11 @@ document.currentScript.coronatioFactories.immortalFloor = function ({
         return true;
       }
       async function activate(requested, options = {}) {
-        // While an accepted PIN is admitted, every other activation bails here, before it touches the floor.
-        if (adminAdmissionHold && options.adminAdmission !== adminAdmissionHold) return false;
+        // Remember the latest intent without starting a second crossing during PIN admission.
+        if (adminAdmissionHold && options.adminAdmission !== adminAdmissionHold) {
+          queuedAdminTab = { id: requested, options: intentOptions(options) };
+          return false;
+        }
         const selected = lawfulPaneCandidate(requested);
         if (document.visibilityState !== 'visible') {
           if (state === 'Seated' && activeGuest === selected && !options.refresh) return true;
@@ -536,8 +541,18 @@ document.currentScript.coronatioFactories.immortalFloor = function ({
         crossingGuest = null;
         document.documentElement.dataset.immortalFloorFault = kind;
       }
-      function holdForAdminAdmission() { adminAdmissionHold = Object.freeze({}); return adminAdmissionHold; }
-      function releaseAdminAdmission(hold) { if (hold && adminAdmissionHold === hold) adminAdmissionHold = null; }
+      function holdForAdminAdmission() {
+        queuedAdminTab = null;
+        adminAdmissionHold = Object.freeze({});
+        return adminAdmissionHold;
+      }
+      function releaseAdminAdmission(hold, admitted) {
+        if (!hold || adminAdmissionHold !== hold) return;
+        const intent = queuedAdminTab;
+        queuedAdminTab = null;
+        adminAdmissionHold = null;
+        if (admitted && intent) void activate(intent.id, intent.options);
+      }
       function hasHealthySeatedGuest(id) {
         const activePanes = getPanes().filter(pane => pane.classList.contains('active'));
         const pane = activePanes.length === 1 ? activePanes[0] : null;
@@ -560,6 +575,7 @@ document.currentScript.coronatioFactories.immortalFloor = function ({
         return coldFault;
       }
       function adminLost() {
+        queuedAdminTab = null;
         window.retireGuestScaffoldSlots?.(null, 'Admin role retired');
         Object.keys(nativePaneContracts).forEach(id => scaffoldRegistry.retire(id, 'Admin role retired'));
         ['stats', 'upload'].forEach(id => window.nativePaneSkeletonFloor?.reset(id, 'guest'));

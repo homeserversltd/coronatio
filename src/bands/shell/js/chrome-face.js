@@ -1941,7 +1941,7 @@
         await failAdminAdmission(openedAttendance, admissionDocument, isCurrent);
         return;
       }
-      // His word 2026-11-08: admin-in clobbers every other attempt until it settles.
+      // PIN admission owns the floor; a queued activation can replay only after success.
       const hold = immortalFloor.holdForAdminAdmission();
       tabBarDroppedDuringAdmission = false;
       let admitted = false;
@@ -1958,9 +1958,10 @@
       } catch (_) {
         admitted = false;
       } finally {
-        immortalFloor.releaseAdminAdmission(hold);
+        admitted = admitted && isCurrent() && coronatioAttendanceRuntime.currentAttendance === openedAttendance;
+        immortalFloor.releaseAdminAdmission(hold, admitted);
       }
-      if (!admitted || !isCurrent() || coronatioAttendanceRuntime.currentAttendance !== openedAttendance) {
+      if (!admitted) {
         await failAdminAdmission(openedAttendance, admissionDocument, isCurrent);
         return;
       }
@@ -2271,6 +2272,11 @@
       pulseStreamId = null;
     }
     function resumeIncompleteNativeReads(active) {
+      if (active === 'backblaze' && headerState.isAdmin) {
+        // Backups owns its binding and deduplicates repeat reconciliation; a new seat revalidates.
+        void adminClients?.hydrateBackblaze();
+        return;
+      }
       if (!window.htmx) return;
       const pane = document.querySelector(`[data-pane-panel="${CSS.escape(active)}"]`);
       if (!pane) return;
@@ -2321,7 +2327,6 @@
       if (active === 'upload') hydrateUploadPolicy();
       if (active === 'test') hydrateTestNetworkCatalog();
       if (active === 'devices' && headerState.isAdmin) adminClients?.hydrateDevices();
-      if (active === 'backblaze' && headerState.isAdmin) adminClients?.hydrateBackblaze();
       if (active === 'portals') connectPulseStream();
       if (active === 'admin') {
         if (adminDocumentPatchPendingHydration && window.htmx) adminDocumentPatchPendingHydration = false;
@@ -2461,7 +2466,7 @@
         tab.addEventListener('click', event => {
           if (event.target.closest('button')) return;
           event.preventDefault();
-          if (sessionLawfulTab(tab.dataset.pane)) showPane(tab.dataset.pane);
+          if (immortalFloor.adminAdmissionHeld || sessionLawfulTab(tab.dataset.pane)) showPane(tab.dataset.pane);
         });
         tab.addEventListener('keydown', event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); showPane(tab.dataset.pane); } });
       });

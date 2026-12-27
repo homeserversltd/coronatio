@@ -1,5 +1,5 @@
 document.currentScript.coronatioFactories.backblaze = function ({
-  closeCrownDialog, currentAttendance, headerState, openOwnedCrownDialog,
+  closeCrownDialog, currentAttendance, headerState, morphLivePane, openOwnedCrownDialog,
   scaffoldRegistry, viewportFamilyAdmitted,
 }) {
 
@@ -91,7 +91,7 @@ document.currentScript.coronatioFactories.backblaze = function ({
       return tile;
     }
     const backupModal = (name, binding = state.binding) => el(`dialog[data-backups-modal="${CSS.escape(name)}"]`, binding);
-    const current = (binding = state.binding) => Boolean(binding && state.binding === binding && admitted() && scaffoldRegistry.current(binding));
+    const current = (binding = state.binding) => Boolean(binding && state.binding === binding && roleAuthorized() && admitted() && scaffoldRegistry.current(binding));
     const canUse = (binding = state.binding) => current(binding) && state.statusReady && !state.statusStale && isRecord(state.data);
     const buckets = () => Array.isArray(state.data?.buckets) ? state.data.buckets : [];
     const jobs = () => Array.isArray(state.data?.jobs) ? state.data.jobs : [];
@@ -224,9 +224,11 @@ document.currentScript.coronatioFactories.backblaze = function ({
       const ribbon = el('[data-backblaze-ribbon-body]', binding);
       if (!ribbon) return;
       let note = ribbon.querySelector('[data-backups-read-note]');
-      if (!message) { note?.remove(); return; }
+      const retry = ribbon.querySelector('[data-backups-main-retry]');
+      if (!message) { note?.remove(); retry?.remove(); return; }
       if (!note) { note = document.createElement('span'); note.dataset.backupsReadNote = ''; note.setAttribute('role', 'status'); ribbon.append(note); }
-      note.textContent = message;
+      if (note.textContent !== message) note.textContent = message;
+      if (!retry) ribbon.append(cloneBackupButton(binding, 'secondary', 'Retry', { 'data-backups-main-retry': '' }));
     }
     function scheduleSnapshot(sourceJobs = jobs()) {
       return sourceJobs.map(job => {
@@ -246,7 +248,7 @@ document.currentScript.coronatioFactories.backblaze = function ({
       if (!current(binding)) return;
       renderPairWaiting(binding);
       renderDriveCards(binding);
-      renderOffsiteCards(binding);
+      if (!state.statusPending || !state.statusReady || state.statusStale) renderOffsiteCards(binding);
       renderRibbon(binding);
       renderSnapshotPicker(binding);
       const sync = el('[data-backups-sync]', binding);
@@ -272,49 +274,57 @@ document.currentScript.coronatioFactories.backblaze = function ({
         noNas.textContent = state.drivesReady && state.drives.some(drive => drive.role === 'backup' && drive.present === true) ? 'Copying to your backup drive is not scheduled yet. Press Schedule to choose when.' : 'This box has no backup drive to schedule yet.';
       }
       root(binding)?.querySelectorAll('[data-backups-open]').forEach(button => { button.disabled = button.dataset.backupsOpen === 'add' ? !canRewriteConfig(binding) : false; });
-      const labels = { status: 'Backup status', drives: 'Drive details', ledger: 'Ledger', pairs: 'Paired boxes' };
-      const failures = Object.entries(state.readErrors).filter(([, reason]) => reason).map(([key, reason]) => `${labels[key]}: ${reason}`.slice(0, 119) + '.');
-      renderStatusNote([state.mainOutstanding ? 'Refreshing this box’s backup details…' : '', ...failures].filter(Boolean).join(' '), binding);
+      const labels = { status: 'the backup schedule and off-site status', drives: 'the drive details', ledger: 'the backup history', pairs: 'the paired boxes' };
+      const failures = Object.keys(state.readErrors).map(key => labels[key]);
+      renderStatusNote(failures.length ? `Could not read ${new Intl.ListFormat().format(failures)}. Try again.` : '', binding);
     }
     async function loadMain(binding = adoptBackblazeBinding()) {
-      if (!binding || !current(binding)) return false;
+      if (!current(binding)) {
+        if (roleAuthorized() && admitted()) {
+          const pane = { root: document.querySelector('[data-pane-panel="backblaze"].active') };
+          if (!state.summaryReady) setText('[data-backups-happened]', 'Backup history is unavailable', pane);
+          if (!state.statusReady) setText('[data-backups-next]', 'Backup schedule is unavailable', pane);
+          renderStatusNote('Could not start loading Backups. Try again.', pane);
+        }
+        return false;
+      }
       if (state.drivesRefreshTimer !== null) clearTimeout(state.drivesRefreshTimer);
       state.drivesRefreshTimer = null;
       const generation = ++state.mainGeneration;
-      state.statusStale = true; state.statusPending = true; state.drivesPending = true; state.ledgerPending = true; state.pairsReady = false;
-      state.readErrors = {}; state.mainOutstanding = 4;
+      state.statusPending = true; state.drivesPending = true; state.ledgerPending = true;
+      state.readErrors = {};
       let statusAnswered = false;
+      const finished = new Set();
       const active = () => current(binding) && state.mainGeneration === generation;
-      const reasonText = reason => {
-        const text = String(reason || '').trim();
-        if (text === 'Read timed out' || text === 'caduceus-read-timeout') return 'took too long';
-        const http = text.match(/^(?:Read failed \(HTTP |Request failed \()(\d{3})\)$/);
-        return (http ? `the box did not answer (HTTP ${http[1]})` : text === 'Read failed' || !text ? 'the box did not answer' : text).slice(0, 120);
-      };
       const finish = (key, reason = '') => {
-        if (!active()) return;
+        if (!active() || finished.has(key)) return;
+        finished.add(key);
         if (key === 'status') state.statusPending = false;
         if (key === 'drives') state.drivesPending = false;
         if (key === 'ledger') state.ledgerPending = false;
         if (reason) {
-          state.readErrors[key] = reasonText(reason);
+          state.readErrors[key] = reason === 'Read timed out' || reason === 'caduceus-read-timeout' ? 'took too long' : 'the box did not answer';
           if (key === 'status') state.statusStale = true;
-          if (key === 'drives') { state.drives = []; state.drivesReady = false; }
-          if (key === 'ledger') { state.summaryRows = []; state.summaryReady = false; }
-          if (key === 'pairs') { state.pairs = []; state.pairsReady = false; state.boxDrives = new Map(); }
         }
-        state.mainOutstanding -= 1;
         renderMain(binding);
       };
-      const failure = key => ({ reason }) => finish(key, reason);
+      const runRead = async (key, timeoutMs, task) => {
+        try {
+          const ran = await scaffoldRegistry.run(binding, `backblaze-${key}`, task, {
+            slots: [], timeoutMs, slowMs: 1500, retry: false, supersede: true,
+            onFailure: ({ reason }) => finish(key, reason || 'Read failed')
+          });
+          if (ran === false) finish(key, 'Read failed');
+        } catch (error) { finish(key, error?.message || 'Read failed'); }
+      };
       renderMain(binding);
-      const statusRun = scaffoldRegistry.run(binding, 'backblaze-status', async context => {
+      const statusRun = runRead('status', 12000, async context => {
         const body = await readJson(context, '/api/backblaze/status');
         if (!context.current() || !active()) return;
         try { applyStatus(body); statusAnswered = true; finish('status'); }
-        catch (error) { finish('status', error.message); }
-      }, { slots: [], timeoutMs: 12000, slowMs: 1500, retry: false, supersede: true, onFailure: failure('status') });
-      scaffoldRegistry.run(binding, 'backblaze-drives', async context => {
+        catch (error) { finish('status', error?.message || 'Read failed'); }
+      });
+      void runRead('drives', 30000, async context => {
         const body = await readJson(context, '/api/backups/drives', {});
         if (!context.current() || !active()) return;
         try {
@@ -330,26 +340,28 @@ document.currentScript.coronatioFactories.backblaze = function ({
                 if (!context.current() || !active()) return;
                 try { state.drives = normalizeDriveResponse(fresh); state.drivesStale = fresh.stale === true; renderDriveCards(binding); } catch (_) {}
               }, { slots: [], timeoutMs: 30000, slowMs: 1500, retry: false, supersede: true });
-            }, 2500);
+            }, 750);
           }
         }
-        catch (error) { finish('drives', error.message); }
-      }, { slots: [], timeoutMs: 30000, slowMs: 1500, retry: false, supersede: true, onFailure: failure('drives') });
-      scaffoldRegistry.run(binding, 'backblaze-ledger', async context => {
+        catch (error) { finish('drives', error?.message || 'Read failed'); }
+      });
+      void runRead('ledger', 12000, async context => {
         const body = await readJson(context, '/api/backups/ledger', { limit: 100 });
         if (!context.current() || !active()) return;
         try { state.summaryRows = normalizeLedgerResponse(body); state.summaryReady = true; finish('ledger'); }
-        catch (error) { finish('ledger', error.message); }
-      }, { slots: [], timeoutMs: 12000, slowMs: 1500, retry: false, supersede: true, onFailure: failure('ledger') });
-      scaffoldRegistry.run(binding, 'backblaze-pairs', async context => {
+        catch (error) { finish('ledger', error?.message || 'Read failed'); }
+      });
+      void runRead('pairs', 25000, async context => {
         const body = await readJson(context, '/api/backups/pairs', {});
         if (!context.current() || !active()) return;
         try {
           if (body?.ok === false || !Array.isArray(body?.pairs)) throw new Error(body?.reason || body?.signal || body?.firstMissingSignal || 'Pairs unavailable');
-          state.pairs = body.pairs.filter(isRecord); state.pairsReady = true; state.boxDrives = new Map();
+          state.pairs = body.pairs.filter(isRecord); state.pairsReady = true;
+          const accepted = new Set(state.pairs.filter(isAcceptedDrivePair).map(pair => pair.mac));
+          state.boxDrives = new Map([...state.boxDrives].filter(([mac]) => accepted.has(mac)));
           finish('pairs'); void loadBoxDrives(binding);
-        } catch (error) { finish('pairs', error.message); }
-      }, { slots: [], timeoutMs: 25000, slowMs: 1500, retry: false, supersede: true, onFailure: failure('pairs') });
+        } catch (error) { finish('pairs', error?.message || 'Read failed'); }
+      });
       await statusRun;
       return active() && statusAnswered;
     }
@@ -508,13 +520,13 @@ document.currentScript.coronatioFactories.backblaze = function ({
         return card;
       };
       const cards = state.drivesPending && !state.drivesReady ? [skeleton('Main'), skeleton('Backup')] : state.drivesReady ? [driveCard(mains[0], 'main', 0, binding), ...(backups.length ? backups.map((drive, index) => driveCard(drive, 'backup', index, binding)) : [driveCard(null, 'backup', 0, binding)])] : [driveCard(null, 'main', 0, binding)];
-      host.replaceChildren(...cards.filter(Boolean));
       if (!state.drivesReady && !state.drivesPending && cards[0]) {
         cards[0].querySelector('.ui-bubble-card__body').textContent = `Drive details are unavailable: ${state.readErrors.drives || 'the box did not answer'}.`;
       }
-      if (state.drivesReady && state.drivesStale) {
-        const refreshing = document.createElement('p'); refreshing.className = 'backup-refreshing'; refreshing.setAttribute('role', 'status'); refreshing.textContent = 'Refreshing…'; host.append(refreshing);
-      }
+      // The local dialog uses the clicked card as its owner while it reads the disk census.
+      const nextDrives = document.createDocumentFragment();
+      nextDrives.append(...cards.filter(Boolean));
+      morphLivePane(host, nextDrives);
       const paired = el('[data-backups-paired-boxes]', binding);
       if (paired) {
         const drivePairs = state.pairs.filter(isAcceptedDrivePair);
@@ -540,7 +552,11 @@ document.currentScript.coronatioFactories.backblaze = function ({
     function renderOffsiteCards(binding = state.binding) {
       const host = el('[data-backups-buckets]', binding);
       if (!host) return;
-      if (!state.statusReady || state.statusStale) { host.innerHTML = '<p class="backup-empty">Off-site copies are unavailable until this box’s status can be read.</p>'; return; }
+      if (state.statusPending && !state.data) {
+        host.textContent = 'Checking off-site copies…';
+        return;
+      }
+      if (!state.statusPending && (!state.statusReady || state.statusStale)) { host.innerHTML = '<p class="backup-empty">Off-site copies are unavailable until this box’s status can be read.</p>'; return; }
       if (!buckets().length) { host.innerHTML = '<p class="backup-empty">No off-site copies yet.</p>'; return; }
       host.replaceChildren(...buckets().map(bucket => {
         const manager = bucket.managers?.forgejo || {};
@@ -607,17 +623,19 @@ document.currentScript.coronatioFactories.backblaze = function ({
       return null;
     }
     function renderRibbon(binding = state.binding) {
-      if (!state.statusReady || state.statusStale) {
-        setText('[data-backups-happened]', state.statusPending ? 'Checking…' : 'Unavailable', binding);
-        setText('[data-backups-next]', state.statusPending ? 'Checking…' : 'Unavailable', binding);
-        return;
-      }
       const latest = state.summaryRows[0];
       const duration = latest?.duration_ms == null ? '' : formatDuration(latest.duration_ms);
       const durationSuffix = duration && duration !== '—' ? ` · ${duration}` : '';
-      const happened = state.ledgerPending ? 'Checking…' : latest ? `${ledgerWhat(latest)} · ${formatDate(latest.at, 'Earlier')} · ${String(latest.outcome || '').toLowerCase() === 'ok' ? 'OK' : String(latest.outcome || 'Unknown')}${durationSuffix}` : (state.summaryReady ? 'Nothing recorded yet' : 'Ledger unavailable');
-      const paused = jobs().find(job => job.schedule_id === 'nas-sync' || job.kind === 'nas')?.pid2?.schedule?.paused;
+      const happened = state.summaryReady
+        ? (latest ? `${ledgerWhat(latest)} · ${formatDate(latest.at, 'Earlier')} · ${String(latest.outcome || '').toLowerCase() === 'ok' ? 'OK' : String(latest.outcome || 'Unknown')}${durationSuffix}` : 'Nothing recorded yet')
+        : (state.ledgerPending ? 'Checking…' : 'Ledger unavailable');
+      const statusCurrent = state.statusReady && !state.statusStale;
+      const paused = statusCurrent ? jobs().find(job => job.schedule_id === 'nas-sync' || job.kind === 'nas')?.pid2?.schedule?.paused : null;
       setText('[data-backups-happened]', happened + (isRecord(paused) ? ` · Backup drive paused since ${formatDate(paused.at, 'date unavailable')}` : ''), binding);
+      if (!statusCurrent) {
+        setText('[data-backups-next]', state.statusPending ? 'Checking…' : 'Unavailable', binding);
+        return;
+      }
       const scheduledJobs = jobs().filter(job => scheduleFor(job)?.enabled).map(job => ({ job, date: nextFireDate(job) })).filter(item => item.date).sort((a, b) => a.date - b.date);
       if (scheduledJobs.length) {
         const next = scheduledJobs[0];
@@ -875,15 +893,17 @@ document.currentScript.coronatioFactories.backblaze = function ({
     function scrubProtectedState(pane) {
       closeBackupDialogs({ root: pane });
       if (state.drivesRefreshTimer !== null) clearTimeout(state.drivesRefreshTimer); state.drivesRefreshTimer = null; state.drivesStale = false;
-      state.mainGeneration++; state.mainOutstanding = 0; state.statusPending = false; state.drivesPending = false; state.ledgerPending = false;
+      state.mainGeneration++; state.statusPending = false; state.drivesPending = false; state.ledgerPending = false;
       state.data = null; state.statusReady = false; state.statusStale = true; state.drives = []; state.drivesReady = false; state.pairsReady = false;
+      state.pairs = []; state.boxDrives.clear(); state.pairActing = false; managedMac = null; managedVerify = null;
       state.summaryRows = []; state.summaryReady = false; state.ledgerRows = []; state.ledgerNext = null; state.ledgerLoading = false; state.ledgerFilter = 'all'; state.ledgerError = '';
       state.readErrors = {}; state.scheduleBaseline = null; state.menuBucket = null; state.pendingBucketRemoval = null; state.snapshots = []; state.activeModal = null; state.addMode = 'add'; state.editBucket = null;
       scrubAddModal({ root: pane }); scrubSkipModal({ root: pane }); scrubFolderModal({ root: pane });
       clearPairAsk({ root: pane });
       if (!(pane instanceof Element) || !pane.isConnected) return;
-      pane.querySelectorAll('[data-backups-drives], [data-backups-paired-boxes], [data-backups-buckets], [data-ledger-rows], [data-folder-list], [data-skip-chips], [data-snapshots-result]').forEach(node => node.replaceChildren());
-      pane.querySelectorAll('[data-backups-happened], [data-backups-next], [data-backups-result], [data-folder-selected], [data-folder-path]').forEach(node => { node.textContent = ''; });
+      renderStatusNote('', { root: pane });
+      pane.querySelectorAll('[data-backups-drives], [data-backups-pair-waiting], [data-backups-paired-boxes], [data-backups-buckets], [data-ledger-rows], [data-folder-list], [data-skip-chips], [data-snapshots-result]').forEach(node => node.replaceChildren());
+      pane.querySelectorAll('[data-backups-happened], [data-backups-next], [data-backups-headline], [data-backups-no-nas], [data-backups-result], [data-folder-selected], [data-folder-path]').forEach(node => { node.textContent = ''; });
       pane.querySelectorAll('[data-add-bucket], [data-add-key], [data-add-secret], [data-skip-input]').forEach(node => { node.value = ''; });
       pane.querySelectorAll('[data-snapshot-bucket]').forEach(node => node.replaceChildren());
       pane.querySelectorAll('[data-backups-modal] [data-schedule-frequency]').forEach(node => { node.value = 'daily'; });
@@ -895,15 +915,12 @@ document.currentScript.coronatioFactories.backblaze = function ({
     }
     function retireBackblaze(binding, privilegedLoss = false) {
       if (state.binding !== binding) return;
-      if (state.drivesRefreshTimer !== null) clearTimeout(state.drivesRefreshTimer); state.drivesRefreshTimer = null; state.drivesStale = false;
-      state.mainGeneration++; state.mainOutstanding = 0; state.statusPending = false; state.drivesPending = false; state.ledgerPending = false;
+      if (state.drivesRefreshTimer !== null) clearTimeout(state.drivesRefreshTimer); state.drivesRefreshTimer = null;
+      state.mainGeneration++; state.statusPending = false; state.drivesPending = false; state.ledgerPending = false;
       const roleLost = privilegedLoss || !roleAuthorized();
       actions.forEach(controller => controller.abort()); actions.clear();
       state.binding = null;
       if (roleLost) { scrubProtectedState(binding.root); return; }
-      state.statusStale = true;
-      state.drivesReady = false;
-      state.summaryReady = false;
       closeBackupDialogs(binding);
       if (binding.root instanceof Element) {
         binding.root.querySelectorAll('[data-add-secret], [data-add-key]').forEach(input => { input.value = ''; });
@@ -930,14 +947,20 @@ document.currentScript.coronatioFactories.backblaze = function ({
     window.addEventListener('coronatio:native-pane-reset', event => {
       const detail = event.detail || {}, pane = detail.pane, binding = state.binding;
       if (detail.id !== 'backblaze' || !(pane instanceof Element) || !pane.isConnected || document.querySelector('[data-pane-panel="backblaze"]') !== pane) return;
-      if (binding && (!pane.contains(binding.root) || scaffoldRegistry.current(binding))) return;
+      if (binding && !pane.contains(binding.root)) return;
       actions.forEach(controller => controller.abort()); actions.clear();
       if (binding) { scaffoldRegistry.retire(binding, 'Backups pane reset'); state.binding = null; }
       scrubProtectedState(pane);
+      // The skeleton owner projects synchronously after dispatching reset.
+      queueMicrotask(() => {
+        if (pane.isConnected && roleAuthorized() && admitted()) void hydrateBackblaze();
+      });
     });
     async function hydrateBackblaze() {
+      const previous = state.binding;
       const binding = adoptBackblazeBinding();
-      if (!binding || !current(binding)) return false;
+      const happened = el('[data-backups-happened]', binding)?.textContent.trim();
+      if (binding && binding === previous && happened && happened !== 'Loading…') return true;
       return loadMain(binding);
     }
     function safeMainDrivePath(path) {
@@ -1710,7 +1733,7 @@ document.currentScript.coronatioFactories.backblaze = function ({
       state.pairActing = false; actions.delete(controller);
     }
     async function openLocalDrive(card, binding) {
-      if (!current(binding) || !roleAuthorized() || !state.drivesReady || state.drivesStale) return;
+      if (!current(binding) || !state.drivesReady) return;
       const role = card.dataset.localDriveManage;
       const drives = state.drives.filter(drive => drive.role === (role === 'primary' ? 'main' : 'backup') && drive.present === true);
       const drive = drives[Number(card.dataset.driveIndex)];
@@ -1730,6 +1753,11 @@ document.currentScript.coronatioFactories.backblaze = function ({
     document.body.addEventListener('click', event => {
       const target = event.target instanceof Element ? event.target : null;
       const binding = state.binding;
+      if (target?.closest('[data-backups-main-retry]')?.closest('[data-pane-panel="backblaze"].active')) {
+        event.preventDefault();
+        if (roleAuthorized() && admitted()) void loadMain(adoptBackblazeBinding());
+        return;
+      }
       if (!target || !binding || !root(binding)?.contains(target)) return;
       const localDrive = target.closest('[data-local-drive-manage]');
       if (localDrive) { event.preventDefault(); void openLocalDrive(localDrive, binding); return; }
