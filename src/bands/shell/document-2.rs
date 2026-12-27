@@ -161,19 +161,6 @@ fn header_buttons() -> maud::Markup {
     }
 }
 
-fn chrome_templates() -> maud::Markup {
-    use maud::{html, Render};
-    use xenia_kit::ux::{ToastKind, VisibleToast};
-
-    html! {
-        @for (name, kind) in [("info", ToastKind::Info), ("success", ToastKind::Success), ("warning", ToastKind::Warning), ("error", ToastKind::Error)] {
-            template data-coronatio-toast-template=(name) {
-                (VisibleToast { kind, message: String::new() }.render())
-            }
-        }
-    }
-}
-
 fn backups_pane(change_times: &str, ledger: &str, pair_picker: &str, add_offsite: &str) -> maud::Markup {
     use maud::{html, PreEscaped, Render};
     use xenia_kit::{composite::{BubbleCard, DriveChiplet, DriveChipletSeats, MarkTone, PaneFrame, PaneTone, StatTile, StatusMark}, fragment::DataSeat, ux::{Button, ButtonTone, Size}};
@@ -273,7 +260,7 @@ pub(super) fn shell_document_2(
         delete_portal_dialog: PreEscaped(render_delete_portal_dialog()),
         portal_service_status_dialog: PreEscaped(render_portal_service_status_dialog()),
         add_tab_modal: PreEscaped(add_tab_modal()),
-        client_templates: html! { (chrome_templates()) (PreEscaped(upload_stats_client_templates())) },
+        client_templates: html! { (PreEscaped(upload_stats_client_templates())) },
         refresh: initially_hidden_button(Button {
             tone: Some(ButtonTone::Secondary),
             size: Some(Size::Medium),
@@ -355,7 +342,7 @@ pub(super) fn shell_document_2(
         (&fixed.portal_service_status_dialog)
         (&fixed.add_tab_modal)
         (&fixed.client_templates)
-        div class="toast-container coronatio-toast-stack" data-coronatio-toast-stack aria-live="polite" aria-atomic="false" {}
+        (xenia_kit::ux::ToastStack)
     }
 }
 

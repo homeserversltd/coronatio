@@ -23,6 +23,7 @@ use crate::bands::router_readback::{
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
+use xenia_kit::ux::{Toast, ToastKind};
 
 #[derive(Debug, Clone, Default, Deserialize)]
 pub(crate) struct LinkerQuery {
@@ -313,7 +314,23 @@ fn linker_response(
     r: Option<&CaduceusHttpReadback>,
     status: StatusCode,
 ) -> Response {
-    let mut x = (status, Html(linker_fragment(s, r, false))).into_response();
+    linker_html_response(linker_fragment(s, r, false), status)
+}
+
+fn linker_toast_response(
+    s: &LinkerState,
+    r: Option<&CaduceusHttpReadback>,
+    status: StatusCode,
+    kind: ToastKind,
+    message: &str,
+) -> Response {
+    let fragment = linker_fragment(s, r, false);
+    let body = maud::html! { (maud::PreEscaped(fragment)) (Toast::new(kind, message)) }.into_string();
+    linker_html_response(body, status)
+}
+
+fn linker_html_response(body: String, status: StatusCode) -> Response {
+    let mut x = (status, Html(body)).into_response();
     x.headers_mut()
         .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     x
@@ -332,14 +349,31 @@ async fn linker_call(
     ).await
 }
 fn linker_read_refusal(s: &mut LinkerState, r: &CaduceusHttpReadback, path: String, filter: String) -> Response {
+    linker_read_refusal_with_toast(s, r, path, filter, None)
+}
+
+fn linker_read_refusal_with_toast(
+    s: &mut LinkerState,
+    r: &CaduceusHttpReadback,
+    path: String,
+    filter: String,
+    toast: Option<(ToastKind, &'static str)>,
+) -> Response {
     s.mode = LinkerMode::Fault;
     s.feedback = r.first_missing_signal.clone();
     if !r.ok && r.first_missing_signal.starts_with("linker-") {
         let mut fault = s.clone();
         fault.retry_read = Some((path, filter));
-        linker_response(&fault, Some(r), StatusCode::OK)
+        match toast {
+            Some((kind, message)) => linker_toast_response(&fault, Some(r), StatusCode::OK, kind, message),
+            None => linker_response(&fault, Some(r), StatusCode::OK),
+        }
     } else {
-        linker_response(s, Some(r), mutation_response_status(r))
+        let status = mutation_response_status(r);
+        match toast {
+            Some((kind, message)) => linker_toast_response(s, Some(r), status, kind, message),
+            None => linker_response(s, Some(r), status),
+        }
     }
 }
 async fn linker_read(
@@ -444,12 +478,25 @@ async fn linker_finish(h: &axum::http::HeaderMap, s: &mut LinkerState, r: Caduce
     if !r.ok && !r.first_missing_signal.starts_with("linker-") {
         s.mode = LinkerMode::Fault;
         s.feedback = r.first_missing_signal.clone();
-        return linker_response(s, Some(&r), mutation_response_status(&r));
+        return linker_toast_response(
+            s,
+            Some(&r),
+            mutation_response_status(&r),
+            ToastKind::Error,
+            "The Linker change could not be confirmed. Check the details below.",
+        );
     }
     let unknown = matches!(r.first_missing_signal.as_str(), "linker-deploy-outcome-unknown" | "linker-mutation-outcome-unknown");
     if r.ok && clear_selection { s.selected.clear(); s.selected_delete_eligible.clear(); }
     if let Err(browse) = linker_browse(h, s).await {
-        return linker_read_refusal(s, &browse, s.path.clone(), s.filter.clone());
+        let (kind, message) = if unknown {
+            (ToastKind::Info, "The change outcome is unknown; the folder could not be refreshed.")
+        } else if r.ok {
+            (ToastKind::Info, "The change was accepted, but the folder could not be refreshed.")
+        } else {
+            (ToastKind::Error, "The change was refused and the folder could not be refreshed.")
+        };
+        return linker_read_refusal_with_toast(s, &browse, s.path.clone(), s.filter.clone(), Some((kind, message)));
     }
     if unknown {
         s.mode = LinkerMode::Fault;
@@ -463,12 +510,26 @@ async fn linker_finish(h: &axum::http::HeaderMap, s: &mut LinkerState, r: Caduce
         else { s.naming_refused = true; }
         s.feedback = r.first_missing_signal.clone();
     }
-    linker_response(s, Some(&r), StatusCode::OK)
+    let (kind, message) = if unknown {
+        (ToastKind::Info, "The change outcome is unknown. Check the folder below.")
+    } else if r.ok {
+        let message = match label {
+            "New directory" => "Folder created.",
+            "Rename" => "Folder renamed.",
+            "Delete" => "Folders deleted.",
+            "Drop" => "Links placed.",
+            _ => "Linker change completed.",
+        };
+        (ToastKind::Success, message)
+    } else {
+        (ToastKind::Error, "The Linker change was refused. Review the details below.")
+    };
+    linker_toast_response(s, Some(&r), StatusCode::OK, kind, message)
 }
-fn linker_local_refusal(s: &mut LinkerState, message: &str) -> Response {
+fn linker_mutation_refusal(s: &mut LinkerState, message: &str) -> Response {
     s.mode = LinkerMode::Fault;
     s.feedback = message.into();
-    linker_response(s, None, StatusCode::OK)
+    linker_toast_response(s, None, StatusCode::OK, ToastKind::Error, message)
 }
 pub(crate) async fn linker_transition_route(State(state): State<AppState>, h: axum::http::HeaderMap, Path(action): Path<String>, Form(f): Form<LinkerForm>) -> Response {
     if let Some(response) = admin_admission_refusal(&state.attendance_cache, &h).await { return response; }
@@ -481,7 +542,7 @@ pub(crate) async fn linker_transition_route(State(state): State<AppState>, h: ax
     }
     match action.as_str() {
         "select" => {
-            let Some(p) = f.path.filter(|p| !p.trim().is_empty()) else { return linker_local_refusal(s, "A path is required."); };
+            let Some(p) = f.path.filter(|p| !p.trim().is_empty()) else { return linker_mutation_refusal(s, "A path is required."); };
             if f.checked.as_deref() == Some("on") {
                 if !s.selected.contains(&p) {
                     let eligible = s.entries.iter().find(|e| e.path == p).map(|e| e.is_dir || e.nlink > 1).unwrap_or(false);
@@ -490,8 +551,17 @@ pub(crate) async fn linker_transition_route(State(state): State<AppState>, h: ax
             } else { s.selected.retain(|x| x != &p); s.selected_delete_eligible.remove(&p); }
             let mut staged = s.clone(); staged.mode = LinkerMode::Browsing;
             match linker_browse(&h, &mut staged).await {
-                Ok(r) => { staged.feedback = "Pocket updated.".into(); staged.retry_read = None; *s = staged; linker_response(s, Some(&r), StatusCode::OK) },
-                Err(r) => linker_read_refusal(s, &r, staged.path, staged.filter),
+                Ok(r) => {
+                    staged.feedback = "Pocket updated.".into(); staged.retry_read = None; *s = staged;
+                    linker_toast_response(s, Some(&r), StatusCode::OK, ToastKind::Success, "Linker pocket updated.")
+                },
+                Err(r) => linker_read_refusal_with_toast(
+                    s,
+                    &r,
+                    staged.path,
+                    staged.filter,
+                    Some((ToastKind::Info, "Linker pocket updated, but the folder could not be refreshed.")),
+                ),
             }
         }
         "browse" => {
@@ -501,31 +571,34 @@ pub(crate) async fn linker_transition_route(State(state): State<AppState>, h: ax
                 Err(r) => linker_read_refusal(s, &r, staged.path, staged.filter),
             }
         }
-        "empty" => { s.selected.clear(); s.selected_delete_eligible.clear(); s.mode = LinkerMode::Result; s.feedback = "Pocket emptied.".into(); linker_response(s, None, StatusCode::OK) }
+        "empty" => {
+            s.selected.clear(); s.selected_delete_eligible.clear(); s.mode = LinkerMode::Result; s.feedback = "Pocket emptied.".into();
+            linker_toast_response(s, None, StatusCode::OK, ToastKind::Success, "Linker pocket emptied.")
+        }
         "naming" => { s.mode = LinkerMode::Naming; s.naming_refused = false; s.rename_naming = false; s.rename_target = None; linker_response(s, None, StatusCode::OK) }
         "cancel" => { s.mode = LinkerMode::Browsing; s.rename_naming = false; s.rename_target = None; s.review_targets.clear(); s.feedback = "Cancelled.".into(); linker_response(s, None, StatusCode::OK) }
         "mkdir" => {
             let name = f.new_dir_name.unwrap_or_default();
-            if name.trim().is_empty() { s.mode = LinkerMode::Naming; s.naming_refused = true; s.feedback = "Folder name is required.".into(); return linker_response(s, None, StatusCode::OK); }
+            if name.trim().is_empty() { s.mode = LinkerMode::Naming; s.naming_refused = true; s.feedback = "Folder name is required.".into(); return linker_toast_response(s, None, StatusCode::OK, ToastKind::Error, "Folder name is required."); }
             let r = linker_call(&state.attendance_cache, &h, "/api/v1/linker/mkdir", serde_json::json!({"path":s.path,"new_dir_name":name})).await;
             linker_finish(&h, s, r, "New directory", false).await
         }
         "rename" => {
             if f.new_name.is_none() {
                 let target = f.path.filter(|p| s.entries.iter().any(|e| e.is_dir && e.path == *p)).or_else(|| if s.selected.len() == 1 { Some(s.selected[0].clone()) } else { None });
-                let Some(target) = target else { return linker_local_refusal(s, "No folder named for rename."); };
+                let Some(target) = target else { return linker_mutation_refusal(s, "No folder named for rename."); };
                 s.rename_target = Some(target); s.mode = LinkerMode::Naming; s.naming_refused = false; s.rename_naming = true;
                 return linker_response(s, None, StatusCode::OK);
             }
-            let Some(target) = s.rename_target.clone() else { return linker_local_refusal(s, "No folder named for rename."); };
+            let Some(target) = s.rename_target.clone() else { return linker_mutation_refusal(s, "No folder named for rename."); };
             let name = f.new_name.unwrap_or_default();
-            if name.trim().is_empty() { s.mode = LinkerMode::Naming; s.naming_refused = true; s.feedback = "New name is required.".into(); return linker_response(s, None, StatusCode::OK); }
+            if name.trim().is_empty() { s.mode = LinkerMode::Naming; s.naming_refused = true; s.feedback = "New name is required.".into(); return linker_toast_response(s, None, StatusCode::OK, ToastKind::Error, "New name is required."); }
             let r = linker_call(&state.attendance_cache, &h, "/api/v1/linker/rename", serde_json::json!({"path":target,"new_name":name})).await;
             linker_finish(&h, s, r, "Rename", true).await
         }
         "delete" => {
             if f.confirm.as_deref() != Some("yes") {
-                if s.selected.is_empty() { return linker_local_refusal(s, "Pocket is empty."); }
+                if s.selected.is_empty() { return linker_mutation_refusal(s, "Pocket is empty."); }
                 let mut targets = Vec::new();
                 for path in s.selected.clone() {
                     let note = match linker_delete_check(&h, &path).await {
@@ -534,7 +607,13 @@ pub(crate) async fn linker_transition_route(State(state): State<AppState>, h: ax
                         Err(r) => {
                             s.mode = LinkerMode::Fault;
                             s.feedback = format!("{path}: kept: {}", r.first_missing_signal);
-                            return linker_response(s, Some(&r), mutation_response_status(&r));
+                            return linker_toast_response(
+                                s,
+                                Some(&r),
+                                mutation_response_status(&r),
+                                ToastKind::Error,
+                                "Could not check the folders before deletion. Review the details below.",
+                            );
                         },
                     };
                     targets.push((path, note));
@@ -543,12 +622,14 @@ pub(crate) async fn linker_transition_route(State(state): State<AppState>, h: ax
                 s.mode = LinkerMode::Review;
                 return linker_response(s, None, StatusCode::OK);
             }
-            if s.mode != LinkerMode::Review { return linker_local_refusal(s, "Delete requires review."); }
+            if s.mode != LinkerMode::Review { return linker_mutation_refusal(s, "Delete requires review."); }
             let targets = s.review_targets.clone();
             let original_selected = s.selected.clone();
             let original_eligibility = s.selected_delete_eligible.clone();
             let mut outcomes = Vec::new();
             let mut refused = false;
+            let mut deleted = 0;
+            let requested = targets.len();
             for (path, review_note) in targets {
                 let fresh_note = match linker_delete_check(&h, &path).await {
                     Ok(note) => note,
@@ -557,30 +638,66 @@ pub(crate) async fn linker_transition_route(State(state): State<AppState>, h: ax
                         outcomes.push(format!("{path}: kept: {}", r.first_missing_signal));
                         s.mode = LinkerMode::Fault;
                         s.feedback = outcomes.join(" · ");
-                        return linker_response(s, Some(&r), mutation_response_status(&r));
+                        return linker_toast_response(
+                            s,
+                            Some(&r),
+                            mutation_response_status(&r),
+                            ToastKind::Error,
+                            "Could not check the folders before deletion. Review the details below.",
+                        );
                     },
                 };
                 if let Some(note) = fresh_note.or(review_note) { outcomes.push(format!("{path}: {note}")); continue; }
                 let r = linker_call(&state.attendance_cache, &h, "/api/v1/linker/delete", serde_json::json!({"path":path})).await;
-                if !r.ok && !r.first_missing_signal.starts_with("linker-") { return linker_response(s, Some(&r), mutation_response_status(&r)); }
+                if !r.ok && !r.first_missing_signal.starts_with("linker-") {
+                    return linker_toast_response(
+                        s,
+                        Some(&r),
+                        mutation_response_status(&r),
+                        ToastKind::Error,
+                        "Could not confirm this deletion. Review the folder results below.",
+                    );
+                }
                 if matches!(r.first_missing_signal.as_str(), "linker-deploy-outcome-unknown" | "linker-mutation-outcome-unknown") {
                     s.selected = original_selected;
                     s.selected_delete_eligible = original_eligibility;
                     return linker_finish(&h, s, r, "Delete", false).await;
                 }
-                if r.ok { s.selected.retain(|p| p != &path); s.selected_delete_eligible.remove(&path); outcomes.push(format!("{path}: deleted")); }
+                if r.ok { deleted += 1; s.selected.retain(|p| p != &path); s.selected_delete_eligible.remove(&path); outcomes.push(format!("{path}: deleted")); }
                 else { refused = true; outcomes.push(format!("{path}: refused ({})", r.first_missing_signal)); }
             }
             s.review_targets.clear();
-            if let Err(r) = linker_browse(&h, s).await { return linker_read_refusal(s, &r, s.path.clone(), s.filter.clone()); }
+            if let Err(r) = linker_browse(&h, s).await {
+                let (kind, message) = if deleted > 0 {
+                    (ToastKind::Info, "Some delete results were confirmed, but the folder could not be refreshed.")
+                } else {
+                    (ToastKind::Error, "No delete was confirmed, and the folder could not be refreshed.")
+                };
+                return linker_read_refusal_with_toast(s, &r, s.path.clone(), s.filter.clone(), Some((kind, message)));
+            }
             s.mode = if refused { LinkerMode::Fault } else { LinkerMode::Result }; s.feedback = outcomes.join(" · ");
-            linker_response(s, None, StatusCode::OK)
+            let (kind, message) = if deleted == 0 {
+                (ToastKind::Error, "No items were deleted. Review the results below.")
+            } else if deleted == requested {
+                (ToastKind::Success, "Selected items deleted.")
+            } else {
+                (ToastKind::Error, "Some items could not be deleted. Review the results below.")
+            };
+            linker_toast_response(s, None, StatusCode::OK, kind, message)
         }
         "deploy" => {
-            if s.selected.is_empty() { return linker_local_refusal(s, "Pocket is empty"); }
+            if s.selected.is_empty() { return linker_mutation_refusal(s, "Pocket is empty"); }
             let selected = s.selected.clone();
             let r = linker_call(&state.attendance_cache, &h, "/api/v1/linker/deploy", serde_json::json!({"sources":selected,"destination":s.path,"conflict_strategy":"rename"})).await;
-            if !r.ok && !r.first_missing_signal.starts_with("linker-") { return linker_response(s, Some(&r), mutation_response_status(&r)); }
+            if !r.ok && !r.first_missing_signal.starts_with("linker-") {
+                return linker_toast_response(
+                    s,
+                    Some(&r),
+                    mutation_response_status(&r),
+                    ToastKind::Error,
+                    "Could not confirm link placement. Review the details below.",
+                );
+            }
             let unknown = matches!(r.first_missing_signal.as_str(), "linker-deploy-outcome-unknown" | "linker-mutation-outcome-unknown");
             if unknown { return linker_finish(&h, s, r, "Drop", false).await; }
             let results = r.body.get("details").and_then(|d| d.get("results")).and_then(|v| v.as_array());
@@ -590,12 +707,25 @@ pub(crate) async fn linker_transition_route(State(state): State<AppState>, h: ax
                     if results.get(i).and_then(|v| v.get("coreResult")).and_then(|v| v.as_bool()) == Some(true) { succeeded += 1; s.selected.retain(|p| p != path); s.selected_delete_eligible.remove(path); }
                     else { failed.push(path.rsplit('/').next().unwrap_or(path).to_string()); }
                 }
-                if let Err(browse) = linker_browse(&h, s).await { return linker_read_refusal(s, &browse, s.path.clone(), s.filter.clone()); }
+                if let Err(browse) = linker_browse(&h, s).await {
+                    let (kind, message) = if succeeded > 0 {
+                        (ToastKind::Info, "Some links were confirmed, but the folder could not be refreshed.")
+                    } else {
+                        (ToastKind::Error, "No links were confirmed, and the folder could not be refreshed.")
+                    };
+                    return linker_read_refusal_with_toast(s, &browse, s.path.clone(), s.filter.clone(), Some((kind, message)));
+                }
                 s.mode = if failed.is_empty() { LinkerMode::Result } else { LinkerMode::Fault };
                 s.feedback = format!("Dropped {} into {} · {} linked · {} failed{}", selected.len(), s.path, succeeded, failed.len(), if failed.is_empty() { String::new() } else { format!(": {}", failed.join(", ")) });
-                linker_response(s, Some(&r), StatusCode::OK)
+                linker_toast_response(
+                    s,
+                    Some(&r),
+                    StatusCode::OK,
+                    if failed.is_empty() { ToastKind::Success } else { ToastKind::Error },
+                    if failed.is_empty() { "Links placed." } else { "Some links could not be placed. Review the results below." },
+                )
             } else { linker_finish(&h, s, r, "Drop", false).await }
         }
-        _ => linker_local_refusal(s, "Unknown linker action."),
+        _ => linker_mutation_refusal(s, "Unknown linker action."),
     }
 }

@@ -674,6 +674,7 @@ document.currentScript.coronatioFactories.devices = function ({
             const note = current.closest('[data-device-row]')?.querySelector('[data-device-row-note]');
             if (note) { note.textContent = sent ? 'Sent' : 'Not sent'; note.hidden = false; }
           });
+          if (active === binding) showCoronatioToast(sent ? 'Wake signal sent.' : 'Wake signal could not be sent.', sent ? 'success' : 'error');
         }
       }
     }
@@ -708,6 +709,12 @@ document.currentScript.coronatioFactories.devices = function ({
     function deviceSitesError(binding, text) {
       const error = binding.root.querySelector('[data-devices-sites-error]');
       if (error) { error.textContent = text || ''; error.hidden = !text; }
+    }
+    function deviceSiteHostname(value) {
+      const host = String(value || '').trim().toLowerCase().replace(/\.$/, '');
+      if (!host || host.length > 253) return '';
+      const labels = host.split('.');
+      return labels.every(label => label.length <= 63 && /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/.test(label)) ? host : '';
     }
     function renderDeviceSites(binding) {
       if (!deviceInternetCurrent(binding) || !deviceInternet.sheet) return;
@@ -778,6 +785,8 @@ document.currentScript.coronatioFactories.devices = function ({
         else if (deviceInternet.sheet?.mac === mac) deviceSitesError(binding, message);
       }
       if (!deviceInternetCurrent(binding)) return false;
+      const outcome = way === 'only' ? 'Allowed sites' : 'Internet access';
+      showCoronatioToast(success ? `${outcome} saved.` : `${outcome} could not be saved.`, success ? 'success' : 'error');
       if (success) deviceInternet.numberHeld.delete(mac);
       deviceInternet.busy.delete(mac); redrawInternet(binding); renderDeviceSites(binding); return success;
     }
@@ -792,8 +801,13 @@ document.currentScript.coronatioFactories.devices = function ({
       if (!form || !binding?.root.contains(form)) return;
       event.preventDefault();
       if (!deviceInternetReady(binding) || !deviceInternet.sheet?.ready || deviceInternet.busy.has(deviceInternet.sheet.mac)) return;
-      const input = form.querySelector('input[name="site"]'), host = input.value.trim().toLowerCase().replace(/\.$/, '');
-      if (host && !deviceInternet.sheet.hosts.includes(host)) deviceInternet.sheet.hosts.push(host);
+      const input = form.querySelector('input[name="site"]'), raw = input.value.trim(), host = deviceSiteHostname(raw);
+      if (!raw) { deviceSitesError(binding, 'Enter a website name.'); showCoronatioToast('Enter a website name.', 'error'); return; }
+      if (!host) { deviceSitesError(binding, 'Enter a valid website name, such as example.com.'); showCoronatioToast('Enter a valid website name.', 'error'); return; }
+      if (deviceInternet.sheet.hosts.some(existing => deviceSiteHostname(existing) === host)) {
+        deviceSitesError(binding, 'That website is already listed.'); showCoronatioToast('That website is already listed.', 'error'); return;
+      }
+      deviceInternet.sheet.hosts.push(host);
       input.value = ''; deviceSitesError(binding, ''); renderDeviceSites(binding);
     }, true);
     document.addEventListener('change', async event => {
@@ -857,7 +871,7 @@ document.currentScript.coronatioFactories.devices = function ({
         if (remove && deviceInternet.sheet?.ready && !deviceInternet.busy.has(deviceInternet.sheet.mac)) { deviceInternet.sheet.hosts = deviceInternet.sheet.hosts.filter(host => host !== remove.dataset.deviceSiteRemove); renderDeviceSites(binding); return; }
         if (target.closest('[data-devices-sites-save]')) {
           const state = deviceInternet.sheet; if (!state?.ready || deviceInternet.busy.has(state.mac)) return;
-          if (!state.hosts.length) { deviceSitesError(binding, 'Add at least one website.'); return; }
+          if (!state.hosts.length) { deviceSitesError(binding, 'Add at least one website.'); showCoronatioToast('Add at least one website.', 'error'); return; }
           writeDeviceInternet(binding, state.mac, 'only', state.hosts.slice(), state.revision).then(ok => { if (ok && deviceInternetCurrent(binding) && deviceInternet.sheet === state) closeDeviceSites(binding); }); return;
         }
         if (target.closest('[data-devices-confirm-forget]')) {

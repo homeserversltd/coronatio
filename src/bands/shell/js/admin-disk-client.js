@@ -240,6 +240,9 @@ document.currentScript.coronatioFactories.disk = function ({
       const pane = owner.binding?.root;
       return Boolean(backupDriveOwner === owner && !adminDiskPageHidden && headerState.isAdmin && owner.attendance && owner.attendance === currentAttendance() && viewportFamilyAdmitted('backblaze') && scaffoldRegistry.current(owner.binding) && pane?.isConnected && pane.contains(owner.host) && owner.host.isConnected);
     }
+    function showDriveToast(owner, message, variant, guard = () => true) {
+      if (driveSnapshotCurrent(owner) && guard() && typeof window.showCoronatioToast === 'function') window.showCoronatioToast(message, variant);
+    }
     let backupDriveOwner = null;
     function refreshAdminKeyDriveChoices() {
       document.querySelectorAll('[data-manager-modal="update-key"]').forEach(modal => modal.dispatchEvent(new Event('coronatio:admin-disk-census')));
@@ -627,6 +630,7 @@ document.currentScript.coronatioFactories.disk = function ({
       const current = () => modal.isConnected && modal.open && driveSnapshotCurrent(owner) && owner.dataReady
         && !owner.stale && !owner.nasSetupStateUnknown && !adminNasSetupInFlight
         && !adminNasSetupRequests.has(diskIdentity(name));
+      const toastCurrent = () => modal.isConnected && modal.open && driveSnapshotCurrent(owner) && owner.attendance === currentAttendance();
       const validate = () => {
         confirm.disabled = input.value !== name || !pin.value || !current()
           || pinVerificationInFlight || modal.dataset.setupStarted === 'true';
@@ -643,11 +647,11 @@ document.currentScript.coronatioFactories.disk = function ({
         try {
           const verifyResponse = await fetch('/api/v1/exousia/verify', {method:'POST', headers:{'Content-Type':'application/json'}, body:(() => { const json = JSON.stringify({pin:pin.value}); pin.value = ''; return json; })()});
           const verified = await verifyResponse.json().catch(() => null);
-          if (verified?.unavailable || !verifyResponse.ok) { state.textContent = "The PIN check isn't available right now."; return; }
-          if (verified?.verified !== true) { state.textContent = "That PIN isn't right."; return; }
+          if (verified?.unavailable || !verifyResponse.ok) { state.textContent = "The PIN check isn't available right now."; showDriveToast(owner, "The PIN check isn't available right now.", 'error', current); return; }
+          if (verified?.verified !== true) { state.textContent = "That PIN isn't right."; showDriveToast(owner, "That PIN isn't right.", 'error', current); return; }
           if (!current() || input.value !== name) return;
           await sendSetup();
-        } catch (_) { state.textContent = "The PIN check isn't available right now."; }
+        } catch (_) { if (current()) { state.textContent = "The PIN check isn't available right now."; showDriveToast(owner, "The PIN check isn't available right now.", 'error', current); } }
         finally {
           pin.value = '';
           pinVerificationInFlight = false;
@@ -678,6 +682,9 @@ document.currentScript.coronatioFactories.disk = function ({
             confirm.hidden = true;
             dismiss.textContent = 'Done';
             if (role === 'primary') owner.primaryNasExists = true;
+            showDriveToast(owner, 'NAS is ready.', 'success', toastCurrent);
+          } else {
+            showDriveToast(owner, 'NAS setup could not finish. Refresh disk status before trying again.', 'error', toastCurrent);
           }
           if (!success) owner.nasSetupStateUnknown = true;
           renderNasSetupReceipt(owner, result, responseOk, responseStatus);
@@ -688,6 +695,7 @@ document.currentScript.coronatioFactories.disk = function ({
           owner.nasSetupStateUnknown = true;
           renderNasSetupReceipt(owner, result, false, 0);
           setAdminNasSetupStatus(owner, 'NAS setup could not finish. Disk status is unknown; read it again before another setup.', 'unknown', true);
+          showDriveToast(owner, 'NAS setup could not finish. Refresh disk status before trying again.', 'error', toastCurrent);
         } finally {
           adminNasSetupInFlight = false;
           modal.querySelectorAll('[data-manager-close]').forEach(button => { button.disabled = false; });
@@ -744,7 +752,16 @@ document.currentScript.coronatioFactories.disk = function ({
           const template = document.querySelector('template[data-drive-copy-template]');
           const copy = template?.content.firstElementChild?.cloneNode(true);
           if (!copy) throw new Error('Drive copy template unavailable.');
-          copy.addEventListener('click', async () => { try { await navigator.clipboard.writeText(address); } catch (_) {} });
+          copy.addEventListener('click', async () => {
+            const owner = modal._driveOwner;
+            const current = () => modal.isConnected && modal.open && driveSnapshotCurrent(owner);
+            try {
+              await navigator.clipboard.writeText(address);
+              showDriveToast(owner, 'Drive address copied.', 'success', current);
+            } catch (_) {
+              showDriveToast(owner, 'Could not copy the drive address.', 'error', current);
+            }
+          });
           line.append(document.createTextNode(' '), copy);
         }
         container.appendChild(line);
@@ -810,6 +827,7 @@ document.currentScript.coronatioFactories.disk = function ({
       const modal = managerModal('nas-foreign-unlock', opener);
       if (!modal) return;
       const password = modal.querySelector('[data-foreign-password]'), role = modal.querySelector('[data-foreign-role]'), confirm = modal.querySelector('[data-manager-confirm]');
+      const current = () => modal.isConnected && modal.open && driveSnapshotCurrent(owner) && owner.dataReady && !owner.stale && owner.devices.includes(row);
       for (const [value, occupied, caption] of [['primary', primary, 'NAS'], ['backup', backup, 'backup drive']]) {
         const option = role.querySelector(`option[value="${value}"]`);
         option.disabled = occupied;
@@ -819,26 +837,40 @@ document.currentScript.coronatioFactories.disk = function ({
       const validate = () => { confirm.disabled = !password.value || !role.value || taken(role.value) || driveRequestInFlight; };
       password.addEventListener('input', validate); role.addEventListener('change', validate); validate();
       confirm.addEventListener('click', async () => {
-        if (!driveSnapshotCurrent(owner) || !owner.dataReady || owner.stale || !password.value || !role.value || taken(role.value) || driveRequestInFlight) return;
+        if (!driveSnapshotCurrent(owner) || !owner.dataReady || owner.stale) return;
+        if (!password.value || !role.value || taken(role.value)) {
+          showDriveToast(owner, 'Enter the old password and choose an available drive role.', 'error', current);
+          return;
+        }
+        if (driveRequestInFlight) return;
         const chosen = role.value, steps = modal.querySelector('[data-foreign-steps]');
         const status = modal.querySelector('[data-manager-route-state]');
         driveKeyProbes.delete(driveProbeKey(row)); driveRequestInFlight = true; confirm.disabled = true;
         const step = (name, message) => { const item = document.createElement('li'); item.textContent = `${name}: ${message}`; steps.appendChild(item); };
+        const fail = (name, message, toast) => { step(name, message); status.textContent = message; showDriveToast(owner, toast, 'error', current); };
         try {
           const response = await fetch('/api/v1/storage/nas/key/rekey', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: (() => { const json = JSON.stringify({key_role: chosen, partition: '/dev/' + row.partition, oldPassword: password.value, keepOld: modal.querySelector('[data-foreign-keep] input').checked}); password.value = ''; return json; })() });
           const result = await response.json();
-          if (!response.ok || result?.ok !== true) { const text = driveSignalWords(result?.firstMissingSignal); step('Unlock', text); status.textContent = text; return; }
+          if (!response.ok || result?.ok !== true) { fail('Unlock', driveSignalWords(result?.firstMissingSignal), 'Could not unlock this drive.'); return; }
           step('Unlock', 'Done.');
           const target = `homeserver-${chosen}-nas`;
           if (row.label !== target) {
             const assigned = await drivePost('/api/v1/storage/disk/partlabel/assign', {current_label: row.label, label: target});
-            if (!assigned.response.ok || assigned.body?.ok !== true) { const text = driveSignalWords(assigned.body?.firstMissingSignal); step('Set role', text); status.textContent = text; return; }
+            if (!assigned.response.ok || assigned.body?.ok !== true) { fail('Set role', driveSignalWords(assigned.body?.firstMissingSignal), 'Could not set this drive role.'); return; }
             step('Set role', 'Done.');
           }
           const attached = await drivePost('/api/v1/storage/nas/attach', {role: chosen});
-          if (!attached.response.ok || attached.body?.ok !== true) { const text = driveSignalWords(attached.body?.firstMissingSignal); step('Attach', text); status.textContent = text; return; }
-          step('Attach', 'Done.'); status.textContent = 'Drive is ready.'; refreshAdminDiskCensus();
-        } catch (_) { status.textContent = 'The drive did not answer.'; }
+          if (!attached.response.ok || attached.body?.ok !== true) { fail('Attach', driveSignalWords(attached.body?.firstMissingSignal), 'Could not attach this drive.'); return; }
+          step('Attach', 'Done.');
+          if (attached.body?.started === true) {
+            status.textContent = 'Drive attachment started.';
+            showDriveToast(owner, 'Drive attachment started.', 'info', current);
+          } else {
+            status.textContent = 'Drive is ready.';
+            showDriveToast(owner, 'Drive unlocked and ready.', 'success', current);
+          }
+          refreshAdminDiskCensus();
+        } catch (_) { if (current()) { status.textContent = 'The drive did not answer.'; showDriveToast(owner, 'Could not unlock and attach this drive.', 'error', current); } }
         finally { password.value = ''; driveRequestInFlight = false; validate(); }
       });
       password.focus();
@@ -848,8 +880,8 @@ document.currentScript.coronatioFactories.disk = function ({
       if (!result.response.ok || !Array.isArray(result.body?.rows)) throw new Error('ledger-unavailable');
       return result.body.rows.filter(row => row?.verb === 'forgejo-nas-restore').sort((a, b) => String(b.at).localeCompare(String(a.at)))[0] || null;
     }
-    async function waitForForgeRestoreResult(modal, baseline, state, button) {
-      const current = () => modal.open && modal.isConnected;
+    async function waitForForgeRestoreResult(owner, modal, baseline, state, button, isCurrent) {
+      const current = () => isCurrent() && modal.open && modal.isConnected;
       while (current()) {
         await new Promise(resolve => window.setTimeout(resolve, 3000));
         if (!current()) return;
@@ -860,9 +892,16 @@ document.currentScript.coronatioFactories.disk = function ({
             state.textContent = 'Restore is still running. Checking again soon.';
             continue;
           }
-          state.textContent = String(latest.outcome).toLowerCase() === 'ok' ? 'Restore complete.' : driveSignalWords(latest.signal);
+          const outcome = String(latest.outcome || '').toLowerCase();
+          if (!outcome || ['running', 'pending', 'accepted', 'queued', 'started'].includes(outcome)) {
+            state.textContent = 'Restore is still running. Checking again soon.';
+            continue;
+          }
+          const succeeded = outcome === 'ok';
+          state.textContent = succeeded ? 'Restore complete.' : driveSignalWords(latest.signal);
           button.textContent = 'Restore finished';
           modal.removeAttribute('aria-busy');
+          showDriveToast(owner, succeeded ? 'Forgejo restore completed.' : 'Forgejo restore could not finish.', succeeded ? 'success' : 'error', current);
           return;
         } catch (_) {
           if (current()) state.textContent = 'Restore is still running. Checking again soon.';
@@ -891,19 +930,28 @@ document.currentScript.coronatioFactories.disk = function ({
         try {
           const verifyResponse = await fetch('/api/v1/exousia/verify', {method:'POST',headers:{'Content-Type':'application/json'},body:(() => { const json = JSON.stringify({pin:pin.value}); pin.value = ''; return json; })()});
           const verified = await verifyResponse.json().catch(() => null);
-          if (verified?.unavailable || !verifyResponse.ok) { state.textContent = "The PIN check isn't available right now."; return; }
-          if (verified?.verified !== true) { state.textContent = "That PIN isn't right."; return; }
           if (!current()) return;
+          if (verified?.unavailable || !verifyResponse.ok) { state.textContent = "The PIN check isn't available right now."; showDriveToast(owner, "The PIN check isn't available right now.", 'error', current); return; }
+          if (verified?.verified !== true) { state.textContent = "That PIN isn't right."; showDriveToast(owner, "That PIN isn't right.", 'error', current); return; }
           const baseline = await newestForgeRestore();
           if (!current()) return;
           const restore = await drivePost('/api/v1/storage/backup/forgejo/nas-restore', {});
-          if (!restore.response.ok || restore.body?.ok !== true || restore.body?.status !== 'accepted') { state.textContent = driveSignalWords(restore.body?.firstMissingSignal); return; }
+          if (!current()) return;
+          if (!restore.response.ok || restore.body?.ok !== true || restore.body?.status !== 'accepted') {
+            state.textContent = driveSignalWords(restore.body?.firstMissingSignal);
+            showDriveToast(owner, 'Could not start the Forgejo restore.', 'error', current);
+            return;
+          }
           restoreAccepted = true;
           button.textContent = 'Restoring…';
           modal.setAttribute('aria-busy', 'true');
           state.textContent = 'Restore accepted. Checking for completion…';
-          await waitForForgeRestoreResult(modal, baseline, state, button);
-        } catch (_) { state.textContent = 'The restore could not be started.'; }
+          showDriveToast(owner, 'Forgejo restore started.', 'info', current);
+          await waitForForgeRestoreResult(owner, modal, baseline, state, button, current);
+        } catch (_) {
+          state.textContent = 'The restore could not be started.';
+          showDriveToast(owner, 'Could not start the Forgejo restore.', 'error', current);
+        }
         finally {
           pin.value = '';
           driveRequestInFlight = false;
@@ -994,6 +1042,13 @@ document.currentScript.coronatioFactories.disk = function ({
     }
     async function driveSubmit(modal, key, name, row) {
       if (driveRequestInFlight) { modal.querySelector('[data-drive-result]').textContent = 'Working…'; return; }
+      const owner = modal._driveOwner;
+      const current = () => modal.isConnected && modal.open && driveSnapshotCurrent(owner) && owner.dataReady && !owner.stale;
+      const actionFeedback = {
+        'eject-drive': ['Drive unmounted.', 'Drive unmount started.'],
+        'eject-nas': ['NAS detached.', 'NAS detach started.'],
+        'try-again': ['Drive attached.', 'Drive attachment started.']
+      };
       const role = driveKindOf(row) === 'nas-primary' ? 'primary' : 'backup';
       const actions = {
         'open': ['/api/v1/storage/drive/add', { device: '/dev/' + name }],
@@ -1015,6 +1070,7 @@ document.currentScript.coronatioFactories.disk = function ({
       modal.querySelector('[data-drive-receipt]').replaceChildren();
       try {
         const { response, body } = await drivePost(...action);
+        if (!current()) return;
         if (health) {
           result.textContent = response.ok && body?.ok === true ? driveHealthLine(body) : 'Drive health is unavailable right now.';
           return;
@@ -1022,11 +1078,25 @@ document.currentScript.coronatioFactories.disk = function ({
         result.textContent = driveReceiptLine(response.status, body);
         driveShowReceipt(modal, body);
         if (body?.ok === true && key === 'open') driveShowShare(modal, body);
-        if (body?.ok === true && ['open', 'eject-drive', 'eject-nas', 'try-again'].includes(key)) {
+        const feedback = actionFeedback[key];
+        if (feedback) {
+          if (response.ok && body?.ok === true) {
+            const started = body.started === true;
+            showDriveToast(owner, started ? feedback[1] : feedback[0], started ? 'info' : 'success', current);
+          } else {
+            showDriveToast(owner, key === 'eject-drive' ? 'Could not unmount the drive.' : key === 'eject-nas' ? 'Could not detach the NAS.' : 'Could not attach the drive.', 'error', current);
+          }
+        }
+        if (response.ok && body?.ok === true && ['open', 'eject-drive', 'eject-nas', 'try-again'].includes(key)) {
           if (key !== 'open' && document.querySelector('[data-drive-modal]') === modal) closeDriveModal();
           refreshAdminDiskCensus();
         }
-      } catch (_) { result.textContent = health ? 'Drive health is unavailable right now.' : driveReceiptLine(0, null); }
+      } catch (_) {
+        if (current()) {
+          result.textContent = health ? 'Drive health is unavailable right now.' : driveReceiptLine(0, null);
+          if (actionFeedback[key]) showDriveToast(owner, key === 'eject-drive' ? 'Could not unmount the drive.' : key === 'eject-nas' ? 'Could not detach the NAS.' : 'Could not attach the drive.', 'error', current);
+        }
+      }
       finally { driveRequestInFlight = false; }
     }
     function openDriveModal(owner, name, details = {}) {

@@ -50,7 +50,7 @@ document.currentScript.coronatioFactories.backblaze = function ({
       readErrors: {}
     };
     const actions = new Set();
-    let pairScan = null, boxDriveGeneration = 0;
+    let pairScan = null, boxDriveGeneration = 0, pairAcceptedToastEpoch = null;
     let pairPoll = null, pairEpoch = 0, pairChecking = null, managedMac = null, managedVerify = null;
     const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
     const isRecord = value => Boolean(value && typeof value === 'object' && !Array.isArray(value));
@@ -93,6 +93,9 @@ document.currentScript.coronatioFactories.backblaze = function ({
     const backupModal = (name, binding = state.binding) => el(`dialog[data-backups-modal="${CSS.escape(name)}"]`, binding);
     const current = (binding = state.binding) => Boolean(binding && state.binding === binding && roleAuthorized() && admitted() && scaffoldRegistry.current(binding));
     const canUse = (binding = state.binding) => current(binding) && state.statusReady && !state.statusStale && isRecord(state.data);
+    const showBackupToast = (message, variant, binding = state.binding) => {
+      if (current(binding) && typeof window.showCoronatioToast === 'function') window.showCoronatioToast(message, variant);
+    };
     const buckets = () => Array.isArray(state.data?.buckets) ? state.data.buckets : [];
     const jobs = () => Array.isArray(state.data?.jobs) ? state.data.jobs : [];
     const driveCopySchedulable = () => jobs().some(job => job.schedule_id === 'nas-sync' || job.kind === 'nas') || (state.drivesReady && state.drives.some(drive => drive.role === 'backup' && drive.present === true));
@@ -1264,8 +1267,8 @@ document.currentScript.coronatioFactories.backblaze = function ({
       const input = el('[data-skip-input]', binding);
       const raw = input?.value.trim() || '';
       if (!bucketName || !canRewriteConfig(binding)) return;
-      if (!validSkip(raw)) { modalResult('skip', 'Use letters, numbers, hyphen, underscore, or period; one optional slash separates owner and repository.', binding); return; }
-      if (state.skipDraft.some(name => name.toLowerCase() === raw.toLowerCase())) { modalResult('skip', 'That name is already in the list.', binding); return; }
+      if (!validSkip(raw)) { modalResult('skip', 'Use letters, numbers, hyphen, underscore, or period; one optional slash separates owner and repository.', binding); showBackupToast('Enter a valid name to skip.', 'error', binding); return; }
+      if (state.skipDraft.some(name => name.toLowerCase() === raw.toLowerCase())) { modalResult('skip', 'That name is already in the list.', binding); showBackupToast('That name is already in the skip list.', 'error', binding); return; }
       const add = root(binding)?.querySelector('[data-backups-modal="skip"] [data-skip-add]'); if (add) add.disabled = true;
       try {
         const matches = await checkSkipName(raw, binding);
@@ -1278,17 +1281,17 @@ document.currentScript.coronatioFactories.backblaze = function ({
       const bucketName = state.skipBucket;
       if (!bucketName || !canRewriteConfig(binding)) return;
       const input = el('[data-skip-input]', binding), raw = input?.value.trim() || '';
-      if (raw && !validSkip(raw)) { modalResult('skip', 'Use letters, numbers, hyphen, underscore, or period; one optional slash separates owner and repository.', binding); return; }
-      if (raw && state.skipDraft.some(name => name.toLowerCase() === raw.toLowerCase())) { modalResult('skip', 'That name is already in the list.', binding); return; }
+      if (raw && !validSkip(raw)) { modalResult('skip', 'Use letters, numbers, hyphen, underscore, or period; one optional slash separates owner and repository.', binding); showBackupToast('Enter a valid name to skip.', 'error', binding); return; }
+      if (raw && state.skipDraft.some(name => name.toLowerCase() === raw.toLowerCase())) { modalResult('skip', 'That name is already in the list.', binding); showBackupToast('That name is already in the skip list.', 'error', binding); return; }
       if (raw) { state.skipDraft.push(raw); state.skipChecks.set(raw, undefined); input.value = ''; renderSkipChips(binding); }
       const save = root(binding)?.querySelector('[data-backups-modal="skip"] [data-skip-save]'); if (save) { save.disabled = true; save.dataset.saving = 'true'; }
       try {
         const ok = await saveBucketConfig(bucketName, edited => {
           edited.managers = { ...edited.managers, forgejo: { ...edited.managers.forgejo, skip: [...state.skipDraft] } };
         }, binding);
-        if (ok && current(binding)) { closeModal('skip', binding); setMainResult('Skip names saved.', binding); }
-        else if (current(binding)) modalResult('skip', 'Skip names could not be saved.', binding);
-      } catch (error) { if (current(binding)) modalResult('skip', error.message || 'Skip names could not be saved.', binding); }
+        if (ok && current(binding)) { closeModal('skip', binding); setMainResult('Skip names saved.', binding); showBackupToast('Skip names saved.', 'success', binding); }
+        else if (current(binding)) { modalResult('skip', 'Skip names could not be saved.', binding); showBackupToast('Skip names could not be saved.', 'error', binding); }
+      } catch (error) { if (current(binding)) { modalResult('skip', error.message || 'Skip names could not be saved.', binding); showBackupToast('Skip names could not be saved.', 'error', binding); } }
       finally { if (save && current(binding)) { delete save.dataset.saving; renderSkipChips(binding); } }
     }
     async function commitFolders(binding = state.binding) {
@@ -1321,8 +1324,8 @@ document.currentScript.coronatioFactories.backblaze = function ({
           }
         }
         await loadMain(binding);
-        if (current(binding)) { closeModal('folders', binding); setMainResult('Folders saved.', binding); }
-      } catch (error) { if (current(binding)) modalResult('folders', error.message || 'Folders could not be saved.', binding); }
+        if (current(binding)) { closeModal('folders', binding); setMainResult('Folders saved.', binding); showBackupToast('Folders saved.', 'success', binding); }
+      } catch (error) { if (current(binding)) { modalResult('folders', error.message || 'Folders could not be saved.', binding); showBackupToast('Folders could not be saved.', 'error', binding); } }
       finally { if (save && current(binding)) save.disabled = false; }
     }
     function schedulePayload(id, frequency, time, weekday, enabled) {
@@ -1333,9 +1336,9 @@ document.currentScript.coronatioFactories.backblaze = function ({
     async function saveSchedule(binding = state.binding) {
       if (!canUse(binding) || !state.scheduleBaseline) return;
       const frequency = el('[data-schedule-frequency]', binding)?.value || '';
-      if (!frequency) { modalResult('schedule', 'Choose when backups run.', binding); return; }
+      if (!frequency) { modalResult('schedule', 'Choose when backups run.', binding); showBackupToast('Choose when backups run.', 'error', binding); return; }
       const time = el('[data-schedule-time]', binding)?.value || '';
-      if (frequency !== 'manual' && !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time)) { modalResult('schedule', 'Choose a valid time.', binding); return; }
+      if (frequency !== 'manual' && !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time)) { modalResult('schedule', 'Choose a valid time.', binding); showBackupToast('Choose a valid backup time.', 'error', binding); return; }
       const weekday = el('[data-schedule-day]', binding)?.value || 'Mon';
       const nas = jobs().find(job => job.schedule_id === 'nas-sync' || job.kind === 'nas');
       const on = el('[data-schedule-on] input', binding)?.checked === true;
@@ -1362,8 +1365,8 @@ document.currentScript.coronatioFactories.backblaze = function ({
           const body = await getJson('/api/backblaze/run', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(schedulePayload(id, frequency, later.time, later.weekday, enabled)), signal: controller.signal }, binding);
           if (!current(binding) || body?.ok !== true) throw new Error(body?.reason || `The schedule for ${bucket.bucket} could not be saved.`);
         }
-        if (current(binding)) { closeModal('schedule', binding); setMainResult('Schedule saved.', binding); await loadMain(binding); }
-      } catch (error) { if (current(binding)) modalResult('schedule', error.message || 'Schedule could not be saved.', binding); }
+        if (current(binding)) { closeModal('schedule', binding); setMainResult('Schedule saved.', binding); showBackupToast('Backup schedule saved.', 'success', binding); await loadMain(binding); }
+      } catch (error) { if (current(binding)) { modalResult('schedule', error.message || 'Schedule could not be saved.', binding); showBackupToast('Backup schedule could not be saved.', 'error', binding); } }
       finally {
         actions.delete(controller);
         if (save && current(binding)) {
@@ -1380,8 +1383,8 @@ document.currentScript.coronatioFactories.backblaze = function ({
         const body = await getJson('/api/backblaze/run', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ bucket: bucketName }), signal: controller.signal }, binding);
         if (!current(binding)) return;
         if (body?.ok !== true) throw new Error(body?.reason || 'Backup could not be started');
-        setMainResult('Off-site copy queued.', binding); await loadMain(binding);
-      } catch (error) { if (current(binding)) setMainResult(error.message || 'Backup could not be started.', binding); }
+        setMainResult('Off-site copy queued.', binding); showBackupToast('Off-site copy queued.', 'info', binding); await loadMain(binding);
+      } catch (error) { if (current(binding)) { setMainResult(error.message || 'Backup could not be started.', binding); showBackupToast('Could not start the off-site copy.', 'error', binding); } }
       finally { actions.delete(controller); }
     }
     async function syncNow(binding = state.binding) {
@@ -1397,8 +1400,8 @@ document.currentScript.coronatioFactories.backblaze = function ({
           const next = await getJson('/api/backblaze/run', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ bucket: bucket.bucket }), signal: controller.signal }, binding);
           if (!current(binding) || next?.ok !== true) throw new Error(next?.reason || `Off-site copy to ${bucket.bucket} could not be started.`);
         }
-        if (current(binding)) { setMainResult('Backup drive copy and off-site copies queued in order.', binding); await loadMain(binding); }
-      } catch (error) { if (current(binding)) setMainResult(error.message || 'Backup sequence could not be started.', binding); }
+        if (current(binding)) { setMainResult('Backup drive copy and off-site copies queued in order.', binding); showBackupToast('Backup drive and off-site copies queued in order.', 'info', binding); await loadMain(binding); }
+      } catch (error) { if (current(binding)) { setMainResult(error.message || 'Backup sequence could not be started.', binding); showBackupToast('Could not queue the backup sequence.', 'error', binding); } }
       finally { actions.delete(controller); if (current(binding) && button) button.disabled = false; }
     }
     async function addOrUpdateCredentials(binding = state.binding) {
@@ -1407,7 +1410,7 @@ document.currentScript.coronatioFactories.backblaze = function ({
       const bucketName = mode === 'update' ? state.editBucket : el('[data-add-bucket]', binding)?.value.trim();
       let keyId = el('[data-add-key]', binding)?.value.trim() || '';
       let applicationKey = el('[data-add-secret]', binding)?.value || '';
-      if (!bucketName || !keyId || !applicationKey || (mode === 'update' && !bucketFor(bucketName))) { modalResult('add', 'Enter the bucket and both credentials.', binding); return; }
+      if (!bucketName || !keyId || !applicationKey || (mode === 'update' && !bucketFor(bucketName))) { modalResult('add', 'Enter the bucket and both credentials.', binding); showBackupToast('Enter the bucket name and both credentials.', 'error', binding); return; }
       const submit = el('[data-add-submit]', binding); if (submit) submit.disabled = true;
       const controller = actionController(binding);
       const payload = { bucket: bucketName, keyId, applicationKey };
@@ -1417,8 +1420,10 @@ document.currentScript.coronatioFactories.backblaze = function ({
         applicationKey = '';
         if (!current(binding)) return;
         if (body?.ok !== true) throw new Error(mode === 'update' ? 'Credentials could not be updated.' : 'Off-site copy could not be added.');
-        closeModal('add', binding); setMainResult(mode === 'update' ? 'Credentials updated.' : 'Off-site copy added.', binding); await loadMain(binding);
-      } catch (error) { applicationKey = ''; if (current(binding)) modalResult('add', error.message || 'Off-site copy could not be added.', binding); }
+        closeModal('add', binding);
+        const successMessage = mode === 'update' ? 'Credentials updated.' : 'Off-site copy added.';
+        setMainResult(successMessage, binding); showBackupToast(successMessage, 'success', binding); await loadMain(binding);
+      } catch (error) { applicationKey = ''; if (current(binding)) { modalResult('add', error.message || 'Off-site copy could not be added.', binding); showBackupToast(mode === 'update' ? 'Credentials could not be updated.' : 'Off-site copy could not be added.', 'error', binding); } }
       finally { applicationKey = ''; keyId = ''; payload.applicationKey = ''; payload.keyId = ''; actions.delete(controller); if (current(binding) && submit) submit.disabled = false; }
     }
     async function verifyBucket(bucketName, binding = state.binding) {
@@ -1429,9 +1434,11 @@ document.currentScript.coronatioFactories.backblaze = function ({
         const body = await getJson(`/api/backblaze/buckets/${encodeURIComponent(bucketName)}/verify`, { method: 'POST', signal: controller.signal }, binding);
         if (!current(binding)) return;
         if (body?.ok !== true) throw new Error(body?.reason || 'Connection check failed.');
-        setMainResult(body.connected === true ? 'Connection checked: connected.' : body.connected === false ? 'Connection checked: not connected.' : 'Connection status unavailable.', binding);
+        const message = body.connected === true ? 'Connection checked: connected.' : body.connected === false ? 'Connection checked: not connected.' : 'Connection status unavailable.';
+        setMainResult(message, binding);
+        showBackupToast(body.connected === true ? 'Backblaze connection checked.' : body.connected === false ? 'Backblaze bucket is not connected.' : 'Connection status unavailable.', body.connected === true ? 'success' : 'error', binding);
         await loadMain(binding);
-      } catch (error) { if (current(binding)) setMainResult(error.message || 'Connection check failed.', binding); }
+      } catch (error) { if (current(binding)) { setMainResult(error.message || 'Connection check failed.', binding); showBackupToast('Backblaze connection check failed.', 'error', binding); } }
       finally { actions.delete(controller); }
     }
     async function removeBucket(bucketName, binding = state.binding) {
@@ -1444,9 +1451,9 @@ document.currentScript.coronatioFactories.backblaze = function ({
         const body = await getJson(`/api/backblaze/buckets/${encodeURIComponent(bucketName)}`, { method: 'DELETE', signal: controller.signal }, binding);
         if (!current(binding)) return false;
         if (body?.ok !== true) throw new Error(body?.reason || 'Off-site copy could not be removed.');
-        setMainResult('Off-site copy removed.', binding); await loadMain(binding);
+        setMainResult('Off-site copy removed.', binding); showBackupToast('Off-site copy removed.', 'success', binding); await loadMain(binding);
         return true;
-      } catch (error) { if (current(binding)) modalResult('bucket-remove', error.message || 'Off-site copy could not be removed.', binding); return false; }
+      } catch (error) { if (current(binding)) { modalResult('bucket-remove', error.message || 'Off-site copy could not be removed.', binding); showBackupToast('Off-site copy could not be removed.', 'error', binding); } return false; }
       finally { actions.delete(controller); }
     }
     function openBucketRemove(bucketName, trigger, binding = state.binding) {
@@ -1473,8 +1480,11 @@ document.currentScript.coronatioFactories.backblaze = function ({
       if (!bucket || !canRewriteConfig(binding) || !bucketWritable(bucket)) return;
       try {
         const ok = await saveBucketConfig(bucketName, edited => { edited.managers = { ...edited.managers, forgejo: { ...edited.managers.forgejo, backblazeBackup: checked } }; }, binding);
-        if (current(binding)) setMainResult(ok ? 'Git server inclusion saved.' : 'Git server inclusion could not be saved.', binding);
-      } catch (error) { if (current(binding)) { renderOffsiteCards(binding); setMainResult(error.message || 'Git server inclusion could not be saved.', binding); } }
+        if (current(binding)) {
+          setMainResult(ok ? 'Git server inclusion saved.' : 'Git server inclusion could not be saved.', binding);
+          showBackupToast(ok ? 'Git server inclusion saved.' : 'Git server inclusion could not be saved.', ok ? 'success' : 'error', binding);
+        }
+      } catch (error) { if (current(binding)) { renderOffsiteCards(binding); setMainResult(error.message || 'Git server inclusion could not be saved.', binding); showBackupToast('Git server inclusion could not be saved.', 'error', binding); } }
     }
     function openAddUpdate(bucketName, binding = state.binding) {
       if (!canRewriteConfig(binding)) return;
@@ -1529,6 +1539,7 @@ document.currentScript.coronatioFactories.backblaze = function ({
         if (accepted) {
           state.selectedPair = accepted; pairStep('done', binding);
           setText('[data-pair-done-message]', `${accepted.hostname || pair.hostname || pair.mac} is now in your backup pool.`, binding);
+          if (pairAcceptedToastEpoch !== epoch) { pairAcceptedToastEpoch = epoch; showBackupToast('Backup box paired.', 'success', binding); }
           void loadBoxDrives(binding);
         }
       } catch (_) { if (modal.open && epoch === pairEpoch && current(binding)) modalResult('pair-ask', 'Could not check the request. Still waiting for another check.', binding); }
@@ -1547,9 +1558,15 @@ document.currentScript.coronatioFactories.backblaze = function ({
       if (observed?.state === 'accepted') {
         state.selectedPair = observed; pairStep('done', binding);
         setText('[data-pair-done-message]', `${observed.hostname || pair.hostname || pair.mac} is now in your backup pool.`, binding);
+        if (pairAcceptedToastEpoch !== epoch) { pairAcceptedToastEpoch = epoch; showBackupToast('Backup box paired.', 'success', binding); }
         void loadBoxDrives(binding);
-      } else if (observed?.state === 'asked') waitForPair(pair, binding, epoch);
-      else modalResult('pair-ask', reads.some(read => read.status === 'rejected') || reads[0].value !== true || reads[1].value?.ok === false ? 'Could not confirm the request. Check again before retrying.' : message, binding);
+      } else if (observed?.state === 'asked') {
+        waitForPair(pair, binding, epoch);
+        showBackupToast('Pair request sent. Waiting for the other box.', 'info', binding);
+      } else {
+        modalResult('pair-ask', reads.some(read => read.status === 'rejected') || reads[0].value !== true || reads[1].value?.ok === false ? 'Could not confirm the request. Check again before retrying.' : message, binding);
+        showBackupToast('Could not send the pair request.', 'error', binding);
+      }
     }
     function showPairPicker(binding) {
       state.selectedPair = null;
@@ -1578,7 +1595,7 @@ document.currentScript.coronatioFactories.backblaze = function ({
           : 'No USB drive plugged in';
       }
     }
-    async function scanPairCandidates(binding) {
+    async function scanPairCandidates(binding, userRequested = false) {
       if (!current(binding) || !roleAuthorized() || state.activeModal !== 'pair-ask' || state.pairActing || (pairScan && !pairScan.signal.aborted)) return;
       showPairPicker(binding);
       state.boxCandidates = [];
@@ -1598,11 +1615,15 @@ document.currentScript.coronatioFactories.backblaze = function ({
           refreshPairs(binding, controller)
         ]);
         if (!stillScanning()) return;
-        if (pairs.status !== 'fulfilled') { host.textContent = 'The list of boxes is not available right now.'; return; }
+        if (pairs.status !== 'fulfilled') {
+          host.textContent = 'The list of boxes is not available right now.';
+          if (userRequested) showBackupToast('Could not scan for backup drives.', 'error', binding);
+          return;
+        }
         const road = result => result.status === 'fulfilled' && result.value?.ok !== false && Array.isArray(result.value?.answers) ? result.value : null;
         const sources = [['verify', road(verification)], ['card', road(driveCards)]];
         const own = new Set(sources.map(([, body]) => body?.seat?.mac).filter(mac => typeof mac === 'string' && mac).map(mac => mac.toLowerCase()));
-        if (!own.size) { host.textContent = noAnswer; return; }
+        if (!own.size) { host.textContent = noAnswer; if (userRequested) showBackupToast('No other device answered the backup-drive scan.', 'error', binding); return; }
         const occupied = new Set(state.pairs.filter(pair => !isFolderOnlyPair(pair)).map(pair => String(pair.mac || '').toLowerCase()));
         const byMac = new Map();
         for (const [kind, body] of sources) {
@@ -1624,7 +1645,7 @@ document.currentScript.coronatioFactories.backblaze = function ({
           const ready = verify?.ok === true && verify?.legit === true && !tooSmall;
           return { ...box, ready, tooSmall, model: verify?.model || 'Model unavailable', size: formatBytes(verify?.sizeBytes) };
         }).sort((left, right) => Number(right.ready) - Number(left.ready));
-        if (!state.boxCandidates.length) { host.textContent = noAnswer; return; }
+        if (!state.boxCandidates.length) { host.textContent = noAnswer; if (userRequested) showBackupToast('No other backup drives were found.', 'info', binding); return; }
         host.replaceChildren(...state.boxCandidates.map(box => {
           const row = document.createElement('div');
           if (!box.ready) row.className = 'backup-muted';
@@ -1635,8 +1656,12 @@ document.currentScript.coronatioFactories.backblaze = function ({
           row.append(button);
           return row;
         }));
+        if (userRequested) showBackupToast('Backup-drive scan complete.', 'success', binding);
       } catch (_) {
-        if (stillScanning()) host.textContent = noAnswer;
+        if (stillScanning()) {
+          host.textContent = noAnswer;
+          if (userRequested) showBackupToast('Could not scan for backup drives.', 'error', binding);
+        }
       } finally {
         actions.delete(controller);
         if (pairScan === controller) { pairScan = null; refresh.disabled = false; }
@@ -1659,7 +1684,7 @@ document.currentScript.coronatioFactories.backblaze = function ({
       if (!pair || !field || state.pairActing || !current(binding) || !roleAuthorized()) { if (field) field.value = ''; return; }
       let boxPin = field.value; field.value = '';
       const name = pair.hostname || pair.mac;
-      if (!boxPin) { modalResult('pair-ask', `Type ${name}'s PIN.`, binding); return; }
+      if (!boxPin) { modalResult('pair-ask', `Type ${name}'s PIN.`, binding); showBackupToast('Enter the other box’s PIN.', 'error', binding); return; }
       state.pairActing = true;
       const submit = el('[data-pair-ask-submit]', binding); if (submit) submit.disabled = true;
       const controller = actionController(binding);
@@ -1669,6 +1694,7 @@ document.currentScript.coronatioFactories.backblaze = function ({
         boxPin = ''; field.value = '';
         if (!current(binding) || epoch !== pairEpoch || !backupModal('pair-ask', binding)?.open) return;
         if (body?.ok === true) {
+          showBackupToast('Pair request sent. Waiting for the other box.', 'info', binding);
           waitForPair(pair, binding, epoch);
         } else {
           await reconcilePairAsk(pair, binding, epoch, pairMessage(body?.signal ?? body?.firstMissingSignal, name));
@@ -1700,13 +1726,17 @@ document.currentScript.coronatioFactories.backblaze = function ({
         const body = await getJson(`/api/backups/pairs/${kind}`, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({mac:pair.mac}), signal:controller.signal}, binding);
         if (!current(binding)) return;
         const ok = body?.ok === true && (kind !== 'copy-now' || body.state === 'Queued');
+        const cancelAsk = kind === 'revoke' && pair.state === 'asked';
         const message = ok ? (kind === 'copy-now' ? `Copy started on ${pair.hostname || 'Box'}.` : pair.state === 'asked' ? `Stopped asking ${pair.hostname || pair.mac}.` : 'Backup box removed.') : pairMessage(body?.signal ?? body?.firstMissingSignal, pair.hostname || 'Box');
+        if (ok && kind === 'copy-now') showBackupToast('Copy to the other room queued.', 'info', binding);
+        else if (ok && !cancelAsk) showBackupToast('Backup box removed.', 'success', binding);
+        else if (!ok && !cancelAsk) showBackupToast(kind === 'copy-now' ? 'Could not start the backup-drive copy.' : 'Could not remove the backup box.', 'error', binding);
         if (kind === 'copy-now') setMainResult(message, binding);
         else if (ok && managingRemoval) { closeModal('pair-manage', binding); setMainResult(message, binding); }
         else if (ok) { closeModal('pair-remove', binding); setMainResult(message, binding); }
         else modalResult(managingRemoval ? 'pair-manage' : 'pair-remove', message, binding);
         try { await refreshPairs(binding); } catch (_) { /* The act already has its own outcome. */ }
-      } catch (_) { if (current(binding)) { if (kind === 'copy-now') setMainResult('Request unavailable.', binding); else modalResult(managingRemoval ? 'pair-manage' : 'pair-remove', 'Request unavailable.', binding); } }
+      } catch (_) { if (current(binding)) { if (kind === 'copy-now') setMainResult('Request unavailable.', binding); else modalResult(managingRemoval ? 'pair-manage' : 'pair-remove', 'Request unavailable.', binding); if (!(kind === 'revoke' && pair.state === 'asked')) showBackupToast(kind === 'copy-now' ? 'Could not start the backup-drive copy.' : 'Could not remove the backup box.', 'error', binding); } }
       finally { state.pairActing = false; actions.delete(controller); }
     }
     function renderManagedDrive(binding) {
@@ -1767,6 +1797,7 @@ document.currentScript.coronatioFactories.backblaze = function ({
         const signal = body?.answer?.firstMissingSignal || body?.firstMissingSignal || body?.signal || '';
         const name = pair.hostname || pair.mac;
         modalResult('pair-manage', achieved ? 'Drive ejected safely.' : signal === 'backup-drive-passphrase-required' ? `Unlock on ${name}'s Backups screen once to save its password` : 'Could not confirm the drive state. Try again.', binding);
+        showBackupToast(achieved ? 'Backup drive ejected safely.' : 'Could not confirm that the backup drive was ejected.', achieved ? 'success' : 'error', binding);
         const confirm = el('[data-pair-eject-confirm-row]', binding); if (confirm) confirm.hidden = true;
       }
       state.pairActing = false; actions.delete(controller);
@@ -1804,7 +1835,7 @@ document.currentScript.coronatioFactories.backblaze = function ({
       const picker = target.closest('[data-pair-open-picker]');
       if (picker) { openPairPicker(picker, binding); return; }
       const refreshPicker = target.closest('[data-pair-refresh-picker]');
-      if (refreshPicker) { if (!refreshPicker.disabled) void scanPairCandidates(binding); return; }
+      if (refreshPicker) { if (!refreshPicker.disabled) void scanPairCandidates(binding, true); return; }
       const drive = target.closest('[data-pair-choose]');
       if (drive) { if (!drive.disabled) choosePair(drive.dataset.pairChoose, binding); return; }
       if (target.closest('[data-pair-ask-back]')) {

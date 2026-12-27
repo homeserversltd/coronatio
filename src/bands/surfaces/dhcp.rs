@@ -13,7 +13,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use xenia_kit::composite::{ScaleBand, ScaleBandSeats, ScaleMark, ScaleStrip, ScaleTone, UtilityRow, UtilityRowSeats, UtilityRows};
 use xenia_kit::fragment::DataSeat;
-use xenia_kit::ux::{Button, ButtonTone, Form, Hx, Input, Size, Slider, Swap};
+use xenia_kit::ux::{Button, ButtonTone, Form, Hx, Input, Size, Slider, Swap, Toast, ToastKind};
 use crate::bands::caduceus::{
     caduceus_http_json, caduceus_http_json_with_attendance_and_document, caduceus_receipt_matches_path,
     CADUCEUS_STAFF_RECEIPT_SCHEMA, CaduceusHttpReadback,
@@ -271,7 +271,7 @@ pub(super) async fn dhcp_pool_boundary_route(
 }
 
 pub(crate) async fn devices_numbers_get(headers: HeaderMap) -> Response {
-    devices_numbers_fragment(&headers, "").await
+    devices_numbers_fragment(&headers, "", None).await
 }
 
 #[derive(Deserialize)]
@@ -284,7 +284,7 @@ pub(crate) async fn devices_numbers_save(
     headers: HeaderMap,
     form: Result<UrlForm<NumbersForm>, FormRejection>,
 ) -> Response {
-    let feedback = match form {
+    let (feedback, kind) = match form {
         Ok(UrlForm(form)) if (0..LAST_HOST).contains(&form.max_reservations) => {
             let reply = admin_fragment_caduceus_json_request(
                 &state.attendance_cache,
@@ -294,14 +294,14 @@ pub(crate) async fn devices_numbers_save(
                 return expired_attendance_fragment_response();
             }
             if numbers_payload(&reply).is_some() && reply.body["ok"] == true {
-                "Reserved-address boundary saved."
+                ("Reserved-address boundary saved.", ToastKind::Success)
             } else {
-                "Could not save the reserved-address boundary. Check the current numbers below before trying again."
+                ("Could not save the reserved-address boundary. Check the current numbers below before trying again.", ToastKind::Error)
             }
         }
-        _ => "Choose a valid number of reserved addresses and try again.",
+        _ => ("Choose a valid number of reserved addresses and try again.", ToastKind::Error),
     };
-    devices_numbers_fragment(&headers, feedback).await
+    devices_numbers_fragment(&headers, feedback, Some((kind, feedback))).await
 }
 
 fn numbers_payload(reply: &CaduceusHttpReadback) -> Option<&Value> {
@@ -352,7 +352,7 @@ struct NumbersReservation {
     hostname: Option<String>,
 }
 
-async fn devices_numbers_fragment(headers: &HeaderMap, feedback: &str) -> Response {
+async fn devices_numbers_fragment(headers: &HeaderMap, feedback: &str, toast: Option<(ToastKind, &str)>) -> Response {
     let proof = attendance_from_headers(headers);
     let document = document_incarnation_from_headers(headers);
     let (statistics, boundary, reservations) = tokio::join!(
@@ -381,6 +381,10 @@ async fn devices_numbers_fragment(headers: &HeaderMap, feedback: &str) -> Respon
         } @else {
             p { "DHCP numbers are unavailable. Reopen Numbers to check again." }
         }
+    };
+    let content = match toast {
+        Some((kind, message)) => html! { (content) (Toast::new(kind, message)) },
+        None => content,
     };
     no_store(Html(content.into_string()).into_response())
 }

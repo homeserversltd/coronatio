@@ -11,7 +11,7 @@ use maud::{Markup, Render, html};
 use serde_json::{Value, json};
 use xenia_kit::composite::{Choice, ChoiceOption, PaneFrame, PaneTone, StatTile, StatTileToggle, UtilityRow, UtilityRows};
 use xenia_kit::fragment::DataSeat;
-use xenia_kit::ux::{Button, ButtonTone, Form, Hx, Input, Size, Swap, Toggle};
+use xenia_kit::ux::{Button, ButtonTone, Form, Hx, Input, Size, Swap, Toast, ToastKind, Toggle};
 use crate::bands::caduceus::{caduceus_http, caduceus_http_json, CaduceusHttpReadback};
 use crate::bands::mutation_authority::{
     caduceus_actuate_json, caduceus_actuate_json_with_timeout, caduceus_actuate_with_timeout,
@@ -218,7 +218,7 @@ pub(crate) async fn devices_dns_get(uri: Uri) -> Response {
         RESOLVER => DnsView::Resolver,
         _ => return StatusCode::NOT_FOUND.into_response(),
     };
-    devices_dns_fragment(view, "").await
+    devices_dns_fragment(view, "", None).await
 }
 
 #[derive(serde::Deserialize)]
@@ -289,27 +289,27 @@ impl DnsAction {
         })
     }
 
-    fn feedback(self, body: &Value, readback: &CaduceusHttpReadback) -> &'static str {
+    fn feedback(self, body: &Value, readback: &CaduceusHttpReadback) -> (ToastKind, &'static str) {
         let receipt = receipt_nodes(&readback.body, 0);
         let outcome = receipt.iter().find_map(|node| node.get("outcome").and_then(Value::as_str));
         if readback.ok && matches!(self, Self::Add | Self::Remove | Self::Update) && outcome == Some("held") {
-            return "Kept the last working blocklist because a source could not be reached.";
+            return (ToastKind::Info, "Kept the last working blocklist because a source could not be reached.");
         }
-        if !readback.ok || outcome == Some("failed") || receipt.iter().any(|node| {
+        if !readback.ok || matches!(outcome, Some("failed" | "refused")) || receipt.iter().any(|node| {
             ["ok", "success", "accepted", "converged"].iter().any(|key| node.get(key).and_then(Value::as_bool) == Some(false))
         }) || !receipt.iter().any(|node| {
             ["ok", "success", "accepted"].iter().any(|key| node.get(key).and_then(Value::as_bool) == Some(true))
         }) {
-            return "Could not confirm the DNS change. Check the current settings below before trying again.";
+            return (ToastKind::Error, "Could not confirm the DNS change. Check the current settings below before trying again.");
         }
         match self {
-            Self::Toggle if body["enabled"] == true => "Ad blocking enabled.",
-            Self::Toggle => "Ad blocking disabled.",
-            Self::Update if outcome == Some("unchanged") => "The blocklist is already current.",
-            Self::Update if outcome == Some("applied") => "Blocklist updated.",
-            Self::Update => "Blocklist update accepted.",
-            Self::Add | Self::Remove => "Blocklist source change accepted.",
-            Self::Save => "Resolver settings saved.",
+            Self::Toggle if body["enabled"] == true => (ToastKind::Success, "Ad blocking enabled."),
+            Self::Toggle => (ToastKind::Success, "Ad blocking disabled."),
+            Self::Update if outcome == Some("unchanged") => (ToastKind::Info, "The blocklist is already current."),
+            Self::Update if outcome == Some("applied") => (ToastKind::Success, "Blocklist updated."),
+            Self::Update => (ToastKind::Info, "Blocklist update accepted."),
+            Self::Add | Self::Remove => (ToastKind::Success, "Blocklist source change accepted."),
+            Self::Save => (ToastKind::Success, "Resolver settings saved."),
         }
     }
 }
@@ -320,8 +320,8 @@ pub(crate) async fn devices_dns_post(State(state): State<AppState>, headers: Hea
         return StatusCode::NOT_FOUND.into_response();
     };
     let intent = form.map_err(|_| "The DNS form could not be read. Try again.").and_then(|UrlForm(form)| action.intent(form));
-    let feedback = match intent {
-        Err(message) => message,
+    let (kind, feedback) = match intent {
+        Err(message) => (ToastKind::Error, message),
         Ok((path, body)) => {
             let readback = dns_mutation(&state.attendance_cache, &headers, path, body.clone()).await;
             if readback.status == 401 {
@@ -333,7 +333,7 @@ pub(crate) async fn devices_dns_post(State(state): State<AppState>, headers: Hea
             action.feedback(&body, &readback)
         }
     };
-    devices_dns_fragment(action.view(), feedback).await
+    devices_dns_fragment(action.view(), feedback, Some((kind, feedback))).await
 }
 
 fn receipt_nodes(value: &Value, depth: u8) -> Vec<&Value> {
@@ -348,7 +348,7 @@ fn receipt_nodes(value: &Value, depth: u8) -> Vec<&Value> {
     }
 }
 
-async fn devices_dns_fragment(view: DnsView, feedback: &str) -> Response {
+async fn devices_dns_fragment(view: DnsView, feedback: &str, toast: Option<(ToastKind, &str)>) -> Response {
     let readback = read_resolver().await;
     let nodes = receipt_nodes(&readback.body, 0);
     let status = (readback.ok && readback.body["ok"] == true).then(|| {
@@ -359,7 +359,12 @@ async fn devices_dns_fragment(view: DnsView, feedback: &str) -> Response {
         DnsView::AdBlocking => (PaneTone::Success, ad_blocking_fragment(status, feedback)),
         DnsView::Resolver => (PaneTone::Accent, resolver_fragment(status, feedback)),
     };
-    ([(header::CACHE_CONTROL, "no-store")], Html(PaneFrame { tone, body, ..Default::default() }.render().0)).into_response()
+    let body = PaneFrame { tone, body, ..Default::default() }.render().0;
+    let body = match toast {
+        Some((kind, message)) => maud::html! { (maud::PreEscaped(body)) (Toast::new(kind, message)) }.into_string(),
+        None => body,
+    };
+    ([(header::CACHE_CONTROL, "no-store")], Html(body)).into_response()
 }
 
 fn seat(name: &str) -> DataSeat {

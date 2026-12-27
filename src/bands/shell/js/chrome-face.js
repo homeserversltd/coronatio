@@ -6,6 +6,7 @@
   window.initializeCoronatioFace = window.initializeCoronatioFace || function () {
     if (globalThis[Symbol.for('coronatio.face.initialized.v1')] || !document.querySelector('[data-product="Coronatio"]')) return false;
     globalThis[Symbol.for('coronatio.face.initialized.v1')] = true;
+    const showCoronatioToast = window.showCoronatioToast;
 
     var coronatioAttendanceRuntimeKey = Symbol.for('coronatio.attendance.runtime.v1');
     var coronatioAttendanceRuntime = globalThis[coronatioAttendanceRuntimeKey];
@@ -157,6 +158,41 @@
     document.body.addEventListener('htmx:timeout', event => presentHtmxFault('timeout', event));
     document.body.addEventListener('htmx:responseError', event => presentHtmxFault(faultKindFromResponse(event, 'upstream-error'), event));
     document.body.addEventListener('htmx:sendError', event => presentHtmxFault('proxy-unreachable', event));
+
+    // HTMX doesn't swap network failures or non-2xx fragments. Don't change the
+    // swap policy: report only explicit mutations whose normal replies carry feedback.
+    const mutationHtmxFailures = new Map([
+      ['/admit/admin/user-keys/put', 'Could not save the key.'],
+      ['/admit/admin/user-keys/delete', 'Could not remove the key.'],
+      ['/admit/admin/user-keys/service', 'Could not update the service credentials.'],
+      ['/admit/devices/numbers/save', 'Could not save the reserved-address boundary.'],
+      ['/admit/devices/resolver/save', 'Could not save the DNS resolver settings.'],
+      ['/admit/devices/ad-blocking/toggle', 'Could not change ad blocking.'],
+      ['/admit/devices/ad-blocking/update', 'Could not start updating the blocklists.'],
+      ['/admit/devices/ad-blocking/source-add', 'Could not add the blocklist.'],
+      ['/admit/devices/ad-blocking/source-remove', 'Could not remove the blocklist.'],
+      ['/admit/linker/mkdir', 'Could not create the folder.'],
+      ['/admit/linker/rename', 'Could not rename the folder.'],
+      ['/admit/linker/delete', 'Could not complete the Linker delete action.'],
+      ['/admit/linker/deploy', 'Could not place the links.'],
+      ['/admit/linker/select', 'Could not update the Linker pocket.'],
+      ['/admit/linker/empty', 'Could not empty the Linker pocket.'],
+    ]);
+    function toastHtmxMutationFailure(event) {
+      const { elt, requestConfig, xhr } = event.detail || {};
+      const source = elt || requestConfig?.elt || event.target;
+      if (!(source instanceof Element) || !source.isConnected) return;
+      const declared = source.getAttribute('hx-post') || source.getAttribute('data-hx-post');
+      if ((requestConfig?.verb || (declared ? 'post' : '')) !== 'post') return;
+      if (String(xhr?.getResponseHeader('HX-Trigger') || '').includes('coronatio:attendance-expired')) return;
+      const path = String(requestConfig?.path || declared || '').split('?')[0];
+      const message = mutationHtmxFailures.get(path)
+        || (/^\/api\/indicators\/notifications\/[^/]+\/[^/]+$/.test(path) ? 'Could not update the notification.' : '');
+      if (message) showCoronatioToast(message, 'error');
+    }
+    ['htmx:timeout', 'htmx:sendError', 'htmx:responseError', 'htmx:validation:halted'].forEach(name => {
+      document.body.addEventListener(name, toastHtmxMutationFailure);
+    });
     const xeniaColdRetries = new Map();
     const xeniaRetryDelays = [5000, 15000, 30000];
     let xeniaRetryIntent = null;
@@ -439,11 +475,17 @@
     async function clearAdminMode() {
       try {
         await downgradeOpenStreams();
-        if (coronatioAttendanceRuntime.currentAttendance) await fetch('/api/v1/attendance/invalidate', { method: 'POST', cache: 'no-store' });
+        if (coronatioAttendanceRuntime.currentAttendance) {
+          const response = await fetch('/api/v1/attendance/invalidate', { method: 'POST', cache: 'no-store' });
+          if (!response.ok) throw new Error('Admin session invalidation was not confirmed');
+        }
       } catch (_) {
         // Browser projection still becomes guest when the clear route is unavailable.
+        showCoronatioToast('Could not confirm that HomeServer ended the admin session.', 'error');
       } finally {
-        setAdminMode(false);
+        const projection = setAdminMode(false);
+        showCoronatioToast('Exited Admin Mode.', 'info');
+        void projection.catch(() => showCoronatioToast('Could not refresh the guest view.', 'error'));
       }
     }
     async function bootstrapAdminMode() {
@@ -1121,7 +1163,8 @@
         copyButton.dataset.copyBound = 'true';
         copyButton.addEventListener('click', () => {
           const href = loginLink?.getAttribute('href');
-          if (headerState.isAdmin && !copyButton.hidden && href) void navigator.clipboard?.writeText(href);
+          if (!headerState.isAdmin || copyButton.hidden || !href) return;
+          void copyCrownText(href, 'Tailscale sign-in link copied.', 'Could not copy the Tailscale sign-in link.');
         });
       }
       if (needsLogin && modal.querySelector('[data-tailscale-view="tailnet"]:not([hidden])')) {
@@ -1129,6 +1172,12 @@
         infoBackdrop.querySelector('[data-info-modal-close]')?.focus();
       }
       updateTailscaleActionButtons(modal);
+    }
+    async function copyCrownText(value, success, failure) {
+      try {
+        await navigator.clipboard.writeText(value);
+        showCoronatioToast(success, 'success');
+      } catch (_) { showCoronatioToast(failure, 'error'); }
     }
     async function runTailscaleSwitchAction(modal, seat, desired) {
       const name = seat?.dataset.tailscaleSwitch;
@@ -1161,17 +1210,21 @@
           indicatorSwitchConfirmedValues.set(seat, desired);
           setIndicatorSwitchValue(control, desired);
           const showLogin = action === 'connect' && setTailscaleActionLogin(modal, receipt?.loginUrl);
-          setTailscaleFeedback(modal, showLogin ? 'Sign in to finish connecting.' : ({
+          const message = showLogin ? 'Sign in to finish connecting.' : ({
             connect: 'Connection requested. Checking status…', disconnect: 'Disconnected.', enable: 'Tailscale will start by itself after a restart.', disable: 'Tailscale will stay off after a restart until you connect it here.'
-          }[action]));
+          }[action]);
+          setTailscaleFeedback(modal, message);
+          showCoronatioToast(message, action === 'connect' ? 'info' : 'success');
         } else {
           setIndicatorSwitchValue(control, rollback);
           setTailscaleFeedback(modal, "That didn't go through. Try again in a moment.");
+          showCoronatioToast('Could not change Tailscale. Try again.', 'error');
         }
       } catch (_) {
         if (isCurrent()) {
           setIndicatorSwitchValue(control, rollback);
           setTailscaleFeedback(modal, "Couldn't reach HomeServer. Check your connection and try again.");
+          showCoronatioToast('Could not reach HomeServer to change Tailscale.', 'error');
         }
       } finally {
         tailscaleActionBusy = false;
@@ -1232,14 +1285,17 @@
           indicatorSwitchConfirmedValues.set(seat, desired);
           setIndicatorSwitchValue(control, desired);
           if (output) output.textContent = 'Service action completed.';
+          showCoronatioToast(({ start: 'VPN service started.', stop: 'VPN service stopped.', enable: 'VPN service will start automatically.', disable: 'VPN service will no longer start automatically.' })[action], 'success');
         } else {
           setIndicatorSwitchValue(control, rollback);
           if (output) output.textContent = 'Service action not confirmed.';
+          showCoronatioToast('Could not change the VPN service. Try again.', 'error');
         }
       } catch (_) {
         if (isCurrent()) {
           setIndicatorSwitchValue(control, rollback);
           if (output) output.textContent = 'Service action not confirmed.';
+          showCoronatioToast('Could not change the VPN service. Try again.', 'error');
         }
       } finally {
         finishTransmissionServiceOperation(operation);
@@ -1552,7 +1608,7 @@
           if (vpnView) output.hidden = !message;
         };
         const requiresAdmin = Boolean(vpnView) || isTailscaleAction || Boolean(button.closest('[data-admin-only]')) || route.startsWith('/api/transmission/keys') || route === '/api/service/control';
-        if (!headerState.isAdmin && requiresAdmin) { showOutput('Enter Admin Mode'); return; }
+        if (!headerState.isAdmin && requiresAdmin) { showOutput('Enter Admin Mode'); showCoronatioToast('Enter Admin Mode to do that.', 'error'); return; }
         if (isTailscaleAction && (tailscaleActionBusy || button.closest('[hidden]'))) return;
         const originalLabel = button.textContent;
         const isSpeedTest = button.hasAttribute('data-speed-test-button');
@@ -1563,7 +1619,7 @@
         const isVpnSettingsSave = button.hasAttribute('data-vpn-settings-save');
         const isVpnMutation = isTransmissionServiceAction || isVpnSettingsSave;
         const protocol = isVpnSettingsSave ? button.form?.querySelector('[data-vpn-protocol]') : null;
-        if (isVpnSettingsSave && !vpnProtocolLabel(protocol?.value)) return;
+        if (isVpnSettingsSave && !vpnProtocolLabel(protocol?.value)) { showCoronatioToast('Choose a VPN protocol first.', 'error'); return; }
         const isVpnAction = isTransmissionKeysMutation || isTransmissionServiceAction || isVpnSettingsSave;
         const vpnUnconfirmedMessage = isVpnSettingsSave ? 'VPN settings not confirmed.' :
           (isTransmissionKeysMutation ? 'Key operation not confirmed.' : 'Service action not confirmed.');
@@ -1583,11 +1639,16 @@
           requestModal?.dataset.modalKindBody === 'internet';
         let requestBody;
         try {
+          if (isTailscaleAction && route.endsWith('/authkey') && !infoBody.querySelector('[data-authkey-input]')?.value.trim()) {
+            showCoronatioToast('Enter a Tailscale auth key first.', 'error');
+            return;
+          }
           if (isSpeedTest) {
             internetState.isSpeedTesting = true;
             internetState.speedTestResults = null;
             internetState.speedTestError = null;
             renderInternetModalSeats(requestModal);
+            showCoronatioToast('Speed test started.', 'info');
             button.textContent = 'Running Speed Test...';
             button.classList.add('ui-button--loading');
             button.setAttribute('aria-busy', 'true');
@@ -1620,8 +1681,10 @@
             if (response.ok && parsed?.ok === true && !readSignal(parsed, 'firstMissingSignal', 'first_missing_signal') &&
                 ['download', 'upload', 'latency'].every(key => validMetric(parsed[key]))) {
               internetState.speedTestResults = { download: parsed.download, upload: parsed.upload, latency: parsed.latency };
+              showCoronatioToast('Speed test finished.', 'success');
             } else {
               internetState.speedTestError = readSignal(parsed, 'firstMissingSignal', 'first_missing_signal') || 'Speed test result unavailable.';
+              showCoronatioToast('Could not complete the speed test.', 'error');
             }
             internetState.isSpeedTesting = false;
             renderInternetModalSeats(requestModal);
@@ -1631,6 +1694,7 @@
             const saved = !routeReadWasRefused(response, parsed) && parsed.ok === true &&
               !readSignal(parsed, 'firstMissingSignal', 'first_missing_signal') && parsed.vpn?.protocol === protocol.value;
             if (saved) renderTransmissionVpnSettings(requestModal, parsed);
+            showCoronatioToast(saved ? 'VPN protocol saved. It applies on the next start.' : 'Could not save the VPN protocol.', saved ? 'success' : 'error');
             showOutput(saved ? 'VPN settings saved. They apply on the next start.' : vpnUnconfirmedMessage);
           } else if (isVpnAction) {
             const success = !routeReadWasRefused(response, parsed) && parsed.accepted !== false &&
@@ -1640,6 +1704,7 @@
             showOutput(success
               ? (isTransmissionKeysMutation ? 'Key operation accepted.' : 'Service action completed.')
               : vpnUnconfirmedMessage);
+            showCoronatioToast(success ? (isTransmissionKeysMutation ? 'Transmission login change accepted.' : 'Transmission service action completed.') : (isTransmissionKeysMutation ? 'Could not save the Transmission login.' : 'Could not change the Transmission service.'), success ? (isTransmissionKeysMutation ? 'info' : 'success') : 'error');
             if (expectedAdmin && isTransmissionKeysMutation && success) {
               void hydrateTransmissionAdminReads(requestGeneration, requestModal, false);
             }
@@ -1649,18 +1714,17 @@
             const success = response.ok && explicitSuccess && parsed?.ok !== false && parsed?.accepted !== false && parsed?.success !== false && parsed?.refused !== true && !refusalSignal;
             const action = route.split('/').pop() || 'action';
             const safeReceipt = redactTailscaleAuthkeyReceipt(parsed, requestSecret);
-            if (feedback && !feedback.hidden) {
-              const showLogin = success && action === 'connect' && setTailscaleActionLogin(requestModal, safeReceipt?.loginUrl, requestSecret);
-              const completed = {
-                connect: showLogin ? 'Sign in to finish connecting.' : 'Connection requested. Checking status…',
-                disconnect: 'Disconnected.',
-                enable: 'Tailscale will start by itself after a restart.',
-                disable: 'Tailscale will stay off after a restart until you connect it here.',
-                'update-tailnet': "Saved. HomeServer is restarting; refresh this page once it's back.",
-                authkey: 'Authenticated.'
-              }[action];
-              setTailscaleFeedback(requestModal, success ? (completed || 'Action completed.') : "That didn't go through. Try again in a moment.");
-            }
+            const showLogin = success && action === 'connect' && setTailscaleActionLogin(requestModal, safeReceipt?.loginUrl, requestSecret);
+            const completed = {
+              connect: showLogin ? 'Sign in to finish connecting.' : 'Connection requested. Checking status…',
+              disconnect: 'Disconnected.',
+              enable: 'Tailscale will start by itself after a restart.',
+              disable: 'Tailscale will stay off after a restart until you connect it here.',
+              'update-tailnet': "Saved. HomeServer is restarting; refresh this page once it's back.",
+              authkey: 'Authenticated.'
+            }[action];
+            if (feedback && !feedback.hidden) setTailscaleFeedback(requestModal, success ? (completed || 'Action completed.') : "That didn't go through. Try again in a moment.");
+            showCoronatioToast(success ? (completed || 'Tailscale updated.') : 'Could not complete the Tailscale action.', success ? (['connect', 'update-tailnet'].includes(action) ? 'info' : 'success') : 'error');
           } else if (output) {
             showOutput(parsed ? JSON.stringify(parsed, null, 2) : text);
           }
@@ -1668,11 +1732,13 @@
           if (isSpeedTest ? !speedTestPanelIsCurrent() : !isCurrent()) return;
           if (isSpeedTest) {
             internetState.speedTestError = error?.message || 'Speed test failed unexpectedly.';
+            showCoronatioToast('Could not reach HomeServer to run the speed test.', 'error');
             internetState.isSpeedTesting = false;
             renderInternetModalSeats(requestModal);
             return;
           }
           if (feedback && !feedback.hidden) setTailscaleFeedback(requestModal, "Couldn't reach HomeServer. Check your connection and try again.");
+          if (isVpnAction || isTailscaleAction) showCoronatioToast('Could not reach HomeServer. Try again.', 'error');
           showOutput(isVpnAction ? vpnUnconfirmedMessage : ('fetch failed: ' + (error?.message || 'request-failed')));
         } finally {
           requestBody = undefined;
@@ -1894,7 +1960,10 @@
     async function failAdminAdmission(attendance, documentIncarnation, isCurrent) {
       if (isCurrent() || (attendance && coronatioAttendanceRuntime.currentAttendance === attendance)) {
         discardFailedAdminAdmission();
-        if (isCurrent()) modalMessage.textContent = adminScreenLoadFailureMessage();
+        if (isCurrent()) {
+          modalMessage.textContent = adminScreenLoadFailureMessage();
+          showCoronatioToast(adminScreenLoadFailureMessage(), 'error');
+        }
       }
       // Keep submissions serialized until the abandoned proof is retired. The fetch
       // decorator would replace the explicit proof if another attendance were active.
@@ -1906,20 +1975,21 @@
     async function submitPin() {
       if (pinSubmissionPending || !modalBackdrop?.open) return;
       pinSubmissionPending = true;
+      const showPinFailure = (message, toast = message) => { modalMessage.textContent = message; showCoronatioToast(toast, 'error'); };
       const confirmButton = document.querySelector('[data-pin-confirm-button]');
       if (confirmButton) confirmButton.disabled = true;
       try {
       if (modalMode === 'change') {
-        if (!changeCurrentPinInput.value || !newPinInput.value || !confirmPinInput.value) { modalMessage.textContent = 'Please fill in all fields'; return; }
-        if (newPinInput.value !== confirmPinInput.value) { modalMessage.textContent = 'New PINs do not match'; return; }
+        if (!changeCurrentPinInput.value || !newPinInput.value || !confirmPinInput.value) { showPinFailure('Fill in all PIN fields.'); return; }
+        if (newPinInput.value !== confirmPinInput.value) { showPinFailure('The new PINs do not match.'); return; }
         try { const response = await fetch('/api/v1/attendance/change-pin', { method: 'POST', headers: { 'Content-Type': 'application/json' }, cache: 'no-store', body: JSON.stringify({ currentPin: changeCurrentPinInput.value, newPin: newPinInput.value }) }); const result = await response.json().catch(() => ({}));
-          if (!response.ok || result.ok !== true) { const returnedError = result?.error || result?.message || (result?.firstMissingSignal !== 'none' ? result?.firstMissingSignal : ''); modalMessage.textContent = returnedError || 'Failed to change PIN'; return; }
-        } catch (_) { modalMessage.textContent = 'Failed to change PIN'; return; }
+          if (!response.ok || result.ok !== true) { const returnedError = result?.error || result?.message || (result?.firstMissingSignal !== 'none' ? result?.firstMissingSignal : ''); showPinFailure(returnedError || 'Failed to change PIN', 'Could not change the Admin PIN.'); return; }
+        } catch (_) { showPinFailure('Could not change the Admin PIN.'); return; }
         closePinModal();
         showCoronatioToast('Admin PIN changed.', 'success');
         return;
       }
-      if (modalMode === 'enter' && !currentPinInput.value) { modalMessage.textContent = 'Enter PIN'; return; }
+      if (modalMode === 'enter' && !currentPinInput.value) { showPinFailure('Enter your Admin PIN.'); return; }
       if (modalMode !== 'enter') return;
       const dialog = modalBackdrop;
       const generation = pinDialogGeneration;
@@ -1931,7 +2001,7 @@
       try {
         response = await fetch('/api/v1/attendance/open', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pin: currentPinInput.value }) });
       } catch (_) {
-        if (isCurrent()) modalMessage.textContent = attendancePinFailureMessage(null, null, false);
+        if (isCurrent()) showPinFailure(attendancePinFailureMessage(null, null, false), 'Could not reach HomeServer to check the PIN.');
         return;
       }
       let result = null;
@@ -1943,7 +2013,7 @@
         return;
       }
       const failure = attendancePinFailureMessage(response, result, jsonValid);
-      if (failure) { modalMessage.textContent = failure; return; }
+      if (failure) { showPinFailure(failure, response.status === 401 ? 'That Admin PIN was not accepted.' : 'Could not verify the Admin PIN.'); return; }
       if (response.status !== 200) {
         await failAdminAdmission(openedAttendance, admissionDocument, isCurrent);
         return;
@@ -1973,6 +2043,7 @@
         return;
       }
       closePinModal();
+      showCoronatioToast('Entered Admin Mode.', 'success');
       if (tabBarDroppedDuringAdmission) {
         tabBarDroppedDuringAdmission = false;
         refreshTabBar(currentActiveTabId()).catch(() => {});
@@ -2254,9 +2325,11 @@
     }
     function setStarredTab(id) {
       if (!canStarTab(id)) return;
+      try { saveTabState({ ...tabState, starredTab: id }); }
+      catch (_) { showCoronatioToast('Could not save the default tab on this browser.', 'error'); return; }
       tabState.starredTab = id;
-      saveTabState(tabState);
       paintStarredTab(id);
+      showCoronatioToast('Default tab saved for this browser.', 'success');
     }
     function browserFavoriteTab() {
       try { const saved = JSON.parse(localStorage.getItem(storageKey) || '{}'); return typeof saved.starredTab === 'string' ? saved.starredTab : null; }
@@ -2586,6 +2659,7 @@
             if (signals.includes('admin-session-required')) { showCoronatioToast('Admin session expired — re-enter PIN', 'error'); setAdminMode(false); openPinModal('enter'); return; }
             showCoronatioToast(message, 'error'); return;
           }
+          showCoronatioToast(visible ? 'Tab is now visible.' : 'Tab is now hidden.', 'success');
           if (tabBar) replaceTabBar(body);
           await refreshElementFragment(id);
         } catch (_) { showCoronatioToast(`Failed to toggle visibility for ${id}`, 'error'); return; }
@@ -2907,7 +2981,7 @@
       const summary = failed ? `Uploaded ${success} file(s), ${failed} failed` : `Successfully uploaded ${success} file(s)`;
       const readout = uploadReadout();
       if (readout) readout.textContent = summary;
-      if (success && failed) showCoronatioToast(summary, 'warning'); else if (success) showCoronatioToast(summary, 'success'); else if (failed) showCoronatioToast(summary, 'error');
+      if (failed) showCoronatioToast(summary, 'error'); else if (success) showCoronatioToast(summary, 'success');
     }
     function uploadAdminHeaders(json = false) { return json ? { 'content-type': 'application/json' } : {}; }
     async function hydrateUploadClobber(binding, fallback = false) {
@@ -3030,12 +3104,13 @@
         if (!response.ok || data?.ok !== true) {
           const message = data?.schema === 'coronatio.upload.history.clear.v1' && typeof data.message === 'string' ? data.message : fallback;
           uploadReadStatus(status, 'upload-history', message, 'stale');
+          showCoronatioToast(fallback, 'error');
           return;
         }
         showCoronatioToast('Upload history cleared.', 'success');
         await refreshUploadHistory(binding, true);
       } catch (_) {
-        if (current()) uploadReadStatus(status, 'upload-history', fallback, 'stale');
+        if (current()) { uploadReadStatus(status, 'upload-history', fallback, 'stale'); showCoronatioToast(fallback, 'error'); }
       } finally {
         clear.removeAttribute('aria-busy');
         clear.classList.remove('ui-button--loading');
@@ -3118,12 +3193,14 @@
       input.disabled = true; wrapper?.setAttribute('aria-busy', 'true'); if (spinner) spinner.hidden = false;
       try {
         const response = await fetch('/api/upload/pin-required-status', { method: 'POST', headers: uploadAdminHeaders(true), body: JSON.stringify({ isPinRequired: next }) });
+        const result = await response.json();
         if (!uploadCurrent(binding)) return;
-        if (!response.ok) throw new Error(`Request failed (${response.status})`);
+        if (!response.ok || result.ok !== true || result.isPinRequired !== next) throw new Error('Upload PIN requirement not confirmed');
         uploadState.pinRequired = next;
+        showCoronatioToast(next ? 'Uploads now require a PIN.' : 'Uploads no longer require a PIN.', 'success');
         input.setAttribute('aria-label', `Toggle PIN requirement (currently ${next ? 'enabled' : 'disabled'})`);
       } catch (_) {
-        if (uploadCurrent(binding)) { uploadState.pinRequired = previous; input.checked = previous; }
+        if (uploadCurrent(binding)) { uploadState.pinRequired = previous; input.checked = previous; showCoronatioToast('Could not save the upload PIN requirement.', 'error'); }
       } finally {
         wrapper?.removeAttribute('aria-busy'); if (spinner) spinner.hidden = true;
         if (uploadCurrent(binding)) input.disabled = !headerState.isAdmin || uploadState.policyStale;
@@ -3144,7 +3221,10 @@
         const data = await response.json();
         if (!response.ok || data.ok !== true || data.clobber !== next) throw new Error(data.firstMissingSignal || `Request failed (${response.status})`);
         saved = true;
-        if (uploadCurrent(binding)) uploadState.clobber = next;
+        if (uploadCurrent(binding)) {
+          uploadState.clobber = next;
+          showCoronatioToast(next ? 'Uploads can now overwrite existing files.' : 'Uploads will keep existing files.', 'success');
+        }
       } catch (error) {
         if (uploadCurrent(binding)) { target.checked = previous; showCoronatioToast(error?.message || 'Could not save overwrite setting', 'error'); }
       } finally {
@@ -3711,7 +3791,7 @@
         renderStatsNetworkRoster(binding, clients.updateStatsRosterNote(canonicalNetworkNoteMac(mac), note));
         closeNoteModal(); showCoronatioToast('Device note saved', 'success');
       } catch (error) {
-        if (current()) { errorNode.textContent = String(error); errorNode.hidden = false; }
+        if (current()) { errorNode.textContent = String(error); errorNode.hidden = false; showCoronatioToast('Could not save the device note.', 'error'); }
       } finally {
         if (noteEditor === editor) save.disabled = false;
       }
@@ -3988,13 +4068,15 @@
       portalAddError(form, '');
       const errors = { name: !name ? 'Give the portal a name.' : (!/[\p{L}\p{N}]/u.test(name) ? "That name can't be used. Use letters or numbers." : ''), description: !description ? 'Add one short line about it.' : '', services: type !== 'link' && !services.length ? 'Name at least one program, like jellyfin.' : '', port: type !== 'link' && (!portText || !Number.isInteger(port) || port < 1 || port > 65535) ? 'Use a number from 1 to 65535.' : '', localURL: !/^https?:\/\//.test(localURL) ? 'Start with http:// or https://' : '' };
       Object.entries(errors).forEach(([field, message]) => setPortalFormError(form, field, message));
-      if (Object.values(errors).some(Boolean)) return;
+      const invalid = Object.values(errors).find(Boolean);
+      if (invalid) { showCoronatioToast(invalid, 'error'); return; }
       const portal = { name, description, type, localURL, services: type === 'link' ? [] : services }; if (type !== 'link') portal.port = port;
       if (submit) { submit.disabled = true; submit.setAttribute('aria-busy', 'true'); submit.textContent = 'Adding...'; }
       try {
         const response = await fetch('/api/portals', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(portal) });
         if (!response.ok) {
           if (!isCurrent()) return;
+          showCoronatioToast('Could not add the portal. Check the form and try again.', 'error');
           if (response.status === 401 || response.status === 403) { portalAddError(form, 'Admin Mode has ended. Enter your PIN again.'); return; }
           if (response.status >= 500) { portalAddError(form, "Your box couldn't save it just now. Try again in a moment."); return; }
           const body = await response.json();
@@ -4008,7 +4090,7 @@
         if (isCurrent()) closePortalModal(dialog);
         await refreshElementFragment('portals');
         showCoronatioToast(`Portal "${name}" created successfully`, 'success');
-      } catch (_) { if (isCurrent()) portalAddError(form, "Your box couldn't save it just now. Try again in a moment."); }
+      } catch (_) { if (isCurrent()) { portalAddError(form, "Your box couldn't save it just now. Try again in a moment."); showCoronatioToast('Could not add the portal. Try again.', 'error'); } }
       finally { if (submit) { submit.disabled = false; submit.removeAttribute('aria-busy'); submit.textContent = 'Add Portal'; } }
     }
     async function deletePortal(event) {
@@ -4156,8 +4238,9 @@
       status.hidden = !failures.length;
     }
     async function refreshCartridgeTabs() { const active = currentActiveTabId(); const selected = await refreshTabBar(active); if (selected) showPane(selected); }
-    async function copyTabRequest() { const content = document.querySelector('[data-tab-request] .ui-text-box__content'); if (!content) return; try { if (!navigator.clipboard?.writeText) throw new Error('clipboard unavailable'); await navigator.clipboard.writeText(content.textContent); showCoronatioToast('Copied', 'success'); } catch (_) { const range = document.createRange(); range.selectNodeContents(content); const selection = window.getSelection(); selection.removeAllRanges(); selection.addRange(range); showCoronatioToast('Select and copy the request.', 'info'); } }
+    async function copyTabRequest() { const content = document.querySelector('[data-tab-request] .ui-text-box__content'); if (!content) return; try { if (!navigator.clipboard?.writeText) throw new Error('clipboard unavailable'); await navigator.clipboard.writeText(content.textContent); showCoronatioToast('Copied', 'success'); } catch (_) { const range = document.createRange(); range.selectNodeContents(content); const selection = window.getSelection(); selection.removeAllRanges(); selection.addRange(range); showCoronatioToast('Could not copy automatically. The request is selected for you to copy.', 'error'); } }
     function showTabVerdict(payload, fallback) {
+      showCoronatioToast(fallback, 'error');
       const output = document.querySelector('[data-tab-refusals]'); if (!output) return;
       const rows = Array.isArray(payload?.refusals) ? payload.refusals : (Array.isArray(payload?.errors) ? payload.errors : (payload?.check || payload?.field || payload?.message ? [payload] : []));
       output.innerHTML = rows.length ? rows.map(row => `<div><span>${escapeHtml(row.message || fallback)}</span>${row.suggestion ? ` <span>${escapeHtml(row.suggestion)}</span>` : ''} <small>${escapeHtml([row.check, row.field].filter(Boolean).join(' · '))}</small></div>`).join('') : `<div>${escapeHtml(fallback)}</div>`;
@@ -4173,7 +4256,8 @@
       const form = event.currentTarget;
       const repo = form.elements.repo.value.trim();
       const button = event.submitter ?? [...form.elements].find(control => control.type === 'submit');
-      if (!repo || !button || button.disabled) return;
+      if (!button || button.disabled) return;
+      if (!repo) { showCoronatioToast('Enter the tab repository first.', 'error'); return; }
       const adminOnly = Boolean(document.querySelector('[data-add-tab-admin-only]')?.checked);
       button.disabled = true;
       try { if (!await checkMadeTab(repo)) return; if (form.elements.repo.value.trim() !== repo) { showTabVerdict({}, 'The repository changed. Check it again.'); return; }
@@ -4358,7 +4442,7 @@
       const busy = { action, announce };
       portalServiceBusy.set(portalName, busy);
       setPortalServiceBusy(card, busy);
-      showCoronatioToast(announce, 'info');
+      if (action !== 'status') showCoronatioToast(announce, 'info');
       const attendance = coronatioAttendanceRuntime.currentAttendance;
       let settleController;
       const flight = { inFlight: true, deadline: Infinity };
@@ -4490,6 +4574,8 @@
           if (refusal === 'admin-session-required') { showCoronatioToast('Admin session expired — re-enter PIN', 'error'); setAdminMode(false); openPinModal('enter'); return; }
           showCoronatioToast(message, 'error'); return;
         }
+        const item = tabId === 'portals' ? 'Portal' : 'Stat';
+        showCoronatioToast(`${item} is now ${visible ? 'visible' : 'hidden'}.`, 'success');
         const target = tabId === 'portals' ? document.querySelector('[data-portals-grid]') : document.querySelector('[data-stats-viewport]');
         if (!target) return;
         const changed = morphLivePane(target, html);
@@ -4781,11 +4867,8 @@
       const dismiss = event.target.closest('[data-modal-dismiss]');
       const guestDialog = dismiss?.closest('dialog.crown-dialog:modal');
       if (guestDialog && guestCrownDialogs.has(guestDialog)) { closeCrownDialog(guestDialog); return; }
-      const toastSpawn = event.target.closest('[data-coronatio-toast-spawn]');
-      if (toastSpawn) { showCoronatioToast(toastSpawn.dataset.toastMessage || 'Notification', toastSpawn.dataset.toastVariant || 'info'); return; }
-
-      const toastDismiss = event.target.closest('[data-coronatio-toast]'); const loadingToggle = event.target.closest('[data-loading-spinner-toggle]');
-      if (toastDismiss) { dismissCoronatioToast(toastDismiss); return; } if (loadingToggle) return toggleLoadingSpinnerDemo(loadingToggle);
+      const loadingToggle = event.target.closest('[data-loading-spinner-toggle]');
+      if (loadingToggle) return toggleLoadingSpinnerDemo(loadingToggle);
       const catalogEye = event.target.closest('[data-ui-visibility-toggle]:not([data-stat-visibility-toggle]):not([data-tab-visibility-toggle]):not([data-portal-visibility-toggle])');
       if (catalogEye) { event.preventDefault(); const visible = catalogEye.dataset.visible !== 'true'; catalogEye.dataset.visible = String(visible); catalogEye.setAttribute('aria-pressed', String(visible)); catalogEye.classList.toggle('ui-visibility-toggle--visible', visible); catalogEye.classList.toggle('ui-visibility-toggle--hidden', !visible); const icon = catalogEye.querySelector('i'); if (icon) icon.className = visible ? 'fas fa-eye' : 'fas fa-eye-slash'; const specimen = catalogEye.closest('[data-visibility-specimen]'); if (specimen) { specimen.dataset.visible = String(visible); const label = specimen.querySelector('[data-visibility-state-label]'); if (label) label.textContent = visible ? 'Visible' : 'Dimmed hidden'; } return; }
       const stillness = event.target.closest('[data-motion-stillness]');
@@ -4827,8 +4910,7 @@
       if (copyStatus) {
         const dialog = copyStatus.closest('[data-service-status-modal]');
         if (dialog?.open) {
-          navigator.clipboard?.writeText(portalStatusReadout(dialog)?.textContent || '')
-            .then(() => showCoronatioToast('Status copied to clipboard', 'success'), () => showCoronatioToast('Could not copy status', 'error'));
+          void copyCrownText(portalStatusReadout(dialog)?.textContent || '', 'Status copied to clipboard.', 'Could not copy status.');
         }
         return;
       }
@@ -4849,19 +4931,6 @@
 
     });
     document.addEventListener('keydown', event => { const current = event.target.closest?.('[data-lan-ip-octet]'); if (!current || !['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return; const buttons = [...current.closest('[data-lan-ip-grid]').querySelectorAll('[data-lan-ip-octet]:not(:disabled)')]; const index = buttons.indexOf(current); if (index < 0) return; const next = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1 : Math.max(0, Math.min(buttons.length - 1, index + ({ ArrowLeft: -1, ArrowRight: 1, ArrowUp: -8, ArrowDown: 8 }[event.key] || 0))); event.preventDefault(); buttons[next]?.focus(); });
-    document.body.addEventListener('mouseenter', event => {
-      const toast = event.target.closest?.('[data-coronatio-toast]'); if (!toast || toast.classList.contains('toast-exit')) return;
-      const elapsed = Date.now() - Number(toast.dataset.toastStartedAt || Date.now());
-      toast.dataset.toastRemaining = String(Math.max(0, Number(toast.dataset.toastRemaining || 3000) - elapsed));
-      window.clearTimeout(Number(toast.dataset.toastTimer || 0));
-    }, true);
-    document.body.addEventListener('mouseleave', event => {
-      const toast = event.target.closest?.('[data-coronatio-toast]');
-      if (toast && !toast.classList.contains('toast-exit')) startCoronatioToastTimer(toast, Number(toast.dataset.toastRemaining || 0));
-    }, true); document.body.addEventListener('animationend', event => {
-      const toast = event.target.closest?.('[data-coronatio-toast]');
-      if (toast && toast.classList.contains('toast-exit') && event.animationName === 'toast-slide-out') toast.remove();
-    });
     const portalForm = addPortalForm(document.querySelector('[data-add-portal-modal]'));
     if (portalForm) {
       portalForm.noValidate = true; // Keep the existing field-level errors, including for invalid addresses.
@@ -5023,68 +5092,6 @@
       if (!closingAllCoronatioModals && opener instanceof HTMLElement && document.contains(opener)) opener.focus();
     }
     // modal open/close/backdrop clicks handled by the delegated body click listener above (survives HTMX swaps)
-    function dismissCoronatioToast(toast) {
-      if (!toast || toast.classList.contains('toast-exit')) return;
-      window.clearTimeout(Number(toast.dataset.toastTimer || 0));
-      toast.classList.add('toast-exit');
-    }
-    function startCoronatioToastTimer(toast, duration) {
-      window.clearTimeout(Number(toast.dataset.toastTimer || 0));
-      if (toast.hasAttribute('data-toast-persistent')) return;
-      toast.dataset.toastRemaining = String(duration);
-      toast.dataset.toastStartedAt = String(Date.now());
-      toast.dataset.toastTimer = String(window.setTimeout(() => dismissCoronatioToast(toast), duration));
-    }
-    // Fragment requests use data-coronatio-toast-request textContent, data-toast-kind,
-    // and optional data-toast-timeout-ms inside data-coronatio-toast-stack; chrome stays crown-owned.
-    function showCoronatioToast(message, variant = 'info', timeout = 3000) {
-      const stack = document.querySelector('[data-coronatio-toast-stack]');
-      if (!stack || !message) return;
-      const allowed = ['info', 'success', 'warning', 'error'];
-      const resolvedVariant = allowed.includes(variant) ? variant : 'info';
-      const duration = Number.isInteger(timeout) && timeout >= 1 && timeout <= 2147483647 ? timeout : 3000;
-      const persistent = timeout === null;
-      const rawMessage = String(message);
-      const existing = [...stack.querySelectorAll('[data-coronatio-toast]')].find(toast =>
-        !toast.classList.contains('toast-exit') && toast.dataset.toastMessage === rawMessage && toast.dataset.toastVariant === resolvedVariant);
-      if (existing) {
-        const count = Number(existing.dataset.toastCount || 1) + 1;
-        existing.dataset.toastCount = String(count);
-        const text = existing.querySelector('.toast-message');
-        let extension = text.querySelector('.toast-extension-count');
-        if (!extension) {
-          extension = document.createElement('span');
-          extension.className = 'toast-extension-count';
-          text.prepend(extension);
-        }
-        extension.textContent = `(×${count}) `;
-        if (persistent) existing.dataset.toastPersistent = '';
-        if (existing.matches(':hover')) {
-          window.clearTimeout(Number(existing.dataset.toastTimer || 0));
-          delete existing.dataset.toastTimer;
-          existing.dataset.toastRemaining = String(duration);
-        } else {
-          startCoronatioToastTimer(existing, duration);
-        }
-        return;
-      }
-      const toast = document.querySelector(`template[data-coronatio-toast-template="${resolvedVariant}"]`)?.content.firstElementChild?.cloneNode(true);
-      if (!toast) return;
-      toast.dataset.toastMessage = rawMessage;
-      toast.dataset.toastVariant = resolvedVariant;
-      if (persistent) toast.dataset.toastPersistent = '';
-      toast.querySelector('.toast-message').textContent = rawMessage;
-      stack.appendChild(toast); startCoronatioToastTimer(toast, duration);
-    }
-    document.body.addEventListener('htmx:afterSettle', event => {
-      document.querySelectorAll('[data-coronatio-toast-stack] [data-coronatio-toast-request]').forEach(request => {
-        const message = request.textContent;
-        const variant = request.getAttribute('data-toast-kind');
-        const timeout = Number(request.getAttribute('data-toast-timeout-ms'));
-        request.remove();
-        showCoronatioToast(message, variant, timeout);
-      });
-    });
     function toggleLoadingSpinnerDemo(loadingToggle) {
       const specimen = loadingToggle.closest('[data-loading-spinner-catalog]'); const frame = specimen?.querySelector('[data-loading-spinner-frame]'); const result = specimen?.querySelector('[data-loading-spinner-result]'); if (!frame || !result) return;
       const loading = frame.dataset.loadingSpinnerState !== 'loaded'; frame.dataset.loadingSpinnerState = loading ? 'loaded' : 'loading'; loadingToggle.setAttribute('aria-pressed', String(!loading)); loadingToggle.textContent = loading ? 'Show loading state' : 'Show loaded state'; result.textContent = loading ? 'Loaded state active' : 'Loading state active'; frame.innerHTML = loading ? '<p><strong>Network data ready</strong></p>' : '<div class="network-loading"><div class="loading-spinner medium" role="progressbar" aria-label="Loading network data"></div><p>Loading network data...</p></div>';

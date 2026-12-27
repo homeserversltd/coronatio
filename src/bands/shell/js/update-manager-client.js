@@ -101,11 +101,11 @@ document.currentScript.coronatioFactories.updateManager = function ({
           const response = await fetch('/api/caduceus/' + path, options);
           const result = await response.json().catch(() => ({}));
           if (!active()) return;
-          if (result?.readback?.status === 404 || response.status === 404) showCoronatioToast(path === 'update/service/toggle' ? 'Automatic updates are not available on this HomeServer yet.' : path === 'update/now' ? 'Updates are not available on this HomeServer yet.' : 'This is not available on this HomeServer yet.', 'warning');
-          else if (result?.accepted) showCoronatioToast(success, 'success');
-          else if (result?.readback?.status === 409) showCoronatioToast(path === 'update/now' ? 'Update is already running.' : path === 'update/service/toggle' ? 'Automatic updates could not be changed yet.' : 'This action could not be completed yet.', 'warning');
-          else showCoronatioToast('This action could not be completed.', 'warning');
-        } catch (_) { if (active()) showCoronatioToast('This action could not be completed.', 'warning'); }
+          if (result?.readback?.status === 404 || response.status === 404) showCoronatioToast(path === 'update/service/toggle' ? 'Automatic updates unavailable.' : path === 'update/now' ? 'Updates unavailable.' : 'This action is unavailable.', 'error');
+          else if (response.ok && result?.accepted) showCoronatioToast(success, 'success');
+          else if (result?.readback?.status === 409 && path === 'update/now') showCoronatioToast('Update is already running.', 'warning');
+          else showCoronatioToast('This action could not be completed.', 'error');
+        } catch (_) { if (active()) showCoronatioToast('This action could not be completed.', 'error'); }
       };
       let view, content, generation = 0, flight = null, resultLine = '';
       let historyModule = '';
@@ -218,7 +218,7 @@ document.currentScript.coronatioFactories.updateManager = function ({
           paintUpdate();
           const identity = await waitForUpdateHealth(run);
           if (!currentFlight(run)) return;
-          if (!identity) { settleUpdate(run, 'The website did not come back within 90 seconds.', 'warning'); return; }
+          if (!identity) { settleUpdate(run, 'The website did not come back within 90 seconds.', 'error'); return; }
           if (run.identity && (run.identity[0] !== identity[0] || run.identity[1] !== identity[1])) { window.location.reload(); return; }
           run.phase = 'running';
           paintUpdate();
@@ -229,9 +229,8 @@ document.currentScript.coronatioFactories.updateManager = function ({
           }
           const found = list(history, 'runs').find(row => row?.run_id != null && !run.ids.has(row.run_id) && (row.outcome === 'ok' || row.outcome === 'failed'));
           if (found) {
-            const first = found.failures?.[0];
-            const message = found.outcome === 'ok' ? `Update finished.${typeof found.updated_count === 'number' ? ` ${found.updated_count} updated.` : ''}` : first ? `Update failed: ${first.module ?? ''}: ${first.summary || first.signal || ''}` : 'Update failed.';
-            settleUpdate(run, message, found.outcome === 'ok' ? 'success' : 'warning');
+            const message = found.outcome === 'ok' ? `Update finished.${typeof found.updated_count === 'number' ? ` ${found.updated_count} updated.` : ''}` : 'Update failed. See History for details.';
+            settleUpdate(run, message, found.outcome === 'ok' ? 'success' : 'error');
             return;
           }
         }
@@ -248,7 +247,7 @@ document.currentScript.coronatioFactories.updateManager = function ({
         const baseline = idsFrom(await read('update/history'));
         run.identity = await identityRead;
         if (!currentFlight(run)) return;
-        if (!baseline) { settleUpdate(run, 'Update history is not available. Try again later.', 'warning'); return; }
+        if (!baseline) { settleUpdate(run, 'Update history is not available. Try again later.', 'error'); return; }
         run.ids = baseline;
         try {
           const response = await fetch('/api/caduceus/update/now', {method:'POST', cache:'no-store', signal});
@@ -256,10 +255,10 @@ document.currentScript.coronatioFactories.updateManager = function ({
           if (!currentFlight(run)) return;
           const status = answer?.readback?.status;
           const state = answer?.readback?.body?.state;
-          if (status === 404 || response.status === 404) { settleUpdate(run, 'Updates are not available on this HomeServer yet.', 'warning'); return; }
+          if (status === 404 || response.status === 404) { settleUpdate(run, 'Updates unavailable.', 'error'); return; }
           if (state === 'busy' || status === 409) run.busy = true;
-          else if (!(state === 'started' || state === 'unknown' || (state == null && answer?.accepted))) {
-            settleUpdate(run, 'This action could not be completed.', 'warning'); return;
+          else if (!response.ok || !(state === 'started' || state === 'unknown' || (state == null && answer?.accepted))) {
+            settleUpdate(run, 'This action could not be completed.', 'error'); return;
           }
           run.phase = 'running';
           paintUpdate();
@@ -579,7 +578,7 @@ document.currentScript.coronatioFactories.updateManager = function ({
         const copy = target?.closest('[data-copy-failure]');
         if (copy) {
           try { await navigator.clipboard.writeText(copy.dataset.copyFailure); if (active()) showCoronatioToast('Copied.', 'success'); }
-          catch (_) { if (active()) showCoronatioToast('Could not copy.', 'warning'); }
+          catch (_) { if (active()) showCoronatioToast('Could not copy.', 'error'); }
         }
       }, {signal});
       modal.addEventListener('change', async event => {

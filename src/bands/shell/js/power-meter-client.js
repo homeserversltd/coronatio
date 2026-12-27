@@ -1,6 +1,7 @@
 document.currentScript.coronatioFactories.powerMeter = function ({
   infoBody, isAdmin, isInfoModalOpen, modalGeneration, modalResponseIsCurrent,
   readSignal, routeReadWasRefused, unavailableReadData,
+  showCoronatioToast = window.showCoronatioToast,
 }) {
     const modalKind = 'power-meter';
     const topicId = 'power.status';
@@ -178,7 +179,11 @@ document.currentScript.coronatioFactories.powerMeter = function ({
       save?.addEventListener('click', () => {
         if (!powerModalIsCurrent(generation, modal, true) || powerResetPending || powerState.previewInvalid) return;
         const requested = number?.valueAsNumber;
-        if (!validPowerFactor(requested) || requested < 0.1 || requested > 10.0) { setPowerCalibrationStatus(modal, powerFactorInvalidMessage(), 'invalid'); return; }
+        if (!validPowerFactor(requested) || requested < 0.1 || requested > 10.0) {
+          setPowerCalibrationStatus(modal, powerFactorInvalidMessage(), 'invalid');
+          showCoronatioToast('Enter a valid calibration factor.', 'error');
+          return;
+        }
         powerState.previewFactor = requested;
         enqueuePowerCalibrationSave(requested, generation, modal);
       });
@@ -272,12 +277,14 @@ document.currentScript.coronatioFactories.powerMeter = function ({
         if (!accepted) {
           const refusal = signal(receipt) || receipt?.error || receipt?.refusal || 'power-calibration-write-refused';
           setPowerCalibrationStatus(modal, 'Calibration not confirmed: ' + String(refusal), 'error');
+          showCoronatioToast('Calibration could not be saved.', 'error');
           return;
         }
         if (typeof receipt?.factor !== 'number' || !Number.isFinite(receipt.factor)) {
           const refusal = 'power-calibration-readback-unavailable';
           powerState.calibrationSignal = refusal;
           setPowerCalibrationStatus(modal, 'Calibration not confirmed: ' + refusal, 'error');
+          showCoronatioToast('Calibration could not be confirmed.', 'error');
           return;
         }
         const actual = receipt.factor;
@@ -290,12 +297,14 @@ document.currentScript.coronatioFactories.powerMeter = function ({
         if (powerState.previewFactor === null) syncPowerCalibrationControls(modal, actual);
         const source = ` (${powerCalibrationSource(receipt)})`;
         setPowerCalibrationStatus(modal, matches ? `Saved factor ×${actual.toFixed(2)}${source}.` : `Saved factor read back as ×${actual.toFixed(2)}${source}; requested ×${requested.toFixed(2)}.`, matches ? 'saved' : 'mismatch');
+        showCoronatioToast(matches ? 'Calibration saved.' : 'Calibration readback did not match.', matches ? 'success' : 'error');
         hydratePowerIndicator();
         renderPowerModal();
       } catch (error) {
         if (!isCurrent()) return;
         const refusal = error?.name === 'AbortError' ? 'power-calibration-request-cancelled' : 'power-calibration-write-failed';
         setPowerCalibrationStatus(modal, 'Calibration not confirmed: ' + refusal, 'error');
+        if (error?.name !== 'AbortError') showCoronatioToast('Calibration could not be saved.', 'error');
       } finally {
         if (powerSaveController === controller) powerSaveController = null;
         if (isCurrent()) syncPowerCalibrationMeta(modal);
@@ -318,16 +327,25 @@ document.currentScript.coronatioFactories.powerMeter = function ({
         const actual = receipt?.factor;
         if (!response.ok || receipt?.ok !== true || signal || receipt?.accepted === false || receipt?.success === false || receipt?.refused === true || !confirmsProcessorPowerDefault(receipt)) {
           const refusal = signal || receipt?.error || 'power-calibration-reset-not-confirmed';
-          if (isCurrent()) setPowerCalibrationStatus(modal, 'Reset not confirmed: ' + String(refusal), 'error');
+          if (isCurrent()) {
+            setPowerCalibrationStatus(modal, 'Reset not confirmed: ' + String(refusal), 'error');
+            showCoronatioToast('Calibration could not be reset.', 'error');
+          }
           return;
         }
         updatePowerCalibrationMeta(receipt);
         powerState.calibrationFactor = actual;
         powerState.calibrationReadbackConfirmed = true;
         powerState.calibrationSignal = '';
-        if (isCurrent()) setPowerCalibrationStatus(modal, `Reset to processor default ×${actual.toFixed(2)}.`, 'saved');
+        if (isCurrent()) {
+          setPowerCalibrationStatus(modal, `Reset to processor default ×${actual.toFixed(2)}.`, 'saved');
+          showCoronatioToast('Calibration reset.', 'success');
+        }
       } catch (_) {
-        if (isCurrent()) setPowerCalibrationStatus(modal, 'Reset not confirmed: power-calibration-reset-failed', 'error');
+        if (isCurrent()) {
+          setPowerCalibrationStatus(modal, 'Reset not confirmed: power-calibration-reset-failed', 'error');
+          showCoronatioToast('Calibration could not be reset.', 'error');
+        }
       } finally {
         powerResetPending = false;
         if (isCurrent()) {

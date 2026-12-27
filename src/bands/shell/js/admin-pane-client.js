@@ -68,11 +68,11 @@ document.currentScript.coronatioFactories.adminPane = function ({
         if (adminUserKeysRequests.get(slot) !== controller || !dialog.open || !slot.isConnected
             || !headerState.isAdmin || attendance !== currentAttendance()) return;
         if (!response.ok) throw new Error('auto-unlock-request-failed');
-        slot.innerHTML = markup;
-        window.htmx.process(slot);
+        window.htmx.swap(slot, markup, { swapStyle: 'innerHTML' });
       } catch (_) {
         if (adminUserKeysRequests.get(slot) === controller && dialog.open && slot.isConnected && headerState.isAdmin) {
           showAdminUserKeysNotice(slot, 'Your keys could not be refreshed. Close and reopen to try again.');
+          showCoronatioToast('Could not change vault auto-unlock.', 'error');
         }
       } finally {
         if (adminUserKeysRequests.get(slot) === controller) {
@@ -258,15 +258,23 @@ document.currentScript.coronatioFactories.adminPane = function ({
           const signal = result?.dataset.firstMissingSignal;
           status.textContent = signal && signal !== 'none'
             ? `Could not restart ${label} (${signal}).` : `Could not confirm a restart for ${label}.`;
+          showCoronatioToast(`Could not restart ${label}.`, 'error');
         } else if (face) {
           await waitForWebsiteRestart(status);
         } else {
           status.textContent = 'Restarting…';
           const healthy = await waitForRestartHealth(`/api/tabs/${segment}/health`, 60000, current);
-          if (current()) status.textContent = healthy ? `${label} is back` : `${label} did not come back within a minute.`;
+          if (current()) {
+            const message = healthy ? `${label} is back.` : `${label} did not come back within a minute.`;
+            status.textContent = message;
+            showCoronatioToast(message, healthy ? 'success' : 'error');
+          }
         }
       } catch (_) {
-        if (current()) status.textContent = `Could not confirm a restart for ${label}.`;
+        if (current()) {
+          status.textContent = `Could not confirm a restart for ${label}.`;
+          showCoronatioToast(`Could not restart ${label}.`, 'error');
+        }
       } finally {
         button.disabled = false;
         if (slot.contains(button)) {

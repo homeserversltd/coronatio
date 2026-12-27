@@ -444,7 +444,10 @@ document.currentScript.coronatioFactories.nativeHtmx = function ({
     }
 
     function failNativeAdminLogsClear(owner, message = 'Could not confirm that the appliance log was cleared. Reopen Appliance Logs to see what remains.') {
-      if (nativeHtmxOwnerCurrent(owner, false)) setNativeAdminLogsClearStatus(owner.target, message);
+      if (nativeHtmxOwnerCurrent(owner, false)) {
+        setNativeAdminLogsClearStatus(owner.target, message);
+        showCoronatioToast(message, 'error');
+      }
       // A clear is never a retryable read, even when its answer did not arrive.
       return retireNativeHtmxOwner(owner, 'Log clear did not return a page', { abort: true });
     }

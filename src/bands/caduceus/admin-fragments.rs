@@ -34,6 +34,7 @@ use crate::bands::surfaces::{
 use maud::html;
 use serde::Deserialize;
 use std::time::Duration;
+use xenia_kit::ux::{Toast, ToastKind};
 
 #[derive(Debug, Clone)]
 pub(crate) struct AdminMutationResult {
@@ -61,6 +62,11 @@ fn admin_html_fragment_response(status: StatusCode, body: String) -> Response {
     response.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     response.headers_mut().insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static(CROWN_CONTENT_SECURITY_POLICY));
     response
+}
+
+fn admin_fragment_with_toast(fragment: String, kind: ToastKind, message: &str) -> String {
+    use maud::PreEscaped;
+    html! { (PreEscaped(fragment)) (Toast::new(kind, message)) }.into_string()
 }
 
 const KEYMAN_USER_KEYS_LIST: &str = "/api/v1/storage/keyman-vault/list-the-user-managed-keys-in-the-secrets-register";
@@ -277,11 +283,20 @@ async fn refresh_admin_user_keys(
     action: Result<Option<AdminUserKeysAction>, &'static str>,
 ) -> Response {
     // Keep upstream reply fields out of load traces on this sensitive surface.
-    let markup = async {
+    let rendered: Result<(String, Option<(ToastKind, &'static str)>), ()> = async {
+        let mut toast = None;
         let status = match action {
-            Ok(Some(action)) => Some(action.status(&attendance).await?),
+            Ok(Some(action)) => {
+                let message = action.status(&attendance).await?;
+                let kind = if admin_user_keys_status_success(message) { ToastKind::Success } else { ToastKind::Error };
+                toast = Some((kind, message));
+                Some(message)
+            }
             Ok(None) => None,
-            Err(message) => Some(message),
+            Err(message) => {
+                toast = Some((ToastKind::Error, message));
+                Some(message)
+            }
         };
         let readback = admin_user_keys_call(&attendance, KEYMAN_USER_KEYS_LIST, serde_json::json!({}), 32).await;
         if readback.status == 401 { return Err(()); }
@@ -294,10 +309,18 @@ async fn refresh_admin_user_keys(
         } else {
             (None, None)
         };
-        Ok(render_admin_user_keys(entries.map(Vec::as_slice), presence, status, vault_auto_unlock_gate().await))
+        Ok((render_admin_user_keys(entries.map(Vec::as_slice), presence, status, vault_auto_unlock_gate().await), toast))
     }.await;
-    let markup = match markup { Ok(markup) => markup, Err(()) => return expired_attendance_fragment_response() };
+    let (markup, toast) = match rendered { Ok(rendered) => rendered, Err(()) => return expired_attendance_fragment_response() };
+    let markup = match toast {
+        Some((kind, message)) => admin_fragment_with_toast(markup, kind, message),
+        None => markup,
+    };
     admin_html_fragment_response(StatusCode::OK, markup)
+}
+
+fn admin_user_keys_status_success(message: &str) -> bool {
+    matches!(message, "Key saved." | "Key deleted." | "PIA VPN credentials updated." | "Transmission credentials updated." | "Vault auto-unlock enabled." | "Vault auto-unlock disabled.")
 }
 
 fn render_admin_user_keys(entries: Option<&[serde_json::Value]>, presence: (Option<bool>, Option<bool>), status: Option<&'static str>, vault: Option<(Option<bool>, Option<bool>)>) -> String {
@@ -366,7 +389,7 @@ fn render_admin_user_keys(entries: Option<&[serde_json::Value]>, presence: (Opti
     };
     let list_failed = entries.is_none();
     let status_message = status.or(if list_failed { Some("Your keys could not be listed. Close and reopen this window to try again.") } else { None });
-    let status_error = status_message.is_some_and(|message| !matches!(message, "Key saved." | "Key deleted." | "PIA VPN credentials updated." | "Transmission credentials updated." | "Vault auto-unlock enabled." | "Vault auto-unlock disabled."));
+    let status_error = status_message.is_some_and(|message| !admin_user_keys_status_success(message));
     let vault_state = match vault {
         Some((Some(false), _)) => VaultAutoUnlockState::Unmounted,
         Some((Some(true), Some(true))) => VaultAutoUnlockState::Enabled,
@@ -548,6 +571,15 @@ fn admin_logs_page_fragment(readback: &CaduceusHttpReadback, level: Option<u64>,
 }
 
 pub(crate) async fn admin_logs_fragment_route(State(state): State<AppState>, headers: axum::http::HeaderMap, uri: Uri) -> Response {
+    admin_logs_fragment_response(state, headers, uri, None).await
+}
+
+async fn admin_logs_fragment_response(
+    state: AppState,
+    headers: axum::http::HeaderMap,
+    uri: Uri,
+    toast: Option<(ToastKind, &'static str)>,
+) -> Response {
     if let Some(response) = admin_admission_refusal(&state.attendance_cache, &headers).await { return response; }
     let (offset, limit, kind) = admin_log_pagination(&uri);
     let path = "/api/v1/appliance/hyalos-appliance-log/list-one-page-of-the-appliance-log-by-its-offset-and-limit";
@@ -575,7 +607,12 @@ pub(crate) async fn admin_logs_fragment_route(State(state): State<AppState>, hea
     }.await;
     if readback.status == 401 { return expired_attendance_fragment_response(); }
     log_admin_action_admission(&headers, "/admit/admin/action/view-logs", &readback, StatusCode::OK);
-    admin_html_fragment_response(StatusCode::OK, admin_logs_page_fragment(&readback, level, offset, limit, kind))
+    let body = admin_logs_page_fragment(&readback, level, offset, limit, kind);
+    let body = match toast {
+        Some((kind, message)) => admin_fragment_with_toast(body, kind, message),
+        None => body,
+    };
+    admin_html_fragment_response(StatusCode::OK, body)
 }
 
 pub(crate) async fn admin_logs_clear_fragment_route(State(state): State<AppState>, headers: axum::http::HeaderMap) -> Response {
@@ -602,7 +639,12 @@ pub(crate) async fn admin_logs_clear_fragment_route(State(state): State<AppState
     log_admin_action_admission(&headers, "/admit/admin/action/view-logs-clear", &readback, status);
     if cleared {
         // Start the new page at the beginning of what is now in the log.
-        return admin_logs_fragment_route(State(state.clone()), headers, Uri::from_static("/admit/admin/action/view-logs")).await;
+        return admin_logs_fragment_response(
+            state,
+            headers,
+            Uri::from_static("/admit/admin/action/view-logs"),
+            Some((ToastKind::Success, "Appliance log cleared.")),
+        ).await;
     }
     let message = match status {
         StatusCode::UNAUTHORIZED => "Enter Admin Mode to clear appliance logs.",
@@ -613,7 +655,8 @@ pub(crate) async fn admin_logs_clear_fragment_route(State(state): State<AppState
         status if status.is_client_error() => "The appliance refused to clear the log.",
         _ => "Could not clear the appliance log. Try again.",
     };
-    admin_html_fragment_response(status, html! { p data-admin-log-clear-refusal { (message) } }.into_string())
+    let body = admin_fragment_with_toast(html! { p data-admin-log-clear-refusal { (message) } }.into_string(), ToastKind::Error, message);
+    admin_html_fragment_response(status, body)
 }
 
 fn admin_control_confirmed(readback: &CaduceusHttpReadback) -> bool {

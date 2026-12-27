@@ -16,6 +16,7 @@ use crate::bands::mutation_authority::{
     caduceus_actuate_json, caduceus_actuate_json_with_timeout, mutation_authority,
 };
 use crate::bands::router_readback::session_projection_from_headers;
+use xenia_kit::ux::{Toast, ToastKind};
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 use super::registry::{
@@ -421,6 +422,11 @@ fn notification_html_response(html: String) -> Response {
     response
 }
 
+fn notification_toast_response(fragment: String, kind: ToastKind, message: &str) -> Response {
+    use maud::PreEscaped;
+    notification_html_response(maud::html! { (PreEscaped(fragment)) (Toast::new(kind, message)) }.into_string())
+}
+
 const UPDATE_UNREACHABLE: &str = "This could not be reached. Please try again.";
 const UPDATE_INVALID: &str = "This request could not be completed. Please try again.";
 const UPDATE_ADMIN: &str = "Enter Admin Mode to manage this request";
@@ -505,7 +511,11 @@ async fn notifications_update_route(attendance_cache: &Arc<AttendanceCacheServic
     eprintln!("{}", serde_json::json!({"actor":"coronatio","verb":"update-now","target":"notification",
         "id":id.chars().take(128).collect::<String>(), "outcome":if success {"ok"} else {"refused"},
         "durationMs":started.elapsed().as_millis(), "signal":signal}));
-    notification_html_response(notifications_modal_html(&view, session, Some((&message, success)), None, hidden, show_pin.then_some(id.as_str())))
+    notification_toast_response(
+        notifications_modal_html(&view, session, Some((&message, success)), None, hidden, show_pin.then_some(id.as_str())),
+        if success { ToastKind::Info } else { ToastKind::Error },
+        if success { "The update was requested." } else { "Could not complete the update. Check the request details below." },
+    )
 }
 
 async fn notifications_copy_route(attendance_cache: &Arc<AttendanceCacheService>, headers: axum::http::HeaderMap, id: String, query: std::collections::HashMap<String, String>) -> Response {
@@ -534,7 +544,11 @@ async fn notifications_copy_route(attendance_cache: &Arc<AttendanceCacheService>
         eprintln!("coronatio {PATH} {}", if ok { "ok" } else { "refused" });
         (message, ok)
     } else { ("That notification is already gone".to_owned(), false) };
-    notification_html_response(notifications_modal_html(&view, session, Some((&message, ok)), None, hidden, None))
+    notification_toast_response(
+        notifications_modal_html(&view, session, Some((&message, ok)), None, hidden, None),
+        if ok { ToastKind::Info } else { ToastKind::Error },
+        if ok { "Backup copy started." } else { "Could not start the backup copy. Check the request details below." },
+    )
 }
 
 async fn notifications_action_route(
@@ -617,10 +631,24 @@ async fn notifications_action_route(
         "firstMissingField":if matches!(signal, "link-up-name-invalid" | "link-up-name-taken") { Some("names") } else { None }}));
     let (view, _) = notifications_snapshot(ok || unattended).await;
     let session = session_projection_from_headers(&state.attendance_cache, &headers).await;
-    let mut response = notification_html_response(notifications_modal_html(
-        &view, session, Some((message, ok)), (!ok && action == "accept").then_some((id.as_str(), names.as_slice())),
-        query.get("view").is_some_and(|value| value == "hidden"), None,
-    ));
+    let mut response = notification_toast_response(
+        notifications_modal_html(
+            &view, session, Some((message, ok)), (!ok && action == "accept").then_some((id.as_str(), names.as_slice())),
+            query.get("view").is_some_and(|value| value == "hidden"), None,
+        ),
+        if ok { ToastKind::Success } else { ToastKind::Error },
+        if ok {
+            match action.as_str() {
+                "accept" => "Request accepted.",
+                "dismiss" => "Request dismissed.",
+                "hide" => "Notification hidden.",
+                "unhide" => "Notification restored.",
+                _ => "Notification updated.",
+            }
+        } else {
+            "Could not complete this notification action. Check the request details below."
+        },
+    );
     if ok {
         response.headers_mut().insert("hx-trigger", HeaderValue::from_static("notifications.status"));
     }
