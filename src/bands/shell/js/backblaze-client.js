@@ -270,8 +270,9 @@ document.currentScript.coronatioFactories.backblaze = function ({
       if (sync) { sync.hidden = !hasNas; sync.disabled = !canUse(binding) || state.data?.running === true; }
       const noNas = el('[data-backups-no-nas]', binding);
       if (noNas) {
-        noNas.hidden = !state.statusReady || hasNas;
-        noNas.textContent = state.drivesReady && state.drives.some(drive => drive.role === 'backup' && drive.present === true) ? 'Use Change times to choose when.' : 'This box has no backup drive to schedule yet.';
+        const hasBackupDrive = state.drivesReady && state.drives.some(drive => drive.role === 'backup' && drive.present === true);
+        noNas.hidden = !state.statusReady || hasNas || !hasBackupDrive;
+        noNas.textContent = noNas.hidden ? '' : 'Use Change times to choose when.';
       }
       root(binding)?.querySelectorAll('[data-backups-open]').forEach(button => { button.disabled = button.dataset.backupsOpen === 'add' ? !canRewriteConfig(binding) : false; });
       const labels = { status: 'the backup schedule and off-site status', drives: 'the drive details', ledger: 'the backup history', pairs: 'the paired boxes' };
