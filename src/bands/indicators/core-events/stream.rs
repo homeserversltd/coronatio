@@ -1,4 +1,5 @@
 use crate::bands::iris::Session;
+use crate::bands::pulse::PokeTopic;
 use crate::bands::router_readback::session_projection_from_headers;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -8,6 +9,7 @@ use super::super::stats_cache::{peek_caduceus_stats_sample, ScopedAdminStatsCach
 use futures_util::{stream, StreamExt};
 use serde::Deserialize;
 use std::{collections::HashMap, time::Instant};
+use tokio::sync::broadcast;
 use super::collector::{
     collect_stats_indicator_topic_from_readbacks, project_core_stats_topic, read_core_pulse_batch,
     unavailable_topic_sample, CoreAdminContext, CoreLiveProjection, CorePulseBatch,
@@ -54,6 +56,8 @@ struct CoreStreamState {
     session: Session,
     generation: u64,
     control_rx: tokio::sync::mpsc::UnboundedReceiver<CoreControl>,
+    public_pokes: broadcast::Receiver<PokeTopic>,
+    next_cycle_at: Option<tokio::time::Instant>,
     index: usize,
     opened: bool,
     last_collected: HashMap<&'static str, Instant>,
@@ -69,6 +73,7 @@ impl Drop for CoreStreamState {
 
 pub(crate) async fn subscribe_core_stream(
     service: &Arc<CoreStreamService>,
+    public_pokes: broadcast::Receiver<PokeTopic>,
     session: Session,
     lease: Duration,
 ) -> (String, stream::BoxStream<'static, (String, String, String)>) {
@@ -94,6 +99,8 @@ pub(crate) async fn subscribe_core_stream(
         session,
         generation: 0,
         control_rx,
+        public_pokes,
+        next_cycle_at: None,
         index: 0,
         opened: false,
         last_collected: HashMap::new(),
@@ -136,7 +143,29 @@ pub(crate) async fn subscribe_core_stream(
             return Some((("core.open".into(), id, data), Some(state)));
         }
         if state.index >= catalog().len() {
-            tokio::time::sleep(Duration::from_secs(1)).await;
+            // Invalidation frames do not restart the core collection interval.
+            let deadline = *state.next_cycle_at.get_or_insert_with(|| {
+                tokio::time::Instant::now() + Duration::from_secs(1)
+            });
+            let sleep = tokio::time::sleep_until(deadline);
+            tokio::pin!(sleep);
+            loop {
+                tokio::select! {
+                    biased;
+                    _ = &mut sleep => break,
+                    poke = state.public_pokes.recv() => match poke {
+                        Ok(topic @ (PokeTopic::TabsChanged | PokeTopic::ElementsChanged)) => {
+                            return Some(((topic.wire_name().into(), state.stream_id.clone(), "{}".into()), Some(state)));
+                        }
+                        Ok(PokeTopic::StatsTick) | Err(broadcast::error::RecvError::Lagged(_)) => {}
+                        Err(broadcast::error::RecvError::Closed) => {
+                            sleep.await;
+                            break;
+                        }
+                    }
+                }
+            }
+            state.next_cycle_at = None;
             state.index = 0;
             state.pulse_batch = None;
             while let Ok(CoreControl::Set(session)) = state.control_rx.try_recv() {
@@ -602,6 +631,7 @@ mod routes {
         let session = session_projection_from_headers(&state.attendance_cache, &headers).await;
         let (stream_id, frames) = subscribe_core_stream(
             &state.core_stream,
+            state.stats_pulse.subscribe_public_pokes(),
             Session::Guest,
             Duration::from_secs(CORE_LEASE_SECONDS),
         ).await;

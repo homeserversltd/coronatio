@@ -274,6 +274,11 @@ impl StatsPulseService {
             refresh_in_flight: AtomicBool::new(false),
         }
     }
+
+    /// Listen without admitting a stats viewer or driving the stats ticker.
+    pub(crate) fn subscribe_public_pokes(&self) -> broadcast::Receiver<PokeTopic> {
+        self.bus.public_tx.subscribe()
+    }
 }
 
 pub(crate) fn poke(service: &StatsPulseService, xenia: &xenia_discovery::XeniaStatusService, topic: PokeTopic) {

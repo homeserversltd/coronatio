@@ -1998,8 +1998,10 @@
       closeAllCoronatioModals();
       removeAdminDocumentPatch();
       if (headerState.isAdmin) { headerState.isAdmin = false; applyAdminDomState(); }
-      [pulseStream, coreStream].forEach(stream => { try { stream?.close(); } catch (_) {} });
-      pulseStream = null; pulseStreamId = null; coreStream = null; coreStreamId = null;
+      closeViewportStreamFamily(true);
+      clearCoreReconnect();
+      clearCoreHiddenClose();
+      closeCoreStream();
       document.documentElement.dataset.connectionState = 'headless';
       showPane('headless');
     }
@@ -2034,10 +2036,15 @@
     let pulseRenewTimer = null;
     let pulseStreamId = null;
     let pulseStaleTimer = null;
+    let pulseReconnectTimer = null;
     let pulseLastActivityAt = 0;
     let coreStream = null;
     let coreRenewTimer = null;
     let coreStreamId = null;
+    let coreReconnectTimer = null;
+    let coreHiddenCloseTimer = null;
+    let coreNeedsVisibleRefresh = document.visibilityState !== 'visible';
+    const CORE_HIDDEN_GRACE_MS = 20000;
     const sseReconnectBaseDelayMs = 1000;
     const sseReconnectMaxDelayMs = 30000;
     let coreReconnectDelayMs = sseReconnectBaseDelayMs;
@@ -2114,17 +2121,60 @@
       }
       if (topicId === powerMeter.topicId) powerMeter.onCoreTopic(snapshot, snapshotData, firstMissingSignal);
     }
+    function closeCoreStream() {
+      window.clearTimeout(coreRenewTimer);
+      coreRenewTimer = null;
+      coreStream?.close();
+      coreStream = null;
+      coreStreamId = null;
+    }
+    function clearCoreReconnect() {
+      window.clearTimeout(coreReconnectTimer);
+      coreReconnectTimer = null;
+    }
+    function clearCoreHiddenClose() {
+      window.clearTimeout(coreHiddenCloseTimer);
+      coreHiddenCloseTimer = null;
+    }
     function scheduleCoreRenewal(route) {
-      if (coreRenewTimer) window.clearTimeout(coreRenewTimer);
+      window.clearTimeout(coreRenewTimer);
       if (!route) return;
+      const stream = coreStream;
+      const streamId = coreStreamId;
       coreRenewTimer = window.setTimeout(async () => {
         try { await fetch(route, { method: 'POST', cache: 'no-store' }); } catch (_) {}
-        if (coreStream && coreStream.readyState !== EventSource.CLOSED) scheduleCoreRenewal(route);
+        if (stream === coreStream && streamId === coreStreamId && stream.readyState !== EventSource.CLOSED) scheduleCoreRenewal(route);
       }, 15000);
     }
+    function reconnectCoreStream() {
+      closeCoreStream();
+      clearCoreReconnect();
+      if (document.visibilityState !== 'visible') {
+        coreNeedsVisibleRefresh = true;
+        return;
+      }
+      const delayMs = coreReconnectDelayMs;
+      coreReconnectDelayMs = Math.min(coreReconnectDelayMs * 2, sseReconnectMaxDelayMs);
+      coreReconnectTimer = window.setTimeout(() => {
+        coreReconnectTimer = null;
+        if (document.visibilityState === 'visible') connectCoreStream();
+      }, delayMs);
+    }
+    function refreshAfterCoreWake() {
+      if (!coreNeedsVisibleRefresh || !coreStreamId || document.visibilityState !== 'visible') return;
+      coreNeedsVisibleRefresh = false;
+      const stream = coreStream;
+      const active = currentActiveTabId();
+      refreshTabBar(active).then(async selected => {
+        if (stream !== coreStream || document.visibilityState !== 'visible') return;
+        if (selected && selected !== active) await showPane(selected);
+        else await pullHeldElementFragments();
+      }).catch(() => {});
+    }
     function connectCoreStream() {
-      if (coronatioAttendanceRuntime.inactivityHeadless || !window.EventSource || coreStream) return;
+      if (document.visibilityState !== 'visible' || coronatioAttendanceRuntime.inactivityHeadless || !window.EventSource || coreStream) return;
       coreStream = new EventSource('/api/core/pulse');
+      const stream = coreStream;
       coreStream.addEventListener('core.open', event => {
         let data = {};
         try { data = JSON.parse(event.data || '{}'); } catch (_) {}
@@ -2132,15 +2182,21 @@
         coreReconnectDelayMs = sseReconnectBaseDelayMs;
         scheduleCoreRenewal(data.renewRoute);
         if (headerState.isAdmin) void setStreamMembership('core', coreStreamId, 'upgrade');
+        refreshAfterCoreWake();
       });
       coreTopicIds.forEach(topicId => coreStream.addEventListener(topicId, event => {
         try { applyCoreTopic(topicId, JSON.parse(event.data || '{}')); } catch (_) {}
       }));
-      coreStream.addEventListener('core.expired', () => {
-        coreStream.close(); coreStream = null; coreStreamId = null;
-        const delayMs = coreReconnectDelayMs;
-        coreReconnectDelayMs = Math.min(coreReconnectDelayMs * 2, sseReconnectMaxDelayMs);
-        window.setTimeout(connectCoreStream, delayMs);
+      coreStream.addEventListener('tabs.changed', () => {
+        const active = currentActiveTabId();
+        refreshTabBar(active).then(selected => { if (selected) showPane(selected); }).catch(() => {});
+      });
+      coreStream.addEventListener('elements.changed', () => {
+        pullHeldElementFragments().catch(() => {});
+      });
+      coreStream.addEventListener('core.expired', reconnectCoreStream);
+      coreStream.addEventListener('error', () => {
+        if (stream === coreStream && stream.readyState === EventSource.CLOSED) reconnectCoreStream();
       });
     }
     bootstrapAdminMode();
@@ -2260,8 +2316,29 @@
     }, structure);
     document.addEventListener('visibilitychange', () => {
       const changed = window.immortalFloor?.visibilityChanged?.();
-      if (changed && document.visibilityState !== 'visible') cancelXeniaColdRetries(null);
+      if (document.visibilityState !== 'visible') {
+        if (coreReconnectTimer !== null) coreNeedsVisibleRefresh = true;
+        clearCoreReconnect();
+        if (coreStream && coreHiddenCloseTimer === null) {
+          coreHiddenCloseTimer = window.setTimeout(() => {
+            coreHiddenCloseTimer = null;
+            if (document.visibilityState !== 'visible') {
+              coreNeedsVisibleRefresh = true;
+              closeCoreStream();
+            }
+          }, CORE_HIDDEN_GRACE_MS);
+        }
+        if (changed) cancelXeniaColdRetries(null);
+        reconcileViewportStreamFamily();
+        return;
+      }
+      clearCoreHiddenClose();
+      if (!coreStream && !coronatioAttendanceRuntime.inactivityHeadless && window.EventSource) {
+        clearCoreReconnect();
+        connectCoreStream();
+      }
       if (changed) reconcileViewportStreamFamily();
+      refreshAfterCoreWake();
     });
     function pullHeldElementFragments() {
       const activePane = lawfulPaneCandidate(currentActiveTabId());
@@ -2273,6 +2350,8 @@
     function closeViewportStreamFamily(preserveDiskSnapshot = false) {
       if (!preserveDiskSnapshot) adminClients?.retireAdminDiskSnapshot();
       clearPulseRenewal();
+      window.clearTimeout(pulseReconnectTimer);
+      pulseReconnectTimer = null;
       if (pulseStaleTimer) window.clearTimeout(pulseStaleTimer);
       pulseStaleTimer = null;
       if (pulseStream) pulseStream.close();
@@ -2335,7 +2414,6 @@
       if (active === 'upload') hydrateUploadPolicy();
       if (active === 'test') hydrateTestNetworkCatalog();
       if (active === 'devices' && headerState.isAdmin) adminClients?.hydrateDevices();
-      if (active === 'portals') connectPulseStream();
       if (active === 'admin') {
         if (adminDocumentPatchPendingHydration && window.htmx) adminDocumentPatchPendingHydration = false;
         adminClients?.reconcileAdminDiskSnapshot();
@@ -2344,10 +2422,12 @@
     function schedulePulseRenewal(renewRoute) {
       clearPulseRenewal();
       if (!renewRoute) return;
+      const stream = pulseStream;
+      const streamId = pulseStreamId;
       pulseRenewTimer = window.setTimeout(async () => {
         try { await fetch(renewRoute, { method: 'POST', cache: 'no-store' }); }
         catch (_) {}
-        if (pulseStream && pulseStream.readyState !== EventSource.CLOSED) schedulePulseRenewal(renewRoute);
+        if (stream === pulseStream && streamId === pulseStreamId && stream.readyState !== EventSource.CLOSED) schedulePulseRenewal(renewRoute);
       }, 15000);
     }
     function setStatsPulseStaleSignal(stale) {
@@ -2386,12 +2466,13 @@
       closeViewportStreamFamily();
       const delayMs = pulseReconnectDelayMs;
       pulseReconnectDelayMs = Math.min(pulseReconnectDelayMs * 2, sseReconnectMaxDelayMs);
-      if (viewportFamilyAdmitted('stats') || viewportFamilyAdmitted('portals')) window.setTimeout(() => {
-        if (viewportFamilyAdmitted('stats') || viewportFamilyAdmitted('portals')) connectPulseStream();
+      if (viewportFamilyAdmitted('stats')) pulseReconnectTimer = window.setTimeout(() => {
+        pulseReconnectTimer = null;
+        connectPulseStream();
       }, delayMs);
     }
     function connectPulseStream() {
-      if (!window.EventSource || !(viewportFamilyAdmitted('stats') || viewportFamilyAdmitted('portals'))) return;
+      if (!window.EventSource || !viewportFamilyAdmitted('stats')) return;
       clearPulseRenewal();
       if (pulseStream) pulseStream.close();
       pulseStream = new EventSource('/api/stats/pulse');
@@ -2404,13 +2485,6 @@
         pulseReconnectDelayMs = sseReconnectBaseDelayMs;
         schedulePulseRenewal(data.renewRoute || (pulseStreamId ? '/api/stats/pulse/renew?streamId=' + encodeURIComponent(pulseStreamId) : null));
         if (headerState.isAdmin) void setStreamMembership('stats', pulseStreamId, 'upgrade');
-      });
-      pulseStream.addEventListener('tabs.changed', () => {
-        const active = currentActiveTabId();
-        refreshTabBar(active).then(selected => { if (selected) showPane(selected); }).catch(() => {});
-      });
-      pulseStream.addEventListener('elements.changed', () => {
-        pullHeldElementFragments().catch(() => {});
       });
       pulseStream.addEventListener('stats.tick', () => {
         markPulseLiveness();
