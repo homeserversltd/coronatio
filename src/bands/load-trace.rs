@@ -23,9 +23,9 @@ const CONTEXT_SCHEMA: &str = "appliance.load.context.v1";
 const BENCHMARK_SCHEMA: &str = "caduceus.benchmark.v1";
 const CORRELATION_HEADER: &str = "x-correlation-id";
 const CONTEXT_HEADER: &str = "x-alkahest-context";
+const LOAD_TRACE_GATE_HEADER: &str = "x-load-trace";
 const MAX_CONTEXT_BYTES: usize = 16_384;
 const MAX_CONTEXT_HEADER_BYTES: usize = 24 * 1024;
-const MAX_RESPONSE_CONTEXT_HEADER_BYTES: usize = 2048;
 const MAX_CORRELATION_BYTES: usize = 256;
 const MAX_STAMPS: usize = 64;
 const MAX_BENCHMARK_ROWS_PER_STAMP: usize = 1;
@@ -216,7 +216,6 @@ struct FinalSnapshot {
 
 struct TraceOutput {
     correlation: Option<HeaderValue>,
-    context_header: Option<String>,
     body_context: Value,
 }
 
@@ -408,7 +407,7 @@ impl TraceScope {
     fn finalize(&self, requested_outcome: &str) -> TraceOutput {
         let snapshot = {
             let Ok(mut invocation) = self.0.lock() else {
-                return TraceOutput { correlation: None, context_header: None, body_context: diagnostic_context("load-trace-state-unavailable", None, None) };
+                return TraceOutput { correlation: None, body_context: diagnostic_context("load-trace-state-unavailable", None, None) };
             };
             if invocation.finalized {
                 let saved = (
@@ -418,7 +417,6 @@ impl TraceScope {
                     invocation.incomplete.clone(),
                     invocation.correlation_id.clone(),
                     invocation.raw_context.clone(),
-                    invocation.seats.clone(),
                 );
                 drop(invocation);
                 return output_from_saved(saved);
@@ -489,7 +487,7 @@ impl TraceScope {
         let commit_candidate = context_with_incomplete.clone().or_else(|| candidate.clone());
         let (final_context, revision) = {
             let Ok(invocation) = self.0.lock() else {
-                return TraceOutput { correlation: snapshot.echo_id, context_header: None, body_context };
+                return TraceOutput { correlation: snapshot.echo_id, body_context };
             };
             (invocation.context.clone(), invocation.revision)
         };
@@ -511,12 +509,6 @@ impl TraceScope {
             }
         }
 
-        let context_header = accepted.as_ref().and_then(|context| {
-            let seats = snapshot.seats.as_deref()?;
-            let bytes = serialize_context(context, seats)?;
-            let encoded = URL_SAFE_NO_PAD.encode(bytes);
-            (encoded.len() <= MAX_RESPONSE_CONTEXT_HEADER_BYTES).then_some(encoded)
-        });
         if let Some(context) = accepted {
             if snapshot.incomplete.is_none() && append_signal.is_none() {
                 body_context = context;
@@ -524,23 +516,18 @@ impl TraceScope {
                 body_context = context;
             }
         }
-        TraceOutput { correlation: snapshot.echo_id, context_header, body_context }
+        TraceOutput { correlation: snapshot.echo_id, body_context }
     }
 }
 
-fn output_from_saved(saved: (Option<HeaderValue>, Option<Value>, Option<String>, Option<String>, Option<String>, Option<Value>, Option<Arc<SchemaSeats>>)) -> TraceOutput {
-    let (correlation, context, unavailable, incomplete, correlation_id, raw_context, seats) = saved;
-    let body_context = context.clone().unwrap_or_else(|| diagnostic_context(
+fn output_from_saved(saved: (Option<HeaderValue>, Option<Value>, Option<String>, Option<String>, Option<String>, Option<Value>)) -> TraceOutput {
+    let (correlation, context, unavailable, incomplete, correlation_id, raw_context) = saved;
+    let body_context = context.unwrap_or_else(|| diagnostic_context(
         unavailable.as_deref().or(incomplete.as_deref()).unwrap_or("load-trace-context-unavailable"),
         correlation_id.as_deref(),
         raw_context.as_ref(),
     ));
-    let context_header = context.as_ref().and_then(|context| {
-        let seats = seats.as_deref()?;
-        let encoded = URL_SAFE_NO_PAD.encode(serialize_context(context, seats)?);
-        (encoded.len() <= MAX_RESPONSE_CONTEXT_HEADER_BYTES).then_some(encoded)
-    });
-    TraceOutput { correlation, context_header, body_context }
+    TraceOutput { correlation, body_context }
 }
 
 fn root_stamp(snapshot: &FinalSnapshot, returned_at_utc: &str, elapsed: Duration, outcome: &str) -> Value {
@@ -1257,13 +1244,19 @@ fn enrich_response_json(value: &mut Value, load_context: Value, seats: Option<&S
 }
 
 pub(crate) async fn load_trace_middleware_fn(request: Request, next: Next) -> Response {
+    let headers = request.headers();
+    if !headers.contains_key(CORRELATION_HEADER)
+        && !headers.contains_key(CONTEXT_HEADER)
+        && !headers.contains_key(LOAD_TRACE_GATE_HEADER)
+    {
+        return next.run(request).await;
+    }
     if request.method() != Method::GET || !known_json_observation_path(request.uri().path()) {
         return next.run(request).await;
     }
     let received = Instant::now();
-    let headers = request.headers().clone();
     let seats = schema_loaded_now();
-    let Some(scope) = TraceScope::new(&headers, seats.clone(), received) else {
+    let Some(scope) = TraceScope::new(headers, seats.clone(), received) else {
         return next.run(request).await;
     };
     let _completion = TraceCompletionGuard(scope.clone());
@@ -1288,9 +1281,6 @@ pub(crate) async fn load_trace_middleware_fn(request: Request, next: Next) -> Re
             if let Some(correlation) = output.correlation {
                 response.headers_mut().insert(CORRELATION_HEADER, correlation);
             }
-            if let Some(context) = output.context_header.and_then(|value| HeaderValue::from_str(&value).ok()) {
-                response.headers_mut().insert(CONTEXT_HEADER, context);
-            }
             return response;
         }
     };
@@ -1303,9 +1293,6 @@ pub(crate) async fn load_trace_middleware_fn(request: Request, next: Next) -> Re
             let mut response = Response::from_parts(parts, Body::from(bytes));
             if let Some(correlation) = output.correlation {
                 response.headers_mut().insert(CORRELATION_HEADER, correlation);
-            }
-            if let Some(context) = output.context_header.and_then(|value| HeaderValue::from_str(&value).ok()) {
-                response.headers_mut().insert(CONTEXT_HEADER, context);
             }
             return response;
         }
@@ -1333,9 +1320,6 @@ pub(crate) async fn load_trace_middleware_fn(request: Request, next: Next) -> Re
     let mut response = Response::from_parts(parts, Body::from(serialized.clone()));
     if let Some(correlation) = output.correlation {
         response.headers_mut().insert(CORRELATION_HEADER, correlation);
-    }
-    if let Some(context) = output.context_header.and_then(|value| HeaderValue::from_str(&value).ok()) {
-        response.headers_mut().insert(CONTEXT_HEADER, context);
     }
     if let Ok(length) = HeaderValue::from_str(&serialized.len().to_string()) {
         response.headers_mut().insert(header::CONTENT_LENGTH, length);
