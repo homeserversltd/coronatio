@@ -28,7 +28,6 @@ const DISCOVERY_TTL: Duration = Duration::from_secs(30);
 const DEFAULT_PROBE_TIMEOUT: Duration = Duration::from_millis(5_000);
 const MIN_PROBE_TIMEOUT: Duration = Duration::from_millis(100);
 pub(crate) const PROXY_TIMEOUT: Duration = Duration::from_secs(8);
-const SSE_STREAM_LIMIT: Duration = Duration::from_secs(35);
 pub(crate) const MAX_BODY: usize = 2 * 1024 * 1024;
 const MAX_HEALTH_BODY: usize = 64 * 1024;
 
@@ -265,7 +264,7 @@ fn one_runtime_listener(tab: &CoronatioTabContract) -> Option<String> {
         .and_then(loopback_endpoint)
 }
 
-fn content_kind(headers: &hyper::HeaderMap) -> Option<&'static str> {
+pub(crate) fn content_kind(headers: &hyper::HeaderMap) -> Option<&'static str> {
     let content_type = headers
         .get(hyper::header::CONTENT_TYPE)
         .and_then(|value| value.to_str().ok())
@@ -353,11 +352,18 @@ fn proxy_response_builder(
             && name != hyper::header::CACHE_CONTROL
             && name != hyper::header::CONTENT_SECURITY_POLICY
             && name.as_str() != "x-content-type-options"
+            && !(response_kind == Some("stream") && name.as_str() == "x-accel-buffering")
         {
             builder = builder.header(name, value);
         }
     }
-    builder = builder.header(hyper::header::CACHE_CONTROL, "no-store");
+    if response_kind == Some("stream") {
+        builder = builder
+            .header(hyper::header::CACHE_CONTROL, "no-cache")
+            .header("x-accel-buffering", "no");
+    } else {
+        builder = builder.header(hyper::header::CACHE_CONTROL, "no-store");
+    }
     builder = builder.header("x-content-type-options", "nosniff");
     if response_kind == Some("html") {
         builder = builder.header(
@@ -937,11 +943,9 @@ pub(crate) async fn proxy(
         let mut upstream = response.into_body();
         let (sender, receiver) = mpsc::channel::<Bytes>(8);
         tokio::spawn(async move {
-            let deadline = tokio::time::sleep(SSE_STREAM_LIMIT);
-            tokio::pin!(deadline);
             loop {
                 tokio::select! {
-                    _ = &mut deadline => break,
+                    _ = sender.closed() => break,
                     frame = upstream.frame() => match frame {
                         Some(Ok(frame)) => if let Ok(data) = frame.into_data() {
                             if sender.send(data).await.is_err() { break; }

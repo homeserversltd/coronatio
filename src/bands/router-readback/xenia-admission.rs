@@ -804,7 +804,9 @@ fn render_fragment_fault(status: StatusCode, tab_id: &str, receipt: &CartridgeFa
 }
 
 pub(crate) fn no_store(mut response: Response) -> Response {
-    response.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    if xenia_discovery::content_kind(response.headers()) != Some("stream") {
+        response.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    }
     response.headers_mut().insert("x-content-type-options", HeaderValue::from_static("nosniff"));
     response
 }
