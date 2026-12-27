@@ -193,6 +193,10 @@ document.currentScript.coronatioFactories.paneStructure = function ({ applyAdmin
       const html = nativePaneSkeletons.get(id)?.get(role);
       if (!(pane instanceof Element) || typeof html !== 'string') return false;
       if (pane.dataset.scaffoldRole === role) return true;
+      return replaceNativePaneSkeleton(id, role, pane, html);
+    }
+    function replaceNativePaneSkeleton(id, role, pane, html) {
+      scaffoldRegistry.retire(id, 'Native pane reset');
       window.dispatchEvent(new CustomEvent('coronatio:native-pane-reset', { detail: { id, role, pane } }));
       morphLivePane(pane, html, { reset: true });
       clearNativePaneControlState(pane);
@@ -204,11 +208,7 @@ document.currentScript.coronatioFactories.paneStructure = function ({ applyAdmin
       const pane = document.querySelector(`[data-pane-panel="${CSS.escape(id)}"]`);
       const html = nativePaneSkeletons.get(id)?.get(role);
       if (!(pane instanceof Element) || typeof html !== 'string') return false;
-      window.dispatchEvent(new CustomEvent('coronatio:native-pane-reset', { detail: { id, role, pane } }));
-      morphLivePane(pane, html, { reset: true });
-      clearNativePaneControlState(pane);
-      pane.dataset.scaffoldRole = role;
-      return true;
+      return replaceNativePaneSkeleton(id, role, pane, html);
     }
     function retireNativePaneSkeleton(id, role = null) {
       const roles = nativePaneSkeletons.get(String(id || ''));

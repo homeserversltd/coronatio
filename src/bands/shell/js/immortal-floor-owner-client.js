@@ -43,7 +43,7 @@ document.currentScript.coronatioFactories.immortalFloor = function ({
         if (refresh) refresh.hidden = next !== 'BareFloor';
         if (wasBareFloor || next === 'BareFloor') applyTabBarVisibility();
       }
-      function emptySlot() {
+      function emptySlot(role = headerState.isAdmin ? 'admin' : 'guest') {
         const resetIds = new Set([activeGuest, crossingGuest].filter(Boolean));
         closeViewportStreamFamily();
         if (crossingGuest) window.retireGuestScaffoldSlots?.(crossingGuest, 'Guest crossing left the floor');
@@ -56,7 +56,7 @@ document.currentScript.coronatioFactories.immortalFloor = function ({
           pane.setAttribute('aria-hidden', 'true');
         });
         resetIds.forEach(id => {
-          if (nativePaneContracts[id]?.held) window.nativePaneSkeletonFloor?.reset(id, headerState.isAdmin ? 'admin' : 'guest');
+          if (nativePaneContracts[id]?.held) window.nativePaneSkeletonFloor?.reset(id, role);
         });
         activeGuest = null;
         if (immortalFloorShell) delete immortalFloorShell.dataset.retainedHealthyGuest;
@@ -393,11 +393,8 @@ document.currentScript.coronatioFactories.immortalFloor = function ({
         getTabs().forEach(tab => { const active = tab.dataset.pane === id; tab.setAttribute('aria-selected', String(active)); tab.classList.toggle('active', active); });
         getPanes().forEach(candidate => { const active = candidate === pane; candidate.classList.toggle('active', active); candidate.classList.toggle('immortal-floor-enter', active); candidate.setAttribute('aria-hidden', String(!active)); });
         const departedGuest = activeGuest && activeGuest !== id ? activeGuest : null;
-        if (departedGuest) {
-          scaffoldRegistry.retire(departedGuest);
-          const keepBackups = departedGuest === 'backblaze' && headerState.isAdmin && coronatioAttendanceRuntime.currentAttendance;
-          if (nativePaneContracts[departedGuest]?.held && !keepBackups) window.nativePaneSkeletonFloor?.reset(departedGuest, headerState.isAdmin ? 'admin' : 'guest');
-        }
+        // Retire work, not the held DOM. Role projection and explicit reset own scrubbing.
+        if (departedGuest) scaffoldRegistry.retire(departedGuest);
         activeGuest = id; crossingGuest = null; expose('Seated', detail); applyAdminDomState(); applyTabBarVisibility();
         const tab = getTabs().find(candidate => candidate.dataset.pane === id);
         tab?.scrollIntoView?.({inline: 'nearest', block: 'nearest'});
@@ -576,6 +573,7 @@ document.currentScript.coronatioFactories.immortalFloor = function ({
       }
       function adminLost() {
         queuedAdminTab = null;
+        closeViewportStreamFamily();
         window.retireGuestScaffoldSlots?.(null, 'Admin role retired');
         Object.keys(nativePaneContracts).forEach(id => scaffoldRegistry.retire(id, 'Admin role retired'));
         ['stats', 'upload'].forEach(id => window.nativePaneSkeletonFloor?.reset(id, 'guest'));
@@ -601,14 +599,14 @@ document.currentScript.coronatioFactories.immortalFloor = function ({
               return true;
             }
           }
-          emptySlot();
+          emptySlot('guest');
           expose('BareFloor', 'Admin access ended. Choose a permitted tab.');
           return true;
         }
         if (activeWasAdminOnly) {
           generation += 1;
           retireAdmissionRequest(admissionRequest, 'Admin role retired');
-          emptySlot();
+          emptySlot('guest');
           crossingGuest = null;
           expose('BareFloor', 'Admin access ended. Choose a permitted tab.');
           return true;

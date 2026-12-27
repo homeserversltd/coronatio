@@ -29,23 +29,25 @@ document.currentScript.coronatioFactories.devices = function ({
     function firewallLanIp(row) { const ip = String(row?.ip || '').trim(); const parts = ip.split('.'); return parts.length === 4 && parts.every(part => /^\d{1,3}$/.test(part) && Number(part) <= 255) ? ip : ''; }
     function firewallWay(row) { return row?.way === 'blocked' ? 'blocked' : row?.way === 'allowlist' || row?.way === 'only' ? 'only' : 'open'; }
     // The roster owns known devices; both firewall lists must answer before adding heard devices.
-    // A device is heard only against a roster that has answered for this binding.
+    // Actions use current observations; tiles may show the last good lists while reads restart.
     let deviceRosterBinding = null;
-    function deviceRows(binding = identityState.binding) {
+    function deviceRows(binding = identityState.binding, displayOnly = false) {
       const rows = identityState.roster.slice();
-      if (deviceRosterBinding !== binding || !deviceInternetReady(binding)) return rows;
+      const lists = deviceRosterBinding === binding && deviceInternetReady(binding) ? deviceInternet
+        : displayOnly ? deviceInternetLastGood : null;
+      if (!lists) return rows;
       const seen = new Set(rows.map(firewallMac));
-      for (const source of [...deviceInternet.observed, ...deviceInternet.children]) {
+      for (const source of [...lists.observed, ...lists.children]) {
         const mac = firewallMac(source);
         if (!mac || seen.has(mac)) continue;
-        const observed = deviceInternet.observed.find(row => firewallMac(row) === mac);
-        const child = deviceInternet.children.find(row => firewallMac(row) === mac);
+        const observed = lists.observed.find(row => firewallMac(row) === mac);
+        const child = lists.children.find(row => firewallMac(row) === mac);
         rows.push({ mac, hostname: observed?.hostname || child?.hostname || '', heard_address: observed?.ip || child?.ip || '', heard: true });
         seen.add(mac);
       }
       return rows;
     }
-    function deviceRow(mac) { return deviceRows().find(row => firewallMac(row) === firewallMac(mac)); }
+    function deviceRow(mac) { return identityState.ready.roster ? deviceRows().find(row => firewallMac(row) === firewallMac(mac)) : undefined; }
     function deviceWakeIp(row) { return row?.heard ? firewallLanIp({ip: row.heard_address}) : row?.observed_lease?.ip || identityReservation(row)?.ip || ''; }
     function deviceFields(row) {
       if (row.heard) {
@@ -73,11 +75,11 @@ document.currentScript.coronatioFactories.devices = function ({
       if (identityState.ready.roster === true) deviceRosterBinding = binding;
       const host = binding.root.querySelector('[data-devices-tiles]');
       const template = binding.root.querySelector('template[data-device-tile]');
-      if (!host || !template) return;
+      if (!host || !template || (!identityState.ready.roster && !host.querySelector('.ui-device-tiles'))) return;
       const list = template.content.querySelector('.ui-device-tiles')?.cloneNode(false);
       const example = template.content.querySelector('li[data-device-tile]');
       if (!list || !example) return;
-      const rows = deviceRows(binding).map(row => ({row, fields: deviceFields(row)}));
+      const rows = deviceRows(binding, true).map(row => ({row, fields: deviceFields(row)}));
       rows.sort((a,b) => (dhcpIpNumber(a.fields.address) ?? Infinity) - (dhcpIpNumber(b.fields.address) ?? Infinity) || a.fields.name.localeCompare(b.fields.name));
       rows.forEach(({row, fields:f}) => {
         const tile = example.cloneNode(true), face = tile.querySelector('[data-device-open]');
@@ -108,10 +110,17 @@ document.currentScript.coronatioFactories.devices = function ({
     let deviceNotesBinding = null;
     const deviceWakeInFlight = new Set();
     const deviceInternet = { binding: null, observed: [], children: [], observedReady: false, childrenReady: false, busy: new Set(), errors: new Map(), numberHeld: new Map(), sheet: null, confirm: null };
+    let deviceInternetLastGood = null;
     const deviceHealth = { bodies: {}, askedAt: null, busy: false, failed: false };
-    function clearDeviceInternet() {
+    function pauseDeviceReads() {
       Object.assign(deviceInternet, { binding: null, observed: [], children: [], observedReady: false, childrenReady: false, sheet: null, confirm: null });
       deviceInternet.busy.clear(); deviceInternet.errors.clear(); deviceInternet.numberHeld.clear();
+      deviceHealth.busy = false;
+    }
+    function clearDeviceInternet() {
+      pauseDeviceReads();
+      deviceRosterBinding = null;
+      deviceInternetLastGood = null;
       Object.assign(deviceHealth, { bodies: {}, askedAt: null, busy: false, failed: false });
     }
     function deviceInternetCurrent(binding) {
@@ -139,6 +148,7 @@ document.currentScript.coronatioFactories.devices = function ({
         const body = await ctx.fetchJson('/api/firewall/' + field);
         if (!ctx.current() || !deviceInternetCurrent(binding)) return false;
         deviceInternet[field] = firewallAcceptArray(body, field); deviceInternet[field + 'Ready'] = true;
+        if (deviceInternetReady(binding)) deviceInternetLastGood = { observed: deviceInternet.observed, children: deviceInternet.children };
         redrawInternet(binding); return true;
       }, { slots: [], supersede: options.supersede === true, onFailure: ({current}) => {
         if (!current() || !deviceInternetCurrent(binding)) return;
@@ -243,14 +253,18 @@ document.currentScript.coronatioFactories.devices = function ({
       const binding = scaffoldRegistry.capture('devices');
       if (!binding || !identityAdopt(binding)) return Promise.resolve(false);
       rememberDeviceViews(binding.root);
-      deviceNotesBinding = null;
-      if (deviceInternet.binding !== binding) { clearDeviceInternet(); deviceInternet.binding = binding; }
-      if (deviceHealth.askedAt === null && !deviceHealth.busy) readDeviceHealth(binding);
-      window.scaffoldRegistry.onRetire(binding, () => {
-        if (identityState.binding !== binding) return;
-        deviceNotesBinding = null; identityState.notes = {}; clearDeviceInternet();
-        closeDevicesWindow(binding.root); resetDeviceViews(binding.root);
-      });
+      if (deviceInternet.binding !== binding) {
+        deviceInternet.binding = binding;
+        readDeviceHealth(binding);
+        const activeView = binding.root.querySelector('[data-tab-scope="devices-views"] [data-tab-panel].active');
+        refreshDeviceView(binding, activeView);
+        scaffoldRegistry.onRetire(binding, () => {
+          if (deviceInternet.binding !== binding) return;
+          deviceNotesBinding = null; identityState.notes = {};
+          closeDevicesWindow(binding.root);
+          pauseDeviceReads();
+        });
+      }
       const notes = scaffoldRegistry.run(binding, 'devices-notes', async ctx => {
         const body = await ctx.fetchJson('/api/network/notes');
         if (!ctx.current() || !identityCurrent(binding) || binding.guest !== 'devices') return false;
@@ -300,7 +314,7 @@ document.currentScript.coronatioFactories.devices = function ({
       const panel = binding.root.querySelector('[data-tab-scope="devices-views"] [data-tab-panel="names"]');
       const list = panel?.querySelector('[data-devices-built-in-names]');
       if (!list || !panel.classList.contains('active')) return;
-      const ready = identityState.ready.dns === true, answer = identityState.dns;
+      const ready = identityState.ready.dns === true || deviceBuiltInReady === true, answer = identityState.dns;
       if (!force && deviceBuiltInAnswer === answer && deviceBuiltInReady === ready) return;
       deviceBuiltInAnswer = answer; deviceBuiltInReady = ready;
       list.replaceChildren();
@@ -348,14 +362,17 @@ document.currentScript.coronatioFactories.devices = function ({
       const id = tab.dataset.tabId, panel = scope.querySelector(`[data-tab-panel="${id}"]`), read = ++deviceViewRead;
       // A timer, not a microtask: on a real press a microtask runs before the shell's switcher has shown the panel.
       if (id === 'names') { setTimeout(() => { if (identityCurrent(binding) && read === deviceViewRead) renderDeviceBuiltInNames(binding, true); }, 0); return; }
-      const fragment = panel?.querySelector('[data-devices-fragment]');
-      if (!fragment) return;
       setTimeout(() => {
-        if (read !== deviceViewRead || !identityCurrent(binding) || !panel.classList.contains('active') || !panel.contains(fragment)) return;
-        // Admin patches are installed lazily. Process the actual host before its on-demand trigger.
-        window.htmx?.process(fragment);
-        window.htmx?.trigger(fragment, 'devices-view');
+        if (read === deviceViewRead) refreshDeviceView(binding, panel);
       }, 0);
+    }
+    function refreshDeviceView(binding, panel) {
+      if (!identityCurrent(binding) || !panel?.classList.contains('active')) return;
+      const fragment = panel.querySelector('[data-devices-fragment]');
+      if (!fragment) return;
+      // Admin patches are installed lazily. Process the actual host before its on-demand trigger.
+      window.htmx?.process(fragment);
+      window.htmx?.trigger(fragment, 'devices-view');
     }
     const deviceNumberLabels = new WeakMap();
     function maskDeviceNumberMarks(root) {
@@ -367,15 +384,19 @@ document.currentScript.coronatioFactories.devices = function ({
         mark.setAttribute('aria-label', label);
       });
     }
+    const deviceViewOwners = new WeakMap();
     document.body.addEventListener('htmx:beforeRequest', event => {
-      const { elt, target } = event.detail || {}, binding = identityState.binding;
-      if (target?.id !== 'devices-numbers') return;
+      const { elt, target, xhr } = event.detail || {}, binding = identityState.binding;
+      if (!target?.matches?.('[data-devices-fragment]')) return;
       if (!identityCurrent(binding) || !binding.root.contains(target) || !target.contains(elt)
-          || !target.closest('[data-tab-panel="numbers"].active')) event.preventDefault();
+          || !target.closest('[data-tab-panel].active') || !xhr) { event.preventDefault(); return; }
+      const release = scaffoldRegistry.onRetire(binding, () => xhr.abort());
+      xhr.addEventListener('loadend', release, { once: true });
+      deviceViewOwners.set(xhr, binding);
     });
     document.body.addEventListener('htmx:beforeSwap', event => {
-      const target = event.detail?.target, binding = identityState.binding;
-      if (target?.id === 'devices-numbers' && (!identityCurrent(binding) || !binding.root.contains(target))) event.detail.shouldSwap = false;
+      const { target, xhr } = event.detail || {}, binding = deviceViewOwners.get(xhr);
+      if (target?.matches?.('[data-devices-fragment]') && (!identityCurrent(binding) || !binding.root.contains(target))) event.detail.shouldSwap = false;
     });
     document.body.addEventListener('htmx:afterSwap', event => {
       const target = event.detail?.target;
@@ -387,9 +408,9 @@ document.currentScript.coronatioFactories.devices = function ({
       maskDeviceNumberMarks(target);
     });
     document.body.addEventListener('htmx:afterRequest', event => {
-      const {elt, target, successful} = event.detail || {};
+      const {elt, target, successful, xhr} = event.detail || {}, binding = deviceViewOwners.get(xhr);
       if (successful !== false || !target?.matches?.('[data-devices-fragment]') || !target.contains(elt)
-          || !identityCurrent(identityState.binding) || !identityState.binding.root.contains(target)) return;
+          || !identityCurrent(binding) || !binding.root.contains(target)) return;
       const status = target.querySelector('[data-devices-fragment-status], [data-devices-dns-status]');
       if (status) {
         status.textContent = target.id === 'devices-numbers' ? 'Could not confirm the current DHCP numbers. Reopen Numbers to check again.' : 'Could not confirm the current DNS settings. Reopen this view to check again.';

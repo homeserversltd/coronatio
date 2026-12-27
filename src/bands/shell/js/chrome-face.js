@@ -293,8 +293,11 @@
       if (headerState.isAdmin) window.__coronatioPrivilegedStateRetired = false;
       if (!headerState.isAdmin) {
         adminClients?.retireAdminDiskSnapshot();
+        if (!options.boot) {
+          coronatioAttendanceRuntime.currentAttendance = null;
+          removeAdminDocumentPatch();
+        }
         if (previousAdmin) {
-          retirePrivilegedClientState();
           invalidateAdminIndicatorModal();
           internetState.publicIp = undefined;
         }
@@ -427,7 +430,7 @@
     function removeAdminDocumentPatch() {
       adminClients?.retireAdminDiskSnapshot();
       if (document.querySelector('[data-admin-document-patch-owned], [data-admin-document-patch="true"]')
-          || window.immortalFloor?.activeGuest === 'admin' || headerState.isAdmin) retirePrivilegedClientState();
+          || headerState.isAdmin || window.__coronatioPrivilegedStateRetired === false) retirePrivilegedClientState();
       document.querySelectorAll('[data-admin-document-patch-owned], [data-admin-document-patch="true"]').forEach(node => node.remove());
       retireAdminDocumentSkeletons();
       panes = [...document.querySelectorAll('[data-pane-panel]')];
@@ -440,8 +443,6 @@
       } catch (_) {
         // Browser projection still becomes guest when the clear route is unavailable.
       } finally {
-        coronatioAttendanceRuntime.currentAttendance = null;
-        removeAdminDocumentPatch();
         setAdminMode(false);
       }
     }
@@ -475,8 +476,6 @@
     function handleExpiredAttendance(expiredToken = null) {
       if (expiredToken && coronatioAttendanceRuntime.currentAttendance && expiredToken !== coronatioAttendanceRuntime.currentAttendance) return;
       if (!headerState.isAdmin && !coronatioAttendanceRuntime.currentAttendance) return;
-      coronatioAttendanceRuntime.currentAttendance = null;
-      removeAdminDocumentPatch();
       void setAdminMode(false).catch(() => {});
       showCoronatioToast('Admin session expired — re-enter PIN', 'error');
       if (modalBackdrop.open && modalMode !== 'enter') closePinModal();
@@ -2291,7 +2290,7 @@
       if (!pane) return;
       if (active === 'admin') pane.querySelectorAll('[data-service-card]').forEach(card => {
         const label = card.querySelector('.toggle-label');
-        if (label && (/^Loading/i.test(label.textContent.trim()) || /^admin is still loading/i.test(label.textContent.trim()))) {
+        if (card.querySelector('[data-native-read-retry]') || (label && /^(?:Loading|admin is still loading)/i.test(label.textContent.trim()))) {
           window.htmx.process(card); window.htmx.trigger(card, 'admin-ready');
         }
       });
@@ -3307,7 +3306,7 @@
     function resetStatsChartState() {
       statsChartState.points = []; statsChartState.labels = []; statsChartState.cpu = []; statsChartState.temp = [];
       statsChartState.upload = []; statsChartState.download = []; statsChartState.lastRx = null; statsChartState.lastTx = null;
-      statsChartState.lastIo = {}; statsChartState.lastStamp = null; statsChartState.ioSeries = {};
+      statsChartState.lastIo = {}; statsChartState.lastStamp = null; statsChartState.ioSeries = {}; statsChartState.ioDevices = [];
     }
     function themeCssColor(token, fallback) { const value = getComputedStyle(document.documentElement).getPropertyValue(token).trim(); return value || fallback; }
     function chartTicks(tokenOrColor, callback) { const color = tokenOrColor.startsWith('--') ? themeCssColor(tokenOrColor, '#4A5568') : tokenOrColor; return { color, maxTicksLimit: 10, autoSkip: true, callback }; }
