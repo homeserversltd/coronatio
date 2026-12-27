@@ -192,7 +192,7 @@ fn backups_pane(change_times: &str, ledger: &str, pair_picker: &str, add_offsite
         body_seats: vec![seat("data-backblaze-ribbon-body", None)],
         body: html! {
             div { span class="backup-ribbon-label" { "Happened:" } " " span data-backups-happened { "Loading…" } }
-            div { span class="backup-ribbon-label" { "Next" } span data-backups-next { "Loading…" } }
+            div { span class="backup-ribbon-label" { "Next:" } " " span data-backups-next { "Loading…" } }
             (PreEscaped(change_times)) (PreEscaped(ledger))
         }, ..PaneFrame::default()
     };
@@ -203,15 +203,15 @@ fn backups_pane(change_times: &str, ledger: &str, pair_picker: &str, add_offsite
         (ribbon.render())
         div class="backup-places" data-backblaze-panel="main" {
             (frame(PaneTone::Accent, "In this box", box_explain, "box", html! {
-                div class="backup-heading" { strong data-backups-headline { "Checking your backup schedule…" } div {
+                div class="backup-heading" { strong data-backups-headline { "Checking drives…" } div {
                     (PreEscaped(sync_button))
                 } }
                 div class="backup-drives" data-backups-drives {}
-                p data-backups-no-nas hidden { "Copying to your backup drive is not scheduled yet. Press Change times to choose when." }
+                p data-backups-no-nas hidden { "Use Change times to choose when." }
             }).render())
             (frame(PaneTone::Info, "In another room", pair_explain, "room", html! {
                 (PreEscaped(pair_picker)) div data-backups-pair-waiting {} div class="backup-drives" data-backups-paired-boxes {}
-                div data-backups-room-empty hidden { (xenia_kit::explain_empty!("No drive in another room yet.", "Press Add a drive in another room to put a copy there.")) }
+                div data-backups-room-empty hidden { (xenia_kit::explain_empty!("No drive in another room yet.", "Plug a drive into another device on your network.")) }
             }).render())
             (frame(PaneTone::Warning, "Away from home", away_explain, "away", html! { (PreEscaped(add_offsite)) div data-backups-buckets {} }).render())
         }
@@ -495,7 +495,7 @@ pub(crate) fn backblaze_pane_body() -> &'static str {
             .expect(r#"valid data-backups-open="add" seat"#);
         let backups_change_times = backups_button("Change times", schedule_seat.clone());
         let backups_ledger = backups_button("≡ Ledger", ledger_seat);
-        let backups_pair_picker = backups_button("Add a drive in another room", pair_picker_seat);
+        let backups_pair_picker = backups_button("+ Add a drive in another room", pair_picker_seat);
         let backups_add_offsite = backups_button("+ Add off-site copy", add_offsite_seat);
         let content = backups_pane(&backups_change_times, &backups_ledger, &backups_pair_picker, &backups_add_offsite).into_string();
         let dialogs = render_backups_dialogs();

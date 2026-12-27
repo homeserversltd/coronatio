@@ -259,8 +259,8 @@ document.currentScript.coronatioFactories.backblaze = function ({
       const days = { Mon: 'Monday', Tue: 'Tuesday', Wed: 'Wednesday', Thu: 'Thursday', Fri: 'Friday', Sat: 'Saturday', Sun: 'Sunday' };
       const validTime = typeof calendar?.time === 'string' && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(calendar.time);
       let headline;
-      if (!state.statusReady || state.statusStale) headline = state.statusPending ? 'Checking your backup schedule…' : 'Your backup schedule is unavailable';
-      else if (!nas) headline = 'Backups to your backup drives are not scheduled yet';
+      if (!state.statusReady || state.statusStale) headline = state.statusPending ? 'Checking drives…' : 'Your backup schedule is unavailable';
+      else if (!nas) headline = 'Automatic backups aren’t scheduled yet';
       else if (isRecord(schedule?.paused)) headline = 'Backups to your drives are paused after a drive swap';
       else if (schedule?.enabled !== true) headline = 'Your files are copied to your backup drives when you press Sync now';
       else if (validTime && calendar.frequency === 'daily') headline = `Your files are copied to your backup drives every day at ${calendar.time}`;
@@ -271,7 +271,7 @@ document.currentScript.coronatioFactories.backblaze = function ({
       const noNas = el('[data-backups-no-nas]', binding);
       if (noNas) {
         noNas.hidden = !state.statusReady || hasNas;
-        noNas.textContent = state.drivesReady && state.drives.some(drive => drive.role === 'backup' && drive.present === true) ? 'Copying to your backup drive is not scheduled yet. Press Schedule to choose when.' : 'This box has no backup drive to schedule yet.';
+        noNas.textContent = state.drivesReady && state.drives.some(drive => drive.role === 'backup' && drive.present === true) ? 'Use Change times to choose when.' : 'This box has no backup drive to schedule yet.';
       }
       root(binding)?.querySelectorAll('[data-backups-open]').forEach(button => { button.disabled = button.dataset.backupsOpen === 'add' ? !canRewriteConfig(binding) : false; });
       const labels = { status: 'the backup schedule and off-site status', drives: 'the drive details', ledger: 'the backup history', pairs: 'the paired boxes' };
@@ -397,7 +397,6 @@ document.currentScript.coronatioFactories.backblaze = function ({
 
       const lastMirror = newestNasSync(state.summaryRows);
       const model = typeof drive.model === 'string' && drive.model ? drive.model : 'Model unavailable';
-      const mount = typeof drive.mountpoint === 'string' && drive.mountpoint ? drive.mountpoint : 'Mount unavailable';
       const transport = typeof drive.transport === 'string' && drive.transport ? drive.transport.toUpperCase() : 'Connection unavailable';
 
       card.dataset.driveRole = role;
@@ -410,7 +409,7 @@ document.currentScript.coronatioFactories.backblaze = function ({
         <div class="backup-meter" role="img" aria-label="${esc(formatBytes(drive.usedBytes))} used of ${esc(formatBytes(drive.sizeBytes))}"><span style="width:${percent.toFixed(1)}%"></span></div>
         <p class="backup-drive-capacity">${esc(formatBytes(drive.usedBytes))} used <span>${esc(formatBytes(drive.freeBytes))} free</span></p>
         ${isBackup ? `<p>Last mirror <strong class="${String(lastMirror?.outcome || '').toLowerCase() === 'ok' && isWithin24Hours(lastMirror?.at) ? 'backup-date--fresh' : ''}">${esc(formatDate(lastMirror?.at, '—'))}</strong></p>` : ''}
-        <p>Connected by ${esc(transport)} <span>${esc(mount)}</span></p>`;
+        <p>Connected by ${esc(transport)}</p>`;
       return card;
     }
     function isAcceptedDrivePair(pair) {
@@ -806,8 +805,17 @@ document.currentScript.coronatioFactories.backblaze = function ({
       const modal = backupModal(name, binding);
       if (!modal || modal.open || (name === 'confirm' && !backupModal('ledger', binding)?.open)) return;
       const opener = trigger instanceof HTMLElement ? trigger : document.activeElement;
+      if (name === 'pair-ask') {
+        // Aim native showModal() at the title; Refresh is disabled during discovery.
+        const title = modal.querySelector('.crown-dialog__title');
+        if (title) {
+          title.tabIndex = -1;
+          title.autofocus = true;
+        }
+      }
       openOwnedCrownDialog(modal, options => closeModal(name, binding, options), opener);
       state.activeModal = name;
+      if (name === 'pair-ask') return;
       if (name === 'add') resetAddModal('add', null, binding);
       if (name === 'skip') void openSkipModal(trigger?.dataset.bucket || trigger?.dataset.openSkip, binding);
       if (name === 'folders') void openFolderModal(trigger?.dataset.bucket || trigger?.dataset.openFolders, binding);
@@ -824,7 +832,7 @@ document.currentScript.coronatioFactories.backblaze = function ({
       if (yes) yes.disabled = false;
       window.setTimeout(() => {
         if (!current(binding) || !modal.open || state.activeModal !== name) return;
-        const fields = name === 'pair-ask' ? [] : modal.querySelectorAll('.crown-dialog__body :is(input:not([type="checkbox"]), select, button):not([disabled])');
+        const fields = modal.querySelectorAll('.crown-dialog__body :is(input:not([type="checkbox"]), select, button):not([disabled])');
         (yes || [...fields].find(field => field.getClientRects().length))?.focus();
       }, 0);
     }
