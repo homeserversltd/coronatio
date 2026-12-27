@@ -280,6 +280,7 @@ pub(crate) fn poke(service: &StatsPulseService, xenia: &xenia_discovery::XeniaSt
     if matches!(topic, PokeTopic::TabsChanged) {
         xenia.invalidate();
         xenia_discovery::invalidate();
+        crate::bands::crown_law::invalidate_shell_presentation();
     }
     let _ = service.bus.public_tx.send(topic);
 }

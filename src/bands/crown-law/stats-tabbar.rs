@@ -6,17 +6,18 @@ use crate::bands::caduceus::{
     caduceus_receipt_matches_path, CADUCEUS_STAFF_RECEIPT_SCHEMA, CaduceusHttpReadback,
 };
 use crate::bands::contracts::{
-    AdminServiceStateReadback, StatsDrive, StatsKeaLease, StatsKeaLeases, StatsService,
+    AdminServiceStateReadback, CoronatioTabContract, StatsDrive, StatsKeaLease, StatsKeaLeases, StatsService,
 };
 use crate::bands::surfaces::{canonical_network_note_mac, device_identity_payload};
 use crate::bands::iris::{IrisFacts, RenderState, Session, TabGrant};
 use crate::bands::routes::{
-    build_tab_contracts, iris_facts_from_homeserver_value, registry_config_value,
-    registry_starred,
+    build_tab_contracts, build_tab_contracts_from_inputs, iris_facts_from_homeserver_value,
+    load_homeserver_json_sync, read_appliance_cartridges, registry_config_value, registry_starred,
+    ApplianceCartridge,
 };
 use std::collections::BTreeMap;
-use std::sync::{Mutex, OnceLock};
-use std::time::Duration;
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
 use super::registry_startup::normalize_tab_id;
 
 pub(crate) fn html_escape(value: &str) -> String {
@@ -484,43 +485,104 @@ pub(super) fn storage_posture_summary(storage: &[StatsDrive]) -> String {
 
 
 
-pub(crate) async fn render_plan_tabbar(xenia_status: &XeniaStatusService, session: Session) -> String {
-    render_plan_tabbar_with_active(xenia_status, session, None).await
+pub(crate) struct ShellPresentation {
+    pub(crate) facts: IrisFacts,
+    pub(crate) cartridges: Vec<ApplianceCartridge>,
+    tabs: Vec<CoronatioTabContract>,
 }
 
-async fn render_plan_tabbar_with_active(xenia_status: &XeniaStatusService, session: Session, active: Option<&str>) -> String {
-    render_plan_tabbar_projection(xenia_status, session, active, true).await
+impl ShellPresentation {
+    async fn read(xenia_status: &XeniaStatusService) -> (Self, bool) {
+        let (config, cartridges, status) = tokio::join!(
+            load_homeserver_json_sync(),
+            read_appliance_cartridges(),
+            xenia_status.status(true),
+        );
+        let complete = config.is_ok() && cartridges.is_some() && status.is_object();
+        let config = config.map(|(_, value)| value).unwrap_or_default();
+        let cartridges = cartridges.unwrap_or_default();
+        let tabs = build_tab_contracts_from_inputs(&config, &status, &cartridges);
+        let facts = iris::from_coronatio_contracts(&tabs, registry_starred(&config));
+        (Self { facts, cartridges, tabs }, complete)
+    }
+
+    pub(crate) fn render_tabbar(&self, session: Session, active: Option<&str>) -> String {
+        render_plan_tabbar_from_inputs(&self.facts, &self.tabs, session, active)
+    }
+}
+
+// Event invalidation for local changes; bound staleness for upstream/external changes.
+const SHELL_PRESENTATION_TTL: Duration = Duration::from_secs(5);
+
+#[derive(Default)]
+struct ShellPresentationCache {
+    generation: u64,
+    held: Option<(Instant, Arc<ShellPresentation>)>,
+}
+
+fn shell_presentation_cache() -> &'static Mutex<ShellPresentationCache> {
+    static CACHE: OnceLock<Mutex<ShellPresentationCache>> = OnceLock::new();
+    CACHE.get_or_init(Mutex::default)
+}
+
+pub(crate) fn invalidate_shell_presentation() {
+    let mut cache = shell_presentation_cache().lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    cache.generation = cache.generation.wrapping_add(1);
+    cache.held = None;
+}
+
+pub(crate) async fn shell_presentation(xenia_status: &XeniaStatusService) -> Arc<ShellPresentation> {
+    loop {
+        let generation = {
+            let cache = shell_presentation_cache().lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            if let Some((at, snapshot)) = &cache.held {
+                if at.elapsed() < SHELL_PRESENTATION_TTL {
+                    return Arc::clone(snapshot);
+                }
+            }
+            cache.generation
+        };
+        let started = Instant::now();
+        let (snapshot, complete) = ShellPresentation::read(xenia_status).await;
+        let mut cache = shell_presentation_cache().lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if cache.generation != generation {
+            continue; // Never republish an in-flight read from before TabsChanged.
+        }
+        let snapshot = Arc::new(snapshot);
+        if complete && cache.held.as_ref().is_none_or(|(at, _)| *at <= started) {
+            cache.held = Some((started, Arc::clone(&snapshot)));
+        }
+        return snapshot;
+    }
+}
+
+pub(crate) async fn render_plan_tabbar(xenia_status: &XeniaStatusService, session: Session) -> String {
+    ShellPresentation::read(xenia_status).await.0.render_tabbar(session, None)
 }
 
 pub(crate) async fn render_plan_tabbar_fragment_with_active(xenia_status: &XeniaStatusService, session: Session, active: Option<&str>) -> String {
-    render_plan_tabbar_projection(xenia_status, session, active, false).await
+    ShellPresentation::read(xenia_status).await.0.render_tabbar(session, active)
 }
 
-async fn render_plan_tabbar_projection(xenia_status: &XeniaStatusService, session: Session, active: Option<&str>, active_load_trigger: bool) -> String {
-    let facts = load_iris_facts_sync(xenia_status).await;
-    render_plan_tabbar_projection_from_facts(xenia_status, &facts, session, active, active_load_trigger).await
+pub(crate) async fn render_plan_tabbar_projection_from_facts(xenia_status: &XeniaStatusService, facts: &IrisFacts, session: Session, active: Option<&str>) -> String {
+    let tabs = build_tab_contracts(&registry_config_value().await, &xenia_status.status(false).await).await;
+    render_plan_tabbar_from_inputs(facts, &tabs, session, active)
 }
 
-pub(crate) async fn render_plan_tabbar_projection_from_facts(xenia_status: &XeniaStatusService, facts: &IrisFacts, session: Session, active: Option<&str>, active_load_trigger: bool) -> String {
+fn render_plan_tabbar_from_inputs(facts: &IrisFacts, tabs: &[CoronatioTabContract], session: Session, active: Option<&str>) -> String {
     let plan = iris::plan(facts, session);
     let active_tab = active
         .map(normalize_tab_id)
         .filter(|tab| !tab.is_empty())
         .map(|tab| iris::landing_after_session_change(&plan, &plan, &tab))
         .unwrap_or_else(|| iris::initial_tab(&plan));
-    let names = tab_display_names_from_facts(xenia_status, facts).await;
-    let admission_budgets = tab_admission_budgets_from_facts(xenia_status, facts).await;
+    let by_id: BTreeMap<_, _> = tabs.iter().map(|tab| (tab.id.as_str(), tab)).collect();
     plan.tabs
         .into_iter()
         .filter(|grant| grant.tab_id != "fallback")
         .map(|grant| {
-            render_plan_tab_grant_with_admission_budget(
-                &grant,
-                &names,
-                &active_tab,
-                active_load_trigger,
-                admission_budgets.get(&grant.tab_id).copied(),
-            )
+            let tab = by_id.get(grant.tab_id.as_str()).copied();
+            render_plan_tab_grant_with_admission_budget(&grant, tab, &active_tab)
         })
         .chain((session == Session::Admin).then(|| r#"<button type="button" class="tab add-tab-button" data-admin-only="true" data-add-tab-button title="Add tab" aria-label="Add tab"><span class="tab-name">+</span></button>"#.to_string()))
         .collect::<Vec<_>>()
@@ -537,36 +599,20 @@ pub(crate) async fn load_iris_facts_cached_status_sync(xenia_status: &XeniaStatu
     iris::from_coronatio_contracts(&build_tab_contracts(&value, &xenia_status.status(false).await).await, registry_starred(&value))
 }
 
-async fn tab_display_names_from_facts(xenia_status: &XeniaStatusService, facts: &IrisFacts) -> BTreeMap<String, String> {
-    build_tab_contracts(&registry_config_value().await, &xenia_status.status(false).await).await.into_iter()
-        .filter(|tab| facts.tabs.iter().any(|fact| fact.id == tab.id))
-        .map(|tab| (tab.id, tab.display_name)).collect()
-}
-
-async fn tab_admission_budgets_from_facts(xenia_status: &XeniaStatusService, facts: &IrisFacts) -> BTreeMap<String, u64> {
-    build_tab_contracts(&registry_config_value().await, &xenia_status.status(false).await).await.into_iter()
-        .filter(|tab| facts.tabs.iter().any(|fact| fact.id == tab.id))
-        .filter_map(|tab| {
-            let entry = tab.xenia_entry?;
-            let timeout_ms = entry.get("fault_recovery")
-                .and_then(|recovery| recovery.get("timeout_ms"))
-                .and_then(serde_json::Value::as_u64)
-                .unwrap_or(5000)
-                .max(100);
-            Some((tab.id, timeout_ms))
-        })
-        .collect()
-}
-
 fn render_plan_tab_grant_with_admission_budget(
     grant: &TabGrant,
-    names: &BTreeMap<String, String>,
+    tab: Option<&CoronatioTabContract>,
     active_tab: &str,
-    _active_load_trigger: bool,
-    admission_timeout_ms: Option<u64>,
 ) -> String {
     let id = &grant.tab_id;
-    let raw_title = names.get(id).map(String::as_str).unwrap_or(id);
+    let raw_title = tab.map(|tab| tab.display_name.as_str()).unwrap_or(id);
+    let admission_timeout_ms = tab.and_then(|tab| tab.xenia_entry.as_ref()).map(|entry| {
+        entry.get("fault_recovery")
+            .and_then(|recovery| recovery.get("timeout_ms"))
+            .and_then(serde_json::Value::as_u64)
+            .unwrap_or(5000)
+            .max(100)
+    });
     let title = html_escape(raw_title);
     let admission_attribute = admission_timeout_ms
         .map(|timeout_ms| format!(" data-admission-timeout-ms=\"{timeout_ms}\""))

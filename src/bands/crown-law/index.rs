@@ -26,9 +26,9 @@ pub(crate) use service_installer::{
 };
 pub(crate) use session_topics_frontend::{frontend_storage_readback, monitor_pulse_readback};
 pub(crate) use stats_tabbar::{
-    caduceus_admin_service_state, invalidate_stats_identity_roster_cache,
+    caduceus_admin_service_state, invalidate_shell_presentation, invalidate_stats_identity_roster_cache,
     load_iris_facts_cached_status_sync, load_iris_facts_sync,
     render_admin_service_card_result_html, render_plan_tabbar,
     render_plan_tabbar_fragment_with_active, render_plan_tabbar_projection_from_facts,
-    stats_identity_roster_cached, stats_kea_leases_cached,
+    shell_presentation, stats_identity_roster_cached, stats_kea_leases_cached,
 };

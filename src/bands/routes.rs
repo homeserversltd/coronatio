@@ -881,7 +881,7 @@ async fn cartridge_mutation_proxy_response(state: &AppState, headers: axum::http
 }
 
 async fn tab_bar_html_response_from_facts(xenia_status: &XeniaStatusService, session: Session, facts: &IrisFacts) -> Response {
-    let body = render_plan_tabbar_projection_from_facts(xenia_status, facts, session, None, false).await;
+    let body = render_plan_tabbar_projection_from_facts(xenia_status, facts, session, None).await;
     let mut response = (StatusCode::OK, Html(body)).into_response();
     response.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     response.headers_mut().insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static(CROWN_CONTENT_SECURITY_POLICY));
@@ -941,17 +941,21 @@ pub(crate) fn safe_cartridge_url(raw: &str) -> Option<String> {
 }
 
 pub(crate) async fn load_appliance_cartridges() -> Vec<ApplianceCartridge> {
+    read_appliance_cartridges().await.unwrap_or_default()
+}
+
+pub(crate) async fn read_appliance_cartridges() -> Option<Vec<ApplianceCartridge>> {
     let path = "/api/v1/appliance/guest-cartridge-registry/list-all-guest-cartridges-from-the-registry-file";
     let readback = caduceus_http_json("POST", path, serde_json::json!({}), None).await;
-    if !readback.ok || !caduceus_receipt_matches_path(&readback.body, path) { return Vec::new(); }
-    let Ok(registry) = serde_json::from_value::<ApplianceCartridgeRegistry>(readback.body) else { return Vec::new(); };
+    if !readback.ok || !caduceus_receipt_matches_path(&readback.body, path) { return None; }
+    let registry = serde_json::from_value::<ApplianceCartridgeRegistry>(readback.body).ok()?;
     let mut seen = BTreeSet::new();
-    registry.cartridges.into_iter().filter_map(|mut cartridge| {
+    Some(registry.cartridges.into_iter().filter_map(|mut cartridge| {
         cartridge.id = normalize_tab_id(&cartridge.id);
         cartridge.title = cartridge.title.trim().to_string();
         cartridge.url = safe_cartridge_url(&cartridge.url)?;
         (is_safe_tab_id(&cartridge.id) && !cartridge.title.is_empty() && cartridge.guest_class == "iframe" && seen.insert(cartridge.id.clone())).then_some(cartridge)
-    }).collect()
+    }).collect())
 }
 
 pub(crate) async fn appliance_cartridge(tab_id: &str) -> Option<ApplianceCartridge> {
@@ -968,11 +972,15 @@ pub(crate) fn registry_starred(value: &serde_json::Value) -> &str {
 
 // One composition point; execution routing and discovery belong to R1.
 pub(crate) async fn build_tab_contracts(value: &serde_json::Value, status: &serde_json::Value) -> Vec<CoronatioTabContract> {
+    build_tab_contracts_from_inputs(value, status, &load_appliance_cartridges().await)
+}
+
+pub(crate) fn build_tab_contracts_from_inputs(value: &serde_json::Value, status: &serde_json::Value, cartridges: &[ApplianceCartridge]) -> Vec<CoronatioTabContract> {
     let mut tabs = native_tab_contracts();
     let next_order = tabs.iter().map(|tab| tab.order).max().unwrap_or(0) + 1;
-    for (offset, cartridge) in load_appliance_cartridges().await.into_iter().enumerate() {
+    for (offset, cartridge) in cartridges.iter().enumerate() {
         if tabs.iter().any(|tab| tab.id == cartridge.id) { continue; }
-        tabs.push(CoronatioTabContract { id: cartridge.id.clone(), display_name: cartridge.title, order: next_order + offset as i64, enabled: true, admin_only: cartridge.admin_only, visibility: TabVisibility::default(), install_mode: InstallMode::DynamicCartridge, route: format!("/#{}", cartridge.id), state_route: format!("/admit/{}", cartridge.id), data: None, kind: None, client_class: None, transport: None, granted: None, installed: None, discovered: None, listeners: None, runtime: None, xenia_entry: None });
+        tabs.push(CoronatioTabContract { id: cartridge.id.clone(), display_name: cartridge.title.clone(), order: next_order + offset as i64, enabled: true, admin_only: cartridge.admin_only, visibility: TabVisibility::default(), install_mode: InstallMode::DynamicCartridge, route: format!("/#{}", cartridge.id), state_route: format!("/admit/{}", cartridge.id), data: None, kind: None, client_class: None, transport: None, granted: None, installed: None, discovered: None, listeners: None, runtime: None, xenia_entry: None });
     }
     if let Some(tabs_obj) = value.get("tabs").and_then(serde_json::Value::as_object) {
         if let Some(xenoi) = status.get("xenoi").and_then(serde_json::Value::as_object) {

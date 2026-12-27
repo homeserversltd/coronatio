@@ -24,7 +24,6 @@ use crate::bands::routes::{
     appliance_cartridge,
     ApplianceCartridge,
     build_tab_contracts,
-    load_appliance_cartridges,
     registry_config_value,
     safe_cartridge_url,
 };
@@ -744,8 +743,7 @@ pub(crate) async fn xenia_proxy_path_route(State(state): State<AppState>, Path((
     xenia_proxy_response(&state, tab_id, path, method, uri, headers, body).await
 }
 
-pub(crate) async fn render_cartridge_pane_hosts() -> String {
-    let cartridges = load_appliance_cartridges().await;
+pub(crate) fn render_cartridge_pane_hosts(cartridges: &[ApplianceCartridge]) -> String {
     html! {
         @for cartridge in cartridges {
             section class="pane" id=(format!("pane-{}", cartridge.id))

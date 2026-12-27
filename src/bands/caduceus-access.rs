@@ -123,7 +123,7 @@ struct AttendanceProjectionSlot {
 
 fn projection_event(action: &str, reason: &str, document: &str) {
     let safe_reason = match reason {
-        "ttl-expired" | "validation-refused" | "attendance-invalidated" | "attendance-ended" | "stream-downgraded" => reason,
+        "validation-refused" | "attendance-invalidated" | "attendance-ended" | "stream-downgraded" => reason,
         _ => "projection-state-change",
     };
     let safe_document = if document.len() <= 128 && document.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.')) { document } else { "redacted" };
@@ -132,12 +132,12 @@ fn projection_event(action: &str, reason: &str, document: &str) {
 
 fn purge_expired_projection_entries(cache: &mut HashMap<AttendanceProjectionKey, AttendanceProjectionSlot>) {
     let now = std::time::Instant::now();
-    let expired_documents = cache.iter_mut().filter_map(|(key, slot)| {
-        let expired = slot.entry.as_ref().is_some_and(|entry| entry.expires_at <= now);
-        if expired { slot.entry = None; Some(key.document.clone()) } else { None }
-    }).collect::<Vec<_>>();
-    cache.retain(|_, slot| slot.entry.is_some() || slot.flight.is_some());
-    for document in expired_documents { projection_event("expiry", "ttl-expired", &document); }
+    cache.retain(|_, slot| {
+        if slot.entry.as_ref().is_some_and(|entry| entry.expires_at <= now) {
+            slot.entry = None;
+        }
+        slot.entry.is_some() || slot.flight.is_some()
+    });
 }
 
 #[derive(Default)]

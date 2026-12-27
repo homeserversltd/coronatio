@@ -253,9 +253,8 @@ pub(crate) async fn render_stats_elements_fragment(xenia_status: &XeniaStatusSer
     render_stats_elements_fragment_from_facts(session, &facts)
 }
 
-pub(crate) async fn render_guest_shell_stats_elements(xenia_status: &XeniaStatusService) -> String {
-    let facts = load_iris_facts_cached_status_sync(xenia_status).await;
-    render_stats_elements(Session::Guest, &facts, false)
+pub(crate) fn render_guest_shell_stats_elements(facts: &IrisFacts) -> String {
+    render_stats_elements(Session::Guest, facts, false)
 }
 
 fn render_stats_elements_fragment_from_facts(session: Session, facts: &IrisFacts) -> String {

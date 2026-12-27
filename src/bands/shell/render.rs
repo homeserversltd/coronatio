@@ -2,7 +2,7 @@ use crate::bands::xenia_discovery::XeniaStatusService;
 use axum::body::Bytes;
 use maud::{html, Markup, PreEscaped};
 use crate::bands::crown_law::{
-    render_guest_shell_stats_elements, render_plan_tabbar, render_stats_elements_fragment,
+    render_guest_shell_stats_elements, render_stats_elements_fragment, shell_presentation,
 };
 use crate::bands::indicators::{render_indicator_modal_registry, render_indicator_strip};
 use crate::bands::iris::Session;
@@ -1254,12 +1254,13 @@ pub(super) async fn render_crown_face_body(xenia_status: &XeniaStatusService) ->
 }
 
 async fn crown_face_markup(xenia_status: &XeniaStatusService) -> Markup {
-    // Every root document is born guest. Only these slots depend on appliance state.
+    // Fetch independent inputs concurrently, then render every guest slot from the same facts.
+    let snapshot = shell_presentation(xenia_status).await;
     shell_document_2(
         PreEscaped(render_indicator_strip(Session::Guest)),
-        PreEscaped(render_plan_tabbar(xenia_status, Session::Guest).await),
-        stats_pane_markup(PreEscaped(&render_guest_shell_stats_elements(xenia_status).await)),
-        PreEscaped(render_cartridge_pane_hosts().await),
+        PreEscaped(snapshot.render_tabbar(Session::Guest, None)),
+        stats_pane_markup(PreEscaped(&render_guest_shell_stats_elements(&snapshot.facts))),
+        PreEscaped(render_cartridge_pane_hosts(&snapshot.cartridges)),
     )
 }
 

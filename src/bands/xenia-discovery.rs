@@ -10,6 +10,7 @@ use crate::bands::contracts::CoronatioTabContract;
 use crate::bands::router_readback::{CartridgeFaultKind, CartridgeFaultReceipt, record_cartridge_fault_signal};
 use crate::bands::shell::CROWN_CONTENT_SECURITY_POLICY;
 use std::collections::BTreeSet;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -97,7 +98,17 @@ struct XeniaStatusCache {
 #[derive(Default)]
 pub(crate) struct XeniaStatusService {
     cache: Mutex<XeniaStatusCache>,
-    refresh: tokio::sync::Mutex<()>,
+    refreshing: AtomicBool,
+    refresh_done: tokio::sync::Notify,
+}
+
+struct XeniaRefresh<'a>(&'a XeniaStatusService);
+
+impl Drop for XeniaRefresh<'_> {
+    fn drop(&mut self) {
+        self.0.refreshing.store(false, Ordering::Release);
+        self.0.refresh_done.notify_waiters();
+    }
 }
 
 impl XeniaStatusService {
@@ -114,8 +125,17 @@ impl XeniaStatusService {
                 .unwrap_or(serde_json::Value::Null);
         }
 
-        // Coalesce concurrent pane entries across the bounded Caduceus UDS read.
-        let _refresh = self.refresh.lock().await;
+        // Serialize refreshes without holding a mutex during the UDS read.
+        // Register before claiming the flight so cancellation/completion cannot lose a wake.
+        let _refresh = loop {
+            let done = self.refresh_done.notified();
+            tokio::pin!(done);
+            done.as_mut().enable();
+            if self.refreshing.compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed).is_ok() {
+                break XeniaRefresh(self);
+            }
+            done.await;
+        };
         let generation = {
             let cache = self.cache.lock().unwrap_or_else(|error| error.into_inner());
             if let Some((at, value)) = cache.last_good.as_ref() {
