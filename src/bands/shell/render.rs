@@ -165,6 +165,11 @@ pub(crate) fn crown_chrome_js() -> &'static CrownAsset {
     CHROME.get_or_init(|| CrownAsset::new("chrome", "js", build_crown_chrome_js()))
 }
 
+pub(crate) fn crown_theme_js() -> &'static CrownAsset {
+    static THEME: OnceLock<CrownAsset> = OnceLock::new();
+    THEME.get_or_init(|| CrownAsset::new("theme", "js", xenia_kit::style::THEME_SCRIPT.to_owned()))
+}
+
 pub(crate) fn crown_admin_js() -> &'static CrownAsset {
     static ADMIN: OnceLock<CrownAsset> = OnceLock::new();
     ADMIN.get_or_init(|| CrownAsset::new("admin", "js", build_crown_admin_js()))
@@ -240,7 +245,7 @@ pub(crate) async fn render_crown_shell(xenia_status: &XeniaStatusService) -> Str
         body {
             (face)
             script defer src=(CROWN_HTMX_SCRIPT_PATH) data-htmx-organ="2.0.10" {}
-            script defer src=(CROWN_THEME_SCRIPT_PATH) data-crown-theme {}
+            script defer src=(&crown_theme_js().path) data-crown-theme {}
             script defer src=(chrome) data-crown-chrome="og-htmx" {}
             (PreEscaped(crown_drive_templates()))
         }

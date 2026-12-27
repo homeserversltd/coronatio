@@ -40,8 +40,8 @@ use crate::bands::mutation_authority::{
 };
 use crate::bands::router_readback::{session_from_headers, session_projection_from_headers};
 use crate::bands::shell::{
-    crown_admin_js, crown_chrome_js, CROWN_CHROME_SCRIPT_PATH, CROWN_CONTENT_SECURITY_POLICY, CROWN_CSS_PATH,
-    CROWN_HTMX_SCRIPT_PATH, face_stage, face_stage_html_response, face_stage_route_gate,
+    crown_admin_js, crown_chrome_js, crown_theme_js, CROWN_CHROME_SCRIPT_PATH, CROWN_CONTENT_SECURITY_POLICY, CROWN_CSS_PATH,
+    CROWN_HTMX_SCRIPT_PATH, CROWN_THEME_SCRIPT_PATH, face_stage, face_stage_html_response, face_stage_route_gate,
     FaceStage, is_safe_tab_id, render_crown_shell, render_stage_document, shell_ux_css,
 };
 use serde::{Deserialize, Serialize};
@@ -58,7 +58,6 @@ pub(crate) async fn crown_shell_route(State(state): State<AppState>) -> Response
 
 const CROWN_IMMUTABLE_CACHE: &str = "public, max-age=31536000, immutable";
 const CROWN_ALIAS_CACHE: &str = "public, max-age=300";
-const CROWN_VENDOR_CACHE: &str = "public, max-age=86400";
 const CROWN_SCRIPT_TYPE: &str = "application/javascript; charset=utf-8";
 const CROWN_STYLE_TYPE: &str = "text/css; charset=utf-8";
 
@@ -74,6 +73,7 @@ pub(crate) fn crown_asset_routes() -> Router<AppState> {
     for (asset, alias, content_type) in [
         (shell_ux_css(), CROWN_CSS_PATH, CROWN_STYLE_TYPE),
         (crown_chrome_js(), CROWN_CHROME_SCRIPT_PATH, CROWN_SCRIPT_TYPE),
+        (crown_theme_js(), CROWN_THEME_SCRIPT_PATH, CROWN_SCRIPT_TYPE),
     ] {
         router = router
             .route(&asset.path, get(move || async move {
@@ -84,6 +84,7 @@ pub(crate) fn crown_asset_routes() -> Router<AppState> {
             }));
     }
 
+    // These URLs name pinned vendor bytes; use a new URL when upgrading one.
     const VENDOR: &[(&str, &str, &[u8])] = &[
         (CROWN_HTMX_SCRIPT_PATH, CROWN_SCRIPT_TYPE, include_bytes!("../../static/vendor/htmx.min.js")),
         ("/static/vendor/chart.umd.min.js", CROWN_SCRIPT_TYPE, include_bytes!("../../static/vendor/chart.umd.min.js")),
@@ -95,14 +96,10 @@ pub(crate) fn crown_asset_routes() -> Router<AppState> {
     ];
     for &(path, content_type, body) in VENDOR {
         router = router.route(path, get(move || async move {
-            crown_asset_response(Bytes::from_static(body), content_type, CROWN_VENDOR_CACHE)
+            crown_asset_response(Bytes::from_static(body), content_type, CROWN_IMMUTABLE_CACHE)
         }));
     }
     router
-}
-
-pub(crate) async fn crown_theme_script_route() -> impl IntoResponse {
-    ([(header::CONTENT_TYPE, "application/javascript; charset=utf-8")], xenia_kit::style::THEME_SCRIPT)
 }
 
 pub(crate) const CROWN_FAVICON_ICO_PATH: &str = "/favicon.ico";

@@ -35,7 +35,7 @@ use crate::bands::routes::{
     cartridges_read_proxy_route, cartridges_remove_proxy_route, CROWN_APPLE_TOUCH_ICON_PATH,
     crown_apple_touch_icon_route, crown_asset_routes, CROWN_FAVICON_ICO_PATH,
     crown_favicon_ico_route, CROWN_FAVICON_SVG_PATH, crown_favicon_svg_route,
-    crown_shell_route, crown_theme_script_route, fallback_route, favorites_route,
+    crown_shell_route, fallback_route, favorites_route,
     get_starred_tab_route, health_route, indicator_admin_route, lane_policy_route, panes_route,
     registry_route, set_starred_tab_route, startup_route, stats_current_route,
     stats_history_route, stats_roster_route, stats_route, tab_bar_fragment_route, themes_route,
@@ -44,7 +44,7 @@ use crate::bands::routes::{
 };
 use crate::bands::shell::{
     crown_stage_route, CROWN_STAGE_SCRIPT_PATH, crown_stage_script_route,
-    CROWN_THEME_SCRIPT_PATH, face_stage_fallback, face_stage_route_gate, shutdown_signal,
+    face_stage_fallback, face_stage_route_gate, shutdown_signal,
 };
 use std::env;
 use std::collections::BTreeSet;
@@ -277,7 +277,6 @@ fn face_stage_gated_routes(state: &AppState) -> Router<AppState> {
         .route("/admit/admin/action/view-logs-clear", post(admin_logs_clear_fragment_route))
         .route("/admit/upload/tree", get(upload_tree_fragment_route))
         .merge(crown_asset_routes())
-        .route(CROWN_THEME_SCRIPT_PATH, get(crown_theme_script_route))
         .route(CROWN_FAVICON_ICO_PATH, get(crown_favicon_ico_route))
         .route(CROWN_FAVICON_SVG_PATH, get(crown_favicon_svg_route))
         .route(CROWN_APPLE_TOUCH_ICON_PATH, get(crown_apple_touch_icon_route))

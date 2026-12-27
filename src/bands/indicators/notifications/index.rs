@@ -159,7 +159,7 @@ fn render_notifications_indicator(_ctx: IndicatorRenderContext) -> String {
         icon: PreEscaped(NOTIFICATIONS_ICON.into()),
         hx: Hx {
             get: Some("/api/indicators/notifications/badge".into()),
-            trigger: Some("load, notifications.status from:body".into()),
+            trigger: Some("notifications.status from:body".into()),
             swap: Some(Swap::InnerHtml),
             ..Hx::default()
         },

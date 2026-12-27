@@ -29,11 +29,11 @@
     return detail ? `Vault unlock failed: ${detail}` : 'Vault unlock failed.';
   }
 
-  function loadFaceTheme() {
+  function loadFaceTheme(path) {
     if (window.CrownTheme) return Promise.resolve();
     return new Promise((resolve, reject) => {
       const script = document.createElement('script');
-      script.src = '/static/crown/theme.js';
+      script.src = path;
       script.async = false;
       script.dataset.crownTheme = 'stage-loader';
       script.onload = resolve;
@@ -77,7 +77,7 @@
     }
     root.innerHTML = markup;
     window.htmx.process(root);
-    await loadFaceTheme();
+    await loadFaceTheme(response.headers.get('x-coronatio-crown-theme') || '/static/crown/theme.js');
     await loadFaceChrome(response.headers.get('x-coronatio-crown-chrome') || '/static/crown/chrome.js');
   }
 

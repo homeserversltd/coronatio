@@ -236,8 +236,6 @@ fn backups_pane(change_times: &str, ledger: &str, pair_picker: &str, add_offsite
 }
 
 pub(super) const CROWN_VENDOR_HEAD: &str = r#"  <link rel="stylesheet" href="/static/vendor/fontawesome/css/all.min.css" data-icon-substrate="fontawesome-free-5.15.4">
-  <script src="/static/vendor/chart.umd.min.js" data-chart-dependency="chartjs-4.4.0"></script>
-  <script src="/static/vendor/chartjs-plugin-datalabels.min.js" data-chart-dependency="chartjs-plugin-datalabels-2.2.0"></script>
 "#;
 
 pub(super) fn shell_document_2(

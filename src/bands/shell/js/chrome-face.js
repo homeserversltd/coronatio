@@ -2146,7 +2146,16 @@
     }
     bootstrapAdminMode();
     void requestVpnLook();
-    connectCoreStream();
+    // The first notifications.status event seeds the badge. Keep a one-shot
+    // read for clients without EventSource, where that event cannot arrive.
+    if (window.EventSource) connectCoreStream();
+    else {
+      const notificationChip = document.querySelector('[data-indicator="notifications"]');
+      if (notificationChip && window.htmx) {
+        window.htmx.process(notificationChip);
+        window.htmx.trigger(document.body, 'notifications.status');
+      }
+    }
     function eligibleRegularTabs() { return tabs.filter(tab => tab.dataset.visibility !== 'hidden' && tab.dataset.adminOnly !== 'true'); }
     function visibleTabs() { return headerState.isAdmin ? tabs.filter(tab => tab.dataset.pane !== fallbackTab) : eligibleRegularTabs(); }
     function firstVisibleTab() { return eligibleRegularTabs()[0]?.dataset.pane || fallbackTab; }
@@ -3266,6 +3275,37 @@
       rebuildStatsChartSeries();
       return true;
     }
+    let chartJsLoad;
+    let statsChartLibraryReady = false;
+    function loadStatsScript(path, isReady) {
+      if (isReady()) return Promise.resolve();
+      return new Promise((resolve, reject) => {
+        const script = document.createElement('script');
+        const fail = () => {
+          window.clearTimeout(timeout);
+          script.remove();
+          reject(new Error(`Stats script unavailable: ${path}`));
+        };
+        const timeout = window.setTimeout(fail, 5000);
+        script.onload = () => {
+          if (!isReady()) { fail(); return; }
+          window.clearTimeout(timeout);
+          resolve();
+        };
+        script.onerror = fail;
+        script.src = path;
+        document.head.appendChild(script);
+      });
+    }
+    function ensureChartJsLoaded() {
+      if (!chartJsLoad) {
+        chartJsLoad = loadStatsScript('/static/vendor/chart.umd.min.js', () => typeof window.Chart === 'function')
+          .then(() => loadStatsScript('/static/vendor/chartjs-plugin-datalabels.min.js', () => Boolean(window.ChartDataLabels)))
+          .then(() => { statsChartLibraryReady = true; })
+          .catch(error => { chartJsLoad = undefined; throw error; });
+      }
+      return chartJsLoad;
+    }
     const statsCharts = { cpu: null, network: null, io: null };
     function destroyStatsChart(key) { if (statsCharts[key]) { statsCharts[key].destroy(); statsCharts[key] = null; } }
     function resetStatsChartState() {
@@ -3344,7 +3384,7 @@
     function renderCpuChart(data) {
       const stale=statsSectionStale(data,'cpu'); setStatsRendererLoading('cpu-chart',stale);
       const ctx = document.getElementById('cpuChart');
-      if (ctx && window.Chart) {
+      if (ctx && statsChartLibraryReady) {
         if (statsCharts.cpu && statsCharts.cpu.canvas !== ctx) destroyStatsChart('cpu');
         const existing = statsCharts.cpu;
         const chart = createCPUChart(ctx, statsChartState.labels, statsChartState.cpu, statsChartState.temp);
@@ -3379,7 +3419,7 @@
     function renderNetwork(data) {
       const stale=statsSectionStale(data,'network'); setStatsRendererLoading('network-chart',stale);
       const ctx = document.getElementById('networkChart');
-      if (ctx && window.Chart) {
+      if (ctx && statsChartLibraryReady) {
         if (statsCharts.network && statsCharts.network.canvas !== ctx) destroyStatsChart('network');
         const existing = statsCharts.network;
         const chart = createNetworkChart(ctx, statsChartState.labels, statsChartState.download, statsChartState.upload);
@@ -3435,7 +3475,7 @@
         ].filter(dataset => checked.get(`${dataset.label.endsWith(' Read') ? 'read' : 'write'}-${name}`) !== false);
       });
       const ctx = document.getElementById('io-chart');
-      if (ctx && window.Chart) {
+      if (ctx && statsChartLibraryReady) {
         if (statsCharts.io && statsCharts.io.canvas !== ctx) destroyStatsChart('io');
         const existing = statsCharts.io;
         const chart = createIOChart(ctx, statsChartState.labels, datasets);
@@ -3757,6 +3797,7 @@
       'stats.kea-leases': { present: data => statsRendererPresent(data, 'keaLeases', 'kea-leases', Array.isArray(data?.keaLeases?.entries)), fill: (data, projection) => renderStatsRoster(data, projection) },
       'stats.processes': { present: data => statsRendererPresent(data, 'processes', 'process-usage', Array.isArray(data?.processes)), fill: data => renderProcesses(data) }
     });
+    const statsChartSlots = new Set(['stats.cpu', 'stats.network', 'stats.io']);
     async function readBundledStats(context) {
       watchStatsPaneBinding(context.binding);
       const data = await context.fetchJson('/api/stats');
@@ -3766,14 +3807,21 @@
         || statsScaffoldFillers['stats.network'].present(data)
         || statsScaffoldFillers['stats.io'].present(data);
       if (chartPresent && context.current()) pushChartPoint(data, statsTimestamp(data.sampledAt));
-      return data;
+      // Publish the other regions without waiting for the chart libraries.
+      const chartSlots = context.slots.filter(slot => statsChartSlots.has(slot.dataset.scaffoldFill));
+      if (!chartSlots.length || !chartPresent || statsChartLibraryReady) return context.publish(data);
+      const otherSlots = context.slots.filter(slot => !statsChartSlots.has(slot.dataset.scaffoldFill));
+      context.publish(data, otherSlots);
+      void scaffoldRegistry.run(context.binding, 'stats-charts', async charts => {
+        await ensureChartJsLoaded();
+        return charts.publish(data);
+      }, { slots: chartSlots, timeoutMs: 11000 });
+      return true;
     }
     scaffoldRegistry.registerGuest({
       guest: 'stats',
       root: '[data-scaffold-root][data-guest-id="stats"]',
-      read: readBundledStats,
-      fillers: statsScaffoldFillers,
-      timeoutMs: statsSnapshotTimeoutMs
+      fillers: statsScaffoldFillers
     });
     async function hydrateStats() {
       const binding = scaffoldRegistry.capture('stats');
@@ -3781,7 +3829,7 @@
       if (!binding.root.querySelector('[data-stat-element-id]')) return false;
       watchStatsPaneBinding(binding);
       startStatsHistory(binding);
-      return scaffoldRegistry.read('stats', { readKey: 'stats-snapshot' });
+      return scaffoldRegistry.run(binding, 'stats-snapshot', readBundledStats, { timeoutMs: statsSnapshotTimeoutMs });
     }
     document.addEventListener('click', event => {
       const button = event.target instanceof Element ? event.target.closest('[data-stats-history-retry]') : null;

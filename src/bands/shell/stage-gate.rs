@@ -10,7 +10,7 @@ use super::document_1::shell_document_1;
 use super::document_2::CROWN_VENDOR_HEAD;
 use super::document_4_tail::crown_drive_templates;
 use super::render::{
-    crown_chrome_js, CROWN_CONTENT_SECURITY_POLICY, CROWN_HTMX_SCRIPT_PATH,
+    crown_chrome_js, crown_theme_js, CROWN_CONTENT_SECURITY_POLICY, CROWN_HTMX_SCRIPT_PATH,
     render_crown_face_body, shell_ux_css,
 };
 
@@ -127,10 +127,14 @@ pub(crate) async fn crown_stage_route(State(state): State<AppState>) -> Response
     };
     let mut response = face_stage_html_response(markup);
     // A document may have been locked since the previous binary was running.
-    // Give the loader the asset URL that goes with this fresh face fragment.
+    // Give the loader the asset URLs that go with this fresh face fragment.
     response.headers_mut().insert(
         "x-coronatio-crown-chrome",
         HeaderValue::from_str(&crown_chrome_js().path).expect("hashed chrome path is a valid header"),
+    );
+    response.headers_mut().insert(
+        "x-coronatio-crown-theme",
+        HeaderValue::from_str(&crown_theme_js().path).expect("hashed theme path is a valid header"),
     );
     response
 }

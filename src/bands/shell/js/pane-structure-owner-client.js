@@ -400,7 +400,9 @@ document.currentScript.coronatioFactories.paneStructure = function ({ applyAdmin
       function publish(binding, payload, options = {}) {
         const run = options.run || null;
         if (!current(binding, run)) return false;
-        const selected = run ? run.slots : resolveSlots(binding, options.slots);
+        const selected = run
+          ? (options.slots ? run.slots.filter(target => options.slots.includes(target)) : run.slots)
+          : resolveSlots(binding, options.slots);
         selected.forEach(target => {
           if (!current(binding, run) || !binding.root.contains(target)) return;
           const key = target.dataset.scaffoldKey || target.dataset.scaffoldSlot;
@@ -560,7 +562,7 @@ document.currentScript.coronatioFactories.paneStructure = function ({ applyAdmin
           setSlot: (target, state, detail = '') => setSlot(binding, target, state, detail, record),
           ready: target => setSlot(binding, target, 'ready', '', record),
           fail: detail => { if (!current(binding, record)) return false; reportFailure(detail instanceof Error ? detail : new Error(typeof detail === 'string' ? detail : 'Read failed')); return true; },
-          publish: payload => publish(binding, payload, { run: record }),
+          publish: (payload, selectedSlots) => publish(binding, payload, { run: record, slots: selectedSlots }),
           fetchJson: (url, fetchOptions = {}) => fetchJson(binding, url, { ...fetchOptions, run: record }),
           fetchText: (url, fetchOptions = {}) => fetchText(binding, url, { ...fetchOptions, run: record })
         };
