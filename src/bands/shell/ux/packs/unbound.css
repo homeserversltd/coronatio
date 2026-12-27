@@ -10,8 +10,8 @@
   gap: .75rem;
 }
 .dns-group-heading, .dns-encryption { justify-content: space-between; min-height: 48px; }
-.dns-label { display: flex; align-items: center; }
-.dns-encryption { gap: 0; }
+.dns-label { display: flex; align-items: center; gap: .5rem; }
+.dns-encryption { gap: .5rem; }
 .dns-encryption > .ui-toggle { flex: 1; justify-content: space-between; }
 .dns-detail-line { flex-wrap: wrap; }
 .dns-blocklist-sources { overflow-wrap: anywhere; }

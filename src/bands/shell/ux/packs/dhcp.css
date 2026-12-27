@@ -39,6 +39,38 @@
   color: var(--error);
 }
 
+[data-devices-sites-list] {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.5rem;
+}
+
+[data-devices-sites-list]:empty {
+  display: none;
+}
+
+[data-devices-sites-list] li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--border-radius, 6px);
+  background: var(--hiddenTabBackground);
+}
+
+[data-devices-sites-list] li > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+[data-devices-sites-list] li > button {
+  flex-shrink: 0;
+}
+
 @media (max-width: 48rem) {
   .reservation-slider {
     align-items: stretch;

@@ -520,6 +520,7 @@ fn resolver_fragment(status: Option<&Value>, feedback: &str) -> Markup {
     };
     let body = html! {
         div class="dns-label" data-explain-part="resolver-group" {
+            h3 { "Resolver" }
             (xenia_kit::explain_dot!("Resolver", "When a device in your home asks for a website, your HomeServer looks up where it lives by asking a resolver on the internet.", Does, "We chose Quad9 for you; you can pick another here."))
         }
         div data-explain-part="resolver-choices" {
@@ -532,7 +533,7 @@ fn resolver_fragment(status: Option<&Value>, feedback: &str) -> Markup {
         div class="dns-encryption" {
             (xenia_kit::explain_dot!("Encrypted DNS", "Seals every lookup that leaves your home, so your internet company can't read what your home looks up.", Limit, "It does not hide which servers your devices connect to afterward."))
             (Toggle { label: Some("Encrypted DNS".into()), label_before: true, name: Some("dot".into()), value: Some("on".into()),
-                checked: dot == Some(true), disabled, seats: vec![explain_part("encrypted-dns")], input_seats: vec![seat("data-dns-control"), seat("data-dns-dot")], ..Toggle::default() })
+                size: Some(Size::Medium), checked: dot == Some(true), disabled, seats: vec![explain_part("encrypted-dns")], input_seats: vec![seat("data-dns-control"), seat("data-dns-dot")], ..Toggle::default() })
         }
         (xenia_kit::explain_line!("Secure DNS and blocking", "A browser or device that uses its own secure DNS goes around this blocking.", Put, "To keep blocking on that device, turn its secure DNS off."))
         div class="dns-actions" {
