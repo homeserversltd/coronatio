@@ -927,7 +927,10 @@ document.currentScript.coronatioFactories.backblaze = function ({
       }
     }
     function adoptBackblazeBinding() {
-      const binding = admitted() && roleAuthorized() ? scaffoldRegistry.capture('backblaze') : null;
+      const authorizedSeat = roleAuthorized() && admitted() && window.immortalFloor?.activeGuest === 'backblaze';
+      // Capture can see a retired or disconnected seat still in the registry. Give
+      // Retry (and ordinary reconciliation) a fresh bind against the current pane.
+      const binding = authorizedSeat ? (scaffoldRegistry.capture('backblaze') || scaffoldRegistry.rebind('backblaze')) : null;
       if (!binding) {
         if (!roleAuthorized()) { if (state.binding) retireBackblaze(state.binding, true); else scrubProtectedState(document.querySelector('[data-pane-panel="backblaze"]')); }
         return null;
@@ -1755,7 +1758,7 @@ document.currentScript.coronatioFactories.backblaze = function ({
       const binding = state.binding;
       if (target?.closest('[data-backups-main-retry]')?.closest('[data-pane-panel="backblaze"].active')) {
         event.preventDefault();
-        if (roleAuthorized() && admitted()) void loadMain(adoptBackblazeBinding());
+        if (roleAuthorized() && admitted()) void loadMain();
         return;
       }
       if (!target || !binding || !root(binding)?.contains(target)) return;

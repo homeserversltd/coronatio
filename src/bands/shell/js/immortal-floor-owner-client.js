@@ -551,7 +551,7 @@ document.currentScript.coronatioFactories.immortalFloor = function ({
         const intent = queuedAdminTab;
         queuedAdminTab = null;
         adminAdmissionHold = null;
-        if (admitted && intent) void activate(intent.id, intent.options);
+        if (admitted && intent && lawfulPaneCandidate(intent.id) === intent.id) void activate(intent.id, intent.options);
       }
       function hasHealthySeatedGuest(id) {
         const activePanes = getPanes().filter(pane => pane.classList.contains('active'));
