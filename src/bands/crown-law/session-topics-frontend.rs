@@ -117,13 +117,13 @@ fn topic_contract(
 
 fn stats_topic_contract() -> TopicContract {
     topic_contract(
-        "tabs.changed",
+        "stats.tick",
         "tab:stats",
-        30,
+        crate::bands::pulse::STATS_INTERVAL_SECONDS,
         false,
         vec![],
-        "data-free poke; clients pull session-projected tab/element/star state after receipt",
-        "unconditional poke; predicate law deferred to the PULSE-003 data plane",
+        "coronatio.stats.snapshot.v1, constructed for the current session",
+        "periodic snapshot while a Stats subscriber is connected",
     )
 }
 
@@ -136,12 +136,11 @@ pub(crate) fn monitor_pulse_readback() -> MonitorPulseReadback {
         renew_route: "/api/stats/pulse/renew".to_string(),
         stream_contract: pulse_stream_contract(),
         proof_policy: vec![
-            "initial subscriber receives stream identity and lease metadata only".to_string(),
-            "pokes are data-free invalidations; no config/product data travels over pulse"
-                .to_string(),
+            "the opening frame carries stream identity; stats.tick carries an allowlisted stats snapshot".to_string(),
+            "structural invalidation pokes are data-free and ride core pulse".to_string(),
             "admin-only lanes are selected at stream construction from session capability"
                 .to_string(),
-            "SSE keepalive/renew/expiry replaces Socket.IO subscription diffing".to_string(),
+            "SSE keepalive and disconnect own stream lifetime; legacy renew is a no-op".to_string(),
         ],
     }
 }
@@ -151,8 +150,8 @@ fn pulse_stream_contract() -> PulseStreamContract {
         schema: "coronatio.pulse.stream.v1".to_string(),
         first_event: "pulse.open".to_string(),
         poke_data: "{}".to_string(),
-        lease_seconds: 30,
-        identity: "stream id appears only in the first frame and renew query".to_string(),
+        lease_seconds: 0,
+        identity: "stream id in the first frame identifies membership for upgrade and downgrade".to_string(),
     }
 }
 

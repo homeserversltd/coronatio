@@ -142,7 +142,7 @@ pub(crate) async fn run() {
         core_stream: Arc::new(indicators::CoreStreamService::default()),
     };
 
-    pulse::start_stats_ticker(Arc::clone(&state.stats_pulse));
+    pulse::start_stats_ticker(Arc::clone(&state.stats_pulse), Arc::clone(&state.xenia_status));
     let app = app(state);
     let host = match env::var("CORONATIO_HOST") {
         Ok(raw) => raw.parse::<std::net::IpAddr>().expect("invalid CORONATIO_HOST"),

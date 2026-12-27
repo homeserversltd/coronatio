@@ -13,7 +13,7 @@ pub(crate) use constants::{
     APPLIANCE_CONFIG_JSON, AppState, CoronatioRoot,
     CoronatioTabContract, CrownPane, DEFAULT_STATIC_ROOT, DEFAULT_TAB_ROOT, FallbackReadback,
     FavoriteManifest, FavoriteManifestResponse, FavoriteTabManifest, INSTALLED_STATIC_ROOT,
-    InstallLanePolicy, InstallMode, LanePolicyReadback, LeaseRenewalReadback,
+    InstallLanePolicy, InstallMode, LanePolicyReadback,
     MonitorPulseReadback, PRIMARY_TABS, PulseStreamContract, RegistryReadback,
     REQUIRED_THEME_KEYS, SetStarredTabRequest, StarredTabResponse, StartupReadback, TabList,
     TabManifest, TabTopicContract, TabVisibility, ThemeCatalog, ThemeCatalogResponse,

@@ -7,8 +7,7 @@ mod projections;
 
 pub(crate) use stream::{
     core_pulse_downgrade_route, core_pulse_renew_route, core_pulse_route,
-    CoreStreamService, core_pulse_upgrade_route, downgrade_core_document, downgrade_core_stream, renew_core_stream,
-    subscribe_core_stream, CoreRenewQuery,
+    CoreStreamService, core_pulse_upgrade_route, downgrade_core_document,
 };
 pub(crate) use collector::{
     collect_indicator_topic_for_request, completed_current_indicator_projections,

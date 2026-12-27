@@ -2039,13 +2039,11 @@
       coronatioAttendanceRuntime.activityCensusInstallCount++;
     }
     let pulseStream = null;
-    let pulseRenewTimer = null;
     let pulseStreamId = null;
     let pulseStaleTimer = null;
     let pulseReconnectTimer = null;
     let pulseLastActivityAt = 0;
     let coreStream = null;
-    let coreRenewTimer = null;
     let coreStreamId = null;
     let coreReconnectTimer = null;
     let coreHiddenCloseTimer = null;
@@ -2138,8 +2136,6 @@
       if (topicId === powerMeter.topicId) powerMeter.onCoreTopic(snapshot, snapshotData, firstMissingSignal);
     }
     function closeCoreStream() {
-      window.clearTimeout(coreRenewTimer);
-      coreRenewTimer = null;
       coreStream?.close();
       coreStream = null;
       coreStreamId = null;
@@ -2151,16 +2147,6 @@
     function clearCoreHiddenClose() {
       window.clearTimeout(coreHiddenCloseTimer);
       coreHiddenCloseTimer = null;
-    }
-    function scheduleCoreRenewal(route) {
-      window.clearTimeout(coreRenewTimer);
-      if (!route) return;
-      const stream = coreStream;
-      const streamId = coreStreamId;
-      coreRenewTimer = window.setTimeout(async () => {
-        try { await fetch(route, { method: 'POST', cache: 'no-store' }); } catch (_) {}
-        if (stream === coreStream && streamId === coreStreamId && stream.readyState !== EventSource.CLOSED) scheduleCoreRenewal(route);
-      }, 15000);
     }
     function reconnectCoreStream() {
       closeCoreStream();
@@ -2189,14 +2175,13 @@
     }
     function connectCoreStream() {
       if (document.visibilityState !== 'visible' || coronatioAttendanceRuntime.inactivityHeadless || !window.EventSource || coreStream) return;
-      coreStream = new EventSource('/api/core/pulse');
+      coreStream = new EventSource('/api/core/pulse?documentId=' + encodeURIComponent(coronatioAttendanceRuntime.documentIncarnation));
       const stream = coreStream;
       coreStream.addEventListener('core.open', event => {
         let data = {};
         try { data = JSON.parse(event.data || '{}'); } catch (_) {}
         coreStreamId = data.streamId || event.lastEventId || null;
         coreReconnectDelayMs = sseReconnectBaseDelayMs;
-        scheduleCoreRenewal(data.renewRoute);
         if (headerState.isAdmin) void setStreamMembership('core', coreStreamId, 'upgrade');
         refreshAfterCoreWake();
       });
@@ -2309,10 +2294,6 @@
       paintEffectiveFavoriteTab();
       applyTabBarVisibility();
     }
-    function clearPulseRenewal() {
-      if (pulseRenewTimer) window.clearTimeout(pulseRenewTimer);
-      pulseRenewTimer = null;
-    }
     function viewportFamilyAdmitted(id) {
       return Boolean(
         document.querySelector(`[data-pane-panel="${id}"]`) &&
@@ -2363,7 +2344,6 @@
     }
     function closeViewportStreamFamily(preserveDiskSnapshot = false) {
       if (!preserveDiskSnapshot) adminClients?.retireAdminDiskSnapshot();
-      clearPulseRenewal();
       window.clearTimeout(pulseReconnectTimer);
       pulseReconnectTimer = null;
       if (pulseStaleTimer) window.clearTimeout(pulseStaleTimer);
@@ -2433,17 +2413,6 @@
         adminClients?.reconcileAdminDiskSnapshot();
       }
     }
-    function schedulePulseRenewal(renewRoute) {
-      clearPulseRenewal();
-      if (!renewRoute) return;
-      const stream = pulseStream;
-      const streamId = pulseStreamId;
-      pulseRenewTimer = window.setTimeout(async () => {
-        try { await fetch(renewRoute, { method: 'POST', cache: 'no-store' }); }
-        catch (_) {}
-        if (stream === pulseStream && streamId === pulseStreamId && stream.readyState !== EventSource.CLOSED) schedulePulseRenewal(renewRoute);
-      }, 15000);
-    }
     function setStatsPulseStaleSignal(stale) {
       const root = document.querySelector('[data-scaffold-root][data-guest-id="stats"]');
       if (!root) return;
@@ -2487,26 +2456,37 @@
     }
     function connectPulseStream() {
       if (!window.EventSource || !viewportFamilyAdmitted('stats')) return;
-      clearPulseRenewal();
       if (pulseStream) pulseStream.close();
-      pulseStream = new EventSource('/api/stats/pulse');
+      pulseStream = new EventSource('/api/stats/pulse?documentId=' + encodeURIComponent(coronatioAttendanceRuntime.documentIncarnation));
+      const stream = pulseStream;
       armPulseStaleWatchdog();
       pulseStream.addEventListener('pulse.open', event => {
+        if (stream !== pulseStream) return;
         markPulseLiveness();
         let data = {};
         try { data = JSON.parse(event.data || '{}'); } catch (_) {}
         pulseStreamId = data.streamId || event.lastEventId || null;
         pulseReconnectDelayMs = sseReconnectBaseDelayMs;
-        schedulePulseRenewal(data.renewRoute || (pulseStreamId ? '/api/stats/pulse/renew?streamId=' + encodeURIComponent(pulseStreamId) : null));
         if (headerState.isAdmin) void setStreamMembership('stats', pulseStreamId, 'upgrade');
       });
-      pulseStream.addEventListener('stats.tick', () => {
+      pulseStream.addEventListener('stats.tick', event => {
+        if (stream !== pulseStream) return;
         markPulseLiveness();
-        hydrateStats().catch(() => {});
+        let data;
+        try { data = JSON.parse(event.data || '{}'); } catch (_) { return; }
+        if (data && typeof data === 'object' && !Array.isArray(data) && data.ok !== false) {
+          if (data.sampledAt || data.resources || data.schema) {
+            const binding = captureStatsBinding();
+            if (!binding) return;
+            void scaffoldRegistry.run(binding, 'stats-snapshot', context => publishStatsData(context, data), { supersede: true, retry: false });
+          } else if (Object.keys(data).length === 0) {
+            hydrateStats().catch(() => {});
+          }
+        }
       });
       pulseStream.addEventListener('pulse.expired', reconnectPulseStream);
       pulseStream.addEventListener('error', () => {
-        if (pulseStream && pulseStream.readyState === EventSource.CLOSED) {
+        if (stream === pulseStream && stream.readyState === EventSource.CLOSED) {
           setStatsPulseStaleSignal(true);
           reconnectPulseStream();
         }
@@ -3895,11 +3875,16 @@
       'stats.processes': { present: data => statsRendererPresent(data, 'processes', 'process-usage', Array.isArray(data?.processes)), fill: data => renderProcesses(data) }
     });
     const statsChartSlots = new Set(['stats.cpu', 'stats.network', 'stats.io']);
+    const latestStatsChartData = new WeakMap();
     async function readBundledStats(context) {
       watchStatsPaneBinding(context.binding);
       const data = await context.fetchJson('/api/stats');
-      if (!context.current()) return false;
       if (!data || typeof data !== 'object' || Array.isArray(data) || data.ok === false) throw new Error('Stats snapshot is incomplete');
+      return publishStatsData(context, data);
+    }
+    function publishStatsData(context, data) {
+      if (!context.current()) return false;
+      latestStatsChartData.set(context.binding, data);
       const chartPresent = statsScaffoldFillers['stats.cpu'].present(data)
         || statsScaffoldFillers['stats.network'].present(data)
         || statsScaffoldFillers['stats.io'].present(data);
@@ -3911,7 +3896,7 @@
       context.publish(data, otherSlots);
       void scaffoldRegistry.run(context.binding, 'stats-charts', async charts => {
         await ensureChartJsLoaded();
-        return charts.publish(data);
+        return charts.publish(latestStatsChartData.get(charts.binding));
       }, { slots: chartSlots, timeoutMs: 11000 });
       return true;
     }
@@ -3920,12 +3905,16 @@
       root: '[data-scaffold-root][data-guest-id="stats"]',
       fillers: statsScaffoldFillers
     });
-    async function hydrateStats() {
+    function captureStatsBinding() {
       const binding = scaffoldRegistry.capture('stats');
-      if (!binding) return Promise.resolve(false);
-      if (!binding.root.querySelector('[data-stat-element-id]')) return false;
+      if (!binding?.root.querySelector('[data-stat-element-id]')) return null;
       watchStatsPaneBinding(binding);
       startStatsHistory(binding);
+      return binding;
+    }
+    async function hydrateStats() {
+      const binding = captureStatsBinding();
+      if (!binding) return false;
       return scaffoldRegistry.run(binding, 'stats-snapshot', readBundledStats, { timeoutMs: statsSnapshotTimeoutMs });
     }
     document.addEventListener('click', event => {

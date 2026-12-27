@@ -479,14 +479,3 @@ pub(crate) struct PulseStreamContract {
     pub(crate) lease_seconds: u64,
     pub(crate) identity: String,
 }
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct LeaseRenewalReadback {
-    pub(crate) schema: String,
-    pub(crate) stream_id: String,
-    pub(crate) route: String,
-    pub(crate) lease_seconds: u64,
-    pub(crate) status: String,
-    pub(crate) next_renewal_before_seconds: u64,
-}
