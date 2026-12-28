@@ -1,7 +1,7 @@
 when:
-  event:
-    - push
-    - manual
+  - event: push
+    branch: main
+  - event: manual
 
 workspace:
   base: /tmp/homeserver-woodpecker
