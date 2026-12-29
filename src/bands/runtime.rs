@@ -36,9 +36,10 @@ use crate::bands::routes::{
     crown_apple_touch_icon_route, crown_asset_routes, CROWN_FAVICON_ICO_PATH,
     crown_favicon_ico_route, CROWN_FAVICON_SVG_PATH, crown_favicon_svg_route,
     crown_shell_route, fallback_route, favorites_route,
-    get_starred_tab_route, health_route, indicator_admin_route, lane_policy_route, panes_route,
-    registry_route, set_starred_tab_route, startup_route, stats_current_route,
-    stats_history_route, stats_roster_route, stats_route, tab_bar_fragment_route, themes_route,
+    get_starred_tab_route, health_route, indicator_admin_route, lane_policy_route,
+    load_homeserver_json_sync, panes_route, registry_route, set_starred_tab_route, startup_route,
+    stats_current_route, stats_history_route, stats_roster_route, stats_route, tab_bar_fragment_route,
+    themes_route,
     update_manager_appliance_stats, xenia_tabs_admit_route, xenia_tabs_list_route,
     xenia_tabs_remove_route, xenia_tabs_validate_route,
 };
@@ -48,9 +49,10 @@ use crate::bands::shell::{
 };
 use std::env;
 use std::collections::BTreeSet;
-use std::net::SocketAddr;
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
 use tower_http::services::ServeDir;
 
 use tracing::{
@@ -117,6 +119,65 @@ fn explain_violation_sink(violation: &xenia_kit::explain::Violation) {
     eprintln!("{event}");
 }
 
+fn bind_override(name: &str) -> Option<String> {
+    match env::var(name) {
+        Ok(value) if !value.is_empty() => Some(value),
+        Ok(_) | Err(env::VarError::NotPresent) => None,
+        Err(error) => panic!("read {name}: {error}"),
+    }
+}
+
+fn config_bind(document: &serde_json::Value) -> Option<SocketAddr> {
+    document.pointer("/coronatio/bind")?.as_str()?.parse().ok()
+}
+
+async fn appliance_bind() -> Option<SocketAddr> {
+    const STARTUP_BUDGET: Duration = Duration::from_secs(4);
+    const ATTEMPT_BUDGET: Duration = Duration::from_secs(1);
+    const RETRY_DELAY: Duration = Duration::from_millis(200);
+
+    // Leave room for retries even when a cold staff socket accepts but does not reply.
+    tokio::time::timeout(STARTUP_BUDGET, async {
+        loop {
+            if let Ok(Ok((_, document))) =
+                tokio::time::timeout(ATTEMPT_BUDGET, load_homeserver_json_sync()).await
+            {
+                // A readable document with no valid bind needs fallback, not a retry.
+                return config_bind(&document);
+            }
+            tokio::time::sleep(RETRY_DELAY).await;
+        }
+    })
+    .await
+    .ok()
+    .flatten()
+}
+
+async fn resolve_bind() -> (SocketAddr, &'static str) {
+    if let Some(raw) = bind_override("CORONATIO_BIND") {
+        let addr = raw.parse().expect("invalid CORONATIO_BIND: expected a socket address");
+        return (addr, "env:CORONATIO_BIND");
+    }
+
+    let port = env::var("CORONATIO_PORT")
+        .ok()
+        .and_then(|raw| raw.parse().ok())
+        .unwrap_or(8090);
+    if let Some(raw) = bind_override("CORONATIO_HOST") {
+        let host = raw.parse().expect("invalid CORONATIO_HOST: expected an IP address");
+        return (SocketAddr::new(host, port), "env:CORONATIO_HOST");
+    }
+    if let Some(addr) = appliance_bind().await {
+        return (addr, "config.json");
+    }
+    if let Ok(bytes) = tokio::fs::read("/etc/appliance/config.factory").await {
+        if let Some(addr) = serde_json::from_slice(&bytes).ok().as_ref().and_then(config_bind) {
+            return (addr, "config.factory");
+        }
+    }
+    (SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), port), "default-loopback")
+}
+
 #[tokio::main]
 pub(crate) async fn run() {
     std::hint::black_box(env!("CORONATIO_LIVENESS_MARKER"));
@@ -129,10 +190,7 @@ pub(crate) async fn run() {
         .with(HyalosTracingLayer.with_filter(tracing_subscriber::filter::LevelFilter::WARN))
         .init();
 
-    let port: u16 = env::var("CORONATIO_PORT")
-        .ok()
-        .and_then(|raw| raw.parse().ok())
-        .unwrap_or(8090);
+    let (addr, source) = resolve_bind().await;
     let tab_root = env::var("CORONATIO_TAB_ROOT").unwrap_or_else(|_| DEFAULT_TAB_ROOT.to_string());
     let state = AppState {
         tab_root: Arc::new(PathBuf::from(tab_root)),
@@ -144,17 +202,10 @@ pub(crate) async fn run() {
 
     pulse::start_stats_ticker(Arc::clone(&state.stats_pulse), Arc::clone(&state.xenia_status));
     let app = app(state);
-    let host = match env::var("CORONATIO_HOST") {
-        Ok(raw) => raw.parse::<std::net::IpAddr>().expect("invalid CORONATIO_HOST"),
-        Err(env::VarError::NotPresent) => {
-            std::net::IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED)
-        }
-        Err(error) => panic!("read CORONATIO_HOST: {error}"),
-    };
-    let addr = SocketAddr::new(host, port);
     let listener = tokio::net::TcpListener::bind(addr)
         .await
         .expect("bind coronatio listener");
+    tracing::info!(bind = %addr, source, "coronatio listener bound");
     axum::serve(
         listener,
         app.into_make_service_with_connect_info::<SocketAddr>(),
