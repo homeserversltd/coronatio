@@ -178,7 +178,6 @@ pub(crate) fn surface_route_table() -> Router<AppState> {
         .route("/api/dhcp/leases", get(dhcp::dhcp_read_route))
         .route("/api/dhcp/reservations", get(dhcp::dhcp_read_route).post(dhcp::dhcp_reservation_create_route))
         .route("/api/dhcp/reservations/{reservation_id}", put(dhcp::dhcp_reservation_update_route).delete(dhcp::dhcp_reservation_delete_route))
-        .route("/api/dhcp/config", get(dhcp::dhcp_read_route))
         .route("/api/dhcp/health", get(dhcp::dhcp_read_route))
         .route("/api/dhcp/statistics", get(dhcp::dhcp_read_route))
         .route("/api/dhcp/pool-boundary", get(dhcp::dhcp_read_route).post(dhcp::dhcp_pool_boundary_route))

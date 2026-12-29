@@ -59,7 +59,6 @@ async fn dhcp_readback(_headers: &axum::http::HeaderMap, path: &str) -> Caduceus
     }) else {
         let historical_target = match path {
             "/api/dhcp/reservations" => Some("/api/v1/network/dhcp/reservations"),
-            "/api/dhcp/config" => Some("/api/v1/network/dhcp"),
             _ => None,
         };
         return translation_debt_readback("GET", path, historical_target, None);
@@ -123,7 +122,6 @@ pub(super) async fn dhcp_read_route(State(state): State<AppState>, headers: axum
             path,
             "/api/dhcp/leases"
                 | "/api/dhcp/reservations"
-                | "/api/dhcp/config"
                 | "/api/dhcp/pool-boundary"
         )
     {
