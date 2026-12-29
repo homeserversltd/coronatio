@@ -1058,13 +1058,27 @@ pub(super) fn add_tab_modal() -> String {
                 (TextBox {
                     kind: TextBoxKind::Code,
                     title: Some("Prompt to copy".into()),
-                    content: "Follow this HomeServer's tab-building guide, publish its first release to this HomeServer's Git server, and give me the repository link so I can add it here.\n\nBuild a custom HomeServer tab that shows ".into(),
-                    copy_label: Some("Copy".into()),
-                    copy_seats: seat("data-tab-copy"),
                     seats: seat("data-tab-request"),
                     ..TextBox::default()
                 })
-                span data-tab-guide {}
+                (Button {
+                    tone: Some(ButtonTone::Secondary),
+                    size: Some(Size::Small),
+                    button_type: true,
+                    disabled: true,
+                    seats: seat("data-tab-copy"),
+                    ..Button::new("Copy")
+                })
+                div data-tab-guide aria-live="polite" {}
+                template data-tab-guide-retry-template {
+                    (Button {
+                        tone: Some(ButtonTone::Secondary),
+                        size: Some(Size::Small),
+                        button_type: true,
+                        seats: seat("data-tab-guide-retry"),
+                        ..Button::new("Try again")
+                    })
+                }
             }
         },
         ..Default::default()
@@ -1195,7 +1209,7 @@ pub(super) fn add_tab_modal() -> String {
                             source: Some("Built from main".into()),
                             source_links: vec![
                                 ManagedRowLink { label: "View code".into(), href: "https://git.home.arpa/".into(), new_tab: true },
-                                ManagedRowLink { label: "View build".into(), href: "https://ci.home.arpa/".into(), new_tab: true },
+                                ManagedRowLink { label: "View builds".into(), href: "https://ci.home.arpa/".into(), new_tab: true },
                             ],
                             action: Button {
                                 tone: Some(ButtonTone::Secondary),

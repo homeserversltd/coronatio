@@ -736,7 +736,13 @@ pub(crate) async fn xenia_tabs_list_route(State(state): State<AppState>, headers
                .and_then(serde_json::Value::as_u64)
                .or_else(|| entry.and_then(|entry| entry.get("installed"))
                    .and_then(|installed| installed.get("proved_at")).and_then(serde_json::Value::as_u64));
-           serde_json::json!({"id": tab.id, "displayName": tab.display_name, "repo": repo, "ref": reference, "provedAt": proved_at})
+           let installed_health = tab.installed.as_ref().and_then(|installed| installed.get("health")).and_then(serde_json::Value::as_str);
+           let runtime_fact = |key| tab.runtime.as_ref().and_then(|runtime| runtime.get(key)).and_then(serde_json::Value::as_str);
+           let health = if installed_health == Some("degraded") { installed_health } else { runtime_fact("health").or(installed_health) };
+           serde_json::json!({
+               "id": tab.id, "displayName": tab.display_name, "repo": repo, "ref": reference, "provedAt": proved_at,
+               "health": health, "runtimeState": runtime_fact("state"), "currentness": runtime_fact("currentness"),
+           })
        }).collect();
    (StatusCode::OK, Json(serde_json::json!({"tabs": tabs}))).into_response()
 }

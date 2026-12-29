@@ -4186,6 +4186,18 @@
       if (seconds < 86400) return `${Math.floor(seconds / 3600)}h ago`;
       return `${Math.floor(seconds / 86400)}d ago`;
     }
+    function installedTabException(runtimeState, health, currentness) {
+      const unhealthy = health === 'degraded' || health === 'unhealthy';
+      if (runtimeState === 'not-process') return unhealthy ? 'Not working properly' : '';
+      if (runtimeState === 'observation-failed') return "Couldn't check status";
+      if (runtimeState === 'activating') return 'Starting…';
+      if (['inactive', 'failed', 'dead', 'deactivating'].includes(runtimeState)) return 'Not running';
+      if (unhealthy) return 'Not working properly';
+      if (health === 'unreachable') return "Couldn't check status";
+      if (currentness === 'out-of-date') return 'Restart needed to apply update';
+      if (runtimeState !== 'active' || (health !== 'healthy' && health !== 'unobserved')) return "Couldn't check status";
+      return '';
+    }
     async function loadCartridgeManagement() {
       const modal = document.querySelector(addTabDialogSelector);
       if (!modal?.open) return;
@@ -4206,24 +4218,35 @@
       const rows = [];
       if (Array.isArray(webRows)) webRows.forEach(row => rows.push({ id: row.id, name: row.title || row.id, lane: 'web', source: 'Running service' }));
       else failures.push('Running service tabs could not be read.');
-      if (Array.isArray(madeRows)) madeRows.forEach(row => rows.push({ id: row.id, name: row.displayName || row.id, lane: 'made', repo: row.repo, ref: row.ref, provedAt: row.provedAt }));
+      if (Array.isArray(madeRows)) madeRows.forEach(row => rows.push({
+        id: row.id, name: row.displayName || row.id, lane: 'made', repo: row.repo, ref: row.ref, provedAt: row.provedAt,
+        exception: installedTabException(row.runtimeState, row.health, row.currentness),
+      }));
       else failures.push('Installed repo tabs could not be read.');
 
       const content = document.createDocumentFragment();
       for (const row of rows) {
         const linked = row.lane === 'made' && isSafeLocalRepoSlug(row.repo) && linkedRowTemplate;
         const clone = (linked ? linkedRowTemplate : rowTemplate).content.cloneNode(true);
-        const age = formatProvenanceAge(row.provedAt);
-        const label = 'Built from ' + (row.ref || 'main') + (age ? ' · ' + age : '');
         const sourceEl = clone.querySelector('[data-add-tab-row-source]');
         if (linked) {
-          if (sourceEl.firstChild && sourceEl.firstChild.nodeType === Node.TEXT_NODE) {
-            sourceEl.firstChild.replaceData(0, 'Built from main'.length, label);
+          const age = formatProvenanceAge(row.provedAt);
+          const label = [row.exception, 'Built from ' + (row.ref || 'main'), age].filter(Boolean).join(' · ');
+          if (sourceEl.firstChild?.nodeType === Node.TEXT_NODE) {
+            sourceEl.firstChild.replaceData(0, sourceEl.firstChild.length, label + ' · ');
           }
-          const codeLink = sourceEl.querySelector('a');
-          if (codeLink) codeLink.setAttribute('href', 'https://git.home.arpa/' + row.repo);
+          const codeLink = sourceEl.querySelector('a[href^="https://git.home.arpa/"]');
+          if (codeLink) {
+            codeLink.dataset.addTabLink = 'code';
+            codeLink.href = 'https://git.home.arpa/' + row.repo;
+          }
+          const buildsLink = sourceEl.querySelector('a[href^="https://ci.home.arpa/"]');
+          if (buildsLink) {
+            buildsLink.dataset.addTabLink = 'builds';
+            buildsLink.href = 'https://ci.home.arpa/repos/' + row.repo;
+          }
         } else {
-          sourceEl.textContent = row.lane === 'made' ? (row.repo ? label : 'Installed repo') : 'Running service';
+          sourceEl.textContent = row.lane === 'made' ? (row.exception || 'Installed repo') : 'Running service';
         }
         clone.querySelector('[data-add-tab-row]').dataset.tabLane = row.lane;
         clone.querySelector('[data-add-tab-row-name]').textContent = row.name;
@@ -4238,7 +4261,28 @@
       status.hidden = !failures.length;
     }
     async function refreshCartridgeTabs() { const active = currentActiveTabId(); const selected = await refreshTabBar(active); if (selected) showPane(selected); }
-    async function copyTabRequest() { const content = document.querySelector('[data-tab-request] .ui-text-box__content'); if (!content) return; try { if (!navigator.clipboard?.writeText) throw new Error('clipboard unavailable'); await navigator.clipboard.writeText(content.textContent); showCoronatioToast('Copied', 'success'); } catch (_) { const range = document.createRange(); range.selectNodeContents(content); const selection = window.getSelection(); selection.removeAllRanges(); selection.addRange(range); showCoronatioToast('Could not copy automatically. The request is selected for you to copy.', 'error'); } }
+    async function copyTabRequest() {
+      const modal = document.querySelector(addTabDialogSelector);
+      const content = modal?.querySelector('[data-tab-request] .ui-text-box__content');
+      const copyBtn = modal?.querySelector('[data-tab-copy]');
+      const slot = modal?.querySelector('[data-tab-guide]');
+      const opening = slot?.tabGuideOpening;
+      const isCurrent = () => modal?.open && copyBtn && !copyBtn.disabled && opening && slot.tabGuideOpening === opening;
+      if (!content || !isCurrent()) return;
+      try {
+        if (!navigator.clipboard?.writeText) throw new Error('clipboard unavailable');
+        await navigator.clipboard.writeText(content.textContent);
+        if (isCurrent()) showCoronatioToast('Copied', 'success');
+      } catch (_) {
+        if (!isCurrent()) return;
+        const range = document.createRange();
+        range.selectNodeContents(content);
+        const selection = window.getSelection();
+        selection.removeAllRanges();
+        selection.addRange(range);
+        showCoronatioToast('Could not copy automatically. The request is selected for you to copy.', 'error');
+      }
+    }
     function showTabVerdict(payload, fallback) {
       showCoronatioToast(fallback, 'error');
       const output = document.querySelector('[data-tab-refusals]'); if (!output) return;
@@ -4279,6 +4323,48 @@
     async function removeCartridge(id, lane) { if (!id || !['web', 'made'].includes(lane)) return;
       try { const response = await fetch(lane === 'made' ? '/api/v1/xenia-tabs/remove' : '/api/v1/cartridges/remove', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id }) }); const payload = await response.json().catch(() => ({})); if (!response.ok || payload.ok === false) throw new Error(payload.firstMissingSignal || 'Could not remove tab'); showCoronatioToast(`Removed ${id}`, 'success'); await loadCartridgeManagement(); await refreshCartridgeTabs(); }
       catch (error) { showCoronatioToast(error.message || 'Could not remove tab', 'error'); } }
+    function resetTabGuide(modal) {
+      const slot = modal.querySelector('[data-tab-guide]');
+      const content = modal.querySelector('[data-tab-request] .ui-text-box__content');
+      const copyBtn = modal.querySelector('[data-tab-copy]');
+      if (slot) { slot.tabGuideOpening = null; slot.replaceChildren(); }
+      if (content) content.textContent = '';
+      if (copyBtn) copyBtn.disabled = true;
+      return { slot, content, copyBtn };
+    }
+    async function loadTabGuide(modal) {
+      if (!modal?.open) return;
+      const { slot, content, copyBtn } = resetTabGuide(modal);
+      const retry = modal.querySelector('[data-tab-guide-retry-template]');
+      if (!slot || !content || !copyBtn || !retry) return;
+      const opening = {};
+      slot.tabGuideOpening = opening;
+      const isCurrent = () => modal.open && slot.tabGuideOpening === opening;
+      slot.textContent = 'Finding your tab-building guide…';
+      try {
+        const response = await fetch('/api/explain/your-own-tab-link', { cache: 'no-store', redirect: 'error' });
+        if (!response.ok) throw new Error('guide unavailable');
+        const markup = await response.text();
+        if (!isCurrent()) return;
+        if (!markup.trim()) throw new Error('guide unavailable');
+        const fragment = document.createElement('template');
+        fragment.innerHTML = markup;
+        const link = fragment.content.firstElementChild;
+        const href = link?.matches('a[href]') && link.getAttribute('href').trim();
+        if (!href || !/^https?:\/\//i.test(href)) throw new Error('guide URL unavailable');
+        const url = new URL(href, location.origin);
+        const anchor = document.createElement('a');
+        anchor.href = url.href;
+        anchor.textContent = "Read this HomeServer's tab-building guide";
+        anchor.target = '_blank';
+        anchor.rel = 'noopener noreferrer';
+        content.textContent = `Follow this HomeServer's tab-building guide at ${url.href}, publish its first release to this HomeServer's Git server, and give me the repository link so I can add it here.\n\nBuild a custom HomeServer tab that shows `;
+        slot.replaceChildren(anchor);
+        copyBtn.disabled = false;
+      } catch (_) {
+        if (isCurrent()) slot.replaceChildren("Couldn't find your tab-building guide. ", retry.content.cloneNode(true));
+      }
+    }
     function openAddTabModal(opener) {
       const modal = document.querySelector(addTabDialogSelector);
       if (!headerState.isAdmin || !modal || modal.open) return;
@@ -4287,31 +4373,8 @@
       switchScopedTabs(listTab);
       const assistant = modal.querySelector('[data-add-tab-assistant]');
       if (assistant) assistant.open = false;
+      void loadTabGuide(modal);
       void loadCartridgeManagement();
-
-      const slot = modal.querySelector('[data-tab-guide]');
-      if (slot) {
-        slot.replaceChildren();
-        const opening = {};
-        slot.tabGuideOpening = opening;
-        fetch('/api/explain/your-own-tab-link', { cache: 'no-store' }).then(response => {
-          if (!response.ok) throw new Error('unavailable');
-          return response.text();
-        }).then(markup => {
-          if (!modal.open || slot.tabGuideOpening !== opening || !markup) return;
-          const fragment = document.createElement('template');
-          fragment.innerHTML = markup;
-          const anchor = fragment.content.querySelector('a[href]');
-          const url = anchor?.getAttribute('href');
-          if (!url) return;
-          anchor.textContent = "Read this HomeServer's tab-building guide";
-          anchor.target = '_blank';
-          anchor.rel = 'noopener noreferrer';
-          slot.replaceChildren(anchor);
-          const content = modal.querySelector('[data-tab-request] .ui-text-box__content');
-          if (content) content.textContent = `Follow this HomeServer's tab-building guide at ${url}, publish its first release to this HomeServer's Git server, and give me the repository link so I can add it here.\n\nBuild a custom HomeServer tab that shows `;
-        }).catch(() => {});
-      }
       listTab?.focus();
     }
     function closeAddTabModal(modal = document.querySelector(addTabDialogSelector)) {
@@ -4322,8 +4385,7 @@
       modal.querySelector('[data-cartridge-management-list]')?.replaceChildren();
       const status = modal.querySelector('[data-tab-list-status]');
       if (status) { status.replaceChildren(); status.hidden = true; }
-      const slot = modal.querySelector('[data-tab-guide]');
-      if (slot) { slot.tabGuideOpening = null; slot.replaceChildren(); }
+      resetTabGuide(modal);
     }
     window.addEventListener('coronatio:privileged-state-retired', () => closeAddTabModal());
     function portalServiceFailureMessage(result, fallback = 'Service action failed') {
@@ -4892,6 +4954,8 @@
       const addTab = event.target.closest('[data-add-tab-button]');
       if (addTab) { openAddTabModal(addTab); return; }
       const tabCopy = event.target.closest('[data-tab-copy]'); if (tabCopy) { void copyTabRequest(); return; }
+      const tabGuideRetry = event.target.closest('[data-tab-guide-retry]');
+      if (tabGuideRetry) { void loadTabGuide(tabGuideRetry.closest(addTabDialogSelector)); return; }
       const removeCartridgeButton = event.target.closest('[data-cartridge-remove]');
       if (removeCartridgeButton) { removeCartridge(removeCartridgeButton.dataset.cartridgeRemove, removeCartridgeButton.closest('[data-tab-lane]')?.dataset.tabLane); return; }
       const addPortal = event.target.closest('[data-add-portal-open]');
