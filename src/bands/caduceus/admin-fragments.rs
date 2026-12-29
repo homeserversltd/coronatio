@@ -15,7 +15,7 @@ use crate::bands::crown_law::{
     caduceus_admin_service_state, render_admin_service_card_result_html,
 };
 use crate::bands::mutation_authority::{
-    admin_fragment_caduceus_json_request, admin_fragment_caduceus_request,
+    admin_fragment_caduceus_request,
     admin_fragment_context_refusal, caduceus_actuate_json, caduceus_actuate_json_with_timeout,
     mutation_authority, mutation_refusal_readback, mutation_response_status, MutationAttendance,
     MutationRefusal, MutationRequestContext,
