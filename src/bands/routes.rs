@@ -12,7 +12,7 @@ use crate::bands::{indicators, iris, pulse, xenia_discovery};
 use crate::bands::caduceus::{
     admin_user_keys_attendance_gate, admin_user_keys_auto_unlock_route,
     admin_user_keys_delete_route, admin_user_keys_fragment_route, admin_user_keys_put_route,
-    admin_user_keys_service_route, caduceus_config_set, caduceus_guest_star_set, caduceus_http,
+    admin_user_keys_service_route, caduceus_config_set, caduceus_http,
     caduceus_http_json, caduceus_http_json_with_attendance_and_document,
     caduceus_http_json_with_attendance_and_document_timeout, caduceus_receipt_matches_path,
     caduceus_tab_visibility_lkg_clear, caduceus_tab_visibility_lkg_read,
@@ -23,7 +23,7 @@ use crate::bands::contracts::{
     APPLIANCE_CONFIG_JSON, AppState, CoronatioRoot, CoronatioTabContract, FavoriteManifest,
     FavoriteManifestResponse, FavoriteTabManifest, InstallMode, PRIMARY_TABS,
     project_system_stats_admin, project_system_stats_guest, REQUIRED_THEME_KEYS,
-    SetStarredTabRequest, StarredTabResponse, TabVisibility, ThemeCatalog,
+    StarredTabResponse, TabVisibility, ThemeCatalog,
     ThemeCatalogResponse,
 };
 use crate::bands::crown_law::{
@@ -235,7 +235,6 @@ pub(crate) async fn api_root_route(State(state): State<AppState>) -> impl IntoRe
             "/api/themes".to_string(),
             "/api/favorites".to_string(),
             "/api/get_starred_tab".to_string(),
-            "/api/set_starred_tab".to_string(),
             "/api/boundary".to_string(),
             "/api/core/pulse".to_string(),
             "/api/core/pulse/renew".to_string(),
@@ -475,40 +474,6 @@ pub(crate) async fn get_starred_tab_route(State(state): State<AppState>) -> impl
         )
             .into_response(),
     }
-}
-
-pub(crate) async fn set_starred_tab_route(State(state): State<AppState>, headers: axum::http::HeaderMap, Json(request): Json<SetStarredTabRequest>) -> impl IntoResponse {
-    let requested = normalize_tab_id(&request.tab_name.or(request.tab).unwrap_or_default());
-    let (source, facts) = match load_iris_facts(&state.xenia_status).await {
-        Ok(value) => value,
-        Err(error) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"success": false, "error": error}))).into_response(),
-    };
-    if request.is_starred == Some(false) {
-        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({
-            "schema": "coronatio.starred-tab.mutation.v1",
-            "success": false,
-            "error": "one-to-one port preserves one active favorite; choose another visible non-admin tab instead of clearing all favorites",
-            "starred_tab": facts.starred,
-            "source": source,
-        }))).into_response();
-    }
-    let next = match iris::apply_star(&facts, &requested) {
-        Ok(next) => next,
-        Err(error) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({
-            "schema": "coronatio.starred-tab.mutation.v1",
-            "success": false,
-            "error": format!("{:?}", error),
-            "requested": requested,
-            "starred_tab": facts.starred,
-            "source": source,
-        }))).into_response(),
-    };
-    let persisted = caduceus_guest_star_set(&state.attendance_cache, &headers, serde_json::Value::String(next.starred.clone())).await;
-    if !persisted.ok {
-        return caduceus_config_failure_response(persisted);
-    }
-    pulse::poke(&state.stats_pulse, &state.xenia_status, pulse::PokeTopic::TabsChanged);
-    tab_bar_html_response_from_facts(&state.xenia_status, session_from_headers(&state.attendance_cache, &headers).await, &next).await
 }
 
 #[derive(Debug, Clone, Deserialize)]

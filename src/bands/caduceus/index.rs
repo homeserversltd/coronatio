@@ -29,7 +29,7 @@ pub(crate) use keyman::{
     KeymanDoorRequest,
 };
 pub(crate) use transport::{
-    caduceus_config_set, caduceus_guest_star_set, caduceus_http, caduceus_http_json,
+    caduceus_config_set, caduceus_http, caduceus_http_json,
     caduceus_http_json_with_attendance_and_document,
     caduceus_http_json_with_attendance_and_document_timeout, caduceus_http_timeout,
     caduceus_http_with_attendance_and_document, caduceus_http_with_attendance_and_document_timeout,

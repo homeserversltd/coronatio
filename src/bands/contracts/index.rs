@@ -15,7 +15,7 @@ pub(crate) use constants::{
     FavoriteManifest, FavoriteManifestResponse, FavoriteTabManifest, INSTALLED_STATIC_ROOT,
     InstallLanePolicy, InstallMode, LanePolicyReadback,
     MonitorPulseReadback, PRIMARY_TABS, PulseStreamContract, RegistryReadback,
-    REQUIRED_THEME_KEYS, SetStarredTabRequest, StarredTabResponse, StartupReadback, TabList,
+    REQUIRED_THEME_KEYS, StarredTabResponse, StartupReadback, TabList,
     TabManifest, TabTopicContract, TabVisibility, ThemeCatalog, ThemeCatalogResponse,
     TopicCatalogReadback, TopicContract, ValidationRule,
 };

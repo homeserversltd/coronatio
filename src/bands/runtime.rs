@@ -37,7 +37,7 @@ use crate::bands::routes::{
     crown_favicon_ico_route, CROWN_FAVICON_SVG_PATH, crown_favicon_svg_route,
     crown_shell_route, fallback_route, favorites_route,
     get_starred_tab_route, health_route, indicator_admin_route, lane_policy_route,
-    load_homeserver_json_sync, panes_route, registry_route, set_starred_tab_route, startup_route,
+    load_homeserver_json_sync, panes_route, registry_route, startup_route,
     stats_current_route, stats_history_route, stats_roster_route, stats_route, tab_bar_fragment_route,
     themes_route,
     update_manager_appliance_stats, xenia_tabs_admit_route, xenia_tabs_list_route,
@@ -291,7 +291,6 @@ fn face_stage_gated_routes(state: &AppState) -> Router<AppState> {
         .route("/api/themes", get(themes_route))
         .route("/api/favorites", get(favorites_route))
         .route("/api/get_starred_tab", get(get_starred_tab_route))
-        .route("/api/set_starred_tab", post(set_starred_tab_route))
         .route("/api/tab-bar", get(tab_bar_fragment_route))
         .route("/api/boundary", get(boundary_route))
         .merge(indicators::notifications_routes())

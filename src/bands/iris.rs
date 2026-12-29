@@ -79,16 +79,6 @@ struct FallbackGrant {
     reason: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum StarRefusal {
-    AdminOnly,
-    Hidden,
-    Disabled,
-    Missing,
-    FallbackWhileRegularEligible,
-}
-
-
 pub(crate) fn plan(facts: &IrisFacts, session: Session) -> RenderPlan {
     let mut tabs = sorted_tabs(facts);
     let guest_visible_regular_count = tabs.iter().filter(|tab| guest_visible(tab)).count();
@@ -156,34 +146,6 @@ pub(crate) fn apply_element_visibility(
         }
     }
     restore_star_invariant(next)
-}
-
-pub(crate) fn apply_star(facts: &IrisFacts, tab: &str) -> Result<IrisFacts, StarRefusal> {
-    if tab == "fallback" {
-        if first_eligible_star(facts).is_none() {
-            let mut next = facts.clone();
-            next.starred = "fallback".to_string();
-            return Ok(next);
-        }
-        return Err(StarRefusal::FallbackWhileRegularEligible);
-    }
-    let candidate = facts
-        .tabs
-        .iter()
-        .find(|candidate| candidate.id == tab)
-        .ok_or(StarRefusal::Missing)?;
-    if candidate.admin_only {
-        return Err(StarRefusal::AdminOnly);
-    }
-    if !candidate.is_enabled {
-        return Err(StarRefusal::Disabled);
-    }
-    if !effective_tab_visible(candidate) {
-        return Err(StarRefusal::Hidden);
-    }
-    let mut next = facts.clone();
-    next.starred = tab.to_string();
-    Ok(restore_star_invariant(next))
 }
 
 pub(crate) fn initial_tab(plan: &RenderPlan) -> String {

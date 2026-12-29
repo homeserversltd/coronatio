@@ -100,21 +100,6 @@ pub(crate) async fn caduceus_tab_visibility_lkg_clear(attendance_cache: &Arc<Att
     }
 }
 
-// IRIS T01/T02 permits a guest to choose an already guest-visible regular tab.
-// This is deliberately separate from caduceus_config_set: every other config
-// mutation remains bound to the Coronatio attendance authority.
-pub(crate) async fn caduceus_guest_star_set(attendance_cache: &Arc<AttendanceCacheService>, headers: &axum::http::HeaderMap, value: serde_json::Value) -> CaduceusHttpReadback {
-    if crate::bands::caduceus_access::attendance_from_headers(headers).is_some() {
-        return caduceus_config_set(attendance_cache, headers, "tabs.starred", value).await;
-    }
-    caduceus_http_json(
-        "POST",
-        "/api/v1/appliance/household-config/set-one-household-config-value-by-its-path",
-        serde_json::json!({"path": "tabs.starred", "value": value}),
-        None,
-    ).await
-}
-
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]

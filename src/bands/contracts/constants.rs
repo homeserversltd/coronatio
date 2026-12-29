@@ -202,14 +202,6 @@ pub(crate) struct StarredTabResponse {
     pub(crate) source: String,
 }
 
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct SetStarredTabRequest {
-    pub(crate) tab_name: Option<String>,
-    pub(crate) tab: Option<String>,
-    pub(crate) is_starred: Option<bool>,
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct ThemeCatalog {
     pub(crate) schema: String,
