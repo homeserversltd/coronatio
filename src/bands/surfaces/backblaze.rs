@@ -327,7 +327,7 @@ async fn backup_schedule_save(attendance_cache: &Arc<AttendanceCacheService>, he
             return backblaze_error(StatusCode::SERVICE_UNAVAILABLE, "The drives could not be read. Nothing was changed.");
         };
         if !rows.iter().any(|drive| drive.get("role").and_then(serde_json::Value::as_str) == Some("backup") && drive.get("present").and_then(serde_json::Value::as_bool) == Some(true)) {
-            return backblaze_error(StatusCode::CONFLICT, "There is no backup drive in this box to schedule. Nothing was changed.");
+            return backblaze_error(StatusCode::CONFLICT, "There is no backup drive in this HomeServer to schedule. Nothing was changed.");
         }
     }
     let enabled = frequency != "manual" && body.get("enabled").and_then(serde_json::Value::as_bool).unwrap_or(true);

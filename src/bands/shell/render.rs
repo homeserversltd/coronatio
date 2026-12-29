@@ -986,7 +986,7 @@ pub(super) fn portal_kind_choice() -> String {
     use xenia_kit::composite::{Choice, ChoiceOption};
     let options = [
         ("link", "fa-link", "Just a link", "A simple bookmark that opens the web address with no background service to monitor.", true),
-        ("systemd", "fa-cog", "App on this box", "A service running on your HomeServer that can be checked, started, and restarted from this tile.", false),
+        ("systemd", "fa-cog", "App on this HomeServer", "A service running on your HomeServer that can be checked, started, and restarted from this tile.", false),
         ("script", "fa-scroll", "Script-started", "Launched by a startup script rather than a managed service; resetting it requires restarting the HomeServer.", false),
     ].into_iter().map(|(value, icon, title, line, checked)| ChoiceOption {
         value: value.into(), icon: icon.into(), title: title.into(), line: line.into(), checked,

@@ -387,11 +387,11 @@ document.currentScript.coronatioFactories.backblaze = function ({
     }
     function driveCard(drive, role, index, binding) {
       const isBackup = role === 'backup';
-      const card = cloneBackupCard(binding, !drive ? (isBackup ? 'No backup drive in this box yet' : 'Main drive unavailable') : `${isBackup ? 'Backup drive' : 'Main drive'} · in the HomeServer`, `backup-drive-card${isBackup ? ' backup-drive-card--backup' : ''}${!drive && isBackup ? ' backup-drive-card--empty' : ''}`);
+      const card = cloneBackupCard(binding, !drive ? (isBackup ? 'No backup drive in this HomeServer yet' : 'Main drive unavailable') : `${isBackup ? 'Backup drive' : 'Main drive'} · in the HomeServer`, `backup-drive-card${isBackup ? ' backup-drive-card--backup' : ''}${!drive && isBackup ? ' backup-drive-card--empty' : ''}`);
       if (!card) return null;
       const body = card.querySelector('.ui-bubble-card__body');
       if (!drive) {
-        if (!isBackup) body.innerHTML = '<p>Drive details could not be read from this box.</p>';
+        if (!isBackup) body.innerHTML = '<p>Drive details could not be read from this HomeServer.</p>';
         return card;
       }
       const nas = jobs().find(job => job.schedule_id === 'nas-sync' || job.kind === 'nas');
@@ -582,7 +582,7 @@ document.currentScript.coronatioFactories.backblaze = function ({
         host.textContent = 'Checking off-site copies…';
         return;
       }
-      if (!state.statusPending && (!state.statusReady || state.statusStale)) { host.innerHTML = '<p class="backup-empty">Off-site copies are unavailable until this box’s status can be read.</p>'; return; }
+      if (!state.statusPending && (!state.statusReady || state.statusStale)) { host.innerHTML = '<p class="backup-empty">Off-site copies are unavailable until this HomeServer’s status can be read.</p>'; return; }
       if (!buckets().length) { host.innerHTML = '<p class="backup-empty">No off-site copies yet.</p>'; return; }
       host.replaceChildren(...buckets().map(bucket => {
         const manager = bucket.managers?.forgejo || {};
@@ -603,7 +603,7 @@ document.currentScript.coronatioFactories.backblaze = function ({
         body.innerHTML = `
           <div class="backup-card-heading backup-offsite-heading"><div><span>Backblaze B2 bucket · ${esc(connected.toLowerCase())}</span></div><div class="backup-settings"><div class="backup-settings-menu" role="group" aria-label="Settings for ${esc(bucket.bucket)}" ${menuOpen ? '' : 'hidden'}></div></div><span class="backup-run-state">${esc(latest.state)}</span></div>
           <div class="backup-figures"></div>
-          <p class="backup-costless">Counted by this box after every run, so checking it never asks Backblaze and never costs anything.</p>
+          <p class="backup-costless">Counted by this HomeServer after every run, so checking it never asks Backblaze and never costs anything.</p>
           <div class="backup-includes"><strong>What this copy includes</strong>
             <label class="backup-check-row"><input type="checkbox" data-git-toggle="${esc(bucket.bucket)}" ${manager.backblazeBackup === true ? 'checked' : ''} ${editable ? '' : 'disabled'}><span><strong>Git server</strong><small>Everything on your Git server: repositories, database and settings. Skipping ${skipCount} names you chose.</small></span></label><button type="button" class="ui-button ui-button--link ui-button--small backup-subaction" data-open-skip="${esc(bucket.bucket)}" ${editable ? '' : 'disabled'}>Choose what to skip</button>
             <div class="backup-folder-summary"><strong>Folders from your drive</strong><small>${items.length ? `${items.length} ${items.length === 1 ? 'folder' : 'folders'} chosen` : 'No folders chosen yet'}</small></div><button type="button" class="ui-button ui-button--link ui-button--small backup-subaction" data-open-folders="${esc(bucket.bucket)}" ${editable ? '' : 'disabled'}>Choose folders</button>
@@ -762,7 +762,7 @@ document.currentScript.coronatioFactories.backblaze = function ({
       if (verb === 'backblaze-restic-unlock') return `Off-site copy unlocked for ${target}`;
       if (verb === 'backblaze-restic-rekey') return `Off-site copy key changed for ${target}`;
       if (verb === 'nas-sync-mirror') return 'Backup drive copied';
-      if (verb === 'mirror-pull') return "Copied onto this box's backup drive";
+      if (verb === 'mirror-pull') return "Copied onto this HomeServer's backup drive";
       if (verb === 'forgejo-nas-export') return 'Git server saved to the main drive';
       if (verb === 'nas-rekey') return 'Drive unlocked for this HomeServer';
       if (verb === 'forgejo-nas-restore') return 'Git server restored from the main drive';

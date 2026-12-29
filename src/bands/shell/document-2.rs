@@ -183,13 +183,13 @@ fn backups_pane(change_times: &str, ledger: &str, pair_picker: &str, add_offsite
             (PreEscaped(change_times)) (PreEscaped(ledger))
         }, ..PaneFrame::default()
     };
-    let box_explain = html! { (xenia_kit::explain_dot!("In this box", "Your main drive holds your files, and the backup drive beside it is a full copy of it.", Limit, "A file leaves the copy only when you deleted it on purpose, and a copy cut short deletes nothing.")) };
+    let box_explain = html! { (xenia_kit::explain_dot!("On this HomeServer", "Your main drive holds your files, and the backup drive beside it is a full copy of it.", Limit, "A file leaves the copy only when you deleted it on purpose, and a copy cut short deletes nothing.")) };
     let pair_explain = html! { (xenia_kit::explain_dot!("Add a drive in another room", "Plug a USB drive into a HomeTV or HomeSI on your network, then choose it here.", Does, "Copies mirror to it automatically so one lost room does not take every copy.")) };
-    let away_explain = html! { (xenia_kit::explain_dot!("Away from home", "A copy kept with a storage provider, in case the whole box is lost.", Does, "It is locked on this box before anything leaves, so the provider never sees your files.", Limit, "The password printed on your HomeServer opens it on a new box.")) };
+    let away_explain = html! { (xenia_kit::explain_dot!("Away from home", "A copy kept with a storage provider, in case the whole box is lost.", Does, "It is locked on this HomeServer before anything leaves, so the provider never sees your files.", Limit, "The password printed on your HomeServer opens it on a new box.")) };
     html! {
         (ribbon.render())
         div class="backup-places" data-backblaze-panel="main" {
-            (frame(PaneTone::Accent, "In this box", box_explain, "box", html! {
+            (frame(PaneTone::Accent, "On this HomeServer", box_explain, "box", html! {
                 div class="backup-heading" { strong data-backups-headline { "Checking drives…" } div {
                     (PreEscaped(sync_button))
                 } }
@@ -895,8 +895,8 @@ fn render_backups_dialogs() -> String {
             }, ..Default::default() }),
             action_list: Some(ExplainedActionList { heading: Some("What you can do".into()), rows: vec![
                 explained("Send a fresh copy now", "Copies new and changed files to this drive right now instead of waiting for the next schedule.", "Copy now", "data-pair-manage-copy", "data-pair-copy-row", "data-pair-copy-description", true, None),
-                explained("Unplug without losing files", "Finishes saving so you can safely unplug the USB cable without corrupting files.", "Eject safely", "data-pair-manage-eject", "data-pair-eject-row", "data-pair-eject-description", true, Some(html! { div data-pair-eject-confirm-row data-pair-eject-confirm-wrap hidden { p { "Eject this drive safely? Copies to this box will pause while it is unplugged." } (ActionRow::new(button("Cancel", "data-pair-eject-cancel"), button("Eject safely", "data-pair-eject-confirm"))) } })),
-                explained("Stop syncing to this box", "Files already on that drive stay untouched.", "Remove from sync list…", "data-pair-manage-remove", "data-pair-remove-row", "data-pair-remove-description", false, Some(html! { div data-pair-remove-confirm-row data-pair-remove-confirm-wrap hidden { p { "Remove this box from the backup list? Files already on its drive stay untouched." } (ActionRow::new(
+                explained("Unplug without losing files", "Finishes saving so you can safely unplug the USB cable without corrupting files.", "Eject safely", "data-pair-manage-eject", "data-pair-eject-row", "data-pair-eject-description", true, Some(html! { div data-pair-eject-confirm-row data-pair-eject-confirm-wrap hidden { p { "Eject this drive safely? Copies to this device will pause while it is unplugged." } (ActionRow::new(button("Cancel", "data-pair-eject-cancel"), button("Eject safely", "data-pair-eject-confirm"))) } })),
+                explained("Stop syncing to this device", "Files already on that drive stay untouched.", "Remove from sync list…", "data-pair-manage-remove", "data-pair-remove-row", "data-pair-remove-description", false, Some(html! { div data-pair-remove-confirm-row data-pair-remove-confirm-wrap hidden { p { "Remove this device from the backup list? Files already on its drive stay untouched." } (ActionRow::new(
                     button("Cancel", "data-pair-manage-remove-cancel"),
                     Button { tone: Some(ButtonTone::Danger), size: Some(Size::Small), button_type: true, seats: shell_dialog_seats(&["data-pair-manage-remove-confirm"]), ..Button::new("Remove from sync list") },
                 )) } })),
