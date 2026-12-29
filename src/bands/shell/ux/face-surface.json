@@ -227,6 +227,7 @@
   "caduceus": {
     "routes": [
       "access/gate",
+      "access/sudo/mode",
       "appliance/appliance-docs/list-every-manual-page-with-its-reading-address",
       "appliance/appliance-stats-sampler/list-the-appliance-stats-history-samples-by-tier-and-time-window",
       "appliance/appliance-stats-sampler/read-the-attended-appliance-stats-admin-sample",

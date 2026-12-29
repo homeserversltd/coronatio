@@ -390,7 +390,7 @@ document.currentScript.coronatioFactories.adminPane = function ({
         const success = mutation.classList.contains('success');
         const action = mutation.dataset.adminMutationResult;
         const failure = success ? '' : mutation.querySelector('span')?.textContent;
-        if (!success && (action === 'ssh-password-authentication' || action === 'samba-file-sharing')) {
+        if (!success && (action === 'ssh-password-authentication' || action === 'samba-file-sharing' || action === 'passwordless-sudo')) {
           adminRefusalToast(mutation, failure || `${label} could not be changed.`);
         } else {
           const sshFailure = action === 'ssh-service' ? failure : '';

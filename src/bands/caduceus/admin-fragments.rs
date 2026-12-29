@@ -412,12 +412,14 @@ fn render_admin_user_keys(entries: Option<&[serde_json::Value]>, presence: (Opti
 
 const ADMIN_SSH_STATUS_PATH: &str = "/api/v1/settings/ssh/status";
 const ADMIN_SAMBA_STATUS_PATH: &str = "/api/v1/settings/samba/status";
+const ADMIN_SUDO_MODE_PATH: &str = "/api/v1/access/sudo/mode";
 const ADMIN_SERVICE_ACTION_TIMEOUT: Duration = Duration::from_secs(120);
 
 fn admin_service_status_target(toggle_id: &str) -> Option<&'static str> {
     match toggle_id {
         "ssh-password-authentication" | "ssh-service" => Some(ADMIN_SSH_STATUS_PATH),
         "samba-file-sharing" => Some(ADMIN_SAMBA_STATUS_PATH),
+        "passwordless-sudo" => Some(ADMIN_SUDO_MODE_PATH),
         _ => None,
     }
 }
@@ -836,6 +838,11 @@ pub(crate) async fn admin_toggle_fragment_route(State(state): State<AppState>, h
             "/api/v1/settings/samba/on", "/api/v1/settings/samba/off",
             "samba-service-readback-unknown",
         ),
+        "passwordless-sudo" => (
+            "Passwordless sudo", ADMIN_SUDO_MODE_PATH,
+            ADMIN_SUDO_MODE_PATH, ADMIN_SUDO_MODE_PATH,
+            "passwordless-sudo-readback-unknown",
+        ),
         _ => {
             let readback = mutation_refusal_readback(
                 "/api/v1/appliance/report",
@@ -859,17 +866,37 @@ pub(crate) async fn admin_toggle_fragment_route(State(state): State<AppState>, h
             before.first_missing_signal = signal.clone();
             return (before, false, format!("Could not read {label} status; no change was requested."), signal);
         }
-        let path = if service_state.enabled { off_path } else { on_path };
+        let desired = !service_state.enabled;
+        let path = if desired { on_path } else { off_path };
+        let body = if path == ADMIN_SUDO_MODE_PATH {
+            serde_json::json!({"passwordless_sudo": desired})
+        } else {
+            serde_json::json!({})
+        };
         let readback = caduceus_actuate_json_with_timeout(
-            &mutation_authority(&state.attendance_cache), &headers, path, serde_json::json!({}), ADMIN_SERVICE_ACTION_TIMEOUT,
+            &mutation_authority(&state.attendance_cache), &headers, path, body, ADMIN_SERVICE_ACTION_TIMEOUT,
         ).await;
         let ok = admin_control_confirmed(&readback);
+        let after = read_status().await;
+        if ok && path == ADMIN_SUDO_MODE_PATH {
+            let state = caduceus_admin_service_state(&read_id, &after);
+            let signal = if !admin_control_confirmed(&after) || state.state == "Unavailable" {
+                Some(admin_control_failure_signal(&after, unknown_signal))
+            } else if state.enabled != desired {
+                Some("passwordless-sudo-readback-mismatch".to_string())
+            } else {
+                None
+            };
+            if let Some(signal) = signal {
+                return (after, false, format!("Could not confirm {label} status after the change."), signal);
+            }
+        }
         let (message, signal) = if ok {
             ("Caduceus accepted the mutation; card re-read real state.".to_string(), "none".to_string())
         } else {
             (format!("{label} could not be changed."), admin_control_failure_signal(&readback, "caduceus-action-unconfirmed"))
         };
-        (read_status().await, ok, message, signal)
+        (after, ok, message, signal)
     }.await;
     if status_readback.status == 401 { return expired_attendance_fragment_response(); }
     let result = AdminMutationResult {
@@ -903,11 +930,7 @@ pub(crate) async fn admin_service_card_fragment_route(State(state): State<AppSta
             render_admin_service_card_result_html(&toggle_id, Some(&readback), None),
         );
     };
-    let readback = if matches!(toggle_id.as_str(), "ssh-password-authentication" | "ssh-service" | "samba-file-sharing") {
-        admin_fragment_caduceus_request(&state.attendance_cache, &headers, "GET", path).await
-    } else {
-        admin_fragment_caduceus_json_request(&state.attendance_cache, &headers, "POST", path, serde_json::json!({})).await
-    };
+    let readback = admin_fragment_caduceus_request(&state.attendance_cache, &headers, "GET", path).await;
     if readback.status == 401 { return expired_attendance_fragment_response(); }
     admin_html_fragment_response(StatusCode::OK, render_admin_service_card_result_html(&toggle_id, Some(&readback), None))
 }

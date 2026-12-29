@@ -34,6 +34,7 @@ pub(crate) fn caduceus_admin_service_state(id: &str, readback: &CaduceusHttpRead
         "ssh-password-authentication" => "SSH Password Authentication",
         "ssh-service" => "SSH Service",
         "samba-file-sharing" => "Samba File Sharing",
+        "passwordless-sudo" => "Passwordless sudo",
         _ => "Service",
     };
     if !readback.ok {
@@ -125,6 +126,18 @@ pub(crate) fn caduceus_admin_service_state(id: &str, readback: &CaduceusHttpRead
                 ),
             }
         }
+        "passwordless-sudo" => match readback.body.get("passwordless_sudo").and_then(serde_json::Value::as_bool) {
+            Some(enabled) => (
+                enabled,
+                if enabled { "Enabled" } else { "Disabled" }.to_string(),
+                format!("Caduceus {} passwordless_sudo", readback.path),
+            ),
+            None => (
+                false,
+                "Unavailable".to_string(),
+                format!("Caduceus {} unavailable: passwordless-sudo-readback-unknown", readback.path),
+            ),
+        },
         _ => (
             false,
             "Unavailable".to_string(),
@@ -154,6 +167,10 @@ fn render_admin_service_card_html(id: &str, readback: Option<&CaduceusHttpReadba
         "samba-file-sharing" => InformedBoolean {
             active_tone: ScaleTone::Success,
             ..InformedBoolean::new("Samba File Sharing", xenia_kit::explain_dot!("Samba File Sharing", "Shares your NAS folders over your local network (SMB).", Does, "Devices on the LAN will lose share access when off."))
+        },
+        "passwordless-sudo" => InformedBoolean {
+            active_tone: ScaleTone::Warning,
+            ..InformedBoolean::new("Passwordless sudo", xenia_kit::explain_dot!("Passwordless sudo", "Lets the owner use sudo without entering their account password.", Does, "Turn off to require the owner password."))
         },
         _ => {
             let fault = readback.filter(|value| !value.ok).map(|value| value.first_missing_signal.as_str())

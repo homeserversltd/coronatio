@@ -113,6 +113,9 @@ pub(super) fn shell_admin_pane_body(hestia_certificate_opener: maud::Markup) -> 
     }), service("samba-file-sharing", InformedBoolean {
         active_tone: ScaleTone::Success,
         ..InformedBoolean::new("Samba File Sharing", xenia_kit::explain_dot!("Samba File Sharing", "Shares your NAS folders over your local network (SMB).", Does, "Devices on the LAN will lose share access when off."))
+    }), service("passwordless-sudo", InformedBoolean {
+        active_tone: ScaleTone::Warning,
+        ..InformedBoolean::new("Passwordless sudo", xenia_kit::explain_dot!("Passwordless sudo", "Lets the owner use sudo without entering their account password.", Does, "Turn off to require the owner password."))
     })];
     let vault = Card {
         body: CardBody::Markup(html! { div class="status-item" { span class="status-icon secure" { "🛡" } div class="status-details" { p { "This is the key to your vault. When you boot your HOMESERVER and visit home.arpa, this is what unlocks your encrypted storage system - just like unlocking your smartphone. Your /vault partition contains the sensitive keys stored on the device. Unlock the vault and everything HOMESERVER specifically stores is accessible. This is the device's master key." } } } }),
