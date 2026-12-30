@@ -25,15 +25,40 @@ pub(super) fn indicator_chip_seats(kind: &str, title: &str) -> Vec<xenia_kit::fr
     ]
 }
 
-// Serialize kit markup as a string inside a ${...} expression, not a nested HTML template.
-fn indicator_template_string(markup: maud::Markup) -> String {
-    serde_json::to_string(&markup.into_string()).expect("indicator markup serializes as a string")
+pub(super) enum IndicatorModal {
+    Literal(String),
+    ByRole {
+        before: String,
+        guest: maud::Markup,
+        admin: maud::Markup,
+        after: &'static str,
+    },
 }
 
-pub(super) fn indicator_drilldown_by_role(guest: maud::Markup, admin: maud::Markup) -> maud::Markup {
-    let guest = indicator_template_string(guest);
-    let admin = indicator_template_string(admin);
-    maud::PreEscaped(format!("${{headerState.isAdmin ? indicatorAdminSection({admin}) : {guest}}}"))
+impl IndicatorModal {
+    pub(super) fn by_role(guest: maud::Markup, admin: maud::Markup) -> Self {
+        Self::ByRole { before: String::new(), guest, admin, after: "" }
+    }
+
+    fn script_expression(self) -> String {
+        match self {
+            Self::Literal(body) => script_string(&body),
+            Self::ByRole { before, guest, admin, after } => {
+                let before = script_string(&before);
+                let guest = script_string(&guest.into_string());
+                let admin = script_string(&admin.into_string());
+                let after = script_string(after);
+                // Only this fixed expression is code; role is read when the modal opens.
+                format!("{before} + (headerState.isAdmin ? indicatorAdminSection({admin}) : {guest}) + {after}")
+            }
+        }
+    }
+}
+
+fn script_string(body: &str) -> String {
+    serde_json::to_string(&body)
+        .expect("indicator markup serializes as a string")
+        .replace('<', r"\u003c")
 }
 
 #[derive(Clone, Copy)]
@@ -42,7 +67,7 @@ pub(crate) struct IndicatorManifest {
     pub(crate) topic_id: &'static str,
     pub(crate) order: u16,
     pub(crate) render_indicator: IndicatorRenderer,
-    pub(crate) render_modal: IndicatorRenderer,
+    pub(super) render_modal: fn(IndicatorRenderContext) -> IndicatorModal,
 }
 
 const TOPIC_IDS: &[&str] = &["tailscale.status", "internet.status", "vpn.status", "services.status", "power.status", NOTIFICATIONS_TOPIC];
@@ -74,17 +99,14 @@ pub(crate) fn render_indicator_strip(session: Session) -> String {
 ")
 }
 
-pub(crate) fn render_indicator_modal(id: &str, session: Session) -> Option<String> {
-    let ctx = IndicatorRenderContext { session };
-    catalog().into_iter().find(|entry| entry.id == id).map(|entry| (entry.render_modal)(ctx))
-}
-
 pub(crate) fn render_indicator_modal_registry(session: Session) -> String {
-    let rows = catalog().into_iter().filter_map(|entry| {
-        let body = render_indicator_modal(entry.id, session)?;
-        Some(format!("{}: () => `{}`", serde_json::to_string(entry.id).unwrap(), body))
-    }).collect::<Vec<_>>().join(",
-");
-    let topics = catalog().iter().map(|entry| entry.topic_id).collect::<Vec<_>>();
+    let ctx = IndicatorRenderContext { session };
+    let entries = catalog();
+    let rows = entries.iter().map(|entry| {
+        let id = script_string(entry.id);
+        let body = (entry.render_modal)(ctx).script_expression();
+        format!("{id}: () => {body}")
+    }).collect::<Vec<_>>().join(",\n    ");
+    let topics = entries.iter().map(|entry| entry.topic_id).collect::<Vec<_>>();
     format!("const indicatorModalTemplates = {{\n{}\n}};\nconst indicatorTopicIds = {};", rows, serde_json::to_string(&topics).unwrap())
 }

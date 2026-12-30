@@ -20,7 +20,7 @@ use xenia_kit::ux::{Toast, ToastKind};
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 use super::registry::{
-    indicator_chip_seats, indicator_seat, IndicatorManifest, IndicatorRenderContext,
+    indicator_chip_seats, indicator_seat, IndicatorManifest, IndicatorModal, IndicatorRenderContext,
 };
 
 pub(super) const NOTIFICATIONS_TOPIC: &str = "notifications.status";
@@ -180,8 +180,8 @@ fn render_notifications_indicator(_ctx: IndicatorRenderContext) -> String {
     }.render().into_string()
 }
 
-fn render_notifications_modal(_ctx: IndicatorRenderContext) -> String {
-    r#"<div class="notifications-modal" data-modal-kind-body="notifications" data-indicator-fragment hx-get="/api/indicators/notifications" hx-trigger="load" hx-swap="outerHTML"><p>No notifications</p></div>"#.to_owned()
+fn render_notifications_modal(_ctx: IndicatorRenderContext) -> IndicatorModal {
+    IndicatorModal::Literal(r#"<div class="notifications-modal" data-modal-kind-body="notifications" data-indicator-fragment hx-get="/api/indicators/notifications" hx-trigger="load" hx-swap="outerHTML"><p>No notifications</p></div>"#.to_owned())
 }
 
 fn notifications_badge(view: &NotificationsView) -> String {
@@ -430,12 +430,12 @@ const UPDATE_UNREACHABLE: &str = "This could not be reached. Please try again.";
 const UPDATE_INVALID: &str = "This request could not be completed. Please try again.";
 const UPDATE_ADMIN: &str = "Enter Admin Mode to manage this request";
 
-fn notification_update_row<'a>(view: &'a NotificationsView, id: &str, ask: bool) -> Result<&'a NotificationView, &'static str> {
+fn notification_update_action<'a>(view: &'a NotificationsView, id: &str, ask: bool) -> Result<&'a NotificationAction, &'static str> {
     if !view.available { return Err(UPDATE_UNREACHABLE); }
     let item = view.items.iter().find(|item| item.id == id).ok_or("That notification is already gone")?;
     let act = item.act.as_ref().filter(|act| act.verb == "update-now").ok_or(UPDATE_INVALID)?;
     if ask && act.pin_required != Some(true) { return Err(UPDATE_INVALID); }
-    Ok(item)
+    Ok(act)
 }
 
 async fn notifications_ask_route(
@@ -448,7 +448,7 @@ async fn notifications_ask_route(
     let hidden = query.get("view").is_some_and(|value| value == "hidden");
     let session = session_projection_from_headers(&state.attendance_cache, &headers).await;
     let (view, _) = notifications_snapshot(false).await;
-    let result = if session != Session::Admin { Err(UPDATE_ADMIN) } else { notification_update_row(&view, &id, true).map(|_| ()) };
+    let result = if session != Session::Admin { Err(UPDATE_ADMIN) } else { notification_update_action(&view, &id, true).map(|_| ()) };
     let notice = result.as_ref().err().map(|message| (*message, false));
     notification_html_response(notifications_modal_html(&view, session, notice, None, hidden, result.is_ok().then_some(id.as_str())))
 }
@@ -477,11 +477,11 @@ async fn notifications_update_route(attendance_cache: &Arc<AttendanceCacheServic
     let (mut view, _) = notifications_snapshot(false).await;
     let selection = if session != Session::Admin { Err(UPDATE_ADMIN) }
         else if pin.is_err() { Err(UPDATE_INVALID) }
-        else { notification_update_row(&view, &id, false) };
+        else { notification_update_action(&view, &id, false) };
     let (message, success, signal, show_pin) = match selection {
         Err(message) => (message.to_owned(), false, "none".to_owned(), false),
-        Ok(item) => {
-            let target = item.act.as_ref().unwrap().target_mac.clone();
+        Ok(act) => {
+            let target = act.target_mac.clone();
             let pin = pin.unwrap_or_default();
             let request_headers = headers.clone();
             let path = "/api/v1/network/ruyi-road-relay/update-one-ruyi-seat-now-by-its-mac-with-its-own-administrative-pin";
@@ -507,9 +507,14 @@ async fn notifications_update_route(attendance_cache: &Arc<AttendanceCacheServic
             answer
         }
     };
-    eprintln!("{}", serde_json::json!({"actor":"coronatio","verb":"update-now","target":"notification",
+    let event = serde_json::json!({"actor":"coronatio","verb":"update-now","target":"notification",
         "id":id.chars().take(128).collect::<String>(), "outcome":if success {"ok"} else {"refused"},
-        "durationMs":started.elapsed().as_millis(), "signal":signal}));
+        "durationMs":started.elapsed().as_millis(), "signal":signal});
+    if success {
+        tracing::info!("{event}");
+    } else {
+        tracing::warn!("{event}");
+    }
     notification_toast_response(
         notifications_modal_html(&view, session, Some((&message, success)), None, hidden, show_pin.then_some(id.as_str())),
         if success { ToastKind::Info } else { ToastKind::Error },
@@ -521,12 +526,15 @@ async fn notifications_copy_route(attendance_cache: &Arc<AttendanceCacheService>
     let hidden = query.get("view").is_some_and(|value| value == "hidden");
     let session = session_projection_from_headers(attendance_cache, &headers).await;
     let (view, _) = notifications_snapshot(true).await;
-    let item = view.items.iter().find(|item| item.id == id && item.act.as_ref().is_some_and(|act| act.verb == "copy-now"));
+    let item = view.items.iter().filter(|item| item.id == id).find_map(|item| {
+        let act = item.act.as_ref().filter(|act| act.verb == "copy-now")?;
+        Some((item, act))
+    });
     let (message, ok) = if session != Session::Admin { (UPDATE_ADMIN.to_owned(), false) }
     else if !view.available { (UPDATE_UNREACHABLE.to_owned(), false) }
-    else if let Some(item) = item {
+    else if let Some((item, act)) = item {
         let tag = item.hostname.clone();
-        let mac = item.act.as_ref().unwrap().target_mac.clone();
+        let mac = act.target_mac.clone();
         const PATH: &str = "/api/v1/storage/backup/pair/copy-now";
         let reply = caduceus_actuate_json_with_timeout(
             &mutation_authority(attendance_cache), &headers, PATH, serde_json::json!({"mac":mac}), Duration::from_secs(45)
@@ -540,7 +548,11 @@ async fn notifications_copy_route(attendance_cache: &Arc<AttendanceCacheService>
             "pin-inlet-missing" => format!("This HomeServer no longer holds {tag}'s PIN. Remove it and pair again."),
             _ => signal.to_owned(),
         }};
-        eprintln!("coronatio {PATH} {}", if ok { "ok" } else { "refused" });
+        if ok {
+            tracing::info!("coronatio {PATH} ok");
+        } else {
+            tracing::warn!("coronatio {PATH} refused");
+        }
         (message, ok)
     } else { ("That notification is already gone".to_owned(), false) };
     notification_toast_response(
@@ -626,10 +638,15 @@ async fn notifications_action_route(
         }
     };
     // A change is one short deed; neither the names, PIN nor request/receipt body is logged.
-    eprintln!("{}", serde_json::json!({"actor":"coronatio","verb":action,"target":"notification",
+    let event = serde_json::json!({"actor":"coronatio","verb":action,"target":"notification",
         "id":id.chars().take(128).collect::<String>(),"outcome":if ok {"ok"} else {"refused"},
         "durationMs":started.elapsed().as_millis(),"signal":deed_signal,
-        "firstMissingField":if matches!(signal, "link-up-name-invalid" | "link-up-name-taken") { Some("names") } else { None }}));
+        "firstMissingField":if matches!(signal, "link-up-name-invalid" | "link-up-name-taken") { Some("names") } else { None }});
+    if ok {
+        tracing::info!("{event}");
+    } else {
+        tracing::warn!("{event}");
+    }
     let (view, _) = notifications_snapshot(ok || unattended).await;
     let session = session_projection_from_headers(&state.attendance_cache, &headers).await;
     let mut response = notification_toast_response(

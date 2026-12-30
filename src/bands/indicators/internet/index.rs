@@ -1,5 +1,5 @@
 use super::registry::{
-    indicator_chip_seats, indicator_drilldown_by_role, indicator_seat, IndicatorManifest,
+    indicator_chip_seats, indicator_seat, IndicatorManifest, IndicatorModal,
     IndicatorRenderContext,
 };
 
@@ -27,7 +27,7 @@ fn render_internet_indicator(_ctx: IndicatorRenderContext) -> String {
     }.render().into_string()
 }
 
-fn render_internet_modal(_ctx: IndicatorRenderContext) -> String {
+fn render_internet_modal(_ctx: IndicatorRenderContext) -> IndicatorModal {
     use maud::html;
     use xenia_kit::composite::{BubbleCard, InlineControlRow, MarkTone, StatTile, StatTileSeats, StatTiles, StatusMark};
     use xenia_kit::review::{ResultLine, ResultLineSeats};
@@ -112,10 +112,11 @@ fn render_internet_modal(_ctx: IndicatorRenderContext) -> String {
         }
     };
 
-    html! {
-        div class="internet-status-modal" data-modal-kind-body="internet" {
-            (connection)
-            (indicator_drilldown_by_role(html! {}, html! { (admin_card) }))
-        }
-    }.into_string()
+    let connection = html! { (connection) }.into_string();
+    IndicatorModal::ByRole {
+        before: format!(r#"<div class="internet-status-modal" data-modal-kind-body="internet">{connection}"#),
+        guest: html! {},
+        admin: html! { (admin_card) },
+        after: "</div>",
+    }
 }

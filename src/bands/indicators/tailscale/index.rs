@@ -1,5 +1,5 @@
 use super::registry::{
-    indicator_chip_seats, indicator_drilldown_by_role, indicator_seat, IndicatorManifest,
+    indicator_chip_seats, indicator_seat, IndicatorManifest, IndicatorModal,
     IndicatorRenderContext,
 };
 
@@ -22,7 +22,7 @@ fn render_tailscale_indicator(_ctx: IndicatorRenderContext) -> String {
     }.render().into_string()
 }
 
-fn render_tailscale_modal(ctx: IndicatorRenderContext) -> String {
+fn render_tailscale_modal(ctx: IndicatorRenderContext) -> IndicatorModal {
     use maud::{html, Render};
     use xenia_kit::composite::{
         DrillDown, DrillDownSeats, DrillDownView, DrillDownViewSeats,
@@ -273,9 +273,10 @@ fn render_tailscale_modal(ctx: IndicatorRenderContext) -> String {
             a target="_blank" rel="noopener noreferrer" data-tailscale-action-login-url {}
         }
     };
-    html! {
-        div class="tailscale-status-modal" data-modal-kind-body="tailscale" {
-            (indicator_drilldown_by_role(guest, admin))
-        }
-    }.into_string()
+    IndicatorModal::ByRole {
+        before: r#"<div class="tailscale-status-modal" data-modal-kind-body="tailscale">"#.into(),
+        guest,
+        admin,
+        after: "</div>",
+    }
 }

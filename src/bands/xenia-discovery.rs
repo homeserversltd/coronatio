@@ -147,7 +147,7 @@ impl XeniaStatusService {
         let mut cache = self.cache.lock().unwrap_or_else(|error| error.into_inner());
         if !readback.ok {
             cache.stale = true;
-            eprintln!("{}", serde_json::json!({
+            tracing::warn!("{}", serde_json::json!({
                 "event": "coronatio.xenia.status.refresh.failed",
                 "method": "POST",
                 "route": "/api/v1/appliance/xenia-guest-register/list-all-guest-xenoi-with-runtime-status",

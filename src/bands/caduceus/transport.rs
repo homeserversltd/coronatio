@@ -89,7 +89,7 @@ pub(crate) async fn caduceus_tab_visibility_lkg_set(attendance_cache: &Arc<Atten
         serde_json::json!({"tab": tab, "elements": elements}),
     ).await;
     if !readback.ok {
-        eprintln!("tab visibility LKG set failed: {}", readback.first_missing_signal);
+        tracing::warn!("tab visibility LKG set failed: {}", readback.first_missing_signal);
     }
 }
 
@@ -100,7 +100,7 @@ pub(crate) async fn caduceus_tab_visibility_lkg_clear(attendance_cache: &Arc<Att
         serde_json::json!({"tab": tab}),
     ).await;
     if !readback.ok {
-        eprintln!("tab visibility LKG clear failed: {}", readback.first_missing_signal);
+        tracing::warn!("tab visibility LKG clear failed: {}", readback.first_missing_signal);
     }
 }
 

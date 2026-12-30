@@ -1193,12 +1193,17 @@ pub(crate) async fn admin_action_fragment_route(State(state): State<AppState>, h
 fn log_admin_action_admission(headers: &axum::http::HeaderMap, route: &str, readback: &CaduceusHttpReadback, status: StatusCode) {
     let origin = headers.get(header::ORIGIN).and_then(|value| value.to_str().ok());
     let document = crate::bands::caduceus_access::document_incarnation_from_headers(headers);
-    eprintln!("{}", serde_json::json!({
+    let event = serde_json::json!({
         "event": "coronatio.admin-action.admission",
         "route": route,
         "upstreamOutcomeCode": if readback.ok { "none" } else { readback.first_missing_signal.as_str() },
         "mappedHttpStatus": status.as_u16(),
         "origin": origin,
         "documentId": document,
-    }));
+    });
+    if readback.ok && status.is_success() {
+        tracing::info!("{event}");
+    } else {
+        tracing::warn!("{event}");
+    }
 }

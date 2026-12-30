@@ -1,5 +1,5 @@
 use super::registry::{
-    indicator_chip_seats, indicator_drilldown_by_role, indicator_seat, IndicatorManifest,
+    indicator_chip_seats, indicator_seat, IndicatorManifest, IndicatorModal,
     IndicatorRenderContext,
 };
 
@@ -22,7 +22,7 @@ fn render_openvpn_indicator(_ctx: IndicatorRenderContext) -> String {
     }.render().into_string()
 }
 
-fn render_openvpn_modal(ctx: IndicatorRenderContext) -> String {
+fn render_openvpn_modal(ctx: IndicatorRenderContext) -> IndicatorModal {
     use maud::{html, Render};
     use xenia_kit::composite::{
         BubbleCard, DrillDown, DrillDownSeats, DrillDownView, DrillDownViewSeats, Guide, GuideLine,
@@ -289,5 +289,5 @@ fn render_openvpn_modal(ctx: IndicatorRenderContext) -> String {
         ],
         ..overview
     }.render();
-    indicator_drilldown_by_role(guest, admin).into_string()
+    IndicatorModal::by_role(guest, admin)
 }

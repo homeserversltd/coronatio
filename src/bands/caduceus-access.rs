@@ -117,7 +117,12 @@ fn projection_event(action: &str, reason: &str, document: &str) {
         _ => "projection-state-change",
     };
     let safe_document = if document.len() <= 128 && document.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.')) { document } else { "redacted" };
-    eprintln!("{}", serde_json::json!({"event":"coronatio.attendance.projection","action":action,"reason":safe_reason,"documentId":safe_document}));
+    let event = serde_json::json!({"event":"coronatio.attendance.projection","action":action,"reason":safe_reason,"documentId":safe_document});
+    if safe_reason == "validation-refused" {
+        tracing::warn!("{event}");
+    } else {
+        tracing::info!("{event}");
+    }
 }
 
 fn purge_expired_projection_entries(cache: &mut HashMap<AttendanceProjectionKey, AttendanceProjectionSlot>) {

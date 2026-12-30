@@ -1,5 +1,5 @@
 use super::registry::{
-    indicator_chip_seats, indicator_drilldown_by_role, indicator_seat, IndicatorManifest,
+    indicator_chip_seats, indicator_seat, IndicatorManifest, IndicatorModal,
     IndicatorRenderContext,
 };
 
@@ -27,7 +27,7 @@ fn render_power_meter_indicator(_ctx: IndicatorRenderContext) -> String {
     }.render().into_string()
 }
 
-fn render_power_meter_modal(_ctx: IndicatorRenderContext) -> String {
+fn render_power_meter_modal(_ctx: IndicatorRenderContext) -> IndicatorModal {
     use maud::{html, Render};
     use xenia_kit::composite::{BubbleCard, DrillDown, DrillDownSeats, DrillDownView, DrillDownViewSeats, InlineControlRow, LineChart, LineChartSeats, ManagedRow, ManagedRowSeats, ManagedRows, StatTile, StatTileSeats, StatTiles};
     use xenia_kit::ux::{ActionRow, Button, ButtonTone, Input, Size};
@@ -99,5 +99,5 @@ fn render_power_meter_modal(_ctx: IndicatorRenderContext) -> String {
         }],
         seats: root(), ..Default::default()
     }.render();
-    indicator_drilldown_by_role(guest, admin).into_string()
+    IndicatorModal::by_role(guest, admin)
 }

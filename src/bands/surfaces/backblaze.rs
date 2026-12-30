@@ -99,7 +99,13 @@ async fn backups_pair_forward(attendance_cache: &Arc<AttendanceCacheService>, he
         backblaze_redact_credentials(&mut reply.body, &pin, &pin);
         reply.first_missing_signal = reply.first_missing_signal.replace(&pin, REDACTED);
     }
-    if act { eprintln!("coronatio {path} {}", if reply.ok { "ok" } else { "refused" }); }
+    if act {
+        if reply.ok {
+            tracing::info!("coronatio {path} ok");
+        } else {
+            tracing::warn!("coronatio {path} refused");
+        }
+    }
     backups_pair_response(reply)
 }
 pub(super) async fn backups_pairs_route(State(state): State<AppState>, headers: axum::http::HeaderMap) -> Response {

@@ -113,7 +113,8 @@ fn explain_violation_sink(violation: &xenia_kit::explain::Violation) {
     if !written.insert(key) { return; }
     let mut event = serde_json::json!({"event": "coronatio.explain.withheld", "kind": kind, "rule": violation.rule});
     if violation.rule == "pointer-unplaced" { event["page"] = serde_json::Value::String(violation.entry.clone()); }
-    eprintln!("{event}");
+    drop(written);
+    tracing::warn!("{event}");
 }
 
 fn bind_override(name: &str) -> Option<String> {
@@ -178,7 +179,6 @@ async fn resolve_bind() -> (SocketAddr, &'static str) {
 #[tokio::main]
 pub(crate) async fn run() {
     std::hint::black_box(env!("CORONATIO_LIVENESS_MARKER"));
-    let _ = xenia_kit::explain::set_sink(explain_violation_sink);
     let filter = tracing_subscriber::EnvFilter::builder()
         .with_default_directive(tracing_subscriber::filter::LevelFilter::INFO.into())
         .from_env_lossy();
@@ -186,6 +186,7 @@ pub(crate) async fn run() {
         .with(tracing_subscriber::fmt::layer().with_filter(filter))
         .with(HyalosTracingLayer.with_filter(tracing_subscriber::filter::LevelFilter::WARN))
         .init();
+    let _ = xenia_kit::explain::set_sink(explain_violation_sink);
 
     let (addr, source) = resolve_bind().await;
     let tab_root = env::var("CORONATIO_TAB_ROOT").unwrap_or_else(|_| DEFAULT_TAB_ROOT.to_string());

@@ -138,7 +138,7 @@ fn record_cartridge_fault_details(tab_id: &str, fault_kind: CartridgeFaultKind, 
         Some(tab_id.to_string()),
         Some(payload),
     );
-    let mut receipts = cartridge_fault_receipts().lock().expect("cartridge fault receipts lock");
+    let mut receipts = cartridge_fault_receipts().lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     while receipts.len() >= CARTRIDGE_FAULT_RECEIPT_CAPACITY { receipts.pop_front(); }
     receipts.push_back(receipt.clone());
     receipt
@@ -147,7 +147,7 @@ fn record_cartridge_fault_details(tab_id: &str, fault_kind: CartridgeFaultKind, 
 pub(crate) async fn faults_route() -> impl IntoResponse {
     let receipts = cartridge_fault_receipts()
         .lock()
-        .expect("cartridge fault receipts lock")
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .iter()
         .cloned()
         .collect();

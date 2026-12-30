@@ -1,4 +1,4 @@
-use super::registry::{indicator_chip_seats, IndicatorManifest, IndicatorRenderContext};
+use super::registry::{indicator_chip_seats, IndicatorManifest, IndicatorModal, IndicatorRenderContext};
 
 pub(crate) fn services_manifest() -> IndicatorManifest {
     IndicatorManifest { id: "services", topic_id: "services.status", order: 40, render_indicator: render_services_indicator, render_modal: render_services_modal }
@@ -18,7 +18,7 @@ fn render_services_indicator(_ctx: IndicatorRenderContext) -> String {
         ..IndicatorChip::default()
     }.render().into_string()
 }
-fn render_services_modal(_ctx: IndicatorRenderContext) -> String {
+fn render_services_modal(_ctx: IndicatorRenderContext) -> IndicatorModal {
     use maud::html;
     use xenia_kit::composite::{EmptyState, MarkTone, StatusMark};
 
@@ -51,9 +51,9 @@ fn render_services_modal(_ctx: IndicatorRenderContext) -> String {
         }
     };
 
-    html! {
+    IndicatorModal::Literal(html! {
         div class="services-status-modal" data-modal-kind-body="services" data-route-read="/api/status/services" {
             (service_content)
         }
-    }.into_string()
+    }.into_string())
 }

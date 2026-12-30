@@ -92,14 +92,19 @@ fn attendance_projection_response(
 ) -> Response {
     let code = projection.get("firstMissingSignal").and_then(serde_json::Value::as_str).unwrap_or("none");
     let origin = headers.get(header::ORIGIN).and_then(|value| value.to_str().ok());
-    eprintln!("{}", serde_json::json!({
+    let event = serde_json::json!({
         "event": "coronatio.attendance.projection",
         "route": route,
         "upstreamOutcomeCode": code,
         "mappedHttpStatus": status.as_u16(),
         "origin": origin,
         "documentId": document,
-    }));
+    });
+    if status.is_success() {
+        tracing::info!("{event}");
+    } else {
+        tracing::warn!("{event}");
+    }
     (status, Json(projection)).into_response()
 }
 

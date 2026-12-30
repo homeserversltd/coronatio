@@ -81,7 +81,7 @@ fn agent_service_peer_allowed(connect_info: axum::extract::ConnectInfo<SocketAdd
     AGENT_SERVICE_PEER_LIMITER
         .get_or_init(|| Mutex::new(AgentServicePeerLimiter::default()))
         .lock()
-        .expect("agent service peer limiter lock")
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .allow(peer)
 }
 
