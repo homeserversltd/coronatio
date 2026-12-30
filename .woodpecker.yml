@@ -7,12 +7,8 @@ workspace:
   base: /tmp/homeserver-woodpecker
   path: ws/homeserversltd-coronatio
 
-# Woodpecker Make Modern trigger for coronatio.
-# Kether admission is the proof for CI: Woodpecker rings the bell and exits green when admitted.
-# Kether owns closure/pass/fail signaling after admission; Woodpecker does not poll, probe, validate, or re-judge Make Modern.
-
 steps:
-# Prime mover first: registry pen SHALL NOT wait behind guardian admission; one child push yields one gitlink sweep cause.
+# Stamp the source revision before admission.
   - name: registry-pen-coronatio
     image: python:3.12-alpine
     backend_options:
@@ -22,17 +18,12 @@ steps:
       - event: push
         branch: main
     environment:
-      KETHER_URL:
-        from_secret: KETHER_URL
+      CI_CONTROL_URL:
+        from_secret: CI_CONTROL_URL
     commands:
       - |
         set -eu
-        KETHER_ENDPOINT="${KETHER_URL:-}"
-        KETHER_ENDPOINT="${KETHER_ENDPOINT%/}"
-        if [ -z "$KETHER_ENDPOINT" ]; then
-          KETHER_ENDPOINT="http://192.168.123.1:7100"
-        fi
-        export KETHER_ENDPOINT
+        : "$${CI_CONTROL_URL:?CI_CONTROL_URL is required}"
         python3 - <<'PY'
         import http.client
         import json
@@ -84,7 +75,7 @@ steps:
             return last_status if last_status is not None else 0, last_raw
 
         child_repo = "coronatio"
-        endpoint = os.environ["KETHER_ENDPOINT"].rstrip("/")
+        endpoint = os.environ["CI_CONTROL_URL"].rstrip("/")
         payload = {
             "child_repo": child_repo,
             "new_head": os.environ.get("CI_COMMIT_SHA", ""),
@@ -98,8 +89,8 @@ steps:
             sys.stdout.write(raw[:4096].decode("utf-8", errors="replace"))
             print()
         if status < 200 or status >= 300:
-            raise SystemExit(f"{child_repo} registry-pen: Kether stamp failed with HTTP {status}")
-        print(f"{child_repo} registry-pen: stamped by Kether/Azoth blood lane")
+            raise SystemExit(f"{child_repo} registry-pen: stamp failed with HTTP {status}")
+        print(f"{child_repo} registry-pen: stamp accepted")
         PY
 
   - name: build-coronatio-release
@@ -129,15 +120,29 @@ steps:
         from_secret: FORGEJO_TOKEN
       GITHUB_TOKEN:
         from_secret: github_token
+      CI_CONTROL_URL:
+        from_secret: CI_CONTROL_URL
+      CI_FORGE_ORIGIN:
+        from_secret: CI_FORGE_ORIGIN
+      CI_POOL_REPO_URL:
+        from_secret: CI_POOL_REPO_URL
+      CI_FIRE_SEAL_URL_TEMPLATE:
+        from_secret: CI_FIRE_SEAL_URL_TEMPLATE
       WUKONG_STAFF_SHA: a185cb4f13a4117857b45898c84d2e45c33825c6
     commands:
       - |
         set -eu
+        : "$${CI_CONTROL_URL:?CI_CONTROL_URL is required}"
+        : "$${CI_FORGE_ORIGIN:?CI_FORGE_ORIGIN is required}"
+        : "$${CI_POOL_REPO_URL:?CI_POOL_REPO_URL is required}"
+        export CI_POOL_REPO_URL
         apk add --no-cache git
         python3 - <<'PY'
+        import os
         import urllib.request
 
-        with urllib.request.urlopen("http://192.168.123.1:7100/v1/trust/ca-bundle", timeout=30) as response:
+        ca_url = os.environ["CI_CONTROL_URL"].rstrip("/") + "/v1/trust/ca-bundle"
+        with urllib.request.urlopen(ca_url, timeout=30) as response:
             ca_bundle = response.read()
         assert ca_bundle, "CA bundle response is empty"
         with open("/tmp/house-ca.pem", "wb") as output:
@@ -147,19 +152,19 @@ steps:
         export SSL_CERT_FILE=/tmp/house-ca.pem
         export GIT_SSL_CAINFO=/tmp/house-ca.pem
         export GIT_CONFIG_COUNT=1
-        export GIT_CONFIG_KEY_0=credential.https://git.home.arpa.helper
+        export GIT_CONFIG_KEY_0="credential.$${CI_FORGE_ORIGIN%/}.helper"
         export GIT_CONFIG_VALUE_0='!f() { if [ "$${1}" = get ]; then printf "username=x-token\npassword=%s\n" "$${FORGEJO_TOKEN}"; fi; }; f'
-        deadline=$(( $(date +%s) + $${WUKONG_BOOTSTRAP_BUDGET_SECONDS:-300} ))
+        deadline=$$(( $$(date +%s) + $${WUKONG_BOOTSTRAP_BUDGET_SECONDS:-300} ))
         delay=$${WUKONG_BOOTSTRAP_WAIT_SECONDS:-5}
         git_error=''
         status=1
         while :; do
-          remaining=$(( deadline - $(date +%s) ))
+          remaining=$$(( deadline - $$(date +%s) ))
           if [ "$${remaining}" -le 0 ]; then
             printf '%s\n' "$${git_error}" >&2
             exit "$${status}"
           fi
-          if git_error="$(python3 -c '
+          if git_error="$$(python3 -c '
         import os, signal, subprocess, sys
         p = subprocess.Popen(sys.argv[2], shell=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
         try:
@@ -175,52 +180,50 @@ steps:
         sys.stdout.buffer.write(output)
         sys.exit(p.returncode if p.returncode >= 0 else 128 - p.returncode)
           ' "$${remaining}" '
-            git clone --depth 1 https://git.home.arpa/HOMESERVERSLTD/wukong-staff.git wukong-staff &&
-            git -C wukong-staff fetch --depth 1 origin "$${WUKONG_STAFF_SHA}" &&
-            git -C wukong-staff checkout --detach "$${WUKONG_STAFF_SHA}"
+            git clone --depth 1 "$${CI_POOL_REPO_URL}" .ci-pool &&
+            git -C .ci-pool fetch --depth 1 origin "$${WUKONG_STAFF_SHA}" &&
+            git -C .ci-pool checkout --detach "$${WUKONG_STAFF_SHA}"
           ' 2>&1)"; then
             break
           else
-            status=$?
+            status=$${?}
           fi
-          remaining=$(( deadline - $(date +%s) ))
+          remaining=$$(( deadline - $$(date +%s) ))
           if [ "$${remaining}" -le 0 ]; then
             printf '%s\n' "$${git_error}" >&2
             exit "$${status}"
           fi
-          rm -rf wukong-staff
+          rm -rf .ci-pool
           wait=$${delay}
           if [ "$${wait}" -gt "$${remaining}" ]; then wait=$${remaining}; fi
           sleep "$${wait}"
           if [ "$${delay}" -lt 30 ]; then
-            delay=$(( delay * 2 ))
+            delay=$$(( delay * 2 ))
             if [ "$${delay}" -gt 30 ]; then delay=30; fi
           fi
         done
-        [ "$(git -C wukong-staff rev-parse HEAD)" = "$${WUKONG_STAFF_SHA}" ]
-        exec sh wukong-staff/ci/coronatio/pipeline.sh
+        [ "$$(git -C .ci-pool rev-parse HEAD)" = "$${WUKONG_STAFF_SHA}" ]
+        exec sh .ci-pool/ci/coronatio/pipeline.sh
 
-  - name: make-modern-coronatio
+  - name: admit-coronatio
     image: python:3.12-alpine
     backend_options:
       docker:
         user: "0"
     environment:
-      KETHER_URL:
-        from_secret: KETHER_URL
+      CI_CONTROL_URL:
+        from_secret: CI_CONTROL_URL
+      CI_ADMIT_PATH:
+        from_secret: CI_ADMIT_PATH
     commands:
       - |
         set -eu
-        if [ "${CI_COMMIT_BRANCH:-}" != "main" ]; then
-          echo "coronatio make-modern: skipped non-main branch ${CI_COMMIT_BRANCH:-unknown}"
+        if [ "$${CI_COMMIT_BRANCH:-}" != "main" ]; then
+          echo "coronatio admit: skipped non-main branch $${CI_COMMIT_BRANCH:-unknown}"
           exit 0
         fi
-        KETHER_ENDPOINT="${KETHER_URL:-}"
-        KETHER_ENDPOINT="${KETHER_ENDPOINT%/}"
-        if [ -z "$KETHER_ENDPOINT" ]; then
-          KETHER_ENDPOINT="http://192.168.123.1:7100"
-        fi
-        export KETHER_ENDPOINT
+        : "$${CI_CONTROL_URL:?CI_CONTROL_URL is required}"
+        : "$${CI_ADMIT_PATH:?CI_ADMIT_PATH is required}"
         python3 - <<'PY'
         import http.client
         import json
@@ -272,7 +275,7 @@ steps:
             return last_status if last_status is not None else 0, last_raw
 
         unit = "coronatio"
-        endpoint = os.environ["KETHER_ENDPOINT"].rstrip("/")
+        endpoint = os.environ["CI_CONTROL_URL"].rstrip("/")
         payload = {
             "unit": unit,
             "source": {
@@ -283,16 +286,17 @@ steps:
                 "commit": os.environ.get("CI_COMMIT_SHA", ""),
             },
         }
-        print(f"{unit} make-modern: POST {endpoint}/v1/make-modern/admit")
-        status, raw = post_json_with_retry(endpoint + "/v1/make-modern/admit", payload, f"{unit} make-modern")
-        print(f"{unit} make-modern: http_status={status}")
+        admit_path = os.environ["CI_ADMIT_PATH"]
+        print(f"{unit} admit: POST {endpoint}{admit_path}")
+        status, raw = post_json_with_retry(endpoint + admit_path, payload, f"{unit} admit")
+        print(f"{unit} admit: http_status={status}")
         if raw:
             print("response_body first 4096 bytes=")
             sys.stdout.write(raw[:4096].decode("utf-8", errors="replace"))
             print()
         if status < 200 or status >= 300:
-            raise SystemExit(f"{unit} make-modern: admission failed with HTTP {status}")
-        print(f"{unit} make-modern: admitted by Kether; closure/pass/fail will be signaled by Kether")
+            raise SystemExit(f"{unit} admit: admission failed with HTTP {status}")
+        print(f"{unit} admit: admission accepted; downstream owns closure")
         PY
 
 
@@ -306,19 +310,23 @@ steps:
         event: push
         branch: main
     environment:
-      KETHER_URL:
-        from_secret: KETHER_URL
+      CI_CONTROL_URL:
+        from_secret: CI_CONTROL_URL
+      CI_OUTCOME_SCHEMA_URL:
+        from_secret: CI_OUTCOME_SCHEMA_URL
+      CI_OUTCOME_SCHEMA_ID:
+        from_secret: CI_OUTCOME_SCHEMA_ID
+      CI_FORGE_ORIGIN:
+        from_secret: CI_FORGE_ORIGIN
       FORGEJO_TOKEN:
         from_secret: FORGEJO_TOKEN
     commands:
       - |
         set -eu
-        KETHER_ENDPOINT="${KETHER_URL:-}"
-        KETHER_ENDPOINT="${KETHER_ENDPOINT%/}"
-        if [ -z "$KETHER_ENDPOINT" ]; then
-          KETHER_ENDPOINT="http://192.168.123.1:7100"
-        fi
-        export KETHER_ENDPOINT
+        : "$${CI_CONTROL_URL:?CI_CONTROL_URL is required}"
+        : "$${CI_OUTCOME_SCHEMA_URL:?CI_OUTCOME_SCHEMA_URL is required}"
+        : "$${CI_OUTCOME_SCHEMA_ID:?CI_OUTCOME_SCHEMA_ID is required}"
+        : "$${CI_FORGE_ORIGIN:?CI_FORGE_ORIGIN is required}"
         python3 - <<'PY'
         import http.client
         import json
@@ -328,10 +336,11 @@ steps:
         import tempfile
         import urllib.error
         import urllib.request
+        import urllib.parse
         from datetime import datetime, timezone
 
-        CA_URL = "http://192.168.123.1:7100/v1/trust/ca-bundle"
-        SEAT_URL = "https://git.home.arpa/HOMESERVERSLTD/fulcrum/raw/branch/main/schema/kether.ci_pipeline_outcome.v1.json"
+        CA_URL = os.environ["CI_CONTROL_URL"].rstrip("/") + "/v1/trust/ca-bundle"
+        SEAT_URL = os.environ["CI_OUTCOME_SCHEMA_URL"]
         OUTCOME_PATH = "/v1/ci/pipeline-outcome"
 
         class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -342,10 +351,16 @@ steps:
             print(f"ci-outcome-coronatio: refusal: {message}", file=sys.stderr)
 
         def load_seat():
+            schema_url = urllib.parse.urlsplit(SEAT_URL)
+            forge_origin = urllib.parse.urlsplit(os.environ["CI_FORGE_ORIGIN"])
+            if (schema_url.scheme != "https" or forge_origin.scheme != "https"
+                    or not schema_url.hostname or schema_url.username is not None
+                    or schema_url.netloc != forge_origin.netloc):
+                raise RuntimeError("schema URL must use the configured HTTPS forge origin")
             token = os.environ.get("FORGEJO_TOKEN", "")
             ca_path = None
             try:
-                with tempfile.NamedTemporaryFile(prefix="kether-ca-", suffix=".pem", delete=False) as ca_file:
+                with tempfile.NamedTemporaryFile(prefix="ci-ca-", suffix=".pem", delete=False) as ca_file:
                     ca_path = ca_file.name
                     ca_request = urllib.request.Request(CA_URL, method="GET")
                     ca_opener = urllib.request.build_opener(NoRedirect())
@@ -380,8 +395,8 @@ steps:
                     except OSError:
                         pass
 
-            if not isinstance(seat, dict) or seat.get("schema") != "kether.ci_pipeline_outcome.v1":
-                raise RuntimeError("seat schema != kether.ci_pipeline_outcome.v1")
+            if not isinstance(seat, dict) or seat.get("schema") != os.environ["CI_OUTCOME_SCHEMA_ID"]:
+                raise RuntimeError("seat schema does not match CI_OUTCOME_SCHEMA_ID")
             report = seat.get("report")
             if not isinstance(report, dict):
                 raise RuntimeError("seat report is invalid")
@@ -434,7 +449,7 @@ steps:
             return payload
 
         def post_outcome(opener, payload):
-            endpoint = os.environ["KETHER_ENDPOINT"].rstrip("/") + OUTCOME_PATH
+            endpoint = os.environ["CI_CONTROL_URL"].rstrip("/") + OUTCOME_PATH
             request = urllib.request.Request(
                 endpoint,
                 data=json.dumps(payload, separators=(",", ":")).encode("utf-8"),
