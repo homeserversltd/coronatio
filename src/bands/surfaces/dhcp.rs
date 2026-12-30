@@ -47,21 +47,25 @@ fn dhcp_guest_refusal(path: &str) -> Response {
         .into_response()
 }
 
-async fn dhcp_readback(_headers: &axum::http::HeaderMap, path: &str) -> CaduceusHttpReadback {
+async fn dhcp_readback(headers: &axum::http::HeaderMap, path: &str) -> CaduceusHttpReadback {
     let Some(target) = (match path {
         "/api/dhcp/status" => Some("/api/v1/network/kea-dhcp/status-the-kea-dhcp4-server-unit-and-its-configuration-validity"),
         "/api/dhcp/leases" => Some("/api/v1/network/kea-dhcp/list-the-dhcp-leases-from-the-kea-lease-file"),
         "/api/dhcp/health" => Some("/api/v1/network/kea-dhcp/verify-the-health-of-the-kea-dhcp4-service-and-its-configuration"),
         "/api/dhcp/statistics" => Some("/api/v1/network/kea-dhcp/read-the-pool-usage-statistics-of-kea-dhcp4"),
         "/api/dhcp/pool-boundary" => Some("/api/v1/network/kea-dhcp/read-the-pool-boundary-of-the-kea-dhcp4-subnet"),
+        "/api/dhcp/reservations" => Some(LIST_RESERVATIONS),
         _ => None,
     }) else {
-        let historical_target = match path {
-            "/api/dhcp/reservations" => Some("/api/v1/network/dhcp/reservations"),
-            _ => None,
-        };
-        return translation_debt_readback("GET", path, historical_target, None);
+        return translation_debt_readback("GET", path, None, None);
     };
+    if target == LIST_RESERVATIONS {
+        let proof = attendance_from_headers(headers);
+        let document = document_incarnation_from_headers(headers);
+        return caduceus_http_json_with_attendance_and_document(
+            "POST", target, json!({}), proof.as_ref(), document.as_deref(),
+        ).await;
+    }
     caduceus_http_json("POST", target, serde_json::json!({}), None).await
 }
 
@@ -348,14 +352,10 @@ struct NumbersReservation {
 }
 
 async fn devices_numbers_fragment(headers: &HeaderMap, feedback: &str, toast: Option<(ToastKind, &str)>) -> Response {
-    let proof = attendance_from_headers(headers);
-    let document = document_incarnation_from_headers(headers);
     let (statistics, boundary, reservations) = tokio::join!(
         dhcp_readback(headers, "/api/dhcp/statistics"),
         dhcp_readback(headers, "/api/dhcp/pool-boundary"),
-        caduceus_http_json_with_attendance_and_document(
-            "POST", LIST_RESERVATIONS, json!({}), proof.as_ref(), document.as_deref(),
-        ),
+        dhcp_readback(headers, "/api/dhcp/reservations"),
     );
     if reservations.status == 401 {
         return expired_attendance_fragment_response();

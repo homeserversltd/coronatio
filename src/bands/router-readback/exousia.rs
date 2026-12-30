@@ -289,10 +289,8 @@ pub(crate) async fn caduceus_agent_posture_route() -> Response {
         "ok": readback.ok,
         "firstMissingSignal": safe_access_code(&readback.first_missing_signal),
     });
-    for field in ["bound", "storedVerifierPresent", "currentPresent", "epochMatches"] {
-        if let Some(value) = source.get(field).and_then(serde_json::Value::as_bool) {
-            body[field] = serde_json::Value::Bool(value);
-        }
+    if let Some(bound) = source.get("bound").and_then(serde_json::Value::as_bool) {
+        body["bound"] = serde_json::Value::Bool(bound);
     }
     for field in ["posture"] {
         if let Some(value) = source.get(field).and_then(serde_json::Value::as_str) {

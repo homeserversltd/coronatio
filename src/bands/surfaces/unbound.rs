@@ -3,7 +3,7 @@ use crate::bands::caduceus_access::AttendanceCacheService;
 use axum::extract::State;
 use crate::bands::contracts::AppState;
 use axum::{Form as UrlForm, Json};
-use axum::extract::{Path, Request, rejection::FormRejection};
+use axum::extract::{Request, rejection::FormRejection};
 use axum::http::{HeaderMap, StatusCode, Uri, header};
 use axum::middleware::Next;
 use axum::response::{Html, IntoResponse, Response};
@@ -21,12 +21,6 @@ use crate::bands::mutation_authority::{
 use super::OptionalJson;
 
 const RESOLVER_STATUS: &str = "/api/v1/network/unbound-resolver/status-the-unbound-resolver-upstreams-dot-adblock-and-unit-state";
-
-#[derive(serde::Deserialize)]
-pub(super) struct DnsRecordInput {
-    name: String,
-    address: String,
-}
 
 fn dns_refusal(path: &str, readback: CaduceusHttpReadback) -> Response {
     let status = if readback.status > 0 {
@@ -63,19 +57,6 @@ fn dns_response(path: &str, readback: CaduceusHttpReadback) -> Response {
         }
     }
     dns_refusal(path, readback)
-}
-
-async fn dns_intent(attendance_cache: &Arc<AttendanceCacheService>, headers: &axum::http::HeaderMap, path: &str, intent: serde_json::Value) -> Response {
-    if let Some(refusal) = mutation_context_refusal(headers) {
-        return dns_refusal(path, mutation_refusal_readback("/api/v1/network/unbound-dns-drop-in/set-the-unbound-drop-in-file-by-its-target-and-its-drop-in-text", refusal));
-    }
-    let readback = caduceus_actuate_json(
-        &mutation_authority(attendance_cache),
-        headers,
-        "/api/v1/network/unbound-dns-drop-in/set-the-unbound-drop-in-file-by-its-target-and-its-drop-in-text",
-        intent,
-    ).await;
-    dns_response(path, readback)
 }
 
 pub(super) async fn dns_caduceus_read_route(uri: axum::http::Uri) -> Response {
@@ -152,39 +133,6 @@ async fn dns_mutation(attendance_cache: &Arc<AttendanceCacheService>, headers: &
     } else {
         caduceus_actuate_json(&mutation_authority(attendance_cache), headers, target, body).await
     }
-}
-
-pub(super) async fn dns_records_get_route(State(state): State<AppState>, headers: axum::http::HeaderMap) -> Response {
-    dns_intent(&state.attendance_cache, &headers, "/api/dns/records", serde_json::json!({"action": "status"})).await
-}
-
-pub(super) async fn dns_records_status_post_route(State(state): State<AppState>, headers: axum::http::HeaderMap) -> Response {
-    dns_intent(
-        &state.attendance_cache,
-        &headers,
-        "/api/dns/records/status",
-        serde_json::json!({"action": "status"}),
-    ).await
-}
-
-pub(super) async fn dns_records_post_route(
-    State(state): State<AppState>,
-    headers: axum::http::HeaderMap,
-    OptionalJson(payload): OptionalJson<DnsRecordInput>,
-) -> Response {
-    let Some(Json(record)) = payload else {
-        return (
-            StatusCode::BAD_REQUEST,
-            Json(serde_json::json!({"ok": false, "error": "dns-record-required", "firstMissingSignal": "dns-record-required"})),
-        ).into_response();
-    };
-    dns_intent(&state.attendance_cache, &headers, "/api/dns/records", serde_json::json!({
-        "action": "ensure-local-data", "name": record.name, "address": record.address
-    })).await
-}
-
-pub(super) async fn dns_records_delete_route(State(state): State<AppState>, Path(name): Path<String>, headers: axum::http::HeaderMap) -> Response {
-    dns_intent(&state.attendance_cache, &headers, &format!("/api/dns/records/{name}"), serde_json::json!({"action": "remove", "name": name})).await
 }
 
 pub(crate) async fn devices_dns_gate(State(state): State<AppState>, request: Request, next: Next) -> Response {

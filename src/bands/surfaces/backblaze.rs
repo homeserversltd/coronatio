@@ -32,7 +32,7 @@ struct BackblazeStatusRow { bucket: String, running: bool, last_run_at: Option<s
 #[derive(Clone)]
 struct BackblazeSnapshot { id: String, time: String, paths: Vec<String>, tags: Vec<String>, bucket: Option<String> }
 #[derive(Clone)]
-struct BackblazeSnapshotError { bucket: String, step: String, reason: String }
+struct BackblazeSnapshotError { bucket: Option<String>, step: String, reason: String }
 type ScheduleRead = (Option<Value>, Option<Value>);
 type SnapshotRead = (Vec<BackblazeSnapshot>, Vec<BackblazeSnapshotError>);
 
@@ -171,11 +171,7 @@ pub(super) async fn backups_box_drives_route(body: Bytes) -> Response {
     let mut observed = targets.is_empty();
     for reply in join_all(targets.into_iter().map(read)).await {
         if reply.ok {
-            let body = if reply.body.get("answers").is_some() {
-                &reply.body
-            } else {
-                reply.body.get("receiptPayload").unwrap_or(&reply.body)
-            };
+            let body = &reply.body;
             if let Some(rows) = body.get("answers").and_then(Value::as_array) {
                 observed = true;
                 answers.extend(rows.iter().cloned());
@@ -263,11 +259,7 @@ async fn backup_schedule_read(id: &str, fresh: bool) -> Result<ScheduleRead, Cad
     };
     let receipt = caduceus_http_json("POST", BACKUP_SCHEDULE_STATUS, serde_json::json!({"id":id}), None).await;
     if !receipt.ok { return Err(receipt); }
-    let payload = if receipt.body.get("schedule").is_some() {
-        &receipt.body
-    } else {
-        receipt.body.get("receiptPayload").unwrap_or(&receipt.body)
-    };
+    let payload = &receipt.body;
     let envelope = payload.pointer("/schedule/envelope").filter(|value| value.is_object()).cloned();
     let paused = envelope.as_ref().and_then(|value| value.pointer("/schedule/paused")).filter(|value| value.is_object()).cloned();
     let row = if payload.get("schedule") == Some(&serde_json::Value::Null) { None } else if let Some(schedule) = payload.get("schedule").and_then(serde_json::Value::as_object) { let field = |name: &str| schedule.get(name).cloned().unwrap_or(serde_json::Value::Null); let fire = payload.get("last_fire").filter(|v|v.is_object()).map(|v|serde_json::json!({"state":v.get("state"),"trigger":v.get("trigger"),"started_at":v.get("started_at"),"finished_at":v.get("finished_at"),"duration_ms":v.get("duration_ms"),"first_missing_signal":v.get("first_missing_signal"),"reason":v.get("reason")})); Some(serde_json::json!({"schedule":{"enabled":field("enabled"),"frequency":field("frequency"),"time":field("time"),"weekday":field("weekday"),"calendar":field("calendar"),"paused":paused},"next_fire":payload.get("next_fire"),"last_fire":fire})) } else { return Err(CaduceusHttpReadback {ok:false,status:503,path:receipt.path,body:serde_json::json!({"ok":false,"reason":"schedule status unavailable"}),first_missing_signal:"schedule status unavailable".into()}); };
@@ -289,8 +281,7 @@ fn backup_schedule_response(mut receipt: CaduceusHttpReadback) -> Response {
     // A successful HTTP exchange still needs an explicit receipt verdict.
     if receipt.ok {
         const OK_UNOBSERVED: &str = "caduceus-schedule-ok-unobserved";
-        let ok = receipt.body.get("ok").and_then(serde_json::Value::as_bool)
-            .or_else(|| receipt.body.pointer("/receiptPayload/ok").and_then(serde_json::Value::as_bool));
+        let ok = receipt.body.get("ok").and_then(serde_json::Value::as_bool);
         let Some(object) = receipt.body.as_object_mut() else {
             return backblaze_error(StatusCode::SERVICE_UNAVAILABLE, OK_UNOBSERVED);
         };
@@ -349,7 +340,7 @@ async fn backup_schedule_save(attendance_cache: &Arc<AttendanceCacheService>, he
         }
         let envelope = serde_json::json!({"schema":"caduceus.pid2.schedule.v1","intent_id":"coronatio-backups","transition":"register","version":"1.0.0","timestamp":timestamp,"schedule":schedule});
         let receipt = backblaze_act(attendance_cache, headers, BACKUP_SCHEDULE_REGISTER, envelope).await;
-        let ok = receipt.ok && receipt.body.get("ok").and_then(serde_json::Value::as_bool).or_else(|| receipt.body.pointer("/receiptPayload/ok").and_then(serde_json::Value::as_bool)) == Some(true);
+        let ok = receipt.ok && receipt.body.get("ok").and_then(serde_json::Value::as_bool) == Some(true);
         if !ok || frequency == "manual" { return backup_schedule_response(receipt); }
     }
     let mut update = serde_json::json!({"schedule_id":id,"enabled":enabled});
@@ -467,7 +458,9 @@ pub(super) async fn backblaze_item_post_route(State(state): State<AppState>, hea
 pub(super) async fn backblaze_item_delete_route(State(state): State<AppState>, headers: axum::http::HeaderMap, Path(bucket): Path<String>, Json(item): Json<serde_json::Value>) -> Response { backblaze_item_mutate(&state.attendance_cache, headers, bucket, item, "remove").await }
 async fn backblaze_item_mutate(attendance_cache: &Arc<AttendanceCacheService>, headers: axum::http::HeaderMap, bucket: String, item: serde_json::Value, op: &str) -> Response {
     let Some(path) = item.get("path").and_then(serde_json::Value::as_str).filter(|p| p.trim() == *p && p.starts_with('/')) else { return backblaze_error(StatusCode::BAD_REQUEST, "path must be absolute"); };
-    backblaze_readback_response(backblaze_act(attendance_cache, &headers, &format!("{BACKBLAZE_DOOR}/bucket-items/{op}"), serde_json::json!({"bucket":bucket,"path":path})).await)
+    let mut readback = backblaze_act(attendance_cache, &headers, &format!("{BACKBLAZE_DOOR}/bucket-items/{op}"), serde_json::json!({"bucket":bucket,"path":path})).await;
+    super::storage::storage_strip_envelopes(&mut readback.body);
+    backblaze_readback_response(readback)
 }
 pub(super) async fn backblaze_config_post_route(State(state): State<AppState>, headers: axum::http::HeaderMap, Json(body): Json<serde_json::Value>) -> Response {
     let Some(rows) = body.get("buckets").and_then(serde_json::Value::as_array) else { return backblaze_error(StatusCode::BAD_REQUEST, "buckets must be an array"); };
@@ -602,8 +595,15 @@ pub(super) async fn backblaze_snapshots_route(Query(query): Query<BackblazeSnaps
         if let Some(values) = receipt.body.get("errors").filter(|v| !v.is_null()) {
             let Some(values) = values.as_array().filter(|v| v.len() <= 512) else { return backblaze_error(StatusCode::SERVICE_UNAVAILABLE, "invalid snapshot errors"); };
             for value in values {
-                let (Some(bucket),Some(step),Some(reason)) = (value.get("bucket").and_then(serde_json::Value::as_str),value.get("step").and_then(serde_json::Value::as_str),value.get("reason").and_then(serde_json::Value::as_str)) else { return backblaze_error(StatusCode::SERVICE_UNAVAILABLE, "invalid snapshot error"); };
-                errors.push(BackblazeSnapshotError { bucket:bucket.to_owned(),step:step.to_owned(),reason:reason.to_owned() });
+                let bucket = match value.get("bucket") {
+                    Some(Value::Null) => None,
+                    Some(Value::String(bucket)) => Some(bucket.clone()),
+                    _ => return backblaze_error(StatusCode::SERVICE_UNAVAILABLE, "invalid snapshot error"),
+                };
+                let (Some(step), Some(reason)) = (value["step"].as_str(), value["reason"].as_str()) else {
+                    return backblaze_error(StatusCode::SERVICE_UNAVAILABLE, "invalid snapshot error");
+                };
+                errors.push(BackblazeSnapshotError { bucket, step: step.to_owned(), reason: reason.to_owned() });
             }
         }
         let mut cache = backblaze_cache().lock().await;

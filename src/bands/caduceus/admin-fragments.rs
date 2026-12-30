@@ -423,7 +423,6 @@ fn admin_action_target(action_id: &str) -> Option<(&'static str, &'static str, &
     match action_id {
         "restart" => Some(("Restart", "POST", "/api/v1/appliance/power/reboot", true)),
         "shutdown" => Some(("Shutdown", "POST", "/api/v1/appliance/power/poweroff", true)),
-        "view-logs" => Some(("View Activity", "GET", "/api/admin/logs/homeserver", false)),
         _ => None,
     }
 }

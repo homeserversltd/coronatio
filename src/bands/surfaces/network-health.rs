@@ -57,8 +57,8 @@ fn network_health_body(body: &serde_json::Value, seat: bool) -> serde_json::Valu
     let field = |name: &str| body.get(name).cloned().unwrap_or(serde_json::Value::Null);
     serde_json::json!({
         "hostname": field("hostname"),
-        "profile": field("profile"),
-        "face": field("gui_face"),
+        "profile": if seat { serde_json::Value::Null } else { field("profile") },
+        "face": if seat { serde_json::Value::Null } else { field("gui_face") },
         "seat": seat,
         "signal": field("stats_signal"),
         "reading": network_health_reading(&field("stats"))

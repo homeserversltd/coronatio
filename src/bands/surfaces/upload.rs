@@ -19,7 +19,7 @@ use crate::bands::router_readback::session_projection_from_headers;
 use crate::bands::routes::load_homeserver_json_sync;
 use crate::bands::shell::CROWN_CONTENT_SECURITY_POLICY;
 use crate::bands::upload_relay::{
-    capture_upload_response, set_upload_projection_expected_sha256, upload_chunk_route,
+    capture_upload_response, upload_chunk_route,
     upload_complete_route, upload_delete_route, upload_refusal_signal, upload_response_ok,
     upload_start_route,
 };
@@ -593,7 +593,6 @@ pub(super) async fn upload_file_route(headers: axum::http::HeaderMap, mut multip
     let mut destination = "/mnt/nas".to_string();
     let mut spool: Option<TransientUploadSpool> = None;
     let mut byte_count = 0u64;
-    let mut payload_sha256: Option<String> = None;
 
     loop {
         let mut field = match multipart.next_field().await {
@@ -637,8 +636,6 @@ pub(super) async fn upload_file_route(headers: axum::http::HeaderMap, mut multip
                         .into_response();
                 }
             };
-            use sha2::Digest as _;
-            let mut hasher = sha2::Sha256::new();
             let mut next_byte_count = 0u64;
             loop {
                 let chunk = match field.chunk().await {
@@ -677,7 +674,6 @@ pub(super) async fn upload_file_route(headers: axum::http::HeaderMap, mut multip
                         .into_response();
                 };
                 next_byte_count = count;
-                hasher.update(&chunk);
             }
             if tokio::io::AsyncWriteExt::flush(&mut output).await.is_err() {
                 return (
@@ -692,7 +688,6 @@ pub(super) async fn upload_file_route(headers: axum::http::HeaderMap, mut multip
             drop(output);
             spool = Some(next_spool);
             byte_count = next_byte_count;
-            payload_sha256 = Some(hasher.finalize().iter().map(|byte| format!("{byte:02x}")).collect());
         }
     }
 
@@ -747,9 +742,6 @@ pub(super) async fn upload_file_route(headers: axum::http::HeaderMap, mut multip
             serde_json::json!({"ok":false,"firstMissingSignal":"upload-start-id-missing"}),
         );
     };
-    if let Some(sha256) = payload_sha256 {
-        set_upload_projection_expected_sha256(&upload_id, sha256);
-    }
 
     let spool = spool.expect("a non-empty file field created a transient spool");
     let mut offset = 0u64;

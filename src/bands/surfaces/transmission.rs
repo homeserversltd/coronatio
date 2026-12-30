@@ -184,7 +184,7 @@ fn transmission_keys_read_response(readback: CaduceusHttpReadback) -> Response {
 }
 
 pub(crate) fn transmission_keys_presence(body: &serde_json::Value) -> (Option<bool>, Option<bool>) {
-    let presence = body.get("presence").or_else(|| body.get("keys")).unwrap_or(body);
+    let presence = body.get("keys").unwrap_or(body);
     (transmission_key_present(presence.get("pia")), transmission_key_present(presence.get("transmission")))
 }
 
@@ -241,7 +241,7 @@ pub(super) async fn transmission_keys_rotate_route(State(state): State<AppState>
             &mutation_authority(&state.attendance_cache),
             &headers,
             TRANSMISSION_KEYS_ROTATE_TARGET,
-            serde_json::json!({"service":"transmission"}),
+            serde_json::json!({}),
             std::time::Duration::from_secs(180),
         ).await;
     transmission_keys_mutation_response(readback, &[])

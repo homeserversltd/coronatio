@@ -3,7 +3,7 @@ use std::time::Duration;
 use crate::bands::caduceus_access::AttendanceCacheService;
 use axum::extract::State;
 use crate::bands::contracts::AppState;
-use super::transport::{caduceus_mutation_readback, CaduceusHttpReadback};
+use super::transport::CaduceusHttpReadback;
 use axum::Json;
 use axum::body::Bytes;
 use axum::extract::Path;
@@ -11,23 +11,31 @@ use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use crate::bands::mutation_authority::{
     admin_fragment_caduceus_json_request, admin_fragment_caduceus_request,
-    caduceus_actuate, caduceus_actuate_json, caduceus_actuate_with_timeout, mutation_authority,
+    caduceus_actuate, caduceus_actuate_json, caduceus_actuate_json_with_timeout,
+    caduceus_actuate_with_timeout, mutation_authority,
     mutation_response_status,
 };
 use crate::bands::shell::{face_stage_async, FaceStage};
+
+const HARMONIA_ACTION_TIMEOUT: Duration = Duration::from_secs(600);
 
 pub(crate) async fn caduceus_update_check_route(State(state): State<AppState>, headers: axum::http::HeaderMap) -> impl IntoResponse {
     let readback = caduceus_actuate_with_timeout(
         &mutation_authority(&state.attendance_cache),
         &headers,
         "/api/v1/appliance/harmonia-update-engine/verify-whether-a-harmonia-update-is-available-and-record-the-check",
-        Duration::from_secs(120),
+        HARMONIA_ACTION_TIMEOUT,
     ).await;
     caduceus_mutation_response("update_check", readback)
 }
 
 pub(crate) async fn caduceus_update_now_route(State(state): State<AppState>, headers: axum::http::HeaderMap) -> impl IntoResponse {
-    let readback = caduceus_mutation_readback(&state.attendance_cache, &headers, "/api/v1/appliance/harmonia-update-engine/converge-this-appliance-to-the-latest-harmonia-sources-now").await;
+    let readback = caduceus_actuate_with_timeout(
+        &mutation_authority(&state.attendance_cache),
+        &headers,
+        "/api/v1/appliance/harmonia-update-engine/converge-this-appliance-to-the-latest-harmonia-sources-now",
+        HARMONIA_ACTION_TIMEOUT,
+    ).await;
     caduceus_mutation_response("update_now", readback)
 }
 
@@ -184,7 +192,13 @@ pub(crate) async fn update_manager_interactable(State(state): State<AppState>, h
         "unsilence" => "/api/v1/appliance/harmonia-pending-interactables/set-one-harmonia-interactable-silenced-off-by-its-id",
         _ => unreachable!(),
     };
-    update_manager_mutation(&state.attendance_cache, &headers, path, Some(serde_json::json!({"id": id}))).await
+    let readback = caduceus_actuate_json_with_timeout(
+        &mutation_authority(&state.attendance_cache), &headers, path,
+        serde_json::json!({"id": id}), HARMONIA_ACTION_TIMEOUT,
+    ).await;
+    let status = mutation_response_status(&readback);
+    let ok = readback.ok;
+    (status, Json(serde_json::json!({"ok": ok, "accepted": ok, "readback": readback})))
 }
 
 fn caduceus_mutation_response(route: &str, readback: CaduceusHttpReadback) -> (StatusCode, Json<serde_json::Value>) {

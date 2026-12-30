@@ -110,7 +110,6 @@ fn notifications_view(readback: &CaduceusHttpReadback) -> NotificationsView {
         items.push(NotificationView {
             id: text("id"), kind: text("kind"), title: text("title"),
             hostname: row.pointer("/from/hostname").and_then(serde_json::Value::as_str)
-                .or_else(|| row.pointer("/from/body").and_then(serde_json::Value::as_str))
                 .or_else(|| row.pointer("/act/target/hostname").and_then(serde_json::Value::as_str)).unwrap_or("").to_owned(),
             names: names.into_iter().flatten().filter_map(serde_json::Value::as_str).map(str::to_owned).collect(),
             color: text("color"),
@@ -592,7 +591,10 @@ async fn notifications_action_route(
     };
     let request_body = match action.as_str() {
         "accept" => {
-            let mut payload = serde_json::json!({"id":id, "names":forwarded_names});
+            let mut payload = serde_json::json!({"id":id});
+            if !forwarded_names.is_empty() {
+                payload["names"] = serde_json::json!(forwarded_names);
+            }
             if let Some(pin) = child_pin.filter(|pin| !pin.is_empty()) {
                 payload["child_pin"] = serde_json::Value::String(pin);
             }
@@ -608,10 +610,9 @@ async fn notifications_action_route(
         else { caduceus_actuate_json(&mutation_authority(&state.attendance_cache), &request_headers, &request_path, request_body).await }
     }.await;
     let ok = readback.ok && readback.body.get("ok").and_then(serde_json::Value::as_bool) == Some(true)
-        && readback.body.get("converged").and_then(serde_json::Value::as_bool) != Some(false)
         && (!unattended || caduceus_receipt_matches_path(&readback.body, &readback.path));
     let signal = readback.body.get("signal").or_else(|| readback.body.get("firstMissingSignal"))
-        .or_else(|| readback.body.get("first_missing_signal")).or_else(|| readback.body.get("code"))
+        .or_else(|| readback.body.get("first_missing_signal"))
         .and_then(serde_json::Value::as_str).unwrap_or(&readback.first_missing_signal);
     let message = if ok {
         match action.as_str() { "accept" => "Request accepted", "dismiss" => "Request dismissed", "hide" => "Hidden", _ => "Back on your bell" }

@@ -3102,7 +3102,7 @@
         const data = await response.json().catch(() => null);
         if (!current()) return;
         if (!response.ok || data?.ok !== true) {
-          const message = data?.ok === false && typeof data.message === 'string' ? data.message : fallback;
+          const message = typeof data?.message === 'string' ? data.message : fallback;
           uploadReadStatus(status, 'upload-history', message, 'stale');
           showCoronatioToast(fallback, 'error');
           return;

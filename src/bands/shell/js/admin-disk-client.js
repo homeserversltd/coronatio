@@ -690,7 +690,7 @@ document.currentScript.coronatioFactories.disk = function ({
           renderNasSetupReceipt(owner, result, responseOk, responseStatus);
           setAdminNasSetupStatus(owner, success ? 'NAS is ready.' : 'NAS setup could not finish. Disk status is unknown; read it again before another setup.', success ? 'ready' : 'unknown', !success);
         } catch (_) {
-          result = { schema: 'coronatio.storage.nas.setup.transport-error.v1', ok: false, failure: 'No setup receipt was returned.' };
+          result = { ok: false, failure: 'No setup receipt was returned.' };
           state.textContent = 'NAS setup could not finish.';
           owner.nasSetupStateUnknown = true;
           renderNasSetupReceipt(owner, result, false, 0);

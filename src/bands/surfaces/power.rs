@@ -73,7 +73,7 @@ pub(super) async fn power_calibration_get_route() -> Response {
             let metadata = |key: &str, unavailable: serde_json::Value| {
                 if readback.ok { readback.body[key].clone() } else { unavailable }
             };
-            serde_json::json!({
+            let mut body = serde_json::json!({
                 "ok":readback.body.get("ok"),
                 "factor":readback.body.get("factor"),
                 "default":metadata("default", serde_json::Value::Null),
@@ -83,7 +83,11 @@ pub(super) async fn power_calibration_get_route() -> Response {
                 "minimum":readback.body.get("minimum"),
                 "maximum":readback.body.get("maximum"),
                 "firstMissingSignal":readback.body.get("firstMissingSignal")
-            })
+            });
+            if let Some(gpu) = readback.body.get("gpu").filter(|value| value.is_object()) {
+                body["gpu"] = gpu.clone();
+            }
+            body
         },
         _ => serde_json::json!({
             "ok":false,"factor":1.0,
@@ -128,7 +132,13 @@ pub(super) async fn power_calibration_post_route(State(state): State<AppState>, 
         }))).into_response(),
     };
     let door_payload = match payload.get("factor") {
-        Some(factor) => serde_json::json!({"factor": factor}),
+        Some(factor) => {
+            let mut door_payload = serde_json::json!({"factor": factor});
+            if let Some(target) = payload.get("target") {
+                door_payload["target"] = target.clone();
+            }
+            door_payload
+        }
         None => payload,
     };
     let readback = actuate_power_calibration_write(

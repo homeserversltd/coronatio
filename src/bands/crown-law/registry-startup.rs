@@ -135,7 +135,7 @@ pub(crate) async fn registry_readback(xenia_status: &XeniaStatusService) -> Regi
     let native_tab_contracts = build_tab_contracts(&value, &xenia_status.status(true).await).await;
     let facts = iris::from_coronatio_contracts(&native_tab_contracts, registry_starred(&value));
     RegistryReadback {
-        source_contract: "/etc/appliance/config.json tabs{} presentation + native crown panes + /etc/appliance/cartridges.json legacy lane + Caduceus GET /api/v1/xenia/status paired execution facts".to_string(),
+        source_contract: "/etc/appliance/config.json tabs{} presentation + native crown panes + /etc/appliance/cartridges.json legacy lane + Caduceus POST /api/v1/appliance/xenia-guest-register/list-all-guest-xenoi-with-runtime-status paired execution facts".to_string(),
         starred_tab: registry_starred(&value).to_string(),
         default_route_tab: iris::initial_tab(&iris::plan(&facts, Session::Guest)),
         force_tab_bar_visibility: false,

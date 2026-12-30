@@ -268,18 +268,13 @@ pub(crate) async fn hestia_bundle_download_route(Query(query): Query<HestiaBundl
     response
 }
 
-// Only public certificate metadata crosses into the browser. The day counts
-// and nearest leaf facts are optional on older staff builds.
+// Only public certificate metadata crosses into the browser.
 #[derive(Default, Deserialize, Serialize)]
 struct HestiaCertificateStatus {
     ok: bool,
     root_present: bool,
     ca_fingerprint: Option<String>,
     ca_not_after: Option<String>,
-    ca_days_remaining: Option<i64>,
-    nearest_leaf_identity: Option<String>,
-    nearest_leaf_not_after: Option<String>,
-    nearest_leaf_days_remaining: Option<i64>,
 }
 
 pub(crate) async fn hestia_certificate_status_route() -> impl IntoResponse {

@@ -62,7 +62,6 @@ fn has_caduceus_stats_fields(body: &serde_json::Value) -> bool {
     has_value(body.get("load"), &["one", "five", "fifteen"])
         || has_value(body.get("memory"), &["MemTotal", "MemAvailable", "SwapTotal", "SwapFree", "usedBytes", "usedBytesSwap"])
         || body.pointer("/temperature/celsius").is_some_and(|value| !value.is_null())
-        || has_value(body.get("network"), &["receivedBytes", "sentBytes"])
         || has_array(body.get("network"), "interfaces")
         || has_value(body.get("tcp"), &["established", "listen"])
         || has_array(body.get("disk"), "usage")

@@ -365,7 +365,7 @@ async fn storage_forward_staff_door(
     }
 }
 
-fn storage_strip_envelopes(value: &mut serde_json::Value) {
+pub(super) fn storage_strip_envelopes(value: &mut serde_json::Value) {
     match value {
         serde_json::Value::Object(map) => {
             map.remove("raw_envelope");

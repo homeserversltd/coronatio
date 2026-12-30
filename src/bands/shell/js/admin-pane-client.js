@@ -500,11 +500,6 @@ document.currentScript.coronatioFactories.adminPane = function ({
         return item;
       }));
     }
-    function hestiaExpiry(days, date, identity) {
-      if (days < 0) return ['Expired', identity, date].filter(Boolean).join(' · ');
-      const remaining = Number.isInteger(days) ? `${days} ${days === 1 ? 'day' : 'days'} left` : '';
-      return [remaining, identity, date && `expires ${date}`].filter(Boolean).join(' · ') || 'Expiry not reported.';
-    }
     async function loadHestiaStatus(dialog) {
       hestiaStatusReads.get(dialog)?.abort();
       const request = new AbortController();
@@ -521,12 +516,9 @@ document.currentScript.coronatioFactories.adminPane = function ({
         if (!response.ok || status?.ok !== true) throw new Error('Certificate status unavailable');
         if (!current()) return;
         dialog.querySelector('[data-hestia-root-expiry]').textContent = status.root_present
-          ? hestiaExpiry(status.ca_days_remaining, status.ca_not_after)
+          ? (status.ca_not_after ? `expires ${status.ca_not_after}` : 'Expiry not reported.')
           : 'No household root certificate reported.';
-        dialog.querySelector('[data-hestia-leaf-expiry]').textContent = status.nearest_leaf_identity
-          || status.nearest_leaf_not_after || Number.isInteger(status.nearest_leaf_days_remaining)
-          ? hestiaExpiry(status.nearest_leaf_days_remaining, status.nearest_leaf_not_after, status.nearest_leaf_identity)
-          : 'No service certificate reported.';
+        dialog.querySelector('[data-hestia-leaf-expiry]').textContent = 'No service certificate reported.';
         note.hidden = true;
         facts.hidden = false;
       } catch (_) {
