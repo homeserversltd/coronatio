@@ -2388,7 +2388,7 @@
     const getAdminClients = () => adminClients;
     const { isExpiredAttendanceResponse } = factories.nativeHtmx({
       applyAdminDomState, bindPortalFragmentControls, closeCrownDialog, coronatioAttendanceRuntime,
-      getAdminClients, headerState, sessionLawfulTab, showCoronatioToast, syncUploadTreeSelection,
+      getAdminClients, headerState, openOwnedCrownDialog, sessionLawfulTab, showCoronatioToast, syncUploadTreeSelection,
     }, structure);
     document.addEventListener('visibilitychange', () => {
       const changed = window.immortalFloor?.visibilityChanged?.();

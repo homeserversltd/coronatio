@@ -1,6 +1,6 @@
 document.currentScript.coronatioFactories.nativeHtmx = function ({
   applyAdminDomState, bindPortalFragmentControls, closeCrownDialog, coronatioAttendanceRuntime,
-  getAdminClients, headerState, sessionLawfulTab, showCoronatioToast, syncUploadTreeSelection,
+  getAdminClients, headerState, openOwnedCrownDialog, sessionLawfulTab, showCoronatioToast, syncUploadTreeSelection,
 }, { morphLivePane, nativePaneContracts, scaffoldReadProjectionAllowed, scaffoldRegistry }) {
     const nativeReadGuests = Object.keys(nativePaneContracts);
     nativeReadGuests.forEach(guest => scaffoldRegistry.registerGuest({
@@ -414,6 +414,13 @@ document.currentScript.coronatioFactories.nativeHtmx = function ({
     document.body.addEventListener('click', event => {
       const button = event.target.closest?.('button');
       if (!button) return;
+      if (button.hasAttribute('data-modal-dismiss')) {
+        const dialog = button.closest(`${nativeAdminLogLevelDialog}:modal`);
+        if (dialog) {
+          closeCrownDialog(dialog);
+          return;
+        }
+      }
       if (button.matches(nativeAdminLogLevelConfirm)) {
         const dialog = button.closest(`${nativeAdminLogLevelDialog}:modal`);
         const choice = dialog && nativeAdminLogLevelChoices.get(dialog);
