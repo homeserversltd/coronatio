@@ -11,7 +11,7 @@ document.currentScript.coronatioFactories.immortalFloor = function ({
       let crossingGuest = null;
       let visibilityEpoch = 0; let pageVisible = document.visibilityState === 'visible';
       let activeIntent = null; let interruptedIntent = null;
-      // The admin admission has the right of way (pali:coronatio-admin-pin-admission-crossing-tablet, 2026-11-08).
+      // Admin admission takes precedence.
       let adminAdmissionHold = null;
       let queuedAdminTab = null;
 

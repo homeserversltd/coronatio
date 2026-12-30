@@ -30,4 +30,4 @@ Coronatio SHALL add a crown pane through this five-step ladder:
 4. Deliver server state as HTMX `/admit/<pane>` fragments with `Cache-Control: no-store`.
 5. Bind interactivity through delegated body listeners keyed by `data-*` attributes. Do not bind listeners when a pane fragment initializes: HTMX swaps replace the fragment, but the delegated body listeners remain.
 
-Do not hand-copy raw `ui-*` markup into `format!` strings. If the kit lacks a pattern, land its builder and Test tab specimen in xenia-kit before using it here (`pali:workflow-xenia-kit-mandatory-ui-builder-protocol-law-20261209`).
+Do not hand-copy raw `ui-*` markup into `format!` strings. If the kit lacks a pattern, add its builder and a Test tab example to xenia-kit before using the pattern here.
