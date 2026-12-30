@@ -3479,8 +3479,45 @@
       statsChartState.lastIo = {}; statsChartState.lastStamp = null; statsChartState.ioSeries = {}; statsChartState.ioDevices = [];
     }
     function themeCssColor(token, fallback) { const value = getComputedStyle(document.documentElement).getPropertyValue(token).trim(); return value || fallback; }
+    function chartColorWithAlpha(color, alpha) {
+      const hex = /^#([\da-f]{3}|[\da-f]{6})$/i.exec(color);
+      if (hex) {
+        const pairs = hex[1].length === 3 ? Array.from(hex[1], digit => digit + digit) : hex[1].match(/../g);
+        return `rgba(${pairs.map(pair => Number.parseInt(pair, 16)).join(', ')}, ${alpha})`;
+      }
+      const rgb = /^(rgb|rgba)\(([^()]*)\)$/i.exec(color);
+      if (rgb) {
+        const parts = rgb[2].split(',').map(part => part.trim());
+        if (parts.length === (rgb[1].toLowerCase() === 'rgb' ? 3 : 4) &&
+            parts.every(part => /^(?:\d*\.)?\d+$/.test(part))) {
+          return `rgba(${parts.slice(0, 3).join(', ')}, ${alpha})`;
+        }
+      }
+      return `rgba(128, 128, 128, ${alpha})`;
+    }
     function chartTicks(tokenOrColor, callback) { const color = tokenOrColor.startsWith('--') ? themeCssColor(tokenOrColor, '#4A5568') : tokenOrColor; return { color, maxTicksLimit: 10, autoSkip: true, callback }; }
-    function chartGrid() { return { color: themeCssColor('--border', '#1E293B'), borderDash: [3, 3] }; }
+    function chartGrid() { return { color: chartColorWithAlpha(themeCssColor('--text', ''), 0.18) }; }
+    function repaintStatsChartsForTheme() {
+      if (!statsCharts.cpu && !statsCharts.network && !statsCharts.io) return;
+      const text = themeCssColor('--hiddenTabText', '#4A5568');
+      const grid = chartGrid().color;
+      const seriesColors = [themeCssColor('--secondary', '#4A5568'), themeCssColor('--accent', '#90cff3')];
+      for (const [key, chart] of Object.entries(statsCharts)) {
+        if (!chart) continue;
+        for (const scale of Object.values(chart.options.scales)) {
+          if (scale.ticks) scale.ticks.color = text;
+          if (scale.grid) scale.grid.color = grid;
+        }
+        chart.data.datasets.forEach((dataset, index) => {
+          const color = key === 'io' ? themeCssColor(dataset.statsColorToken, '#4A5568') : seriesColors[index];
+          dataset.borderColor = dataset.backgroundColor = color;
+        });
+        const legendLabels = chart.options.plugins?.legend?.labels;
+        if (legendLabels) legendLabels.color = text;
+        chart.update('none');
+      }
+    }
+    document.addEventListener('crown-theme-change', repaintStatsChartsForTheme);
     function chartTooltip(labelFormatter) { return { enabled: true, mode: 'index', intersect: false, callbacks: { label: labelFormatter } }; }
     function chartCommonOptions() { return { responsive: true, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false }, layout: { padding: { left: 10, right: 10, top: 20, bottom: 20 } }, animation: { duration: 250 } }; }
     function lineDataset(label, data, color, yAxisID) { return { label, data, borderColor: color, backgroundColor: color, borderWidth: 2, fill: false, pointRadius: 0, pointHoverRadius: 0, tension: 0.4, yAxisID }; }
@@ -3633,10 +3670,11 @@
         const key = device.device || device.mount;
         const name = diskDisplayName(device);
         const series = statsChartState.ioSeries[key] || { read: [0], write: [0] };
-        const color = themeCssColor(colors[index % colors.length], '#4A5568');
+        const statsColorToken = colors[index % colors.length];
+        const color = themeCssColor(statsColorToken, '#4A5568');
         return [
-          { label: `${name} Read`, data: series.read, statsSeriesKey: key, statsIoKind: 'read', borderColor: color, backgroundColor: color, borderWidth: 2, fill: false, pointRadius: 0, pointHoverRadius: 0, tension: 0.4 },
-          { label: `${name} Write`, data: series.write, statsSeriesKey: key, statsIoKind: 'write', borderColor: color, backgroundColor: color, borderWidth: 2, borderDash: [3, 3], fill: false, pointRadius: 0, pointHoverRadius: 0, tension: 0.4 }
+          { label: `${name} Read`, data: series.read, statsSeriesKey: key, statsIoKind: 'read', statsColorToken, borderColor: color, backgroundColor: color, borderWidth: 2, fill: false, pointRadius: 0, pointHoverRadius: 0, tension: 0.4 },
+          { label: `${name} Write`, data: series.write, statsSeriesKey: key, statsIoKind: 'write', statsColorToken, borderColor: color, backgroundColor: color, borderWidth: 2, borderDash: [3, 3], fill: false, pointRadius: 0, pointHoverRadius: 0, tension: 0.4 }
         ].filter(dataset => checked.get(`${dataset.label.endsWith(' Read') ? 'read' : 'write'}-${name}`) !== false);
       });
       const ctx = document.getElementById('io-chart');
