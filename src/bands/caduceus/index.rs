@@ -11,7 +11,7 @@ mod update_manager;
 
 pub(crate) use admin_fragments::{
     admin_action_fragment_gate, admin_action_fragment_route, admin_logs_clear_fragment_route,
-    admin_logs_fragment_route, admin_restart_list_fragment_route,
+    admin_logs_fragment_route, admin_logs_level_fragment_route, admin_restart_list_fragment_route,
     admin_restart_service_fragment_route, admin_service_card_fragment_route,
     admin_toggle_fragment_route, admin_user_keys_attendance_gate,
     admin_user_keys_auto_unlock_route, admin_user_keys_delete_route,

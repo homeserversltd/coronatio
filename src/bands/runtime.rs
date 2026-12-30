@@ -3,7 +3,7 @@ use axum::routing::{any, get, post, MethodRouter};
 use crate::bands::{indicators, load_trace, pulse};
 use crate::bands::caduceus::{
     admin_action_fragment_gate, admin_action_fragment_route, admin_logs_clear_fragment_route,
-    admin_logs_fragment_route, admin_restart_list_fragment_route,
+    admin_logs_fragment_route, admin_logs_level_fragment_route, admin_restart_list_fragment_route,
     admin_restart_service_fragment_route, admin_service_card_fragment_route,
     admin_toggle_fragment_route, caduceus_hyalos_reflect_best_effort,
     caduceus_keyman_admin_password_route, caduceus_keyman_create_key_route,
@@ -322,6 +322,7 @@ fn face_stage_gated_routes(state: &AppState) -> Router<AppState> {
         .route("/admit/admin/restart/{name}", post(admin_restart_service_fragment_route))
         .route("/admit/admin/action/view-logs", get(admin_logs_fragment_route))
         .route("/admit/admin/action/view-logs-clear", post(admin_logs_clear_fragment_route))
+        .route("/admit/admin/action/view-logs-level", post(admin_logs_level_fragment_route))
         .route("/admit/upload/tree", get(upload_tree_fragment_route))
         .merge(crown_asset_routes())
         .route(CROWN_FAVICON_ICO_PATH, get(crown_favicon_ico_route))

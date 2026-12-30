@@ -194,7 +194,7 @@ document.currentScript.coronatioFactories.nativeHtmx = function ({
           || owner.binding.root !== owner.pane
           || !owner.pane.contains(owner.target)
           || !owner.target.isConnected) return false;
-      if (owner.logsClear && (!headerState.isAdmin || !coronatioAttendanceRuntime.currentAttendance
+      if ((owner.logsClear || owner.logsLevel) && (!headerState.isAdmin || !coronatioAttendanceRuntime.currentAttendance
           || !owner.target.matches(nativeAdminLogsModalSlot))) return false;
       return !requireSource || (owner.source?.isConnected && owner.pane.contains(owner.source));
     }
@@ -281,6 +281,7 @@ document.currentScript.coronatioFactories.nativeHtmx = function ({
     function retireNativeHtmxOwner(owner, reason = 'Read completed', { abort = false, keepRetry = false } = {}) {
       if (!owner || owner.retired) return false;
       owner.retired = true;
+      if (owner.logsLevel && owner.source.isConnected) restoreNativeAdminLogLevel(owner.source);
       clearNativeHtmxSwapToken(owner);
       window.clearTimeout(owner.timer);
       window.clearTimeout(owner.slowTimer);
@@ -303,6 +304,7 @@ document.currentScript.coronatioFactories.nativeHtmx = function ({
 
     function failNativeHtmxOwner(owner, reason = 'Read unavailable') {
       if (owner?.logsClear) return failNativeAdminLogsClear(owner);
+      if (owner?.logsLevel) return failNativeAdminLogLevel(owner);
       if (!nativeHtmxOwnerCurrent(owner, false)) return false;
       owner.responseHandled = true;
       const binding = owner.binding;
@@ -388,6 +390,12 @@ document.currentScript.coronatioFactories.nativeHtmx = function ({
     const nativeAdminLogsButton = 'button[data-admin-action-id="view-logs"][data-crown-dialog-open="admin-appliance-logs"]';
     const nativeAdminLogsClearPath = '/admit/admin/action/view-logs-clear';
     const nativeAdminLogsClearButton = 'button[data-admin-log-clear]';
+    const nativeAdminLogLevelPath = '/admit/admin/action/view-logs-level';
+    const nativeAdminLogLevelSelect = 'select[data-admin-log-level]';
+    const nativeAdminLogLevelDialog = 'dialog#admin-appliance-logs-verbose-confirm';
+    const nativeAdminLogLevelConfirm = 'button[data-admin-log-level-confirm]';
+    const nativeAdminLogLevelChoices = new WeakMap();
+    let nativeAdminLogLevelDispatch = null;
     let nativeAdminLogsShowSteps = false;
     function projectNativeAdminLogSteps(slot) {
       if (!slot?.matches(nativeAdminLogsSlot)) return;
@@ -396,7 +404,9 @@ document.currentScript.coronatioFactories.nativeHtmx = function ({
       const rows = Array.from(slot.querySelectorAll('[data-admin-log-kind]')).map(item => item.closest('tr')).filter(Boolean);
       rows.forEach(row => { row.hidden = !nativeAdminLogsShowSteps && Boolean(row.querySelector('[data-admin-log-kind="step"]')); });
       const shown = slot.querySelector('[data-admin-log-shown]');
-      if (shown) shown.textContent = String(rows.filter(row => !row.hidden).length);
+      const hidden = rows.filter(row => row.hidden).length;
+      if (shown) shown.textContent = String(rows.length - hidden);
+      if (toggle) toggle.textContent = `Show individual steps${hidden ? ` (${hidden} hidden)` : ''}`;
     }
     document.body.addEventListener('htmx:afterSwap', event => {
       if (event.detail?.target?.matches?.(nativeAdminLogsSlot)) projectNativeAdminLogSteps(event.detail.target);
@@ -404,6 +414,12 @@ document.currentScript.coronatioFactories.nativeHtmx = function ({
     document.body.addEventListener('click', event => {
       const button = event.target.closest?.('button');
       if (!button) return;
+      if (button.matches(nativeAdminLogLevelConfirm)) {
+        const dialog = button.closest(`${nativeAdminLogLevelDialog}:modal`);
+        const choice = dialog && nativeAdminLogLevelChoices.get(dialog);
+        if (choice) submitNativeAdminLogLevel(choice.select, dialog, choice.level);
+        return;
+      }
       const slot = button.closest(nativeAdminLogsSlot);
       if (slot && slot.matches(nativeAdminLogsModalSlot) && headerState.isAdmin) {
         if (button.matches('[data-admin-log-steps]')) {
@@ -423,11 +439,105 @@ document.currentScript.coronatioFactories.nativeHtmx = function ({
       }
     });
     document.addEventListener('close', event => {
+      if (event.target?.matches?.(nativeAdminLogLevelDialog) && !event.target.open) {
+        const choice = nativeAdminLogLevelChoices.get(event.target);
+        nativeAdminLogLevelChoices.delete(event.target);
+        if (choice) restoreNativeAdminLogLevel(choice.select);
+      }
       if (event.target?.matches?.(nativeAdminLogsDialog)) {
-        const confirm = event.target.closest('[data-pane-panel]')?.querySelector('dialog#admin-appliance-logs-clear-confirm');
-        if (confirm?.open) closeCrownDialog(confirm, { restoreFocus: false });
+        if (event.target.open) return;
+        const pane = event.target.closest('[data-pane-panel]');
+        pane?.querySelectorAll(`dialog#admin-appliance-logs-clear-confirm, ${nativeAdminLogLevelDialog}`).forEach(confirm => {
+          if (confirm.open) closeCrownDialog(confirm, { restoreFocus: false });
+        });
+        const owner = nativeHtmxTargetOwners.get(event.target.querySelector('#admin-log-slot'));
+        if (owner?.logsLevel) retireNativeHtmxOwner(owner, 'Activity closed', { abort: true });
       }
     }, true);
+
+    function describeNativeAdminLogLevel(select, level) {
+      const text = select.closest(nativeAdminLogsSlot)?.querySelector('#admin-log-level-consequence');
+      if (text?.dataset[`level${level}`]) text.textContent = text.dataset[`level${level}`];
+    }
+
+    function restoreNativeAdminLogLevel(select) {
+      select.value = select.dataset.adminLogLevel;
+      select.disabled = !select.value;
+      describeNativeAdminLogLevel(select, select.value);
+    }
+
+    const nativeAdminLogLevelError = 'Could not confirm the recording detail change. Reopen Activity to check the current level.';
+    function setNativeAdminLogLevelStatus(slot, message) {
+      slot.querySelector('[data-admin-log-level-saved]')?.remove();
+      const status = slot.querySelector('[data-admin-log-level-status]');
+      if (status) status.textContent = message;
+    }
+
+    function submitNativeAdminLogLevel(select, dialog, level) {
+      const slot = select.closest(nativeAdminLogsModalSlot);
+      if (!slot || !headerState.isAdmin || select.value !== level || select.disabled) return;
+      // The select has no default change request, so high levels cannot post before confirmation.
+      const dispatch = { select, dialog, level, admitted: false };
+      nativeAdminLogLevelDispatch = dispatch;
+      try { window.htmx?.trigger(select, 'activity-level-save'); }
+      finally { nativeAdminLogLevelDispatch = null; }
+      if (dispatch.admitted) return;
+      if (dialog?.open) closeCrownDialog(dialog);
+      restoreNativeAdminLogLevel(select);
+      setNativeAdminLogLevelStatus(slot, nativeAdminLogLevelError);
+      showCoronatioToast(nativeAdminLogLevelError, 'error');
+    }
+
+    document.body.addEventListener('change', event => {
+      const select = event.target;
+      if (!(select instanceof HTMLSelectElement) || !select.matches(nativeAdminLogLevelSelect)) return;
+      const slot = select.closest(nativeAdminLogsModalSlot);
+      if (!slot || !headerState.isAdmin || !coronatioAttendanceRuntime.currentAttendance || select.disabled) return;
+      if (nativeHtmxTargetOwners.has(slot)) {
+        restoreNativeAdminLogLevel(select);
+        return;
+      }
+      const level = select.value;
+      if (!/^[1-5]$/.test(level) || level === select.dataset.adminLogLevel) return;
+      describeNativeAdminLogLevel(select, level);
+      if (level < '4') {
+        submitNativeAdminLogLevel(select, null, level);
+        return;
+      }
+      const dialog = slot.closest('[data-pane-panel]')?.querySelector(nativeAdminLogLevelDialog);
+      if (!dialog || dialog.open) {
+        restoreNativeAdminLogLevel(select);
+        return;
+      }
+      nativeAdminLogLevelChoices.set(dialog, { select, level });
+      const title = dialog.querySelector('#admin-appliance-logs-verbose-confirm-title');
+      if (title) title.textContent = `Turn on ${level === '4' ? 'Verbose' : 'Everything'} recording?`;
+      openOwnedCrownDialog(dialog, options => closeCrownDialog(dialog, options), select);
+      dialog.querySelector('[data-modal-dismiss]')?.focus();
+    });
+
+    function nativeAdminLogLevelAllowed(request, source, target, pane) {
+      const dispatch = nativeAdminLogLevelDispatch;
+      const slot = pane?.querySelector(nativeAdminLogsSlot);
+      if (!dispatch || pane?.dataset.panePanel !== 'admin' || !headerState.isAdmin || !coronatioAttendanceRuntime.currentAttendance
+          || !slot || target !== slot || !slot.matches(nativeAdminLogsModalSlot)
+          || !(source instanceof HTMLSelectElement) || source !== dispatch.select || request !== source
+          || source !== slot.querySelector(nativeAdminLogLevelSelect) || source.disabled
+          || source.getAttribute('hx-post') !== nativeAdminLogLevelPath || source.getAttribute('hx-swap') !== 'innerHTML'
+          || !/^[1-5]$/.test(dispatch.level) || source.value !== dispatch.level) return false;
+      if (dispatch.level < '4') return !dispatch.dialog;
+      const dialog = pane.querySelector(`${nativeAdminLogLevelDialog}:modal`);
+      const choice = dialog && nativeAdminLogLevelChoices.get(dialog);
+      return dialog === dispatch.dialog && choice?.select === source && choice.level === dispatch.level;
+    }
+
+    function failNativeAdminLogLevel(owner, message = nativeAdminLogLevelError) {
+      if (nativeHtmxOwnerCurrent(owner, false)) {
+        setNativeAdminLogLevelStatus(owner.target, message);
+        showCoronatioToast(message, 'error');
+      }
+      return retireNativeHtmxOwner(owner, 'Recording detail was not confirmed', { abort: true });
+    }
     function nativeAdminLogsClearAllowed(request, source, target, pane) {
       const slot = pane?.querySelector(nativeAdminLogsSlot);
       const confirm = pane?.querySelector('dialog#admin-appliance-logs-clear-confirm:modal');
@@ -443,7 +553,7 @@ document.currentScript.coronatioFactories.nativeHtmx = function ({
       if (status) status.textContent = message;
     }
 
-    function failNativeAdminLogsClear(owner, message = 'Could not confirm that the appliance log was cleared. Reopen Appliance Logs to see what remains.') {
+    function failNativeAdminLogsClear(owner, message = 'Could not confirm that Activity was cleared. Reopen Activity to see what remains.') {
       if (nativeHtmxOwnerCurrent(owner, false)) {
         setNativeAdminLogsClearStatus(owner.target, message);
         showCoronatioToast(message, 'error');
@@ -475,7 +585,7 @@ document.currentScript.coronatioFactories.nativeHtmx = function ({
       const notice = document.createElement('p');
       notice.className = 'crown-dialog__body';
       notice.setAttribute('role', 'status');
-      notice.textContent = 'Appliance logs are unavailable. Close and try again.';
+      notice.textContent = 'Could not load activity. Close Activity and try again.';
       slot.replaceChildren(notice);
     }
 
@@ -963,9 +1073,17 @@ document.currentScript.coronatioFactories.nativeHtmx = function ({
       const finalPathname = finalPath && new URL(finalPath, document.baseURI).pathname;
       const logsClear = path === nativeAdminLogsClearPath || finalPathname === nativeAdminLogsClearPath
         || source?.matches(nativeAdminLogsClearButton);
+      const logsLevel = path === nativeAdminLogLevelPath || finalPathname === nativeAdminLogLevelPath
+        || source?.matches(nativeAdminLogLevelSelect);
       const logsRead = target?.id === 'admin-log-slot'
         || finalPathname === nativeAdminLogsPath;
-      if (logsClear) {
+      if (logsLevel) {
+        if (verb !== 'post' || !detail.xhr || path !== nativeAdminLogLevelPath || finalPath !== nativeAdminLogLevelPath
+            || !nativeAdminLogLevelAllowed(request, source, target, pane)) {
+          event.preventDefault();
+          return;
+        }
+      } else if (logsClear) {
         if (verb !== 'post' || !detail.xhr || path !== nativeAdminLogsClearPath || finalPath !== nativeAdminLogsClearPath
             || !nativeAdminLogsClearAllowed(request, source, target, pane)) {
           event.preventDefault();
@@ -993,7 +1111,7 @@ document.currentScript.coronatioFactories.nativeHtmx = function ({
       const binding = scaffoldRegistry.capture(guest);
       if (!binding || !scaffoldRegistry.current(binding) || binding.root !== pane || !target || !binding.root.contains(target)) {
         event.preventDefault();
-        if (logsRead && !logsClear) showNativeAdminLogsReadRefusal(pane, source);
+        if (logsRead && !logsClear && !logsLevel) showNativeAdminLogsReadRefusal(pane, source);
         return;
       }
       if (guest === 'upload' && scaffoldRegistry.slot(binding, 'upload-tree') !== target) {
@@ -1007,8 +1125,8 @@ document.currentScript.coronatioFactories.nativeHtmx = function ({
       const readKey = `htmx:${nativeReadTargetKey(target, guest)}`;
       const prior = binding.readOwners.get(readKey);
       if (prior && !prior.retired) {
-        // Paging must not abort an in-flight clear or cover its fresh readback.
-        if (prior.logsClear) {
+        // Paging must not abort an in-flight mutation or cover its fresh readback.
+        if (prior.logsClear || prior.logsLevel) {
           event.preventDefault();
           return;
         }
@@ -1024,12 +1142,12 @@ document.currentScript.coronatioFactories.nativeHtmx = function ({
       const requestedTimeout = Number(detail.requestConfig?.timeout || detail.timeout);
       const readTimeoutMs = Number.isSafeInteger(requestedTimeout) && requestedTimeout > 0
         ? Math.min(requestedTimeout, 30000) : DEFAULT_NATIVE_READ_TIMEOUT_MS;
-      // An attended clear is followed by another attended read.
-      const timeoutMs = logsClear ? 16000 : readTimeoutMs;
+      // An attended mutation is followed by another attended read.
+      const timeoutMs = logsClear || logsLevel ? 16000 : readTimeoutMs;
       const swap = String(request?.getAttribute('hx-swap') || request?.getAttribute('data-hx-swap') || detail.requestConfig?.swap || 'innerHTML');
       const owner = {
         guest, pane, source, request, target, binding, xhr: detail.xhr, path, swap,
-        logsClear,
+        logsClear, logsLevel,
         swapStyle: swap.trim().split(/\s+/)[0], readKey, timeoutMs,
         retired: false, release: null, timer: null, originalStatusText: undefined,
         retire: reason => retireNativeHtmxOwner(owner, reason, { abort: true })
@@ -1039,14 +1157,23 @@ document.currentScript.coronatioFactories.nativeHtmx = function ({
       nativeHtmxOwners.set(owner.xhr, owner);
       nativeHtmxTargetOwners.set(target, owner);
       scaffoldRegistry.clearRetry(binding, readKey);
-      if (logsClear) {
+      if (logsLevel) {
+        const dispatch = nativeAdminLogLevelDispatch;
+        dispatch.admitted = true;
+        if (dispatch.dialog) {
+          nativeAdminLogLevelChoices.delete(dispatch.dialog);
+          closeCrownDialog(dispatch.dialog);
+        }
+        source.disabled = true;
+        setNativeAdminLogLevelStatus(target, 'Saving recording detail…');
+      } else if (logsClear) {
         setNativeAdminLogsClearStatus(target, 'Clearing activity…');
         const confirm = pane.querySelector('dialog#admin-appliance-logs-clear-confirm:modal');
         if (confirm) closeCrownDialog(confirm);
       }
       else if (logsRead && path === nativeAdminLogsPath) {
         target.replaceChildren();
-        displayNativeReadState(owner, 'Loading appliance logs…');
+        displayNativeReadState(owner, 'Loading activity…');
       } else clearNativeReadState(owner);
       if (guest === 'upload' && !setNativeUploadTreePending(binding, target)) {
         event.preventDefault();
@@ -1061,7 +1188,7 @@ document.currentScript.coronatioFactories.nativeHtmx = function ({
         retireNativeHtmxOwner(owner, retirement?.reason || 'Guest retired', { abort: true });
       });
       owner.timer = window.setTimeout(() => failNativeHtmxOwner(owner, 'Read timed out'), timeoutMs + 25);
-      if (!logsClear) owner.slowTimer = window.setTimeout(() => displayNativeReadState(owner, `${guest} is still loading.`), Math.min(DEFAULT_NATIVE_SLOW_READ_MS, timeoutMs - 1));
+      if (!logsClear && !logsLevel) owner.slowTimer = window.setTimeout(() => displayNativeReadState(owner, `${guest} is still loading.`), Math.min(DEFAULT_NATIVE_SLOW_READ_MS, timeoutMs - 1));
     });
 
     document.body.addEventListener('htmx:oobBeforeSwap', event => {
@@ -1098,6 +1225,15 @@ document.currentScript.coronatioFactories.nativeHtmx = function ({
         const refusal = reply.content.querySelector('p[data-admin-log-clear-refusal]');
         failNativeAdminLogsClear(owner, refusal?.textContent || undefined);
         return;
+      }
+      if (owner.logsLevel) {
+        const reply = document.createElement('template');
+        reply.innerHTML = event.detail?.serverResponse || '';
+        if (status < 200 || status >= 300 || !reply.content.querySelector('[data-admin-log-level-saved]')) {
+          event.detail.shouldSwap = false;
+          failNativeAdminLogLevel(owner, reply.content.querySelector('[data-admin-log-level-refusal]')?.textContent || undefined);
+          return;
+        }
       }
       const declaredSwap = String(event.detail?.swapOverride == null ? owner.swap : event.detail.swapOverride).trim();
       const declaredParts = declaredSwap.split(/\s+/);
@@ -1201,7 +1337,7 @@ document.currentScript.coronatioFactories.nativeHtmx = function ({
         clearNativeUploadTreeGeneratedLabel(owner.target);
       }
       applyAdminDomState();
-      if (!owner.logsClear) clearNativeReadState(owner, { restoreStatus: false });
+      if (!owner.logsClear && !owner.logsLevel) clearNativeReadState(owner, { restoreStatus: false });
       retireNativeHtmxOwner(owner, 'Read completed');
     });
 

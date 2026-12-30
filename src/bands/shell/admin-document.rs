@@ -44,7 +44,7 @@ pub(super) fn shell_admin_pane_body(hestia_certificate_opener: maud::Markup) -> 
             crown_dialog_open: Some(DialogId::new("admin-appliance-logs").expect("valid dialog id")),
             hx: Hx { get: Some("/admit/admin/action/view-logs".into()), trigger: Some("click queue:none".into()), target: Some("#admin-log-slot".into()), swap: Some(Swap::InnerHtml), ..Hx::default() },
             seats: vec![seat("data-admin-action-id", Some("view-logs")), seat("data-admin-only", Some("true"))],
-            ..Button::new("View Logs")
+            ..Button::new("View Activity")
         },
     ];
     let key_actions = [
@@ -231,13 +231,20 @@ fn shell_admin_dialogs() -> maud::Markup {
         // Paging and Clear are non-submit buttons; their requests still belong to HTMX.
         (dialog("admin-appliance-logs", "Activity", DialogSize::Full,
             Form::render_dialog("admin-log-slot", html! {})))
-        (dialog("admin-appliance-logs-clear-confirm", "Clear the activity log?", DialogSize::Small,
-            html! { p { "All activity entries will be permanently deleted." } })
+        (dialog("admin-appliance-logs-clear-confirm", "Clear activity?", DialogSize::Small,
+            html! { p { "All activity entries will be deleted. If entries were deleted, one entry noting that you cleared it will remain." } })
             .with_action_row(ActionRow::new(
                 Button { tone: Some(ButtonTone::Secondary), seats: vec![DataSeat::new("data-admin-log-cancel", None).expect("valid seat")], ..Button::dismiss("Cancel") },
                 Button { tone: Some(ButtonTone::Danger), button_type: true,
                     hx: Hx { post: Some("/admit/admin/action/view-logs-clear".into()), target: Some("#admin-log-slot".into()), swap: Some(Swap::InnerHtml), disabled_elt: Some("this".into()), trigger: Some("click queue:none".into()), ..Hx::default() },
-                    seats: vec![DataSeat::new("data-admin-log-clear", None).expect("valid seat")], ..Button::new("Clear log") }
+                    seats: vec![DataSeat::new("data-admin-log-clear", None).expect("valid seat")], ..Button::new("Clear activity") }
+            )))
+        (dialog("admin-appliance-logs-verbose-confirm", "Increase recording detail?", DialogSize::Small,
+            html! { p { "This level writes heavily to the solid-state drive (SSD) and can wear it faster. Return to Basic when you finish troubleshooting." } })
+            .with_action_row(ActionRow::new(
+                Button { tone: Some(ButtonTone::Secondary), ..Button::dismiss("Cancel") },
+                Button { tone: Some(ButtonTone::Danger), button_type: true,
+                    seats: vec![DataSeat::new("data-admin-log-level-confirm", None).expect("valid seat")], ..Button::new("Turn on") }
             )))
         (dialog("admin-user-keys", "Your Keys", DialogSize::Large, html! { div id="admin-user-keys-slot" {} })
             .with_seats(DialogSeats {

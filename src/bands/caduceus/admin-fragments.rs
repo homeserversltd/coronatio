@@ -428,12 +428,21 @@ fn admin_action_target(action_id: &str) -> Option<(&'static str, &'static str, &
     match action_id {
         "restart" => Some(("Restart", "POST", "/api/v1/appliance/power/reboot", true)),
         "shutdown" => Some(("Shutdown", "POST", "/api/v1/appliance/power/poweroff", true)),
-        "view-logs" => Some(("View Logs", "GET", "/api/admin/logs/homeserver", false)),
+        "view-logs" => Some(("View Activity", "GET", "/api/admin/logs/homeserver", false)),
         _ => None,
     }
 }
 
 const ADMIN_LOG_PAGE_LIMIT: usize = 100;
+const ADMIN_LOG_LEVEL_ROUTE: &str = "/admit/admin/action/view-logs-level";
+const ADMIN_LOG_LEVEL_NAMES: [&str; 5] = ["Basic", "Standard", "Detailed", "Verbose", "Everything"];
+
+fn admin_log_kind(value: &str) -> Option<&'static str> {
+    match value {
+        "change" => Some("change"), "access" => Some("access"), "state" => Some("state"),
+        "fault" => Some("fault"), "run" => Some("run"), "step" => Some("step"), _ => None,
+    }
+}
 
 fn admin_log_pagination(uri: &Uri) -> (usize, usize, Option<&'static str>) {
     let mut offset = 0;
@@ -444,18 +453,108 @@ fn admin_log_pagination(uri: &Uri) -> (usize, usize, Option<&'static str>) {
         match key {
             "offset" => offset = value.parse::<usize>().unwrap_or(0),
             "limit" => limit = value.parse::<usize>().unwrap_or(ADMIN_LOG_PAGE_LIMIT).clamp(1, 5000),
-            "kind" => kind = match value {
-                "change" => Some("change"), "access" => Some("access"), "state" => Some("state"),
-                "fault" => Some("fault"), "run" => Some("run"), "step" => Some("step"), _ => None,
-            },
+            "kind" => kind = admin_log_kind(value),
             _ => {}
         }
     }
     (offset, limit, kind)
 }
 
+fn admin_log_recording_detail(level: Option<u64>, kind: Option<&str>, limit: usize, saved: Option<&str>) -> maud::Markup {
+    use xenia_kit::{composite::{CollapsibleBubble, InlineControlRow}, fragment::DataSeat, ux::{Hx, Select, SelectOption, Swap}};
+
+    let labels = ["Basic (recommended)", "Standard", "Detailed", "Verbose (for troubleshooting)", "Everything (for troubleshooting)"];
+    let descriptions = [
+        "Records changes, sign-in attempts and problems, with the fewest writes.",
+        "Also records sign-outs, schedules starting and additional problems.",
+        "Also records routine jobs that finish normally and normal status changes.",
+        "Also records individual steps that make changes and routine requests, with heavy disk writes.",
+        "Also records steps that change nothing and read requests, with the most disk writes.",
+    ];
+    let index = level.map(|n| (n - 1) as usize);
+    let high = level.is_some_and(|n| n >= 4);
+    let line = match index {
+        Some(i) if high => format!("{} — high disk writes", ADMIN_LOG_LEVEL_NAMES[i]),
+        Some(i) => labels[i].to_owned(),
+        None => "Unavailable".to_owned(),
+    };
+    let mut choices = labels.into_iter().enumerate().map(|(i, label)| SelectOption {
+        value: (i + 1).to_string(), label: label.into(), selected: index == Some(i), disabled: false,
+    }).collect::<Vec<_>>();
+    if level.is_none() {
+        choices.insert(0, SelectOption { label: "Unavailable".into(), selected: true, disabled: true, ..SelectOption::default() });
+    }
+    let select = Select {
+        name: Some("level".into()), aria_label: Some("Recording detail".into()),
+        aria_describedby: Some("admin-log-level-consequence admin-log-level-scope".into()),
+        choices, disabled: level.is_none(),
+        hx: Hx {
+            post: Some(ADMIN_LOG_LEVEL_ROUTE.into()), target: Some("#admin-log-slot".into()), swap: Some(Swap::InnerHtml),
+            trigger: Some("activity-level-save queue:none".into()),
+            vals: Some(serde_json::json!({"kind": kind.unwrap_or_default(), "limit": limit}).to_string()),
+            ..Hx::default()
+        },
+        seats: vec![DataSeat::new("data-admin-log-level", Some(level.map_or_else(String::new, |n| n.to_string()))).expect("static activity level seat")],
+        ..Select::default()
+    };
+    let bubble = CollapsibleBubble {
+        title: "Recording detail".into(), line, open: high,
+        body: html! {
+            (InlineControlRow {
+                items: html! {
+                    (select)
+                    (xenia_kit::explain_dot!(
+                        "Recording detail",
+                        "Basic records the essentials and is the default to reduce wear on the solid-state drive (SSD).",
+                        Does, "Use higher levels only for troubleshooting because they write more to the drive.",
+                        Limit, "Changes apply only to new activity."
+                    ))
+                },
+                ..InlineControlRow::default()
+            })
+            p id="admin-log-level-consequence" data-level-1=(descriptions[0]) data-level-2=(descriptions[1])
+                data-level-3=(descriptions[2]) data-level-4=(descriptions[3]) data-level-5=(descriptions[4]) {
+                (index.map_or("Could not read the current recording detail.", |i| descriptions[i]))
+            }
+            p id="admin-log-level-scope" { "Changing this only affects new activity." }
+            div data-admin-log-level-status role="status" {
+                @if high { @if let Some(saved) = saved { span data-admin-log-level-saved { (saved) } } }
+            }
+        },
+        ..CollapsibleBubble::default()
+    };
+    html! {
+        div class="admin-log-recording" {
+            (bubble)
+            // Keep the confirmation visible when the saved level closes the bubble.
+            @if !high { @if let Some(saved) = saved { p data-admin-log-level-saved role="status" { (saved) } } }
+        }
+    }
+}
+
+fn admin_log_actor(actor: &str) -> &'static str {
+    match actor {
+        "harmonia" => "Automatic updates", "owner" => "You", "pid2" => "Scheduler", "keyman" => "Key manager",
+        "box-sync" | "backup-conduct" | "backup-pair" => "Backups", "file-ingress" => "Uploads",
+        "network-dns-blocklist" => "Ad blocker", "nas-lock-in" => "Storage",
+        _ => "Appliance",
+    }
+}
+
+fn admin_log_verb(verb: &str) -> String {
+    match verb {
+        "" => "reported an activity".into(),
+        "set" | "patch" => "settings change".into(),
+        "open" => "opened access".into(),
+        "remove" => "removal".into(),
+        "converge" => "applied settings".into(),
+        "run" => "ran a task".into(),
+        other => other.replace(['-', '_', '.', '/'], " "),
+    }
+}
+
 // Preserve the complete recorded row behind the activity disclosure.
-fn admin_logs_page_fragment(readback: &CaduceusHttpReadback, level: Option<u64>, offset: usize, limit: usize, kind: Option<&str>) -> String {
+fn admin_logs_page_fragment(readback: &CaduceusHttpReadback, level: Option<u64>, offset: usize, limit: usize, kind: Option<&str>, saved: Option<&str>) -> String {
     use xenia_kit::{composite::CollapsibleBubble, fragment::DataSeat, ux::{Badge, Button, ButtonTone, Cell, DialogId, Hx, Size, Swap, Table, Tone}};
 
     let rows = readback.body.get("rows").and_then(serde_json::Value::as_array);
@@ -463,13 +562,9 @@ fn admin_logs_page_fragment(readback: &CaduceusHttpReadback, level: Option<u64>,
     let returned = rows.map_or(0, Vec::len);
     let previous = offset.saturating_sub(limit);
     let next = offset.saturating_add(returned);
-    let detail = match level {
-        Some(n @ 1..=5) => format!("{} ({n} of 5)", ["Basic", "Standard", "Detailed", "Verbose", "Everything"][(n - 1) as usize]),
-        _ => "Unavailable".to_string(),
-    };
     let kind_query = kind.map_or_else(String::new, |value| format!("&kind={value}"));
     let seat = |name, value: Option<String>| DataSeat::new(name, value).expect("static activity seat");
-    let filters = [(None, "Everything"), (Some("fault"), "Problems"), (Some("change"), "Changes"),
+    let filters = [(None, "All"), (Some("fault"), "Problems"), (Some("change"), "Changes"),
         (Some("access"), "Sign-ins & access"), (Some("run"), "Updates & tasks"), (Some("state"), "Status")]
         .into_iter().map(|(filter, caption)| {
             let active = kind == filter;
@@ -483,9 +578,7 @@ fn admin_logs_page_fragment(readback: &CaduceusHttpReadback, level: Option<u64>,
                 ..Button::new(caption)
             }
         }).collect::<Vec<_>>();
-    let steps = Button { tone: Some(ButtonTone::Secondary), size: Some(Size::Small), button_type: true,
-        aria_pressed: Some(false), seats: vec![seat("data-admin-log-steps", None)], ..Button::new("Show individual steps") };
-    let filters = html! { div class="admin-log-filters" role="group" aria-label="Filter activity" { @for button in filters { (button) } (steps) } };
+    let filters = html! { div class="admin-log-filters" role="group" aria-label="Filter activity" { @for button in filters { (button) } } };
     let page = if let Some(rows) = rows.filter(|rows| readback.ok && rows.iter().all(serde_json::Value::is_object)) {
         let visible = rows.iter().filter(|row| row.get("kind").and_then(serde_json::Value::as_str) != Some("step")).count();
         let entries = rows.iter().map(|row| {
@@ -495,18 +588,24 @@ fn admin_logs_page_fragment(readback: &CaduceusHttpReadback, level: Option<u64>,
             let actor = row.get("who").and_then(serde_json::Value::as_str).filter(|v| !v.is_empty())
                 .or_else(|| row.get("actor").and_then(serde_json::Value::as_str).filter(|v| !v.is_empty()))
                 .unwrap_or(text("organ"));
-            let by = match actor { "caduceus-attendance" | "caduceus" => "Appliance", "harmonia" => "Automatic updates", "owner" => "You", _ => actor };
+            let by = admin_log_actor(actor);
             let kind = text("kind");
-            let (kind_word, tone, fallback) = match kind {
-                "fault" => ("Problem", Tone::Danger, "The appliance reported a problem"),
-                "change" => ("Change", Tone::Primary, "A change was recorded"),
-                "access" => ("Access", Tone::Info, "A sign-in or access event was recorded"),
-                "run" => ("Task", Tone::Success, "An update or task event was recorded"),
-                "state" => ("Status", Tone::Secondary, "The appliance reported its status"),
-                "step" => ("Step", Tone::Secondary, "An individual task step was recorded"),
-                _ => ("Activity", Tone::Secondary, "An activity event was recorded"),
+            let (kind_word, tone) = match kind {
+                "fault" => ("Problem", Tone::Danger), "change" => ("Change", Tone::Primary),
+                "access" => ("Access", Tone::Info), "run" => ("Task", Tone::Success),
+                "state" => ("Status", Tone::Secondary), "step" => ("Step", Tone::Secondary),
+                _ => ("Activity", Tone::Secondary),
             };
             let sentence = match (kind, text("organ"), text("verb"), text("target")) {
+                ("change", "caduceus", "remove", "hyalos/all") => "The activity log was cleared".to_string(),
+                ("change", "caduceus", "set", target) if target.starts_with("hyalos/level/") => "Recording detail was changed".to_string(),
+                ("change", "caduceus", "set" | "patch", _) => "An appliance setting was changed".to_string(),
+                (_, "caduceus-attendance", "open", _) => "Someone tried to enter Admin Mode".to_string(),
+                (_, "caduceus-attendance", "invalidate", _) => "An Admin Mode session was ended".to_string(),
+                (_, "network-dns-blocklist", "converge", _) => "The appliance tried to apply ad blocker settings".to_string(),
+                (_, "backup-pair", "copy-now", _) => "A backup copy was requested".to_string(),
+                (_, "backup-conduct", "conduct-box" | "collect-box", _) => "A backup task ran".to_string(),
+                ("change", "sbin", verb, _) => format!("Appliance system or service change: {}", admin_log_verb(verb)),
                 ("change", _, "upload", target) if !target.is_empty() => format!("A file upload was recorded for {target}"),
                 ("run", "box-sync", "push", "nas") => "A backup to network storage was attempted".to_string(),
                 ("run", "harmonia", verb, _) if verb.starts_with("harmonia.run_profile") => {
@@ -517,17 +616,17 @@ fn admin_logs_page_fragment(readback: &CaduceusHttpReadback, level: Option<u64>,
                 }
                 (_, "keyman", "export", _) => "A service key export was attempted".to_string(),
                 (_, "keyman", "create-key" | "update-key" | "admin-password", _) => "A service key or password change was attempted".to_string(),
-                _ => fallback.to_string(),
+                _ => format!("{by}: {}", admin_log_verb(text("verb"))),
             };
             let human_duration = row.get("duration_ms").and_then(serde_json::Value::as_u64).map(|ms| {
                 if ms < 1000 { "under a second".to_string() }
                 else if ms < 60_000 { format!("{} s", ms / 1000) }
                 else { format!("{} min {} s", ms / 60_000, (ms / 1000) % 60) }
             });
-            let technical = row.to_string();
+            let technical = serde_json::to_string_pretty(row).expect("JSON value serializes");
             let copy = Button { tone: Some(ButtonTone::Secondary), size: Some(Size::Small), button_type: true,
                 seats: vec![seat("data-admin-log-copy", None)], ..Button::new("Copy") };
-            let disclosure = CollapsibleBubble { title: "Technical details".into(), body: html! { code data-admin-log-line { (technical) } (copy) }, ..CollapsibleBubble::default() };
+            let disclosure = CollapsibleBubble { title: "Technical details".into(), body: html! { pre class="admin-log-json" { code data-admin-log-line { (technical) } } (copy) }, ..CollapsibleBubble::default() };
             let event = html! { div data-admin-log-kind=(kind) {
                 (Badge { text: kind_word.into(), tone: Some(tone), size: Some(Size::Small), ..Badge::default() })
                 " " (sentence) @if let Some(duration) = &human_duration { " · " (duration) } "." (disclosure)
@@ -536,6 +635,8 @@ fn admin_logs_page_fragment(readback: &CaduceusHttpReadback, level: Option<u64>,
                 "ok" | "success" | "done" => if row.get("trouble").and_then(serde_json::Value::as_bool) == Some(true) { "⚠ Needs attention" } else { "✓ Done" },
                 "failed" | "failure" | "error" => "✕ Failed",
                 "refused" | "warning" => "⚠ Needs attention",
+                outcome if text("organ") == "caduceus" && text("verb") == "remove" && text("target") == "hyalos/all"
+                    && outcome.strip_prefix("deleted ").is_some_and(|count| count.parse::<u64>().is_ok()) => "✓ Done",
                 _ if row.get("trouble").and_then(serde_json::Value::as_bool) == Some(true) => "⚠ Needs attention",
                 _ => "Result unavailable",
             };
@@ -544,14 +645,22 @@ fn admin_logs_page_fragment(readback: &CaduceusHttpReadback, level: Option<u64>,
         }).collect();
         let table = Table { headers: ["When", "By", "What happened", "Result"].into_iter().map(String::from).collect(), rows: entries,
             ruled: true, stack_list: true, region_label: Some("Activity events".into()), unsortable_columns: vec![0, 1, 2, 3], ..Table::default() };
-        html! { p aria-live="polite" { "Showing the latest " span data-admin-log-shown { (visible) } " of " (total) " events · Detail: " (detail) }
+        let hidden = returned.saturating_sub(visible);
+        let steps = Button { tone: Some(ButtonTone::Secondary), size: Some(Size::Small), button_type: true,
+            aria_pressed: Some(false), seats: vec![seat("data-admin-log-steps", None)],
+            ..Button::new(if hidden > 0 { format!("Show individual steps ({hidden} hidden)") } else { "Show individual steps".into() }) };
+        html! { div class="admin-log-count-row" {
+                p aria-live="polite" { "Showing the latest " span data-admin-log-shown { (visible) } " of " (total) " events" }
+                (steps)
+            }
             @if returned == 0 { p data-admin-log-empty { "No activity has been recorded." } }
             @else { (table) }
         }
-    } else if readback.ok {
-        html! { p class="error" data-admin-log-error { "The appliance did not return activity events." } }
     } else {
-        html! { p class="error" data-admin-log-error { "Could not read activity: " code { (readback.first_missing_signal) } } }
+        let signal = admin_control_failure_signal(readback, "caduceus-activity-page-unconfirmed");
+        html! { p class="error" data-admin-log-error { "Could not load activity. Try again in a moment." }
+            (CollapsibleBubble { title: "Technical details".into(), body: html! { code { (signal) } }, ..CollapsibleBubble::default() })
+        }
     };
     let pager = |caption: &str, direction: &str, page_offset, disabled| Button {
         tone: Some(ButtonTone::Secondary), button_type: true, disabled,
@@ -564,8 +673,10 @@ fn admin_logs_page_fragment(readback: &CaduceusHttpReadback, level: Option<u64>,
         seats: vec![seat("data-admin-log-copy-support", None)], ..Button::new("Copy for support") };
     let clear = Button { tone: Some(ButtonTone::Secondary), button_type: true,
         crown_dialog_open: Some(DialogId::new("admin-appliance-logs-clear-confirm").expect("valid dialog id")),
-        ..Button::new("Clear log…") };
-    html! { section data-dialog-form-fields data-admin-log-page tabindex="0" aria-label="Activity events" { (filters) (page) }
+        ..Button::new("Clear activity…") };
+    html! { section data-dialog-form-fields data-admin-log-page tabindex="0" aria-label="Activity events" {
+            (admin_log_recording_detail(level, kind, limit, saved)) (filters) (page)
+        }
         div { div data-admin-log-clear-status role="status" {}
             div class="admin-log-footer" { div { (newer) (older) } div { (support) (clear) } }
         }
@@ -573,7 +684,7 @@ fn admin_logs_page_fragment(readback: &CaduceusHttpReadback, level: Option<u64>,
 }
 
 pub(crate) async fn admin_logs_fragment_route(State(state): State<AppState>, headers: axum::http::HeaderMap, uri: Uri) -> Response {
-    admin_logs_fragment_response(state, headers, uri, None).await
+    admin_logs_fragment_response(state, headers, uri, None, None).await
 }
 
 async fn admin_logs_fragment_response(
@@ -581,6 +692,7 @@ async fn admin_logs_fragment_response(
     headers: axum::http::HeaderMap,
     uri: Uri,
     toast: Option<(ToastKind, &'static str)>,
+    saved_level: Option<(u64, bool)>,
 ) -> Response {
     if let Some(response) = admin_admission_refusal(&state.attendance_cache, &headers).await { return response; }
     let (offset, limit, kind) = admin_log_pagination(&uri);
@@ -609,12 +721,72 @@ async fn admin_logs_fragment_response(
     }.await;
     if readback.status == 401 { return expired_attendance_fragment_response(); }
     log_admin_action_admission(&headers, "/admit/admin/action/view-logs", &readback, StatusCode::OK);
-    let body = admin_logs_page_fragment(&readback, level, offset, limit, kind);
+    let saved_message = saved_level.map(|(n, changed)| {
+        let name = ADMIN_LOG_LEVEL_NAMES[(n - 1) as usize];
+        if changed { format!("Saved. New activity is now recorded at {name} detail.") }
+        else { format!("Already at {name}.") }
+    });
+    let body = admin_logs_page_fragment(&readback, level.or(saved_level.map(|(n, _)| n)), offset, limit, kind, saved_message.as_deref());
     let body = match toast {
         Some((kind, message)) => admin_fragment_with_toast(body, kind, message),
         None => body,
     };
     admin_html_fragment_response(StatusCode::OK, body)
+}
+
+#[derive(Deserialize)]
+struct AdminLogLevelChange {
+    level: u64,
+    kind: Option<String>,
+    limit: Option<usize>,
+}
+
+fn admin_log_level_refusal(status: StatusCode, message: &str) -> Response {
+    let body = html! { p data-admin-log-level-refusal { (message) } }.into_string();
+    admin_html_fragment_response(status, admin_fragment_with_toast(body, ToastKind::Error, message))
+}
+
+pub(crate) async fn admin_logs_level_fragment_route(
+    State(state): State<AppState>, request: axum::extract::Request,
+) -> Response {
+    use axum::extract::FromRequest;
+
+    let headers = request.headers().clone();
+    if let Some(response) = admin_admission_refusal(&state.attendance_cache, &headers).await { return response; }
+    let (_, query_limit, query_kind) = admin_log_pagination(request.uri());
+    let is_form = headers.get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).is_some_and(|v| {
+        v.split(';').next().unwrap_or_default().trim().eq_ignore_ascii_case("application/x-www-form-urlencoded")
+    });
+    let change = if is_form {
+        Form::<AdminLogLevelChange>::from_request(request, &()).await.ok().map(|Form(value)| value)
+    } else {
+        Json::<AdminLogLevelChange>::from_request(request, &()).await.ok().map(|Json(value)| value)
+    };
+    let Some(change) = change.filter(|value| (1..=5).contains(&value.level)) else {
+        return admin_log_level_refusal(StatusCode::BAD_REQUEST, "Choose a recording detail level from 1 to 5.");
+    };
+
+    const PATH: &str = "/api/v1/appliance/hyalos-appliance-log/set-the-appliance-log-level";
+    let mut readback = caduceus_actuate_json(&mutation_authority(&state.attendance_cache), &headers, PATH,
+        serde_json::json!({"level": change.level})).await;
+    if readback.status == 401 { return expired_attendance_fragment_response(); }
+    let confirmed = admin_control_confirmed(&readback) && readback.body.get("level").and_then(serde_json::Value::as_u64) == Some(change.level);
+    if !confirmed {
+        readback.ok = false;
+        readback.first_missing_signal = admin_control_failure_signal(&readback, "caduceus-activity-level-unconfirmed");
+        let status = StatusCode::from_u16(readback.status).ok()
+            .filter(|status| status.is_client_error() || status.is_server_error()).unwrap_or(StatusCode::BAD_GATEWAY);
+        log_admin_action_admission(&headers, ADMIN_LOG_LEVEL_ROUTE, &readback, status);
+        return admin_log_level_refusal(status, "Could not confirm the recording detail change. Reopen Activity to check the current level.");
+    }
+
+    log_admin_action_admission(&headers, ADMIN_LOG_LEVEL_ROUTE, &readback, StatusCode::OK);
+    let limit = change.limit.unwrap_or(query_limit).clamp(1, 5000);
+    let kind = change.kind.as_deref().map_or(query_kind, admin_log_kind);
+    let uri = format!("/admit/admin/action/view-logs?offset=0&limit={limit}{}", kind.map_or_else(String::new, |kind| format!("&kind={kind}")))
+        .parse().expect("validated activity page query");
+    let changed = readback.body.get("changed").and_then(serde_json::Value::as_bool) != Some(false);
+    admin_logs_fragment_response(state, headers, uri, None, Some((change.level, changed))).await
 }
 
 pub(crate) async fn admin_logs_clear_fragment_route(State(state): State<AppState>, headers: axum::http::HeaderMap) -> Response {
@@ -645,17 +817,17 @@ pub(crate) async fn admin_logs_clear_fragment_route(State(state): State<AppState
             state,
             headers,
             Uri::from_static("/admit/admin/action/view-logs"),
-            Some((ToastKind::Success, "Appliance log cleared.")),
+            Some((ToastKind::Success, "Activity cleared.")),
+            None,
         ).await;
     }
     let message = match status {
-        StatusCode::UNAUTHORIZED => "Enter Admin Mode to clear appliance logs.",
         StatusCode::BAD_REQUEST if readback.first_missing_signal == "caduceus-attendance-document-required" =>
-            "Enter Admin Mode to clear appliance logs.",
-        StatusCode::NOT_FOUND => "Clearing appliance logs is not available on this device yet.",
-        _ if readback.status == 0 => "The appliance did not confirm the log was cleared. Reopen Appliance Logs to see what remains.",
-        status if status.is_client_error() => "The appliance refused to clear the log.",
-        _ => "Could not clear the appliance log. Try again.",
+            "Enter Admin Mode to clear Activity.",
+        StatusCode::NOT_FOUND => "Clearing Activity is not available on this device yet.",
+        _ if readback.status == 0 => "The appliance did not confirm that Activity was cleared. Reopen Activity to see what remains.",
+        status if status.is_client_error() => "The appliance refused to clear Activity.",
+        _ => "Could not clear Activity. Try again.",
     };
     let body = admin_fragment_with_toast(html! { p data-admin-log-clear-refusal { (message) } }.into_string(), ToastKind::Error, message);
     admin_html_fragment_response(status, body)
