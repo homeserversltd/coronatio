@@ -298,20 +298,35 @@ impl tokio::io::AsyncWrite for CaduceusIo {
     }
 }
 
+enum ConnectFailure {
+    Socket(std::io::ErrorKind),
+    ConnectTimeout,
+    HandshakeTimeout,
+    Handshake,
+}
+
+impl ConnectFailure {
+    fn signal(self) -> &'static str {
+        match self {
+            Self::ConnectTimeout | Self::Socket(std::io::ErrorKind::TimedOut) => "caduceus-connect-timeout",
+            Self::Socket(_) => "caduceus-unreachable",
+            Self::HandshakeTimeout => "caduceus-write-timeout",
+            Self::Handshake => "caduceus-write-failed",
+        }
+    }
+}
+
 async fn connect_caduceus(
     path: &Path,
     deadline: tokio::time::Instant,
-) -> Result<CaduceusConnection, &'static str> {
-    let stream = match tokio::time::timeout_at(deadline, tokio::net::UnixStream::connect(path)).await {
-        Ok(Ok(stream)) => stream,
-        Err(_) => return Err("caduceus-connect-timeout"),
-        Ok(Err(error)) if error.kind() == std::io::ErrorKind::TimedOut => return Err("caduceus-connect-timeout"),
-        Ok(Err(_)) => return Err("caduceus-unreachable"),
-    };
+) -> Result<CaduceusConnection, ConnectFailure> {
+    let stream = tokio::time::timeout_at(deadline, tokio::net::UnixStream::connect(path))
+        .await.map_err(|_| ConnectFailure::ConnectTimeout)?
+        .map_err(|error| ConnectFailure::Socket(error.kind()))?;
     let writes = Arc::new(RequestWrites::default());
     let io = hyper_util::rt::TokioIo::new(CaduceusIo { stream, writes: Arc::clone(&writes) });
     let (sender, driver) = tokio::time::timeout_at(deadline, hyper::client::conn::http1::handshake(io))
-        .await.map_err(|_| "caduceus-write-timeout")?.map_err(|_| "caduceus-write-failed")?;
+        .await.map_err(|_| ConnectFailure::HandshakeTimeout)?.map_err(|_| ConnectFailure::Handshake)?;
     Ok(CaduceusConnection { sender, driver, writes })
 }
 
@@ -333,12 +348,15 @@ async fn caduceus_exchange(
     writes: &RequestWrites,
     request: hyper::Request<CaduceusRequestBody>,
     deadline: tokio::time::Instant,
-) -> Result<(CaduceusWireReply, Option<CaduceusDriver>), ExchangeFailure> {
+    response_limit: usize,
+) -> Result<(CaduceusWireReply, Option<CaduceusDriver>), (u16, ExchangeFailure)> {
     use http_body_util::BodyExt;
     use hyper::body::Body;
 
     writes.sent.store(false, Relaxed);
     writes.flushed.store(false, Relaxed);
+    let close_after_exchange = reply_has_close(request.headers());
+    let mut response_status = 0;
     let receive = async {
         sender.ready().await.map_err(|_| ExchangeFailure {
             signal: "caduceus-write-failed", stale_candidate: true,
@@ -356,14 +374,18 @@ async fn caduceus_exchange(
             },
             stale_candidate: !error.is_parse(),
         })?.into_parts();
+        response_status = parts.status.as_u16();
         let size = incoming.size_hint();
         let self_delimited = size.exact().is_some() || parts.headers.get_all(header::TRANSFER_ENCODING)
             .iter().flat_map(|value| value.as_bytes().split(|byte| *byte == b','))
             .last().is_some_and(|token| token.trim_ascii().eq_ignore_ascii_case(b"chunked"));
-        let persistent = parts.version == axum::http::Version::HTTP_11
+        if close_after_exchange && !self_delimited {
+            return Err(ExchangeFailure { signal: "caduceus-read-failed", stale_candidate: false });
+        }
+        let persistent = !close_after_exchange && parts.version == axum::http::Version::HTTP_11
             && !parts.status.is_informational() && self_delimited && !reply_has_close(&parts.headers);
         let over_limit = || ExchangeFailure { signal: "caduceus-response-too-large", stale_candidate: false };
-        if size.lower() > CADUCEUS_RESPONSE_LIMIT as u64 {
+        if size.lower() > response_limit as u64 {
             return Err(over_limit());
         }
         let mut body = Vec::new();
@@ -372,7 +394,7 @@ async fn caduceus_exchange(
                 signal: "caduceus-read-failed", stale_candidate: false,
             })?;
             if let Ok(data) = frame.into_data() {
-                if body.len().saturating_add(data.len()) > CADUCEUS_RESPONSE_LIMIT {
+                if body.len().saturating_add(data.len()) > response_limit {
                     return Err(over_limit());
                 }
                 body.extend_from_slice(&data);
@@ -393,10 +415,48 @@ async fn caduceus_exchange(
             }
         }
     };
-    tokio::time::timeout_at(deadline, exchange).await.map_err(|_| ExchangeFailure {
+    tokio::time::timeout_at(deadline, exchange).await.unwrap_or_else(|_| Err(ExchangeFailure {
         signal: if writes.flushed.load(Relaxed) { "caduceus-read-timeout" } else { "caduceus-write-timeout" },
         stale_candidate: false,
-    })?
+    })).map_err(|failure| (response_status, failure))
+}
+
+// Attendance carries sensitive raw bytes: use a fresh socket and never trace,
+// pool, or replay this request. Keep the response body opaque to transport.
+pub(crate) async fn caduceus_attendance_exchange(
+    socket: &Path,
+    path: &str,
+    body: &[u8],
+    timeout: Duration,
+    response_limit: usize,
+) -> Result<(u16, Vec<u8>), (u16, &'static str)> {
+    let deadline = tokio::time::Instant::now() + timeout;
+    let request = hyper::Request::builder()
+        .method("POST")
+        .uri(path)
+        .version(axum::http::Version::HTTP_11)
+        .header(header::HOST, "caduceus.local")
+        .header(header::CONNECTION, "close")
+        .header(header::ACCEPT, "application/json")
+        .header(header::CONTENT_TYPE, "application/json")
+        .header(header::CONTENT_LENGTH, body.len())
+        .body(http_body_util::Full::new(Bytes::copy_from_slice(body)))
+        .map_err(|_| (0, "caduceus-attendance-request-invalid"))?;
+    let CaduceusConnection { mut sender, driver, writes } = connect_caduceus(socket, deadline)
+        .await.map_err(|failure| (0, match failure {
+            ConnectFailure::Socket(std::io::ErrorKind::ConnectionRefused) => "caduceus-attendance-connect-refused",
+            ConnectFailure::Socket(std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock)
+            | ConnectFailure::ConnectTimeout | ConnectFailure::HandshakeTimeout => "caduceus-attendance-timeout",
+            ConnectFailure::Socket(_) => "caduceus-attendance-connect-failed",
+            ConnectFailure::Handshake => "caduceus-attendance-write-failed",
+        }))?;
+    caduceus_exchange(&mut sender, driver, &writes, request, deadline, response_limit).await
+        .map(|((status, _, body), _)| (status.as_u16(), body))
+        .map_err(|(status, failure)| (status, match failure.signal {
+            "caduceus-read-timeout" | "caduceus-write-timeout" => "caduceus-attendance-timeout",
+            "caduceus-write-failed" => "caduceus-attendance-write-failed",
+            _ => "caduceus-attendance-bad-receipt",
+        }))
 }
 
 // Fail closed for non-GET verbs unless this exact route is a known read.
@@ -459,7 +519,7 @@ async fn caduceus_http_request(
             Some(connection) => connection,
             None => match connect_caduceus(&socket_path, deadline).await {
                 Ok(connection) => connection,
-                Err(signal) => break Err(signal),
+                Err(failure) => break Err(failure.signal()),
             },
         };
         let attempt = if reused {
@@ -467,16 +527,16 @@ async fn caduceus_http_request(
         } else {
             request.take().expect("one fresh attempt per exchange")
         };
-        match caduceus_exchange(&mut sender, driver, &writes, attempt, deadline).await {
+        match caduceus_exchange(&mut sender, driver, &writes, attempt, deadline, CADUCEUS_RESPONSE_LIMIT).await {
             Ok((reply, driver)) => {
                 if let Some(driver) = driver.filter(|_| !sender.is_closed()) {
                     return_caduceus_connection(socket_path, CaduceusConnection { sender, driver, writes });
                 }
                 break Ok(reply);
             }
-            Err(failure) if reused && failure.stale_candidate && tokio::time::Instant::now() < deadline
+            Err((_, failure)) if reused && failure.stale_candidate && tokio::time::Instant::now() < deadline
                 && (!writes.sent.load(Relaxed) || caduceus_replay_safe(method, path)) => continue,
-            Err(failure) => break Err(failure.signal),
+            Err((_, failure)) => break Err(failure.signal),
         }
     };
     match result {

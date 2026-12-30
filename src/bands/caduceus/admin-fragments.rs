@@ -265,12 +265,7 @@ impl AdminUserKeysAction {
 
 async fn vault_auto_unlock_gate() -> Option<(Option<bool>, Option<bool>)> {
     use serde_json::Value;
-    let named = caduceus_http("POST", "/api/v1/appliance/exousia-attendance/status-vault-unlock-and-pin-required-in-one-read").await;
-    let gate = if named.ok && (200..300).contains(&named.status) && named.body.pointer("/vault/mounted").and_then(Value::as_bool).is_some() {
-        named
-    } else {
-        caduceus_http("GET", "/api/v1/access/gate").await
-    };
+    let gate = caduceus_http("POST", "/api/v1/appliance/exousia-attendance/status-vault-unlock-and-pin-required-in-one-read").await;
     if !gate.ok || !(200..300).contains(&gate.status) || gate.body.pointer("/vault/readable").and_then(Value::as_bool) != Some(true) {
         return None;
     }

@@ -25,21 +25,10 @@ pub(crate) enum FaceStage {
 }
 
 pub(crate) async fn face_stage() -> FaceStage {
-    let named = caduceus_http(
+    let readback = caduceus_http(
         "POST",
         "/api/v1/appliance/exousia-attendance/status-vault-unlock-and-pin-required-in-one-read",
     ).await;
-    if named.ok {
-        if let Some(unlock_required) = named
-            .body
-            .get("vault")
-            .and_then(|vault| vault.get("unlock_required"))
-            .and_then(serde_json::Value::as_bool)
-        {
-            return if unlock_required { FaceStage::Vault } else { FaceStage::Face };
-        }
-    }
-    let readback = caduceus_http("GET", "/api/v1/access/gate").await;
     if !readback.ok
         || readback
             .body

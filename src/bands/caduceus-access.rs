@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+use crate::bands::caduceus::{caduceus_attendance_exchange, CADUCEUS_STAFF_RECEIPT_SCHEMA};
 // Document-attendance projection seam. Coronatio never owns a session, ticket, or capability.
 // PIN material crosses this membrane once to Caduceus; the returned attendance proof is
 // carried by the current document and its opaque value may appear only in a short-lived,
@@ -71,22 +71,12 @@ impl CaduceusAccessClient {
         if encoded.len() > 4096 {
             return AttendanceCall::refused(operation, 0, "caduceus-attendance-request-invalid");
         }
-        let mut stream = match tokio::time::timeout(self.timeout, tokio::net::UnixStream::connect(&self.socket)).await {
-            Ok(Ok(stream)) => stream,
-            Ok(Err(error)) => return AttendanceCall::refused(operation, 0, attendance_io_code("connect", &error)),
-            Err(_) => return AttendanceCall::refused(operation, 0, "caduceus-attendance-timeout"),
-        };
-        let request = format!("POST {} HTTP/1.1\r\nHost: caduceus.local\r\nConnection: close\r\nContent-Type: application/json\r\nAccept: application/json\r\nContent-Length: {}\r\n\r\n", operation.path(), encoded.len());
-        let write = async {
-            stream.write_all(request.as_bytes()).await?;
-            stream.write_all(encoded).await
-        };
-        match tokio::time::timeout(self.timeout, write).await {
-            Ok(Ok(())) => {},
-            Ok(Err(error)) => return AttendanceCall::refused(operation, 0, attendance_io_code("write", &error)),
-            Err(_) => return AttendanceCall::refused(operation, 0, "caduceus-attendance-timeout"),
+        match caduceus_attendance_exchange(
+            &self.socket, operation.path(), encoded, self.timeout, CADUCEUS_ACCESS_MAX_RESPONSE,
+        ).await {
+            Ok((status, body)) => decode_attendance_receipt(operation, status, &body),
+            Err((status, code)) => AttendanceCall::refused(operation, status, code),
         }
-        parse_attendance_response(operation, &mut stream, self.timeout).await
     }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -258,70 +248,14 @@ impl AttendanceCacheService {
 }
 
 pub(crate) fn safe_access_code(value:&str)->String { if value.len()<=100&&value.bytes().all(|b|b.is_ascii_alphabetic()||b.is_ascii_digit()||b==b'-'){value.to_string()}else{"caduceus-attendance-refused".to_string()} }
-fn attendance_io_code(stage: &str, error: &std::io::Error) -> &'static str {
-    match error.kind() {
-        std::io::ErrorKind::ConnectionRefused if stage == "connect" => "caduceus-attendance-connect-refused",
-        std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock => "caduceus-attendance-timeout",
-        _ if stage == "connect" => "caduceus-attendance-connect-failed",
-        _ => "caduceus-attendance-write-failed",
-    }
-}
-
-fn read_failure_code(error: &std::io::Error) -> &'static str {
-    match error.kind() {
-        std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock => "caduceus-attendance-timeout",
-        _ => "caduceus-attendance-bad-receipt",
-    }
-}
-
-async fn parse_attendance_response(op: AttendanceOperation, stream: &mut tokio::net::UnixStream, timeout: Duration) -> AttendanceCall {
-    let mut reader = BufReader::new(stream).take((8192 + CADUCEUS_ACCESS_MAX_RESPONSE) as u64);
-    let mut status_line = String::new();
-    match tokio::time::timeout(timeout, reader.read_line(&mut status_line)).await {
-        Ok(Ok(n)) if (1..=4096).contains(&n) => {}
-        Ok(Ok(_)) => return AttendanceCall::refused(op, 0, "caduceus-attendance-bad-receipt"),
-        Ok(Err(error)) => return AttendanceCall::refused(op, 0, read_failure_code(&error)),
-        Err(_) => return AttendanceCall::refused(op, 0, "caduceus-attendance-timeout"),
-    }
-    let status = status_line.split_whitespace().nth(1).and_then(|value| value.parse().ok()).unwrap_or(0);
-    if status == 0 {
-        return AttendanceCall::refused(op, 0, "caduceus-attendance-bad-receipt");
-    }
-    let mut length = None;
-    let mut header_bytes = 0;
-    loop {
-        let mut line = String::new();
-        match tokio::time::timeout(timeout, reader.read_line(&mut line)).await {
-            Ok(Ok(0)) => return AttendanceCall::refused(op, status, "caduceus-attendance-bad-receipt"),
-            Ok(Err(error)) => return AttendanceCall::refused(op, status, read_failure_code(&error)),
-            Err(_) => return AttendanceCall::refused(op, status, "caduceus-attendance-timeout"),
-            Ok(Ok(_)) => {}
-        }
-        header_bytes += line.len();
-        if header_bytes > 4096 {
+fn decode_attendance_receipt(op: AttendanceOperation, status: u16, body: &[u8]) -> AttendanceCall {
+    let Ok(value) = serde_json::from_slice::<serde_json::Value>(body) else { return AttendanceCall::refused(op, status, "caduceus-attendance-bad-receipt"); };
+    let Some(object) = value.as_object() else { return AttendanceCall::refused(op, status, "caduceus-attendance-bad-receipt"); };
+    if let Some(schema) = object.get("schema") {
+        if !matches!(schema.as_str(), Some(CADUCEUS_STAFF_RECEIPT_SCHEMA | "caduceus.attendance.v1")) {
             return AttendanceCall::refused(op, status, "caduceus-attendance-bad-receipt");
         }
-        if line == "\r\n" {
-            break;
-        }
-        if let Some((name, value)) = line.split_once(':') {
-            if name.eq_ignore_ascii_case("content-length") {
-                length = value.trim().parse().ok();
-            }
-        }
     }
-    let Some(length) = length else { return AttendanceCall::refused(op, status, "caduceus-attendance-bad-receipt"); };
-    if length > CADUCEUS_ACCESS_MAX_RESPONSE {
-        return AttendanceCall::refused(op, status, "caduceus-attendance-bad-receipt");
-    }
-    let mut body = vec![0; length];
-    match tokio::time::timeout(timeout, reader.read_exact(&mut body)).await {
-        Ok(Ok(_)) => {},
-        Ok(Err(error)) => return AttendanceCall::refused(op, status, read_failure_code(&error)),
-        Err(_) => return AttendanceCall::refused(op, status, "caduceus-attendance-timeout"),
-    }
-    let Ok(value) = serde_json::from_slice::<serde_json::Value>(&body) else { return AttendanceCall::refused(op, status, "caduceus-attendance-bad-receipt"); };
-    let Some(object) = value.as_object() else { return AttendanceCall::refused(op, status, "caduceus-attendance-bad-receipt"); };
     let ok = object.get("ok").and_then(|value| value.as_bool()).unwrap_or(false);
     let code = object
         .get("code")

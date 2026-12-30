@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use xenia_kit::composite::{Choice, ChoiceOption, PaneFrame, PaneTone, StatTile, StatTileToggle, UtilityRow, UtilityRows};
 use xenia_kit::fragment::DataSeat;
 use xenia_kit::ux::{Button, ButtonTone, Form, Hx, Input, Size, Swap, Toast, ToastKind, Toggle};
-use crate::bands::caduceus::{caduceus_http, caduceus_http_json, CaduceusHttpReadback};
+use crate::bands::caduceus::{caduceus_http_json, CaduceusHttpReadback};
 use crate::bands::mutation_authority::{
     caduceus_actuate_json, caduceus_actuate_json_with_timeout, caduceus_actuate_with_timeout,
     mutation_authority, mutation_context_refusal, mutation_refusal_readback,
@@ -82,7 +82,12 @@ async fn dns_intent(attendance_cache: &Arc<AttendanceCacheService>, headers: &ax
 pub(super) async fn dns_caduceus_read_route(uri: axum::http::Uri) -> Response {
     let path = uri.path();
     let readback = match path {
-        "/api/v1/network/dns/read" => caduceus_http("GET", path).await,
+        "/api/v1/network/dns/read" => caduceus_http_json(
+            "POST",
+            "/api/v1/network/unbound-dns-records/list-every-local-dns-record-with-where-it-is-declared",
+            json!({}),
+            None,
+        ).await,
         "/api/v1/network/dns/resolver/status" => read_resolver().await,
         _ => translation_debt_readback("GET", path, Some(path), None),
     };
