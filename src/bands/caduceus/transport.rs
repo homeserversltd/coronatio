@@ -36,7 +36,6 @@ pub(crate) async fn caduceus_status_route(_headers: axum::http::HeaderMap) -> im
             StatusCode::SERVICE_UNAVAILABLE
         },
         Json(serde_json::json!({
-            "schema": "coronatio.caduceus.status.v1",
             "ok": ok,
             "caduceusBase": caduceus_transport_readback(),
             "health": health,
@@ -45,6 +44,11 @@ pub(crate) async fn caduceus_status_route(_headers: axum::http::HeaderMap) -> im
             "firstMissingSignal": first_missing_signal
         })),
     )
+}
+
+pub(crate) fn caduceus_body_signal(body: &serde_json::Value) -> Option<&str> {
+    body.get("first_missing_signal").and_then(serde_json::Value::as_str)
+        .or_else(|| body.get("firstMissingSignal").and_then(serde_json::Value::as_str))
 }
 
 pub(super) async fn caduceus_mutation_readback(attendance_cache: &Arc<AttendanceCacheService>, headers: &axum::http::HeaderMap, path: &str) -> CaduceusHttpReadback {
@@ -574,9 +578,7 @@ fn project_caduceus_response(
             .flatten()
             .filter(|signal| *signal != "none");
         door_signal
-            .or_else(|| body.get("firstMissingSignal")
-                .or_else(|| body.get("first_missing_signal"))
-                .and_then(serde_json::Value::as_str))
+            .or_else(|| caduceus_body_signal(&body))
             .unwrap_or(if status < 400 && body_ok { "none" } else { "caduceus-http-not-ok" })
             .to_string()
     };

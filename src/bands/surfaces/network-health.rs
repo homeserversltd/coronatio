@@ -116,14 +116,14 @@ pub(super) async fn network_health_route(State(state): State<AppState>, headers:
         }
     }
     (StatusCode::OK, Json(serde_json::json!({
-        "schema": "coronatio.network.health.projection.v1", "ok": true,
+        "ok": true,
         "askedAt": asked_at, "bodies": bodies, "firstMissingSignal": "none"
     }))).into_response()
 }
 
 fn network_health_failure(asked_at: u64, signal: &str) -> Response {
     (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
-        "schema": "coronatio.network.health.projection.v1", "ok": false,
+        "ok": false,
         "askedAt": asked_at, "bodies": {}, "firstMissingSignal": signal
     }))).into_response()
 }

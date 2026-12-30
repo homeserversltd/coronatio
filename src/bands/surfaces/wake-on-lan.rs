@@ -11,7 +11,6 @@ fn wake_on_lan_error(path: &str, error: &str, signal: &str, ip: Option<&str>) ->
     (
         StatusCode::SERVICE_UNAVAILABLE,
         Json(serde_json::json!({
-            "schema": "coronatio.wakeonlan.staff.receipt.v1",
             "ok": false,
             "path": path,
             "ip": ip,

@@ -84,7 +84,6 @@ fn hestia_public_failure(status: StatusCode, signal: &'static str) -> Response {
     (
         status,
         Json(serde_json::json!({
-            "schema": "coronatio.hestia.bundle.failure.v1",
             "ok": false,
             "message": "The household certificate bundle is unavailable.",
             "firstMissingSignal": signal,

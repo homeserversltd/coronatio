@@ -174,7 +174,6 @@ pub(super) async fn storage_vault_unlock_route(
         return (
             StatusCode::BAD_REQUEST,
             Json(serde_json::json!({
-                "schema": "coronatio.storage.vault.unlock.refusal.v1",
                 "ok": false,
                 "firstMissingSignal": "vault-password-required"
             })),
@@ -292,7 +291,6 @@ pub(super) async fn storage_nas_setup_route(
         return (
             StatusCode::BAD_REQUEST,
             Json(serde_json::json!({
-                "schema": "coronatio.storage.nas.setup.refusal.v1",
                 "ok": false,
                 "firstMissingSignal": "nas-device-confirmation-mismatch"
             })),
@@ -303,7 +301,6 @@ pub(super) async fn storage_nas_setup_route(
         return (
             StatusCode::BAD_REQUEST,
             Json(serde_json::json!({
-                "schema": "coronatio.storage.nas.setup.refusal.v1",
                 "ok": false,
                 "firstMissingSignal": "nas-device-name-invalid"
             })),
@@ -314,7 +311,6 @@ pub(super) async fn storage_nas_setup_route(
         return (
             StatusCode::BAD_REQUEST,
             Json(serde_json::json!({
-                "schema": "coronatio.storage.nas.setup.refusal.v1",
                 "ok": false,
                 "firstMissingSignal": "nas-role-invalid"
             })),
@@ -337,7 +333,6 @@ pub(super) async fn storage_nas_setup_route(
 
 fn storage_drive_refusal(signal: &str) -> Response {
     (StatusCode::BAD_REQUEST, Json(serde_json::json!({
-        "schema": "coronatio.storage.drive.refusal.v1",
         "ok": false,
         "firstMissingSignal": signal
     }))).into_response()
@@ -355,7 +350,6 @@ async fn storage_forward_staff_door(
         readback if matches!(readback.status, 404 | 405) => (
             StatusCode::NOT_IMPLEMENTED,
             Json(serde_json::json!({
-                "schema": "coronatio.storage.drive.unavailable.v1",
                 "ok": false,
                 "firstMissingSignal": "coronatio-caduceus-route-translation-required",
                 "path": path

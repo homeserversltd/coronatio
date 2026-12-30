@@ -38,7 +38,6 @@ fn dns_refusal(path: &str, readback: CaduceusHttpReadback) -> Response {
     (
         status,
         Json(serde_json::json!({
-            "schema": "coronatio.unbound.refusal.v1",
             "ok": false,
             "success": false,
             "accepted": false,

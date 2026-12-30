@@ -53,7 +53,6 @@ pub(super) async fn homeserver_logs_hyalos_route(State(state): State<AppState>, 
             (
                 if ok { StatusCode::OK } else { StatusCode::SERVICE_UNAVAILABLE },
                 Json(serde_json::json!({
-                    "schema": "coronatio.admin.logs.homeserver.v1",
                     "ok": ok,
                     "success": ok,
                     "method": method.as_str(),
@@ -71,7 +70,6 @@ pub(super) async fn homeserver_logs_hyalos_route(State(state): State<AppState>, 
         Session::Guest => (
             StatusCode::UNAUTHORIZED,
             Json(serde_json::json!({
-                "schema": "coronatio.admin.logs.homeserver.v1",
                 "ok": false,
                 "success": false,
                 "firstMissingSignal": "caduceus-attendance-admin-scope-required",
@@ -110,7 +108,6 @@ fn indicator_projection_response(path: &str, topic: &str, session: Session, samp
     let unavailable = sample.unavailable_signal;
     let mut body = sample.snapshot;
     if let Some(object) = body.as_object_mut() {
-        object.insert("schema".to_owned(), serde_json::Value::String("coronatio.indicator.topic.v1".to_owned()));
         object.insert("ok".to_owned(), serde_json::Value::Bool(unavailable.is_none()));
         object.insert("success".to_owned(), serde_json::Value::Bool(unavailable.is_none()));
         object.insert("topicId".to_owned(), serde_json::Value::String(topic.to_owned()));
@@ -144,7 +141,7 @@ async fn tailscale_config_read_response(attendance_cache: &Arc<AttendanceCacheSe
     let (session, sample) = collect_indicator_topic_for_request(attendance_cache, "tailscale.status", headers).await;
     if session != Session::Admin {
         return (StatusCode::UNAUTHORIZED, Json(serde_json::json!({
-            "schema":"coronatio.tailscale.config.v1","ok":false,"tailnet":null,
+            "ok":false,"tailnet":null,
             "firstMissingSignal":sample.unavailable_signal.unwrap_or_else(|| "caduceus-attendance-admin-scope-required".to_owned())
         }))).into_response();
     }
@@ -154,7 +151,7 @@ async fn tailscale_config_read_response(attendance_cache: &Arc<AttendanceCacheSe
     (
         if ok { StatusCode::OK } else { StatusCode::SERVICE_UNAVAILABLE },
         Json(serde_json::json!({
-            "schema":"coronatio.tailscale.config.v1","ok":ok,"tailnet":tailnet,
+            "ok":ok,"tailnet":tailnet,
             "firstMissingSignal":signal.unwrap_or_else(|| if tailnet.is_null() { "caduceus-stats-tailscale-tailnet-unavailable".to_owned() } else { "none".to_owned() })
         })),
     ).into_response()
@@ -221,10 +218,12 @@ pub(super) async fn tailscale_mutation_route(State(state): State<AppState>, head
     let ok = readback.ok;
     let real_signal = readback.first_missing_signal.clone();
     let body = if let Some(key) = authkey_for_redaction.as_deref() {
-        // Keep the real refusal signal; only the submitted key is redacted.
-        let body = redact_tailscale_authkey_value(readback.body, key);
+        // Keep the refusal signal while masking credential fields and echoes of the submitted key.
+        use crate::bands::caduceus::{redact_receipt, ReceiptRedaction};
+        let policy = ReceiptRedaction::TailscaleAuthkey(key);
+        let body = redact_receipt(readback.body, policy);
         if !ok && !body.is_object() {
-            serde_json::json!({"ok":false,"receipt":body,"firstMissingSignal":redact_tailscale_authkey_value(serde_json::Value::String(real_signal), key)})
+            serde_json::json!({"ok":false,"receipt":body,"firstMissingSignal":redact_receipt(serde_json::Value::String(real_signal), policy)})
         } else {
             body
         }
@@ -234,29 +233,10 @@ pub(super) async fn tailscale_mutation_route(State(state): State<AppState>, head
     (status, Json(body)).into_response()
 }
 
-fn redact_tailscale_authkey_value(value: serde_json::Value, key: &str) -> serde_json::Value {
-    match value {
-        serde_json::Value::String(value) => serde_json::Value::String(value.replace(key, "[redacted]")),
-        serde_json::Value::Array(values) => serde_json::Value::Array(
-            values.into_iter().map(|value| redact_tailscale_authkey_value(value, key)).collect(),
-        ),
-        serde_json::Value::Object(values) => serde_json::Value::Object(
-            values.into_iter()
-                .map(|(name, value)| (
-                    name.replace(key, "[redacted]"),
-                    redact_tailscale_authkey_value(value, key),
-                ))
-                .collect(),
-        ),
-        value => value,
-    }
-}
-
-
 fn tailscale_mutation_refusal(signal: &str) -> Response {
     (
         StatusCode::BAD_REQUEST,
-        Json(serde_json::json!({"schema":"coronatio.tailscale.mutation.v1","ok":false,"success":false,"firstMissingSignal":signal})),
+        Json(serde_json::json!({"ok":false,"success":false,"firstMissingSignal":signal})),
     ).into_response()
 }
 
@@ -279,7 +259,6 @@ pub(super) async fn uptime_route() -> impl IntoResponse {
     (
         StatusCode::OK,
         Json(serde_json::json!({
-            "schema": "coronatio.uptime.v1",
             "ok": uptime_seconds.is_some(),
             "path": "/api/uptime",
             "uptime": uptime,

@@ -37,7 +37,6 @@ fn dhcp_guest_refusal(path: &str) -> Response {
     (
         StatusCode::UNAUTHORIZED,
         Json(serde_json::json!({
-            "schema": "coronatio.dhcp.read.refusal.v1",
             "ok": false,
             "success": false,
             "path": path,
@@ -133,7 +132,6 @@ pub(super) async fn dhcp_read_route(State(state): State<AppState>, headers: axum
         return (
             StatusCode::SERVICE_UNAVAILABLE,
             Json(serde_json::json!({
-                "schema": "coronatio.dhcp.read.error.v1",
                 "ok": false,
                 "success": false,
                 "path": path,
@@ -186,7 +184,6 @@ fn dhcp_mutation_result_response(
     (
         mutation_response_status(&readback),
         Json(serde_json::json!({
-            "schema": "coronatio.dhcp.mutation.error.v1",
             "ok": false,
             "success": false,
             "accepted": false,

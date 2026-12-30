@@ -275,6 +275,8 @@ pub(crate) fn completed_current_indicator_projections(current: CaduceusStatsRead
             unavailable_topic_sample(topic_id, stats_signal(current.body.get(block_name), "caduceus-stats-block-missing"))
         };
         let mut snapshot = sample.snapshot;
+        let needs_source_signal = source_stale && crate::bands::caduceus::caduceus_body_signal(&snapshot)
+            .is_none_or(|signal| signal.is_empty() || signal == "none");
         if let Some(object) = snapshot.as_object_mut() {
             object.insert("sampleAgeMs".to_owned(), current.age.map(|age| serde_json::json!(age.as_millis().min(u64::MAX as u128) as u64)).unwrap_or(serde_json::Value::Null));
             object.insert("stale".to_owned(), serde_json::Value::Bool(source_stale || sample.unavailable_signal.is_some()));
@@ -283,7 +285,7 @@ pub(crate) fn completed_current_indicator_projections(current: CaduceusStatsRead
                     object.insert("indicatorState".to_owned(), serde_json::Value::String(state.to_owned()));
                 }
             }
-            if source_stale && object.get("firstMissingSignal").and_then(serde_json::Value::as_str).is_none_or(|signal| signal.is_empty() || signal == "none") {
+            if needs_source_signal {
                 object.insert("firstMissingSignal".to_owned(), serde_json::Value::String(source_signal.clone()));
             }
         }
@@ -302,8 +304,7 @@ pub(crate) fn completed_current_indicator_projections(current: CaduceusStatsRead
 
 pub(super) fn stats_signal(block: Option<&serde_json::Value>, fallback: &str) -> String {
     block
-        .and_then(|value| value.get("firstMissingSignal"))
-        .and_then(serde_json::Value::as_str)
+        .and_then(crate::bands::caduceus::caduceus_body_signal)
         .filter(|signal| !signal.is_empty() && *signal != "none")
         .unwrap_or(fallback)
         .to_owned()

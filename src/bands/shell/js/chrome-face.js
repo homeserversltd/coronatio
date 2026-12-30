@@ -1572,10 +1572,10 @@
       }
     }
     function redactTailscaleAuthkeyReceipt(value, secret) {
-      if (typeof value === 'string') return secret ? value.split(secret).join('[redacted]') : value;
+      if (typeof value === 'string') return secret ? value.split(secret).join('[REDACTED]') : value;
       if (Array.isArray(value)) return value.map(item => redactTailscaleAuthkeyReceipt(item, secret));
       if (value && typeof value === 'object') {
-        return Object.fromEntries(Object.entries(value).map(([name, item]) => [name, /^(auth.?key|key)$/i.test(name) ? '[redacted]' : redactTailscaleAuthkeyReceipt(item, secret)]));
+        return Object.fromEntries(Object.entries(value).map(([name, item]) => [name, /^(auth.?key|key)$/i.test(name) ? '[REDACTED]' : redactTailscaleAuthkeyReceipt(item, secret)]));
       }
       return value;
     }
@@ -2556,7 +2556,7 @@
         let data;
         try { data = JSON.parse(event.data || '{}'); } catch (_) { return; }
         if (data && typeof data === 'object' && !Array.isArray(data) && data.ok !== false) {
-          if (data.sampledAt || data.resources || data.schema) {
+          if (data.topic === 'system.stats' || data.sampledAt || data.resources) {
             const binding = captureStatsBinding();
             if (!binding) return;
             void scaffoldRegistry.run(binding, 'stats-snapshot', context => publishStatsData(context, data), { supersede: true, retry: false });
@@ -3102,7 +3102,7 @@
         const data = await response.json().catch(() => null);
         if (!current()) return;
         if (!response.ok || data?.ok !== true) {
-          const message = data?.schema === 'coronatio.upload.history.clear.v1' && typeof data.message === 'string' ? data.message : fallback;
+          const message = data?.ok === false && typeof data.message === 'string' ? data.message : fallback;
           uploadReadStatus(status, 'upload-history', message, 'stale');
           showCoronatioToast(fallback, 'error');
           return;

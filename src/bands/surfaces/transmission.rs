@@ -176,7 +176,6 @@ fn transmission_keys_read_response(readback: CaduceusHttpReadback) -> Response {
     (
         status,
         Json(serde_json::json!({
-            "schema": "coronatio.transmission.keys.read.v1",
             "ok": ok,
             "presence": {"pia": pia, "transmission": transmission},
             "firstMissingSignal": signal
@@ -252,7 +251,6 @@ fn transmission_keys_invalid_request_response() -> Response {
     (
         StatusCode::BAD_REQUEST,
         Json(serde_json::json!({
-            "schema": "coronatio.transmission.keys.mutation.v1",
             "ok": false,
             "accepted": false,
             "firstMissingSignal": "transmission-keys-request-invalid"
@@ -281,7 +279,6 @@ fn transmission_keys_mutation_response(readback: CaduceusHttpReadback, forbidden
     (
         status,
         Json(serde_json::json!({
-            "schema": "coronatio.transmission.keys.mutation.v1",
             "ok": ok,
             "accepted": ok,
             "firstMissingSignal": signal

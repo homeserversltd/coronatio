@@ -187,7 +187,6 @@ pub(crate) struct FavoriteTabManifest {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct FavoriteManifestResponse {
-    pub(crate) schema: String,
     pub(crate) source: String,
     pub(crate) starred_tab: String,
     pub(crate) tabs: Vec<FavoriteTabManifest>,
@@ -196,7 +195,6 @@ pub(crate) struct FavoriteManifestResponse {
 
 #[derive(Debug, Clone, Serialize)]
 pub(crate) struct StarredTabResponse {
-    pub(crate) schema: String,
     pub(crate) success: bool,
     pub(crate) starred_tab: String,
     pub(crate) source: String,
@@ -211,7 +209,6 @@ pub(crate) struct ThemeCatalog {
 
 #[derive(Debug, Clone, Serialize)]
 pub(crate) struct ThemeCatalogResponse {
-    pub(crate) schema: String,
     pub(crate) source: String,
     pub(crate) default: String,
     pub(crate) required: Vec<String>,
@@ -230,7 +227,6 @@ pub(crate) struct AppState {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct CoronatioRoot {
-    pub(crate) schema: String,
     pub(crate) kind: String,
     pub(crate) product: String,
     pub(crate) routes: Vec<String>,
@@ -298,7 +294,6 @@ pub(crate) enum InstallMode {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct TabList {
-    pub(crate) schema: String,
     pub(crate) tab_root: String,
     pub(crate) native_panes: Vec<CrownPane>,
     pub(crate) tabs: Vec<TabManifest>,
@@ -325,7 +320,6 @@ impl Default for TabVisibility {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct RegistryReadback {
-    pub(crate) schema: String,
     pub(crate) source_contract: String,
     pub(crate) starred_tab: String,
     pub(crate) default_route_tab: String,
@@ -380,7 +374,6 @@ pub(crate) struct CoronatioTabContract {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct StartupReadback {
-    pub(crate) schema: String,
     pub(crate) phases: Vec<String>,
     pub(crate) current_phase: String,
     pub(crate) connection_status: String,
@@ -393,7 +386,6 @@ pub(crate) struct StartupReadback {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct LanePolicyReadback {
-    pub(crate) schema: String,
     pub(crate) policies: Vec<InstallLanePolicy>,
 }
 
@@ -409,7 +401,6 @@ pub(crate) struct InstallLanePolicy {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct FallbackReadback {
-    pub(crate) schema: String,
     pub(crate) safe_pane: String,
     pub(crate) activation_reasons: Vec<String>,
     pub(crate) recovery_sequence: Vec<String>,
@@ -419,7 +410,6 @@ pub(crate) struct FallbackReadback {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct TopicCatalogReadback {
-    pub(crate) schema: String,
     pub(crate) transport: String,
     pub(crate) stream_policy: String,
     pub(crate) renew_policy: String,
@@ -453,7 +443,6 @@ pub(crate) struct TopicContract {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct MonitorPulseReadback {
-    pub(crate) schema: String,
     pub(crate) topic: TopicContract,
     pub(crate) snapshot_route: String,
     pub(crate) event_route: String,
@@ -465,7 +454,6 @@ pub(crate) struct MonitorPulseReadback {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct PulseStreamContract {
-    pub(crate) schema: String,
     pub(crate) first_event: String,
     pub(crate) poke_data: String,
     pub(crate) lease_seconds: u64,

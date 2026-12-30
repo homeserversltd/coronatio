@@ -122,14 +122,13 @@ fn stats_topic_contract() -> TopicContract {
         crate::bands::pulse::STATS_INTERVAL_SECONDS,
         false,
         vec![],
-        "coronatio.stats.snapshot.v1, constructed for the current session",
+        "Stats snapshot constructed for the current session",
         "periodic snapshot while a Stats subscriber is connected",
     )
 }
 
 pub(crate) fn monitor_pulse_readback() -> MonitorPulseReadback {
     MonitorPulseReadback {
-        schema: "coronatio.monitor-pulse.v1".to_string(),
         topic: stats_topic_contract(),
         snapshot_route: "/api/stats".to_string(),
         event_route: "/api/stats/pulse".to_string(),
@@ -147,7 +146,6 @@ pub(crate) fn monitor_pulse_readback() -> MonitorPulseReadback {
 
 fn pulse_stream_contract() -> PulseStreamContract {
     PulseStreamContract {
-        schema: "coronatio.pulse.stream.v1".to_string(),
         first_event: "pulse.open".to_string(),
         poke_data: "{}".to_string(),
         lease_seconds: 0,
@@ -157,7 +155,6 @@ fn pulse_stream_contract() -> PulseStreamContract {
 
 pub(crate) fn frontend_storage_readback() -> FrontendStorageReadback {
     FrontendStorageReadback {
-        schema: "coronatio.frontend-storage.contract.v1".to_string(),
         status: "contract-only".to_string(),
         route: "/api/frontend/storage".to_string(),
         persisted_stores: vec![

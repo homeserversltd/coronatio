@@ -25,7 +25,6 @@ pub(super) async fn portals_config_route() -> impl IntoResponse {
         Err(signal) => (
             StatusCode::OK,
             Json(PortalConfigResponse {
-                schema: "coronatio.portals.config.v1".to_string(),
                 route: "/api/portals".to_string(),
                 success: false,
                 source: APPLIANCE_CONFIG_JSON.to_string(),
@@ -43,7 +42,6 @@ pub(super) async fn portals_factory_route() -> impl IntoResponse {
     (
         StatusCode::OK,
         Json(PortalFactoryResponse {
-            schema: "coronatio.portals.factory.v1".to_string(),
             success: first_missing_signal == "none",
             source,
             factory_portals,
@@ -63,7 +61,6 @@ pub(crate) async fn read_portals_config() -> Result<PortalConfigResponse, String
     let portals = extract_portals(&value);
     let (factory_source, factory_portals, factory_signal) = read_factory_portal_names().await;
     Ok(PortalConfigResponse {
-        schema: "coronatio.portals.config.v1".to_string(),
         route: "/api/portals".to_string(),
         success: true,
         source,
@@ -258,7 +255,6 @@ pub(super) async fn portal_service_control_route(State(state): State<AppState>, 
             return (
                 StatusCode::BAD_REQUEST,
                 Json(serde_json::json!({
-                    "schema": "coronatio.portals.service_control.v1",
                     "success": false,
                     "ok": false,
                     "accepted": false,
@@ -275,7 +271,6 @@ pub(super) async fn portal_service_control_route(State(state): State<AppState>, 
             return (
                 StatusCode::BAD_REQUEST,
                 Json(serde_json::json!({
-                    "schema": "coronatio.portals.service_control.v1",
                     "success": false,
                     "ok": false,
                     "accepted": false,
@@ -363,7 +358,6 @@ fn portal_service_mutation_response(caduceus: CaduceusHttpReadback) -> Response 
     (
         status,
         Json(serde_json::json!({
-            "schema": "coronatio.portals.service_control.v1",
             "success": success,
             "ok": success,
             "message": message,
@@ -380,7 +374,6 @@ fn portal_service_allowlist_refusal_response(service: &str, signal: String) -> R
     (
         StatusCode::FORBIDDEN,
         Json(serde_json::json!({
-            "schema": "coronatio.portals.service_control.refusal.v1",
             "success": false,
             "ok": false,
             "accepted": false,
@@ -405,7 +398,6 @@ fn services_mutation_context_refusal_response(method: &str, path: &str, refusal:
     (
         StatusCode::from_u16(refusal.status).unwrap_or(StatusCode::SERVICE_UNAVAILABLE),
         Json(serde_json::json!({
-            "schema": "coronatio.services.mutation.refusal.v1",
             "success": false,
             "ok": false,
             "accepted": false,

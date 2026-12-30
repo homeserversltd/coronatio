@@ -296,7 +296,6 @@ async fn authorize_portal_mutation(
         (
             mutation_response_status(&caduceus),
             Json(serde_json::json!({
-                "schema": "coronatio.homeserver.route.mutation.v1",
                 "ok": caduceus.ok,
                 "accepted": caduceus.ok,
                 "method": method,

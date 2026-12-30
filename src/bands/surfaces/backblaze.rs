@@ -1,3 +1,4 @@
+use crate::bands::caduceus::REDACTED;
 use std::sync::Arc;
 use crate::bands::caduceus_access::AttendanceCacheService;
 use axum::extract::State;
@@ -96,7 +97,7 @@ async fn backups_pair_forward(attendance_cache: &Arc<AttendanceCacheService>, he
     ).await;
     if let Some(pin) = ask_pin.filter(|pin| !pin.is_empty()) {
         backblaze_redact_credentials(&mut reply.body, &pin, &pin);
-        reply.first_missing_signal = reply.first_missing_signal.replace(&pin, "[redacted]");
+        reply.first_missing_signal = reply.first_missing_signal.replace(&pin, REDACTED);
     }
     if act { eprintln!("coronatio {path} {}", if reply.ok { "ok" } else { "refused" }); }
     backups_pair_response(reply)
@@ -228,14 +229,14 @@ fn backblaze_readback_response(readback: CaduceusHttpReadback) -> Response {
 fn backblaze_redact_credentials(value: &mut serde_json::Value, key: &str, secret: &str) {
     match value {
         serde_json::Value::String(text) => {
-            *text = text.replace(secret, "[redacted]").replace(key, "[redacted]");
+            *text = text.replace(secret, REDACTED).replace(key, REDACTED);
         }
         serde_json::Value::Array(values) => for value in values { backblaze_redact_credentials(value, key, secret); },
         serde_json::Value::Object(values) => {
             let old = std::mem::take(values);
             for (field, mut value) in old {
-                let name = field.replace(secret, "[redacted]").replace(key, "[redacted]");
-                if matches!(field.as_str(), "keyId" | "key_id" | "applicationKey" | "application_key") { value = "[redacted]".into(); }
+                let name = field.replace(secret, REDACTED).replace(key, REDACTED);
+                if matches!(field.as_str(), "keyId" | "key_id" | "applicationKey" | "application_key") { value = REDACTED.into(); }
                 else { backblaze_redact_credentials(&mut value, key, secret); }
                 values.insert(name, value);
             }
@@ -453,7 +454,7 @@ pub(super) async fn backblaze_bucket_post_route(State(state): State<AppState>, h
     if key.is_none_or(str::is_empty) || secret.is_none_or(str::is_empty) { return backblaze_error(StatusCode::BAD_REQUEST, "credentials are required"); }
     let mut receipt = backblaze_act(&state.attendance_cache, &headers, &path, serde_json::json!({"actuator":format!("backblaze-{verb}"),"metadata":{"bucket":bucket,"keyId":key,"applicationKey":secret}})).await;
     backblaze_redact_credentials(&mut receipt.body, key.unwrap_or_default(), secret.unwrap_or_default());
-    receipt.first_missing_signal = receipt.first_missing_signal.replace(secret.unwrap_or_default(), "[redacted]").replace(key.unwrap_or_default(), "[redacted]");
+    receipt.first_missing_signal = receipt.first_missing_signal.replace(secret.unwrap_or_default(), REDACTED).replace(key.unwrap_or_default(), REDACTED);
     backblaze_readback_response(receipt)
 }
 pub(super) async fn backblaze_bucket_verify_route(State(state): State<AppState>, headers: axum::http::HeaderMap, Path(bucket): Path<String>) -> Response {

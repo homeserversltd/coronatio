@@ -135,7 +135,6 @@ pub(crate) async fn registry_readback(xenia_status: &XeniaStatusService) -> Regi
     let native_tab_contracts = build_tab_contracts(&value, &xenia_status.status(true).await).await;
     let facts = iris::from_coronatio_contracts(&native_tab_contracts, registry_starred(&value));
     RegistryReadback {
-        schema: "coronatio.registry.v1".to_string(),
         source_contract: "/etc/appliance/config.json tabs{} presentation + native crown panes + /etc/appliance/cartridges.json legacy lane + Caduceus GET /api/v1/xenia/status paired execution facts".to_string(),
         starred_tab: registry_starred(&value).to_string(),
         default_route_tab: iris::initial_tab(&iris::plan(&facts, Session::Guest)),
@@ -224,7 +223,6 @@ pub(crate) async fn initial_tab(xenia_status: &XeniaStatusService, connection_ok
 
 pub(crate) async fn startup_readback(xenia_status: &XeniaStatusService) -> StartupReadback {
     StartupReadback {
-        schema: "coronatio.startup.v1".to_string(),
         phases: vec!["idle", "loading-config", "connecting-events", "app-ready", "fallback", "error"]
             .into_iter()
             .map(String::from)
@@ -240,7 +238,6 @@ pub(crate) async fn startup_readback(xenia_status: &XeniaStatusService) -> Start
 
 pub(crate) fn lane_policy_readback() -> LanePolicyReadback {
     LanePolicyReadback {
-        schema: "coronatio.lane-policy.v1".to_string(),
         policies: vec![
             InstallLanePolicy { install_mode: InstallMode::DynamicCartridge, success_contract: "manifest validates, staticDir remains inside tab root, optional service health is read separately, routePrefix is /api/tabs/<id>".to_string(), failure_contract: "missing manifest/static asset/service health yields tab-local error and fallback recovery candidate, not host failure".to_string(), recovery_contract: "choose next visible accessible tab; if none, activate fallback receipt".to_string() },
             InstallLanePolicy { install_mode: InstallMode::SourceInjectionRecompile, success_contract: "trusted package injects declared source, host rebuilds, cargo fmt/test/build passes, and this house's internal review pipeline admits source".to_string(), failure_contract: "compile/test/admission failure rejects the package and preserves previous admitted host".to_string(), recovery_contract: "keep old host binary standing; emit source-injection failure receipt".to_string() },
@@ -251,7 +248,6 @@ pub(crate) fn lane_policy_readback() -> LanePolicyReadback {
 
 pub(crate) fn fallback_readback() -> FallbackReadback {
     FallbackReadback {
-        schema: "coronatio.fallback.v1".to_string(),
         safe_pane: "fallback".to_string(),
         activation_reasons: vec![
             "connection_failed",
@@ -297,7 +293,6 @@ pub(crate) fn normalize_tab_id(tab_id: &str) -> String {
 
 pub(crate) fn topic_catalog_readback() -> TopicCatalogReadback {
     TopicCatalogReadback {
-        schema: "coronatio.topic-catalog.v1".to_string(),
         transport: "SSE EventSource".to_string(),
         stream_policy: "open a pane stream only while the pane is active and document is visible; core topics stay independent of active pane".to_string(),
         renew_policy: "no renewal required; legacy renew routes are no-ops".to_string(),

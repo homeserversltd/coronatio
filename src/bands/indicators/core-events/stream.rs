@@ -123,7 +123,6 @@ pub(crate) async fn subscribe_core_stream(
             state.opened = true;
             let id = state.stream_id.clone();
             let data = serde_json::json!({
-                "schema":"coronatio.core.events.v1",
                 "streamId":id,
                 "topics":catalog().iter().map(|entry| entry.topic_id).collect::<Vec<_>>()
             })
@@ -202,7 +201,6 @@ pub(crate) async fn subscribe_core_stream(
                 entry.topic_id, live.session, current, admin, admin_signal, live.fallback_signal.clone(),
             ).await;
             let mut envelope = serde_json::json!({
-                "schema":"coronatio.core.topic.v1",
                 "topicId":entry.topic_id,
                 "status":if sample.unavailable_signal.is_some() { "unavailable" } else { "snapshot" },
                 "snapshot":sample.snapshot
@@ -281,7 +279,6 @@ pub(crate) async fn subscribe_core_stream(
                 Ok(sample) => {
                     let unavailable = sample.unavailable_signal;
                     let mut envelope = serde_json::json!({
-                        "schema":"coronatio.core.topic.v1",
                         "topicId":entry.topic_id,
                         "status":if unavailable.is_some() { "unavailable" } else { "snapshot" },
                         "snapshot":sample.snapshot
@@ -302,7 +299,6 @@ pub(crate) async fn subscribe_core_stream(
                 }
                 Err(signal) => {
                     let mut envelope = serde_json::json!({
-                        "schema":"coronatio.core.topic.v1",
                         "topicId":entry.topic_id,
                         "status":"unavailable",
                         "firstMissingSignal":signal
@@ -328,7 +324,6 @@ pub(crate) async fn subscribe_core_stream(
                 "caduceus-attendance-session-transitioned".to_owned(),
             );
             let mut envelope = serde_json::json!({
-                "schema":"coronatio.core.topic.v1",
                 "topicId":entry.topic_id,
                 "status":"unavailable",
                 "firstMissingSignal":"caduceus-attendance-session-transitioned",
@@ -634,7 +629,6 @@ mod routes {
             Err(signal) => (
                 StatusCode::SERVICE_UNAVAILABLE,
                 Json(serde_json::json!({
-                    "schema":"coronatio.core.events.membership.v1",
                     "streamId":query.stream_id,
                     "status":"attendance-refused",
                     "firstMissingSignal":signal
@@ -675,7 +669,6 @@ mod routes {
         (
             status,
             Json(serde_json::json!({
-                "schema":"coronatio.core.events.membership.v1",
                 "streamId":stream_id,
                 "status":membership_status
             })),

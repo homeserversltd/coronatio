@@ -34,13 +34,12 @@ pub(super) async fn attendance_limit_get_route() -> Response {
     ).await;
     let body = match readback {
         readback if (200..300).contains(&readback.status) => serde_json::json!({
-            "schema":"coronatio.attendance.limit.v1",
             "ok":readback.body.get("ok"),
             "seconds":readback.body.get("seconds"),
-            "firstMissingSignal":readback.body.get("firstMissingSignal")
+            "firstMissingSignal":crate::bands::caduceus::caduceus_body_signal(&readback.body)
         }),
         _ => serde_json::json!({
-            "schema":"coronatio.attendance.limit.v1","ok":false,"seconds":null,
+            "ok":false,"seconds":null,
             "firstMissingSignal":"attendance-limit-unavailable"
         }),
     };

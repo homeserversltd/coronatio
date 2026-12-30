@@ -57,7 +57,6 @@ pub(crate) async fn pane_route(Path(pane_id): Path<String>) -> impl IntoResponse
 pub(crate) async fn tabs_route(State(state): State<AppState>) -> impl IntoResponse {
     match load_tab_manifests(&state.tab_root).await {
         Ok(tabs) => Json(TabList {
-            schema: "coronatio.tabs.v1".to_string(),
             tab_root: state.tab_root.display().to_string(),
             native_panes: native_crown_panes(),
             tabs,

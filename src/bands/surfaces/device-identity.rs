@@ -19,7 +19,7 @@ use super::OptionalJson;
 
 fn device_identity_refusal(path: &str) -> Response {
     (StatusCode::UNAUTHORIZED, Json(serde_json::json!({
-        "schema": "coronatio.network.identity.refusal.v1", "ok": false,
+        "ok": false,
         "error": "admin-session-required", "firstMissingSignal": "admin-session-required", "path": path
     }))).into_response()
 }
@@ -85,7 +85,7 @@ async fn device_identity_read(attendance_cache: &Arc<AttendanceCacheService>, pa
         return (StatusCode::OK, Json(payload)).into_response();
     }
     (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
-        "schema": "coronatio.network.identity.read.error.v1", "ok": false, "path": path,
+        "ok": false, "path": path,
         "authority": "Caduceus network identity", "firstMissingSignal": readback.first_missing_signal
     }))).into_response()
 }

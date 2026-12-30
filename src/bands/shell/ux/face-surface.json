@@ -1,7 +1,6 @@
 {
   "schema": "coronatio.face-surface.v1",
   "face": "Coronatio",
-  "source_sha": "249562b0b580713e52a0cac91375e93fbf253cb3",
   "primitives": [
     "badge",
     "breadcrumbs",
@@ -204,7 +203,6 @@
     "toast": {
       "path": "src/bands/shell/ux/showcase/toast.html",
       "origin": "browser-constructed",
-      "constructor": "src/bands/shell/document-4-tail.rs:16-29",
       "sha256": "2030dde518456cb2d2a4d17a13acae27fe28a032cae6cb15751240f2a31ff407"
     },
     "toggle": {

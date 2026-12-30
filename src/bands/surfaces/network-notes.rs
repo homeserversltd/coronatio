@@ -55,7 +55,6 @@ pub(super) async fn network_notes_read_route() -> Response {
         (true, Some(notes)) if notes.is_object() => (
             StatusCode::OK,
             Json(serde_json::json!({
-                "schema": "coronatio.network.notes.projection.v1",
                 "ok": true,
                 "notes": notes,
                 "authority": "Caduceus durable notes map",
@@ -66,7 +65,6 @@ pub(super) async fn network_notes_read_route() -> Response {
         _ => (
             StatusCode::SERVICE_UNAVAILABLE,
             Json(serde_json::json!({
-                "schema": "coronatio.network.notes.projection.v1",
                 "ok": false,
                 "notes": {},
                 "authority": "Caduceus durable notes map",
@@ -120,7 +118,6 @@ fn network_note_invalid_payload_response() -> Response {
     (
         StatusCode::BAD_REQUEST,
         Json(serde_json::json!({
-            "schema": "coronatio.network.notes.mutation.v1",
             "ok": false,
             "accepted": false,
             "error": "network-note-payload-invalid",
@@ -141,7 +138,6 @@ fn network_note_write_response(readback: CaduceusHttpReadback, completed: bool) 
     (
         status,
         Json(serde_json::json!({
-            "schema": "coronatio.network.notes.mutation.v1",
             "ok": completed,
             "accepted": completed,
             "completed": completed,

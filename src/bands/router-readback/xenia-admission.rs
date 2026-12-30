@@ -82,7 +82,6 @@ pub(crate) struct CartridgeFaultReceipt {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 struct CartridgeFaultReadback {
-    schema: String,
     readback_lane: String,
     capacity: usize,
     receipts: Vec<CartridgeFaultReceipt>,
@@ -153,7 +152,6 @@ pub(crate) async fn faults_route() -> impl IntoResponse {
         .cloned()
         .collect();
     Json(CartridgeFaultReadback {
-        schema: "coronatio.cartridge-faults.v1".to_string(),
         readback_lane: "occurred_at-unix-seconds".to_string(),
         capacity: CARTRIDGE_FAULT_RECEIPT_CAPACITY,
         receipts,

@@ -21,7 +21,6 @@ fn firewall_guest_refusal(path: &str) -> Response {
     (
         StatusCode::UNAUTHORIZED,
         Json(serde_json::json!({
-            "schema": "coronatio.firewall.refusal.v1",
             "ok": false,
             "path": path,
             "error": "admin-session-required",
@@ -46,7 +45,6 @@ fn firewall_payload(
         return Err((
             StatusCode::BAD_REQUEST,
             Json(serde_json::json!({
-                "schema": "coronatio.firewall.refusal.v1",
                 "ok": false,
                 "path": crown_path,
                 "error": "firewall-payload-invalid",
@@ -113,7 +111,6 @@ fn firewall_staff_response(readback: CaduceusHttpReadback, path: &str) -> Respon
     (
         StatusCode::SERVICE_UNAVAILABLE,
         Json(serde_json::json!({
-            "schema": "coronatio.firewall.staff-unavailable.v1",
             "ok": false,
             "path": path,
             "message": "Child-device controls are unavailable because the seated Caduceus door did not answer.",

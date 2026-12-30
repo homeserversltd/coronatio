@@ -432,7 +432,6 @@ pub(crate) async fn stats_pulse_downgrade_route(State(state): State<AppState>, h
 
 fn membership_response(status: StatusCode, stream_id: &str, membership_status: &str) -> Response {
     (status, Json(serde_json::json!({
-        "schema": "coronatio.stats.events.membership.v1",
         "streamId": stream_id,
         "status": membership_status,
     }))).into_response()
@@ -513,7 +512,6 @@ async fn next_frame(subscription: &mut PulseSubscription) -> Option<PulseWireFra
             event: "pulse.open".to_string(),
             id: Some(subscription.stream_id.clone()),
             data: serde_json::json!({
-                "schema": "coronatio.pulse.stream.v1",
                 "streamId": subscription.stream_id,
             }).to_string(),
         });

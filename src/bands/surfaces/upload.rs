@@ -349,7 +349,6 @@ async fn upload_browse_hierarchical_response(query: UploadBrowseQuery, admin_hea
         return (
             StatusCode::BAD_REQUEST,
             Json(serde_json::json!({
-                "schema": "coronatio.upload.browse_hierarchical.v1",
                 "ok": false,
                 "success": false,
                 "path": requested,
@@ -366,12 +365,11 @@ async fn upload_browse_hierarchical_response(query: UploadBrowseQuery, admin_hea
     let entries = match upload_folders(&root, &display_root, &real_path, admin_headers).await {
         Ok(entries) => entries,
         Err(signal) if signal == "upload-path-blacklisted" => return (StatusCode::FORBIDDEN, Json(serde_json::json!({
-            "schema":"coronatio.upload.browse_hierarchical.v1","ok":false,"success":false,
+            "ok":false,"success":false,
             "entries":[],"firstMissingSignal":"upload-path-blacklisted"
         }))).into_response(),
         Err(signal) if signal == "agathodaimon-nas-list-path-invalid" => return invalid(),
         Err(signal) => return Json(serde_json::json!({
-            "schema": "coronatio.upload.browse_hierarchical.v1",
             "ok": true,
             "success": true,
             "nasUnavailable": signal.starts_with("agathodaimon-nas-list-mount-"),
@@ -384,7 +382,6 @@ async fn upload_browse_hierarchical_response(query: UploadBrowseQuery, admin_hea
         })).into_response(),
     };
     Json(serde_json::json!({
-        "schema": "coronatio.upload.browse_hierarchical.v1",
         "ok": true,
         "success": true,
         "path": upload_display_path(&root, &display_root, &real_path),
@@ -425,7 +422,7 @@ async fn upload_blacklist() -> Vec<String> {
 pub(super) async fn upload_default_directory_route() -> impl IntoResponse {
     let value = upload_config_value().await;
     let path = upload_data(&value).and_then(|data| data.get("default-directory").or_else(|| data.get("defaultDirectory"))).and_then(serde_json::Value::as_str).unwrap_or("/mnt/nas");
-    Json(serde_json::json!({"schema":"coronatio.upload.default_directory.v1","ok":true,"defaultPath":path,"firstMissingSignal":"none"}))
+    Json(serde_json::json!({"ok":true,"defaultPath":path,"firstMissingSignal":"none"}))
 }
 
 pub(super) async fn upload_default_directory_update_route(State(state): State<AppState>, headers: axum::http::HeaderMap, Json(body): Json<serde_json::Value>) -> Response {
@@ -436,7 +433,7 @@ pub(super) async fn upload_default_directory_update_route(State(state): State<Ap
 
 pub(super) async fn upload_blacklist_admin_route(State(state): State<AppState>, headers: axum::http::HeaderMap) -> Response {
     if session_projection_from_headers(&state.attendance_cache, &headers).await != Session::Admin { return upload_admin_read_refusal_response("/api/upload/blacklist/list"); }
-    Json(serde_json::json!({"schema":"coronatio.upload.blacklist.v1","ok":true,"blacklist":upload_blacklist().await,"firstMissingSignal":"none"})).into_response()
+    Json(serde_json::json!({"ok":true,"blacklist":upload_blacklist().await,"firstMissingSignal":"none"})).into_response()
 }
 
 pub(super) async fn upload_blacklist_update(attendance_cache: &Arc<AttendanceCacheService>, headers: &axum::http::HeaderMap, body: serde_json::Value) -> Response {
@@ -448,7 +445,7 @@ pub(super) async fn upload_blacklist_update(attendance_cache: &Arc<AttendanceCac
 
 pub(super) async fn upload_pin_required_route() -> impl IntoResponse {
     let required = upload_pin_required().await;
-    Json(serde_json::json!({"schema":"coronatio.upload.pin_required.v1","ok":true,"isPinRequired":required,"firstMissingSignal":"none"}))
+    Json(serde_json::json!({"ok":true,"isPinRequired":required,"firstMissingSignal":"none"}))
 }
 
 pub(super) async fn upload_pin_required_update(attendance_cache: &Arc<AttendanceCacheService>, headers: &axum::http::HeaderMap, body: serde_json::Value) -> Response {
@@ -461,7 +458,7 @@ pub(super) async fn upload_clobber_route() -> impl IntoResponse {
     let value = upload_config_value().await;
     let clobber = upload_data(&value).and_then(|data| data.get("clobber"))
         .and_then(serde_json::Value::as_bool).unwrap_or(false);
-    Json(serde_json::json!({"schema":"coronatio.upload.clobber.v1","ok":true,"clobber":clobber,"firstMissingSignal":"none"}))
+    Json(serde_json::json!({"ok":true,"clobber":clobber,"firstMissingSignal":"none"}))
 }
 
 pub(super) async fn upload_clobber_update(attendance_cache: &Arc<AttendanceCacheService>, headers: &axum::http::HeaderMap, body: serde_json::Value) -> Response {
@@ -578,7 +575,6 @@ fn upload_submit_response(
     (
         status,
         Json(serde_json::json!({
-            "schema": "coronatio.upload.submit.v1",
             "ok": ok,
             "accepted": ok,
             "filename": filename,
@@ -607,7 +603,6 @@ pub(super) async fn upload_file_route(headers: axum::http::HeaderMap, mut multip
                 return (
                     StatusCode::BAD_REQUEST,
                     Json(serde_json::json!({
-                        "schema": "coronatio.upload.error.v1",
                         "ok": false,
                         "error": error.to_string(),
                         "firstMissingSignal": "upload-form-read-failed"
@@ -635,7 +630,6 @@ pub(super) async fn upload_file_route(headers: axum::http::HeaderMap, mut multip
                     return (
                         StatusCode::INTERNAL_SERVER_ERROR,
                         Json(serde_json::json!({
-                            "schema": "coronatio.upload.error.v1",
                             "ok": false,
                             "firstMissingSignal": signal
                         })),
@@ -654,7 +648,6 @@ pub(super) async fn upload_file_route(headers: axum::http::HeaderMap, mut multip
                         return (
                             StatusCode::BAD_REQUEST,
                             Json(serde_json::json!({
-                                "schema": "coronatio.upload.error.v1",
                                 "ok": false,
                                 "error": error.to_string(),
                                 "firstMissingSignal": "upload-form-read-failed"
@@ -667,7 +660,6 @@ pub(super) async fn upload_file_route(headers: axum::http::HeaderMap, mut multip
                     return (
                         StatusCode::INTERNAL_SERVER_ERROR,
                         Json(serde_json::json!({
-                            "schema": "coronatio.upload.error.v1",
                             "ok": false,
                             "firstMissingSignal": "upload-spool-write-failed"
                         })),
@@ -678,7 +670,6 @@ pub(super) async fn upload_file_route(headers: axum::http::HeaderMap, mut multip
                     return (
                         StatusCode::BAD_REQUEST,
                         Json(serde_json::json!({
-                            "schema": "coronatio.upload.error.v1",
                             "ok": false,
                             "firstMissingSignal": "upload-size-overflow"
                         })),
@@ -692,7 +683,6 @@ pub(super) async fn upload_file_route(headers: axum::http::HeaderMap, mut multip
                 return (
                     StatusCode::INTERNAL_SERVER_ERROR,
                     Json(serde_json::json!({
-                        "schema": "coronatio.upload.error.v1",
                         "ok": false,
                         "firstMissingSignal": "upload-spool-flush-failed"
                     })),
@@ -710,7 +700,6 @@ pub(super) async fn upload_file_route(headers: axum::http::HeaderMap, mut multip
         return (
             StatusCode::BAD_REQUEST,
             Json(serde_json::json!({
-                "schema": "coronatio.upload.error.v1",
                 "ok": false,
                 "error": "file field is empty or missing",
                 "firstMissingSignal": "upload-file-missing"
@@ -845,7 +834,7 @@ pub(super) async fn upload_file_route(headers: axum::http::HeaderMap, mut multip
 }
 
 fn upload_admin_read_refusal_response(path: &str) -> Response {
-    (StatusCode::UNAUTHORIZED, Json(serde_json::json!({"schema": "coronatio.upload.admin.read.refusal.v1", "success": false, "accepted": false, "family": "file-ingress", "error": "admin-session-required", "firstMissingSignal": "admin-session-required", "path": path}))).into_response()
+    (StatusCode::UNAUTHORIZED, Json(serde_json::json!({"success": false, "accepted": false, "family": "file-ingress", "error": "admin-session-required", "firstMissingSignal": "admin-session-required", "path": path}))).into_response()
 }
 
 pub(super) async fn upload_history_admin_route(State(state): State<AppState>, headers: axum::http::HeaderMap) -> Response {
@@ -856,12 +845,10 @@ pub(super) async fn upload_history_admin_route(State(state): State<AppState>, he
 async fn upload_history_route() -> impl IntoResponse {
     match hyalos_upload_history_readback().await {
         Some(history) => (StatusCode::OK, Json(serde_json::json!({
-            "schema": "coronatio.upload.history.v1",
             "ok": true,
             "history": history,
         }))),
         _ => (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
-            "schema": "coronatio.upload.history.v1",
             "ok": false,
             "message": "Could not load upload history. Try again.",
         }))),
@@ -882,7 +869,6 @@ async fn clear_upload_history_route(attendance_cache: &Arc<AttendanceCacheServic
         }
     };
     (status, Json(serde_json::json!({
-        "schema": "coronatio.upload.history.clear.v1",
         "ok": ok,
         "message": message,
     }))).into_response()
@@ -893,7 +879,6 @@ pub(super) async fn upload_admin_mutation_route(State(state): State<AppState>, h
     if let Some(refusal) = mutation_context_refusal(&headers) {
         let caduceus = mutation_refusal_readback(path, refusal);
         return (mutation_response_status(&caduceus), Json(serde_json::json!({
-            "schema": "coronatio.homeserver.route.mutation.v1",
             "ok": false,
             "accepted": false,
             "method": method.as_str(),

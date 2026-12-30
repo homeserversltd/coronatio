@@ -23,7 +23,6 @@ async fn power_usage_response(attendance_cache: &Arc<AttendanceCacheService>, he
     let unavailable = sample.unavailable_signal;
     let mut body = sample.snapshot;
     if let Some(object) = body.as_object_mut() {
-        object.insert("schema".to_owned(), serde_json::Value::String("coronatio.power.usage.v1".to_owned()));
         object.insert("ok".to_owned(), serde_json::Value::Bool(unavailable.is_none()));
         object.insert("success".to_owned(), serde_json::Value::Bool(unavailable.is_none()));
         object.insert("method".to_owned(), serde_json::Value::String(method.to_owned()));
@@ -52,7 +51,7 @@ fn power_usage_unavailable_response(method: &str, path: &str, signal: &str) -> R
     (
         StatusCode::SERVICE_UNAVAILABLE,
         Json(serde_json::json!({
-            "schema":"coronatio.power.usage.v1","ok":false,"success":false,
+            "ok":false,"success":false,
             "method":method,"path":path,"family":"power-monitor",
             "authority":"Caduceus appliance stats and raw stats history",
             "current":null,"historical":[],"averages":{"5s":null,"30s":null,"60s":null},
@@ -75,7 +74,6 @@ pub(super) async fn power_calibration_get_route() -> Response {
                 if readback.ok { readback.body[key].clone() } else { unavailable }
             };
             serde_json::json!({
-                "schema":"coronatio.power.calibration.v1",
                 "ok":readback.body.get("ok"),
                 "factor":readback.body.get("factor"),
                 "default":metadata("default", serde_json::Value::Null),
@@ -88,7 +86,7 @@ pub(super) async fn power_calibration_get_route() -> Response {
             })
         },
         _ => serde_json::json!({
-            "schema":"coronatio.power.calibration.v1","ok":false,"factor":1.0,
+            "ok":false,"factor":1.0,
             "default":null,"processor":"","known":false,"overridden":false,
             "minimum":null,"maximum":null,"firstMissingSignal":"power-calibration-config-unavailable"
         }),
@@ -118,14 +116,14 @@ async fn actuate_power_calibration_write(
 pub(super) async fn power_calibration_post_route(State(state): State<AppState>, headers: axum::http::HeaderMap, body: Bytes) -> Response {
     if session_projection_from_headers(&state.attendance_cache, &headers).await != Session::Admin {
         return (StatusCode::UNAUTHORIZED, Json(serde_json::json!({
-            "schema":"coronatio.power.calibration.v1","ok":false,"accepted":false,
+            "ok":false,"accepted":false,
             "firstMissingSignal":"admin-session-required"
         }))).into_response();
     }
     let payload = match serde_json::from_slice::<serde_json::Value>(&body) {
         Ok(value) => value,
         Err(_) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({
-            "schema":"coronatio.power.calibration.v1","ok":false,"accepted":false,
+            "ok":false,"accepted":false,
             "firstMissingSignal":"power-calibration-payload-invalid"
         }))).into_response(),
     };
@@ -142,7 +140,7 @@ pub(super) async fn power_calibration_post_route(State(state): State<AppState>, 
     let readback = match readback {
         Ok(readback) => readback,
         Err(_) => return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
-            "schema":"coronatio.power.calibration.v1","ok":false,"accepted":false,
+            "ok":false,"accepted":false,
             "firstMissingSignal":"caduceus-config-set-task-failed"
         }))).into_response(),
     };
@@ -154,7 +152,7 @@ pub(super) async fn power_calibration_post_route(State(state): State<AppState>, 
 pub(super) async fn power_calibration_reset_route(State(state): State<AppState>, headers: axum::http::HeaderMap) -> Response {
     if session_projection_from_headers(&state.attendance_cache, &headers).await != Session::Admin {
         return (StatusCode::UNAUTHORIZED, Json(serde_json::json!({
-            "schema":"coronatio.power.calibration.v1","ok":false,"accepted":false,
+            "ok":false,"accepted":false,
             "firstMissingSignal":"admin-session-required"
         }))).into_response();
     }
@@ -167,7 +165,7 @@ pub(super) async fn power_calibration_reset_route(State(state): State<AppState>,
     let readback = match readback {
         Ok(readback) => readback,
         Err(_) => return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
-            "schema":"coronatio.power.calibration.v1","ok":false,"accepted":false,
+            "ok":false,"accepted":false,
             "firstMissingSignal":"power-calibration-reset-task-failed"
         }))).into_response(),
     };

@@ -40,7 +40,6 @@ pub(crate) async fn caduceus_update_service_status_route(State(state): State<App
     (
         status,
         Json(serde_json::json!({
-            "schema": "coronatio.caduceus.update.service.status.v1",
             "ok": ok,
             "readback": readback,
             "firstMissingSignal": first_missing_signal,
@@ -66,7 +65,6 @@ pub(crate) async fn caduceus_update_service_toggle_route(
     (
         status,
         Json(serde_json::json!({
-            "schema": "coronatio.caduceus.mutation.v1",
             "ok": ok,
             "accepted": ok,
             "route": "update_service_toggle",
@@ -193,7 +191,6 @@ fn caduceus_mutation_response(route: &str, readback: CaduceusHttpReadback) -> (S
     (
         mutation_response_status(&readback),
         Json(serde_json::json!({
-            "schema": "coronatio.caduceus.mutation.v1",
             "ok": readback.ok,
             "accepted": readback.ok,
             "route": route,

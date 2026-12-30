@@ -4,6 +4,8 @@ mod admin_fragments;
 mod hyalos;
 #[path = "keyman.rs"]
 mod keyman;
+#[path = "redaction.rs"]
+mod redaction;
 #[path = "transport.rs"]
 mod transport;
 #[path = "update-manager.rs"]
@@ -28,7 +30,9 @@ pub(crate) use keyman::{
     caduceus_keyman_key_status_route, caduceus_keyman_update_key_route, redact_keyman_receipt,
     KeymanDoorRequest,
 };
+pub(crate) use redaction::{redact_receipt, ReceiptRedaction, REDACTED};
 pub(crate) use transport::{
+    caduceus_body_signal,
     caduceus_attendance_exchange, caduceus_config_set, caduceus_http, caduceus_http_json,
     caduceus_http_json_with_attendance_and_document,
     caduceus_http_json_with_attendance_and_document_timeout, caduceus_http_timeout,

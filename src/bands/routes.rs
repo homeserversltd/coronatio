@@ -201,7 +201,6 @@ pub(crate) async fn update_manager_appliance_stats(State(state): State<AppState>
 
 pub(crate) async fn api_root_route(State(state): State<AppState>) -> impl IntoResponse {
     Json(CoronatioRoot {
-        schema: "coronatio.api.root.v1".to_string(),
         kind: "coronatio-root".to_string(),
         product: "Coronatio".to_string(),
         routes: vec![
@@ -269,7 +268,6 @@ pub(crate) async fn api_root_route(State(state): State<AppState>) -> impl IntoRe
 
 pub(crate) async fn panes_route() -> impl IntoResponse {
     Json(serde_json::json!({
-        "schema": "coronatio.panes.v1",
         "product": "Coronatio",
         "panes": native_crown_panes()
     }))
@@ -435,7 +433,6 @@ pub(crate) async fn fallback_route() -> impl IntoResponse {
 pub(crate) async fn favorites_route(State(state): State<AppState>) -> impl IntoResponse {
     match load_favorite_manifest(&state.xenia_status).await {
         Ok((source, manifest)) => Json(FavoriteManifestResponse {
-            schema: "coronatio.favorite-manifest.response.v1".to_string(),
             source,
             starred_tab: manifest.starred_tab,
             tabs: manifest.tabs,
@@ -445,7 +442,6 @@ pub(crate) async fn favorites_route(State(state): State<AppState>) -> impl IntoR
         Err(error) => (
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(serde_json::json!({
-                "schema": "coronatio.favorite-manifest.error.v1",
                 "ok": false,
                 "error": error,
                 "expected": "/etc/appliance/config.json tabs.starred",
@@ -458,7 +454,6 @@ pub(crate) async fn favorites_route(State(state): State<AppState>) -> impl IntoR
 pub(crate) async fn get_starred_tab_route(State(state): State<AppState>) -> impl IntoResponse {
     match load_favorite_manifest(&state.xenia_status).await {
         Ok((source, manifest)) => Json(StarredTabResponse {
-            schema: "coronatio.starred-tab.response.v1".to_string(),
             success: true,
             starred_tab: manifest.starred_tab,
             source,
@@ -467,7 +462,6 @@ pub(crate) async fn get_starred_tab_route(State(state): State<AppState>) -> impl
         Err(error) => (
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(serde_json::json!({
-                "schema": "coronatio.starred-tab.error.v1",
                 "success": false,
                 "error": error,
             })),
@@ -1123,7 +1117,6 @@ pub(crate) async fn themes_route() -> impl IntoResponse {
         Err(error) => (
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(serde_json::json!({
-                "schema": "coronatio.theme-catalog.error.v1",
                 "ok": false,
                 "error": error,
                 "expected": "/etc/appliance/config.json global.theme.name",
@@ -1147,7 +1140,6 @@ pub(crate) fn theme_catalog_response(source: &str, value: &serde_json::Value) ->
     let catalog = firmware_theme_catalog(default)?;
     validate_theme_catalog(&catalog)?;
     Ok(ThemeCatalogResponse {
-        schema: "coronatio.theme-catalog.response.v1".to_string(),
         source: format!("{} global.theme.name; firmware catalog", source),
         default: catalog.default,
         required: REQUIRED_THEME_KEYS.iter().map(|key| (*key).to_string()).collect(),

@@ -55,7 +55,6 @@ pub(crate) async fn face_stage_fallback(method: Method, uri: Uri) -> Response {
         return (
             StatusCode::NOT_FOUND,
             Json(serde_json::json!({
-                "schema": "coronatio.api.error.v1",
                 "error": "api route not found",
                 "path": normalized,
                 "method": method.as_str(),

@@ -40,19 +40,7 @@ fn keyman_text(value: Option<String>) -> Option<String> {
 }
 
 pub(crate) fn redact_keyman_receipt(value: serde_json::Value) -> serde_json::Value {
-    match value {
-        serde_json::Value::Array(values) => serde_json::Value::Array(values.into_iter().map(redact_keyman_receipt).collect()),
-        serde_json::Value::Object(values) => {
-            let values = values.into_iter().filter_map(|(key, value)| {
-                let sensitive = ["password", "secret", "token", "credential", "key_material"]
-                    .iter()
-                    .any(|needle| key.to_ascii_lowercase().contains(needle));
-                (!sensitive).then(|| (key, redact_keyman_receipt(value)))
-            }).collect();
-            serde_json::Value::Object(values)
-        }
-        value => value,
-    }
+    super::redact_receipt(value, super::ReceiptRedaction::KeymanFields)
 }
 
 fn keyman_response(readback: CaduceusHttpReadback) -> (StatusCode, Json<serde_json::Value>) {
@@ -64,7 +52,6 @@ fn keyman_response(readback: CaduceusHttpReadback) -> (StatusCode, Json<serde_js
     (
         status,
         Json(serde_json::json!({
-            "schema": "coronatio.caduceus.keyman.v1",
             "ok": ok,
             "receipt": receipt,
             "receiptFamily": receipt_family,
@@ -77,7 +64,6 @@ fn keyman_input_error(signal: &str) -> (StatusCode, Json<serde_json::Value>) {
     (
         StatusCode::BAD_REQUEST,
         Json(serde_json::json!({
-            "schema": "coronatio.caduceus.keyman.v1",
             "ok": false,
             "firstMissingSignal": signal,
         })),

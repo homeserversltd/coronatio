@@ -8,7 +8,6 @@ use super::registry::{
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct BoundaryReadback {
-    pub(crate) schema: String,
     pub(crate) api_unknown_path_policy: String,
     pub(crate) static_shell_policy: String,
     pub(crate) cartridge_static_policy: String,
@@ -18,7 +17,6 @@ pub(crate) struct BoundaryReadback {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct StatsSnapshot {
-    pub(crate) schema: String,
     pub(crate) pane_id: String,
     pub(crate) product: String,
     pub(crate) sampled_at: u64,
@@ -39,7 +37,6 @@ pub(crate) struct StatsSnapshot {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct SystemStatsGuestProjection {
-    schema: String,
     topic: String,
     sampled_at: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -69,7 +66,6 @@ pub(crate) struct StatsKeaLeases {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct SystemStatsAdminProjection {
-    schema: String,
     topic: String,
     sampled_at: u64,
     pane_id: String,
@@ -97,7 +93,6 @@ pub(crate) fn project_system_stats_guest(raw: &StatsSnapshot, facts: &IrisFacts)
     let roster_visible = stats_element_visible(facts, "kea-leases");
     let processes_visible = stats_element_visible(facts, "process-usage");
     SystemStatsGuestProjection {
-        schema: raw.schema.clone(),
         topic: "system.stats".to_string(),
         sampled_at: raw.sampled_at,
         resources: (cpu_visible || memory_visible).then(|| raw.resources.clone()),
@@ -126,7 +121,6 @@ fn stats_element_visible(facts: &IrisFacts, element_id: &str) -> bool {
 
 pub(crate) fn project_system_stats_admin(raw: &StatsSnapshot) -> SystemStatsAdminProjection {
     SystemStatsAdminProjection {
-        schema: raw.schema.clone(),
         topic: "system.stats".to_string(),
         sampled_at: raw.sampled_at,
         pane_id: raw.pane_id.clone(),
@@ -333,7 +327,6 @@ pub(crate) struct StatsNextRoutes {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct PortalConfigResponse {
-    pub(crate) schema: String,
     pub(crate) route: String,
     pub(crate) success: bool,
     pub(crate) source: String,
@@ -346,7 +339,6 @@ pub(crate) struct PortalConfigResponse {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct PortalFactoryResponse {
-    pub(crate) schema: String,
     pub(crate) success: bool,
     pub(crate) source: Option<String>,
     pub(crate) factory_portals: Vec<String>,
@@ -396,7 +388,6 @@ pub(crate) struct AdminServiceStateReadback {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct FrontendStorageReadback {
-    pub(crate) schema: String,
     pub(crate) status: String,
     pub(crate) route: String,
     pub(crate) persisted_stores: Vec<PersistedStoreLaw>,

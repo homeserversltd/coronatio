@@ -293,13 +293,6 @@ pub(crate) async fn capture_upload_response(
     (axum::http::Response::from_parts(parts, body), value)
 }
 
-fn upload_relay_transport_failed(value: Option<&serde_json::Value>) -> bool {
-    value
-        .and_then(|value| value.get("schema"))
-        .and_then(serde_json::Value::as_str)
-        == Some("coronatio.upload.relay.error.v1")
-}
-
 pub(crate) fn upload_response_ok(status: axum::http::StatusCode, value: Option<&serde_json::Value>) -> bool {
     status.is_success()
         && value
@@ -468,7 +461,6 @@ fn upload_relay_failure_response(error: &str) -> axum::response::Response {
     (
         axum::http::StatusCode::SERVICE_UNAVAILABLE,
         axum::Json(serde_json::json!({
-            "schema": "coronatio.upload.relay.error.v1",
             "ok": false,
             "accepted": false,
             "error": "caduceus-upload-relay-unavailable",
@@ -558,18 +550,23 @@ pub(crate) async fn upload_chunk_route(
         }
         None => (body, None),
     };
-    let response = upload_relay_response(
+    let response = match relay_upload_body(
         "POST",
-        upload_session_chunk_path(&upload_id, &index),
-        headers,
-        attendance,
+        &upload_session_chunk_path(&upload_id, &index),
+        &headers,
+        &attendance,
         body,
     )
-    .await;
+    .await
+    {
+        Ok(response) => response,
+        Err(error) => {
+            clear_upload_digest_projection(&upload_id);
+            return upload_relay_failure_response(&error);
+        }
+    };
     let (response, readback) = capture_upload_response(response).await;
-    if upload_relay_transport_failed(readback.as_ref()) {
-        clear_upload_digest_projection(&upload_id);
-    } else if upload_response_ok(response.status(), readback.as_ref()) {
+    if upload_response_ok(response.status(), readback.as_ref()) {
         if let Some(observed) = observed {
             let observed = observed.lock().ok().and_then(|state| state.clone());
             commit_upload_chunk_projection(&upload_id, index_number, observed);

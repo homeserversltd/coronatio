@@ -246,7 +246,7 @@ impl AdminUserKeysAction {
                     && result.body.get("success").and_then(Value::as_bool) == Some(true) {
                     return Ok(if enabled { "Vault auto-unlock enabled." } else { "Vault auto-unlock disabled." });
                 }
-                return Ok(match result.body.get("firstMissingSignal").and_then(Value::as_str) {
+                return Ok(match super::caduceus_body_signal(&result.body) {
                     Some("vault-auto-decrypt-passphrase-required") => "Enter your current vault password to disable auto-unlock.",
                     Some("vault-auto-decrypt-passphrase-invalid") => "The current vault password was not accepted.",
                     Some("vault-must-be-mounted") => "The vault must be mounted first.",
@@ -847,7 +847,7 @@ fn admin_control_confirmed(readback: &CaduceusHttpReadback) -> bool {
 
 fn admin_control_failure_signal(readback: &CaduceusHttpReadback, fallback: &str) -> String {
     [
-        readback.body.get("firstMissingSignal").and_then(serde_json::Value::as_str),
+        super::caduceus_body_signal(&readback.body),
         Some(readback.first_missing_signal.as_str()),
     ]
     .into_iter()
