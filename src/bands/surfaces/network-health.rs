@@ -79,7 +79,11 @@ pub(super) async fn network_health_route(State(state): State<AppState>, headers:
     let seat = roll.get("seat").filter(|v| v.is_object());
     let seat_mac = seat.and_then(|v| v.get("mac")).and_then(serde_json::Value::as_str).filter(|v| !v.is_empty());
     let staves = roll.get("staves").and_then(serde_json::Value::as_array);
-    if !readback.ok || roll.get("schema").and_then(serde_json::Value::as_str) != Some("caduceus.staff.receipt.v1")
+    if !readback.ok
+        || !matches!(
+            roll.get("schema").and_then(serde_json::Value::as_str),
+            Some("caduceus.ruyi.v1" | "caduceus.staff.receipt.v1")
+        )
         || roll.get("ok").and_then(serde_json::Value::as_bool) != Some(true)
     {
         return network_health_failure(asked_at, "roll-call-unreadable");

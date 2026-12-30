@@ -429,6 +429,7 @@
       "caduceus.doors.readback.v1",
       "caduceus.nas.setup.v1",
       "caduceus.pid2.schedule.v1",
+      "caduceus.ruyi.v1",
       "caduceus.staff.receipt.v1",
       "caduceus.staff.v1"
     ]
