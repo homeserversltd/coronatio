@@ -303,7 +303,7 @@
       "linker/hardlink-scan",
       "linker/mkdir",
       "linker/rename",
-      "log/clear",
+      "appliance/hyalos-appliance-log/clear-the-appliance-log-all-or-by-kind-and-verb",
       "network/dns/read",
       "network/house-ca/read-the-house-ca-trust-bundle-for-one-platform-by-its-platform",
       "network/house-ca/rotate-the-house-ca-root-key-and-certificate",

@@ -802,7 +802,7 @@ pub(crate) async fn admin_logs_level_fragment_route(
 
 pub(crate) async fn admin_logs_clear_fragment_route(State(state): State<AppState>, headers: axum::http::HeaderMap) -> Response {
     if let Some(response) = admin_admission_refusal(&state.attendance_cache, &headers).await { return response; }
-    const PATH: &str = "/api/v1/log/clear";
+    const PATH: &str = "/api/v1/appliance/hyalos-appliance-log/clear-the-appliance-log-all-or-by-kind-and-verb";
     let attended_headers = headers.clone();
     let mut readback = caduceus_actuate_json(&mutation_authority(&state.attendance_cache), &attended_headers, PATH, serde_json::json!({})).await;
     let cleared = readback.ok

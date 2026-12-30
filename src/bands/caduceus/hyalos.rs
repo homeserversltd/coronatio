@@ -142,7 +142,7 @@ pub(crate) async fn hyalos_clear_upload_history(attendance_cache: &Arc<Attendanc
         attendance_cache,
         headers,
         "POST",
-        "/api/v1/log/clear",
+        "/api/v1/appliance/hyalos-appliance-log/clear-the-appliance-log-all-or-by-kind-and-verb",
         serde_json::json!({"kind": "change", "verb": "upload"}),
     ).await
 }
