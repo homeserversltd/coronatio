@@ -191,10 +191,6 @@ Holding-pen drain: system/key/disk/admin-tablet selectors are owned here; sessio
   overflow-wrap: anywhere;
 }
 
-dialog#admin-appliance-logs tr[hidden] {
-  display: none;
-}
-
 dialog#admin-appliance-logs td:nth-child(2) {
   white-space: nowrap;
   max-width: 11rem;

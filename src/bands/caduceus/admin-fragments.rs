@@ -444,23 +444,25 @@ fn admin_log_kind(value: &str) -> Option<&'static str> {
     }
 }
 
-fn admin_log_pagination(uri: &Uri) -> (usize, usize, Option<&'static str>) {
+fn admin_log_pagination(uri: &Uri) -> (usize, usize, Option<&'static str>, bool) {
     let mut offset = 0;
     let mut limit = ADMIN_LOG_PAGE_LIMIT;
     let mut kind = None;
+    let mut steps = false;
     for pair in uri.query().unwrap_or_default().split('&') {
         let Some((key, value)) = pair.split_once('=') else { continue; };
         match key {
             "offset" => offset = value.parse::<usize>().unwrap_or(0),
             "limit" => limit = value.parse::<usize>().unwrap_or(ADMIN_LOG_PAGE_LIMIT).clamp(1, 5000),
             "kind" => kind = admin_log_kind(value),
+            "steps" => steps = value == "1",
             _ => {}
         }
     }
-    (offset, limit, kind)
+    (offset, limit, kind, steps)
 }
 
-fn admin_log_recording_detail(level: Option<u64>, kind: Option<&str>, limit: usize, saved: Option<&str>) -> maud::Markup {
+fn admin_log_recording_detail(level: Option<u64>, kind: Option<&str>, limit: usize, include_routine_steps: bool, saved: Option<&str>) -> maud::Markup {
     use xenia_kit::{composite::{CollapsibleBubble, InlineControlRow}, fragment::DataSeat, ux::{Hx, Select, SelectOption, Swap}};
 
     let labels = ["Basic (recommended)", "Standard", "Detailed", "Verbose (for troubleshooting)", "Everything (for troubleshooting)"];
@@ -491,7 +493,7 @@ fn admin_log_recording_detail(level: Option<u64>, kind: Option<&str>, limit: usi
         hx: Hx {
             post: Some(ADMIN_LOG_LEVEL_ROUTE.into()), target: Some("#admin-log-slot".into()), swap: Some(Swap::InnerHtml),
             trigger: Some("activity-level-save queue:none".into()),
-            vals: Some(serde_json::json!({"kind": kind.unwrap_or_default(), "limit": limit}).to_string()),
+            vals: Some(serde_json::json!({"kind": kind.unwrap_or_default(), "limit": limit, "steps": u8::from(include_routine_steps)}).to_string()),
             ..Hx::default()
         },
         seats: vec![DataSeat::new("data-admin-log-level", Some(level.map_or_else(String::new, |n| n.to_string()))).expect("static activity level seat")],
@@ -554,7 +556,7 @@ fn admin_log_verb(verb: &str) -> String {
 }
 
 // Preserve the complete recorded row behind the activity disclosure.
-fn admin_logs_page_fragment(readback: &CaduceusHttpReadback, level: Option<u64>, offset: usize, limit: usize, kind: Option<&str>, saved: Option<&str>) -> String {
+fn admin_logs_page_fragment(readback: &CaduceusHttpReadback, level: Option<u64>, offset: usize, limit: usize, kind: Option<&str>, include_routine_steps: bool, saved: Option<&str>) -> String {
     use xenia_kit::{composite::CollapsibleBubble, fragment::DataSeat, ux::{Badge, Button, ButtonTone, Cell, DialogId, Hx, Size, Swap, Table, Tone}};
 
     let rows = readback.body.get("rows").and_then(serde_json::Value::as_array);
@@ -563,6 +565,7 @@ fn admin_logs_page_fragment(readback: &CaduceusHttpReadback, level: Option<u64>,
     let previous = offset.saturating_sub(limit);
     let next = offset.saturating_add(returned);
     let kind_query = kind.map_or_else(String::new, |value| format!("&kind={value}"));
+    let steps_query = if include_routine_steps { "&steps=1" } else { "" };
     let seat = |name, value: Option<String>| DataSeat::new(name, value).expect("static activity seat");
     let filters = [(None, "All"), (Some("fault"), "Problems"), (Some("change"), "Changes"),
         (Some("access"), "Sign-ins & access"), (Some("run"), "Updates & tasks"), (Some("state"), "Status")]
@@ -572,7 +575,7 @@ fn admin_logs_page_fragment(readback: &CaduceusHttpReadback, level: Option<u64>,
             Button {
                 tone: Some(if active { ButtonTone::Primary } else { ButtonTone::Secondary }),
                 size: Some(Size::Small), button_type: true, aria_pressed: Some(active),
-                hx: Hx { get: Some(format!("/admit/admin/action/view-logs?offset=0&limit={limit}{suffix}")),
+                hx: Hx { get: Some(format!("/admit/admin/action/view-logs?offset=0&limit={limit}{suffix}{steps_query}")),
                     target: Some("#admin-log-slot".into()), swap: Some(Swap::InnerHtml), ..Hx::default() },
                 seats: vec![seat("data-admin-log-filter", Some(filter.unwrap_or("all").into()))],
                 ..Button::new(caption)
@@ -580,7 +583,6 @@ fn admin_logs_page_fragment(readback: &CaduceusHttpReadback, level: Option<u64>,
         }).collect::<Vec<_>>();
     let filters = html! { div class="admin-log-filters" role="group" aria-label="Filter activity" { @for button in filters { (button) } } };
     let page = if let Some(rows) = rows.filter(|rows| readback.ok && rows.iter().all(serde_json::Value::is_object)) {
-        let visible = rows.iter().filter(|row| row.get("kind").and_then(serde_json::Value::as_str) != Some("step")).count();
         let entries = rows.iter().map(|row| {
             let text = |key| row.get(key).and_then(serde_json::Value::as_str).unwrap_or_default();
             let at = text("at");
@@ -645,12 +647,17 @@ fn admin_logs_page_fragment(readback: &CaduceusHttpReadback, level: Option<u64>,
         }).collect();
         let table = Table { headers: ["When", "By", "What happened", "Result"].into_iter().map(String::from).collect(), rows: entries,
             ruled: true, stack_list: true, region_label: Some("Activity events".into()), unsortable_columns: vec![0, 1, 2, 3], ..Table::default() };
-        let hidden = returned.saturating_sub(visible);
-        let steps = Button { tone: Some(ButtonTone::Secondary), size: Some(Size::Small), button_type: true,
-            aria_pressed: Some(false), seats: vec![seat("data-admin-log-steps", None)],
-            ..Button::new(if hidden > 0 { format!("Show individual steps ({hidden} hidden)") } else { "Show individual steps".into() }) };
+        let toggle_steps = u8::from(!include_routine_steps);
+        let steps = Button {
+            tone: Some(if include_routine_steps { ButtonTone::Primary } else { ButtonTone::Secondary }),
+            size: Some(Size::Small), button_type: true, aria_pressed: Some(include_routine_steps),
+            // The explicit step filter always includes routine steps.
+            disabled: kind == Some("step"),
+            hx: Hx { get: Some(format!("/admit/admin/action/view-logs?offset=0&limit={limit}{kind_query}&steps={toggle_steps}")),
+                target: Some("#admin-log-slot".into()), swap: Some(Swap::InnerHtml), ..Hx::default() },
+            seats: vec![seat("data-admin-log-steps", None)], ..Button::new("Show individual steps") };
         html! { div class="admin-log-count-row" {
-                p aria-live="polite" { "Showing the latest " span data-admin-log-shown { (visible) } " of " (total) " events" }
+                p aria-live="polite" { "Showing the latest " (returned) " of " (total) " events" }
                 (steps)
             }
             @if returned == 0 { p data-admin-log-empty { "No activity has been recorded." } }
@@ -664,7 +671,7 @@ fn admin_logs_page_fragment(readback: &CaduceusHttpReadback, level: Option<u64>,
     };
     let pager = |caption: &str, direction: &str, page_offset, disabled| Button {
         tone: Some(ButtonTone::Secondary), button_type: true, disabled,
-        hx: Hx { get: Some(format!("/admit/admin/action/view-logs?offset={page_offset}&limit={limit}{kind_query}")), target: Some("#admin-log-slot".into()), swap: Some(Swap::InnerHtml), ..Hx::default() },
+        hx: Hx { get: Some(format!("/admit/admin/action/view-logs?offset={page_offset}&limit={limit}{kind_query}{steps_query}")), target: Some("#admin-log-slot".into()), swap: Some(Swap::InnerHtml), ..Hx::default() },
         seats: vec![seat("data-admin-log-pager", Some(direction.into()))], ..Button::new(caption)
     };
     let newer = pager("‹ Newer", "previous", previous, offset == 0);
@@ -675,7 +682,7 @@ fn admin_logs_page_fragment(readback: &CaduceusHttpReadback, level: Option<u64>,
         crown_dialog_open: Some(DialogId::new("admin-appliance-logs-clear-confirm").expect("valid dialog id")),
         ..Button::new("Clear activity…") };
     html! { section data-dialog-form-fields data-admin-log-page tabindex="0" aria-label="Activity events" {
-            (admin_log_recording_detail(level, kind, limit, saved)) (filters) (page)
+            (admin_log_recording_detail(level, kind, limit, include_routine_steps, saved)) (filters) (page)
         }
         div { div data-admin-log-clear-status role="status" {}
             div class="admin-log-footer" { div { (newer) (older) } div { (support) (clear) } }
@@ -695,7 +702,8 @@ async fn admin_logs_fragment_response(
     saved_level: Option<(u64, bool)>,
 ) -> Response {
     if let Some(response) = admin_admission_refusal(&state.attendance_cache, &headers).await { return response; }
-    let (offset, limit, kind) = admin_log_pagination(&uri);
+    let (offset, limit, kind, steps) = admin_log_pagination(&uri);
+    let include_routine_steps = steps || kind == Some("step");
     let path = "/api/v1/appliance/hyalos-appliance-log/list-one-page-of-the-appliance-log-by-its-offset-and-limit";
     let context = MutationRequestContext::attended_document_from_headers(&headers);
     let (readback, level) = async {
@@ -705,7 +713,7 @@ async fn admin_logs_fragment_response(
         };
         let proof = Some(&attendance.proof);
         let document = Some(attendance.document.as_str());
-        let mut body = serde_json::json!({"offset": offset, "limit": limit});
+        let mut body = serde_json::json!({"offset": offset, "limit": limit, "include_routine_steps": include_routine_steps});
         if let Some(kind) = kind { body["kind"] = kind.into(); }
         let readback = caduceus_http_json_with_attendance_and_document("POST", path, body, proof, document).await;
         let level = if readback.ok {
@@ -726,7 +734,7 @@ async fn admin_logs_fragment_response(
         if changed { format!("Saved. New activity is now recorded at {name} detail.") }
         else { format!("Already at {name}.") }
     });
-    let body = admin_logs_page_fragment(&readback, level.or(saved_level.map(|(n, _)| n)), offset, limit, kind, saved_message.as_deref());
+    let body = admin_logs_page_fragment(&readback, level.or(saved_level.map(|(n, _)| n)), offset, limit, kind, include_routine_steps, saved_message.as_deref());
     let body = match toast {
         Some((kind, message)) => admin_fragment_with_toast(body, kind, message),
         None => body,
@@ -739,6 +747,7 @@ struct AdminLogLevelChange {
     level: u64,
     kind: Option<String>,
     limit: Option<usize>,
+    steps: Option<u8>,
 }
 
 fn admin_log_level_refusal(status: StatusCode, message: &str) -> Response {
@@ -753,7 +762,7 @@ pub(crate) async fn admin_logs_level_fragment_route(
 
     let headers = request.headers().clone();
     if let Some(response) = admin_admission_refusal(&state.attendance_cache, &headers).await { return response; }
-    let (_, query_limit, query_kind) = admin_log_pagination(request.uri());
+    let (_, query_limit, query_kind, query_steps) = admin_log_pagination(request.uri());
     let is_form = headers.get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).is_some_and(|v| {
         v.split(';').next().unwrap_or_default().trim().eq_ignore_ascii_case("application/x-www-form-urlencoded")
     });
@@ -783,7 +792,9 @@ pub(crate) async fn admin_logs_level_fragment_route(
     log_admin_action_admission(&headers, ADMIN_LOG_LEVEL_ROUTE, &readback, StatusCode::OK);
     let limit = change.limit.unwrap_or(query_limit).clamp(1, 5000);
     let kind = change.kind.as_deref().map_or(query_kind, admin_log_kind);
-    let uri = format!("/admit/admin/action/view-logs?offset=0&limit={limit}{}", kind.map_or_else(String::new, |kind| format!("&kind={kind}")))
+    let steps = u8::from(change.steps.map_or(query_steps, |steps| steps == 1));
+    let kind_query = kind.map_or_else(String::new, |kind| format!("&kind={kind}"));
+    let uri = format!("/admit/admin/action/view-logs?offset=0&limit={limit}{kind_query}&steps={steps}")
         .parse().expect("validated activity page query");
     let changed = readback.body.get("changed").and_then(serde_json::Value::as_bool) != Some(false);
     admin_logs_fragment_response(state, headers, uri, None, Some((change.level, changed))).await

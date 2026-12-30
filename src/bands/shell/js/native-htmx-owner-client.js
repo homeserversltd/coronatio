@@ -396,21 +396,6 @@ document.currentScript.coronatioFactories.nativeHtmx = function ({
     const nativeAdminLogLevelConfirm = 'button[data-admin-log-level-confirm]';
     const nativeAdminLogLevelChoices = new WeakMap();
     let nativeAdminLogLevelDispatch = null;
-    let nativeAdminLogsShowSteps = false;
-    function projectNativeAdminLogSteps(slot) {
-      if (!slot?.matches(nativeAdminLogsSlot)) return;
-      const toggle = slot.querySelector('[data-admin-log-steps]');
-      toggle?.setAttribute('aria-pressed', String(nativeAdminLogsShowSteps));
-      const rows = Array.from(slot.querySelectorAll('[data-admin-log-kind]')).map(item => item.closest('tr')).filter(Boolean);
-      rows.forEach(row => { row.hidden = !nativeAdminLogsShowSteps && Boolean(row.querySelector('[data-admin-log-kind="step"]')); });
-      const shown = slot.querySelector('[data-admin-log-shown]');
-      const hidden = rows.filter(row => row.hidden).length;
-      if (shown) shown.textContent = String(rows.length - hidden);
-      if (toggle) toggle.textContent = `Show individual steps${hidden ? ` (${hidden} hidden)` : ''}`;
-    }
-    document.body.addEventListener('htmx:afterSwap', event => {
-      if (event.detail?.target?.matches?.(nativeAdminLogsSlot)) projectNativeAdminLogSteps(event.detail.target);
-    });
     document.body.addEventListener('click', event => {
       const button = event.target.closest?.('button');
       if (!button) return;
@@ -429,13 +414,10 @@ document.currentScript.coronatioFactories.nativeHtmx = function ({
       }
       const slot = button.closest(nativeAdminLogsSlot);
       if (slot && slot.matches(nativeAdminLogsModalSlot) && headerState.isAdmin) {
-        if (button.matches('[data-admin-log-steps]')) {
-          nativeAdminLogsShowSteps = !nativeAdminLogsShowSteps;
-          projectNativeAdminLogSteps(slot);
-        } else if (button.matches('[data-admin-log-copy], [data-admin-log-copy-support]')) {
+        if (button.matches('[data-admin-log-copy], [data-admin-log-copy-support]')) {
           const lines = button.matches('[data-admin-log-copy]')
             ? [button.closest('[data-admin-log-kind]')?.querySelector('[data-admin-log-line]')]
-            : Array.from(slot.querySelectorAll('[data-admin-log-line]')).filter(line => !line.closest('tr')?.hidden);
+            : Array.from(slot.querySelectorAll('[data-admin-log-line]'));
           const value = lines.filter(Boolean).map(line => line.textContent).join('\n');
           if (!navigator.clipboard?.writeText) { showCoronatioToast('Could not copy activity', 'error'); return; }
           navigator.clipboard.writeText(value).then(() => showCoronatioToast('Copied', 'success'), () => showCoronatioToast('Could not copy activity', 'error'));
@@ -577,8 +559,8 @@ document.currentScript.coronatioFactories.nativeHtmx = function ({
       }
       const slot = request.closest(nativeAdminLogsSlot);
       return path.startsWith(`${nativeAdminLogsPath}?`)
-        && /^offset=\d+&limit=\d+(?:&kind=(?:change|access|state|fault|run|step))?$/.test(path.slice(nativeAdminLogsPath.length + 1))
-        && request.matches('[data-admin-log-pager="previous"], [data-admin-log-pager="next"], [data-admin-log-filter]')
+        && /^offset=\d+&limit=\d+(?:&kind=(?:change|access|state|fault|run|step))?(?:&steps=(?:0|1))?$/.test(path.slice(nativeAdminLogsPath.length + 1))
+        && request.matches('[data-admin-log-pager="previous"], [data-admin-log-pager="next"], [data-admin-log-filter], [data-admin-log-steps]')
         && Boolean(slot && pane.contains(slot) && slot.matches(nativeAdminLogsModalSlot));
     }
 
