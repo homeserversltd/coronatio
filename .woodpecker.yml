@@ -128,7 +128,7 @@ steps:
         from_secret: CI_POOL_REPO_URL
       CI_FIRE_SEAL_URL_TEMPLATE:
         from_secret: CI_FIRE_SEAL_URL_TEMPLATE
-      WUKONG_STAFF_SHA: a16f83a797bd35c28ad9b6362a4299b5e103ae9e
+      WUKONG_STAFF_SHA: b923ed4566d808dc1de824206b07f5613cba96af
     commands:
       - |
         set -eu
