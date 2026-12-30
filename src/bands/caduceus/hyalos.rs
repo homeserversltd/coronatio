@@ -35,6 +35,7 @@ pub(crate) fn caduceus_hyalos_reflect_best_effort(
                         "organ": "coronatio",
                         "kind": event.kind,
                         "level": event.level,
+                        "ok": !matches!(event.level.as_str(), "warn" | "error"),
                         "message": event.message,
                     });
                     if let Some(correlation_id) = event.correlation_id {

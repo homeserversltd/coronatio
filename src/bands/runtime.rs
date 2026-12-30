@@ -55,35 +55,13 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 use tower_http::services::ServeDir;
 
-use tracing::{
-    field::{Field, Visit},
-    Event, Level, Subscriber,
-};
+use tracing::{Event, Level, Subscriber};
 use tracing_subscriber::{
     layer::{Context, SubscriberExt},
     registry::LookupSpan,
     util::SubscriberInitExt,
     Layer,
 };
-
-#[derive(Default)]
-struct HyalosMessageVisitor {
-    message: Option<String>,
-}
-
-impl Visit for HyalosMessageVisitor {
-    fn record_debug(&mut self, field: &Field, value: &dyn std::fmt::Debug) {
-        if field.name() == "message" {
-            self.message = Some(format!("{value:?}"));
-        }
-    }
-
-    fn record_str(&mut self, field: &Field, value: &str) {
-        if field.name() == "message" {
-            self.message = Some(value.to_string());
-        }
-    }
-}
 
 struct HyalosTracingLayer;
 
@@ -93,17 +71,36 @@ where
 {
     fn on_event(&self, event: &Event<'_>, _context: Context<'_, S>) {
         let metadata = event.metadata();
-        if !matches!(*metadata.level(), Level::WARN | Level::ERROR) {
-            return;
-        }
-        let mut fields = HyalosMessageVisitor::default();
-        event.record(&mut fields);
+        let outcome = match *metadata.level() {
+            Level::WARN => "warning",
+            Level::ERROR => "error",
+            _ => return,
+        };
+        // Mirror only callsite labels; runtime fields remain with the tracing formatter.
+        let target: String = metadata.target().chars().take(48)
+            .map(|ch| {
+                if ch.is_ascii_alphanumeric() || matches!(ch, '_' | ':' | '-') {
+                    ch
+                } else {
+                    '_'
+                }
+            })
+            .collect();
+        // A u32 line number with this prefix is at most 15 ASCII characters.
+        let signal = metadata.line()
+            .map_or_else(|| "line-unknown".to_owned(), |line| format!("line-{line}"));
+        let attributes_redacted = serde_json::json!({
+            "verb": "tracing-event",
+            "target": if target.is_empty() { "tracing" } else { target.as_str() },
+            "outcome": outcome,
+            "signal": signal,
+        });
         caduceus_hyalos_reflect_best_effort(
             "tracing-event",
             metadata.level().as_str().to_ascii_lowercase(),
-            fields.message.unwrap_or_else(|| metadata.name().to_string()),
+            "tracing event".to_owned(),
             None,
-            None,
+            Some(attributes_redacted),
         );
     }
 }
