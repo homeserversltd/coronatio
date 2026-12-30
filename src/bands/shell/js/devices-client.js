@@ -23,7 +23,11 @@ document.currentScript.coronatioFactories.devices = function ({
     function firewallRefusal(body) { return !body || body.ok === false || body.success === false || body.payload?.ok === false || body.payload?.success === false; }
     function firewallAcceptArray(body, key) {
       if (firewallRefusal(body)) throw new Error(firewallMessage(body));
-      const rows = firewallRows(body, key); if (!rows || rows.some(row => !firewallMac(row))) throw new Error(`Invalid ${key} data`);
+      const devices = key === 'observed'
+        ? [body.observed?.devices, body.payload?.result?.observed?.devices, body.payload?.observed?.devices].find(Array.isArray)
+        : undefined;
+      const rows = devices ?? firewallRows(body, key);
+      if (!rows || rows.some(row => !firewallMac(row))) throw new Error(`Invalid ${key} data`);
       return rows.map(row => typeof row === 'string' ? { mac: firewallMac(row) } : { mac: firewallMac(row), hostname: typeof row.hostname === 'string' ? row.hostname : '', ip: typeof row.ip === 'string' ? row.ip : '', registered: row.registered === true, hostnames: Array.isArray(row.hostnames) ? row.hostnames : null, enforcement: row.enforcement, way: row.way, revision: row.revision });
     }
     function firewallLanIp(row) { const ip = String(row?.ip || '').trim(); const parts = ip.split('.'); return parts.length === 4 && parts.every(part => /^\d{1,3}$/.test(part) && Number(part) <= 255) ? ip : ''; }
