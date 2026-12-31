@@ -58,7 +58,7 @@ document.currentScript.coronatioFactories.updateManager = function ({
       const waitingCards = () => Array.from(content.querySelectorAll('[data-update-id][data-state="waiting"]'));
       function reviewScrollport(button) {
         let scrollport;
-        for (let node = button.parentElement; node && node !== document.body; node = node.parentElement) {
+        for (let node = button.parentElement; node && node !== modal.parentElement; node = node.parentElement) {
           if (!/^(auto|scroll)$/.test(getComputedStyle(node).overflowY)) continue;
           if (node.scrollHeight > node.clientHeight) return node;
           // A short list can still need the dialog's scrollport after a removal.
@@ -72,11 +72,17 @@ document.currentScript.coronatioFactories.updateManager = function ({
         // Make just enough room when the desired anchor lies past a scroll limit.
         const before = Math.ceil(top - button.getBoundingClientRect().top - scrollTop);
         if (before > 0) frame.style.paddingTop = `${before}px`;
-        const after = Math.ceil(bottom - top + button.getBoundingClientRect().top - frame.getBoundingClientRect().bottom);
+        const trailingGap = button.getBoundingClientRect().top - top - frame.getBoundingClientRect().bottom;
+        const after = Math.ceil(bottom + trailingGap);
         if (after > 0) frame.style.paddingBottom = `${after}px`;
-        const delta = button.getBoundingClientRect().top - top;
-        if (scrollport) scrollport.scrollTop += delta;
-        else window.scrollBy({top: delta, behavior: 'instant'});
+        const scrollRoot = scrollport ?? document.scrollingElement;
+        const delta = () => button.getBoundingClientRect().top - top;
+        if (scrollRoot && scrollRoot.scrollTop + delta() > scrollRoot.scrollHeight - scrollRoot.clientHeight + 0.5) {
+          // An auto-height dialog may grow instead of scrolling; allow for the full viewport.
+          frame.style.paddingBottom = `${Math.max(0, Math.ceil(window.innerHeight + trailingGap))}px`;
+        }
+        if (scrollport) scrollport.scrollTo({top: scrollport.scrollTop + delta(), behavior: 'instant'});
+        else window.scrollBy({top: delta(), behavior: 'instant'});
       }
       const specimen = selector => modal.querySelector(selector).content.firstElementChild;
       const cloneTemplate = selector => specimen(selector).cloneNode(true);
