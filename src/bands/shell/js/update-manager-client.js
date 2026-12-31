@@ -54,6 +54,30 @@ document.currentScript.coronatioFactories.updateManager = function ({
       const panels = new Map(Array.from(modal.querySelectorAll('[data-tab-panel]'), panel => [panel.dataset.tabPanel, panel.querySelector('[data-update-content]')]));
       // Keep the sub-tab key free of spaces for the kit's IDs and ARIA references.
       const configReviewsView = 'Config reviews'.toLowerCase().replace(' ', '-');
+      const diffDisclosure = 'details.ui-update-card__diff-disclosure';
+      const waitingCards = () => Array.from(content.querySelectorAll('[data-update-id][data-state="waiting"]'));
+      function reviewScrollport(button) {
+        let scrollport;
+        for (let node = button.parentElement; node && node !== document.body; node = node.parentElement) {
+          if (!/^(auto|scroll)$/.test(getComputedStyle(node).overflowY)) continue;
+          if (node.scrollHeight > node.clientHeight) return node;
+          // A short list can still need the dialog's scrollport after a removal.
+          scrollport ??= node;
+        }
+        return scrollport;
+      }
+      function anchorReviewButton(button, frame, {top, bottom}) {
+        const scrollport = reviewScrollport(button);
+        const scrollTop = scrollport?.scrollTop ?? window.scrollY;
+        // Make just enough room when the desired anchor lies past a scroll limit.
+        const before = Math.ceil(top - button.getBoundingClientRect().top - scrollTop);
+        if (before > 0) frame.style.paddingTop = `${before}px`;
+        const after = Math.ceil(bottom - top + button.getBoundingClientRect().top - frame.getBoundingClientRect().bottom);
+        if (after > 0) frame.style.paddingBottom = `${after}px`;
+        const delta = button.getBoundingClientRect().top - top;
+        if (scrollport) scrollport.scrollTop += delta;
+        else window.scrollBy({top: delta, behavior: 'instant'});
+      }
       const specimen = selector => modal.querySelector(selector).content.firstElementChild;
       const cloneTemplate = selector => specimen(selector).cloneNode(true);
       const switchSpecimen = disabled => specimen(`template[data-update-schedule-template="${disabled ? 'disabled' : 'enabled'}"]`);
@@ -100,12 +124,16 @@ document.currentScript.coronatioFactories.updateManager = function ({
           if (body !== undefined) { options.headers = {'Content-Type':'application/json'}; options.body = JSON.stringify(body); }
           const response = await fetch('/api/caduceus/' + path, options);
           const result = await response.json().catch(() => ({}));
-          if (!active()) return;
+          if (!active()) return false;
           if (result?.readback?.status === 404 || response.status === 404) showCoronatioToast(path === 'update/service/toggle' ? 'Automatic updates unavailable.' : path === 'update/now' ? 'Updates unavailable.' : 'This action is unavailable.', 'error');
-          else if (response.ok && result?.accepted) showCoronatioToast(success, 'success');
+          else if (response.ok && result?.accepted === true) {
+            showCoronatioToast(success, 'success');
+            return true;
+          }
           else if (result?.readback?.status === 409 && path === 'update/now') showCoronatioToast('Update is already running.', 'warning');
           else showCoronatioToast('This action could not be completed.', 'error');
         } catch (_) { if (active()) showCoronatioToast('This action could not be completed.', 'error'); }
+        return false;
       };
       let view, content, generation = 0, flight = null, resultLine = '';
       let historyModule = '';
@@ -390,10 +418,10 @@ document.currentScript.coronatioFactories.updateManager = function ({
         }
         content.append(rows);
       }
-      async function render() {
+      async function render(advance) {
         if (!active()) return;
         const current = ++generation, selected = view;
-        content.textContent = 'Reading updates…';
+        if (selected !== configReviewsView || !content.firstChild) content.textContent = 'Reading updates…';
         const [status, history, interactables, modules, modeState, service, stats, scheduleState] = await Promise.all([
           read('update/status'), read('update/history'), read('interactables'),
           selected === 'Modules' || selected === 'History' ? read('update/modules') : null,
@@ -479,6 +507,8 @@ document.currentScript.coronatioFactories.updateManager = function ({
             }
             return date && Number.isFinite(date.getTime()) ? timeFormat.format(date) : '';
           };
+          const openIds = new Set(Array.from(content.querySelectorAll(`${diffDisclosure}[open]`),
+            details => details.closest('[data-update-id]')?.dataset.updateId));
           const frame = cloneTemplate('template[data-update-cards-template]');
           const waiting = frame.firstElementChild, silenced = frame.lastElementChild;
           const cards = new Map(Array.from(frame.querySelectorAll('[data-update-card-specimen]'), card => [card.dataset.updateCardSpecimen, card.parentElement]));
@@ -504,6 +534,7 @@ document.currentScript.coronatioFactories.updateManager = function ({
             if (typeof row.slice?.sentence === 'string' && row.slice.sentence) sentence.textContent = row.slice.sentence;
             else sentence.remove();
             if (hasDiff) {
+              card.querySelector(diffDisclosure).open = openIds.has(card.dataset.updateId);
               const diff = card.querySelector('[data-update-card-diff]');
               const [context, added, removed] = diff.children;
               const lines = row.diff.split(/\r?\n/);
@@ -529,6 +560,16 @@ document.currentScript.coronatioFactories.updateManager = function ({
             silenced.remove();
           }
           content.replaceChildren(frame);
+          if (advance) {
+            const remaining = waitingCards();
+            if (remaining.length && !remaining.some(card => card.dataset.updateId === advance.id)) {
+              const next = remaining[Math.min(advance.index, remaining.length - 1)];
+              const disclosure = next.querySelector(diffDisclosure);
+              if (disclosure) disclosure.open = true;
+              const button = next.querySelector('button[data-update-action="run"]');
+              if (button) anchorReviewButton(button, frame, advance);
+            }
+          }
         } else {
           paintHistory(list(history, 'runs').slice().sort((a,b) => String(b.finished_at || '').localeCompare(String(a.finished_at || ''))), history, modules);
         }
@@ -568,11 +609,23 @@ document.currentScript.coronatioFactories.updateManager = function ({
           return;
         }
         if (action && view === configReviewsView) {
-          const id = action.closest('[data-update-id]')?.dataset.updateId;
-          if (!id) return;
+          const card = action.closest('[data-update-id]');
+          const id = card?.dataset.updateId;
+          if (!id || !content.contains(card) || action.disabled) return;
+          const kind = action.dataset.updateAction;
+          let advance;
+          if (kind === 'run' && card.querySelector(diffDisclosure)?.open) {
+            const index = waitingCards().indexOf(card);
+            if (index >= 0) {
+              const scrollport = reviewScrollport(action);
+              const bottom = scrollport ? scrollport.getBoundingClientRect().top + scrollport.clientTop + scrollport.clientHeight : window.innerHeight;
+              advance = {id, index, top: action.getBoundingClientRect().top, bottom};
+            }
+          }
           action.disabled = true;
-          await post('interactables/' + encodeURIComponent(id) + '/' + action.dataset.updateAction, undefined, 'Interactable updated.');
-          await render();
+          const accepted = await post('interactables/' + encodeURIComponent(id) + '/' + kind, undefined, 'Interactable updated.');
+          if (accepted && view === configReviewsView) await render(action.isConnected ? advance : undefined);
+          if (action.isConnected) action.disabled = false;
           return;
         }
         const copy = target?.closest('[data-copy-failure]');
