@@ -1266,7 +1266,7 @@ pub(super) fn headless_disconnect_pane() -> String {
     use xenia_kit::fragment::DataSeat;
 
     HeadlessDisconnect {
-        logo: Some(maud::PreEscaped(xenia_kit::style::CORONATIO_FAVICON_SVG.into())),
+        logo: Some(maud::PreEscaped(xenia_kit::style::CORONATIO_FAVICON_SVG.replacen("Coronatio</title>", "HomeServer</title>", 1))),
         message: "You have been disconnected due to inactivity.".into(),
         action_label: "Reload Page".into(),
         footnote: Some("Product of HOMESERVER LLC".into()),
