@@ -24,7 +24,10 @@
   }
 
   function unlockMessage(result) {
-    const detail = [result?.failure, result?.error, result?.firstMissingSignal, result?.message]
+    const rawSignal = result != null && Object.hasOwn(result, 'first_missing_signal')
+      ? result.first_missing_signal : result?.firstMissingSignal;
+    const signal = rawSignal === 'none' ? null : rawSignal;
+    const detail = [result?.failure, result?.error, signal, result?.message]
       .find(value => typeof value === 'string' && value.length > 0);
     return detail ? `Vault unlock failed: ${detail}` : 'Vault unlock failed.';
   }

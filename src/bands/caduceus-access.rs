@@ -262,11 +262,10 @@ fn decode_attendance_receipt(op: AttendanceOperation, status: u16, body: &[u8]) 
         }
     }
     let ok = object.get("ok").and_then(|value| value.as_bool()).unwrap_or(false);
-    let code = object
-        .get("code")
-        .or_else(|| object.get("firstMissingSignal"))
-        .or_else(|| object.get("first_missing_signal"))
-        .and_then(|value| value.as_str())
+    let code = match object.get("code") {
+        Some(code) => code.as_str(),
+        None => crate::bands::caduceus::caduceus_body_signal(&value),
+    }
         .unwrap_or(if ok { "none" } else { "caduceus-attendance-refused" });
     if status < 200 || status >= 300 || !ok {
         return AttendanceCall::refused(op, status, code);

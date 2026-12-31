@@ -1,6 +1,6 @@
 document.currentScript.coronatioFactories.backblaze = function ({
   closeCrownDialog, currentAttendance, headerState, morphLivePane, openOwnedCrownDialog,
-  scaffoldRegistry, viewportFamilyAdmitted,
+  receiptSignal, scaffoldRegistry, viewportFamilyAdmitted,
 }) {
 
     const state = {
@@ -137,7 +137,7 @@ document.currentScript.coronatioFactories.backblaze = function ({
       };
     }
     function projectStatus(body) {
-      if (!isRecord(body) || body.ok === false || !Array.isArray(body.buckets) || !Array.isArray(body.jobs)) throw new Error(body?.reason || body?.signal || body?.firstMissingSignal || 'Backup status response is incomplete');
+      if (!isRecord(body) || body.ok === false || !Array.isArray(body.buckets) || !Array.isArray(body.jobs)) throw new Error(body?.reason || body?.signal || receiptSignal(body) || 'Backup status response is incomplete');
       const checkedBuckets = body.buckets.map(bucket => {
         if (!isRecord(bucket) || typeof bucket.bucket !== 'string' || !bucket.bucket) throw new Error('Backup bucket row is malformed');
         return bucket;
@@ -149,11 +149,11 @@ document.currentScript.coronatioFactories.backblaze = function ({
       return { ...body, buckets: checkedBuckets, jobs: checkedJobs };
     }
     function normalizeDriveResponse(body) {
-      if (!isRecord(body) || body.ok === false || !Array.isArray(body.drives)) throw new Error(body?.reason || body?.signal || body?.firstMissingSignal || 'Drive response is incomplete');
+      if (!isRecord(body) || body.ok === false || !Array.isArray(body.drives)) throw new Error(body?.reason || body?.signal || receiptSignal(body) || 'Drive response is incomplete');
       return body.drives.filter(drive => isRecord(drive) && (drive.role === 'main' || drive.role === 'backup'));
     }
     function normalizeLedgerResponse(body) {
-      if (!isRecord(body) || body.ok === false || !Array.isArray(body.rows)) throw new Error(body?.reason || body?.signal || body?.firstMissingSignal || 'Ledger response is incomplete');
+      if (!isRecord(body) || body.ok === false || !Array.isArray(body.rows)) throw new Error(body?.reason || body?.signal || receiptSignal(body) || 'Ledger response is incomplete');
       return body.rows.filter(isRecord);
     }
     function parseDate(value) {
@@ -359,7 +359,7 @@ document.currentScript.coronatioFactories.backblaze = function ({
         const body = await readJson(context, '/api/backups/pairs', {});
         if (!context.current() || !active()) return;
         try {
-          if (body?.ok === false || !Array.isArray(body?.pairs)) throw new Error(body?.reason || body?.signal || body?.firstMissingSignal || 'Pairs unavailable');
+          if (body?.ok === false || !Array.isArray(body?.pairs)) throw new Error(body?.reason || body?.signal || receiptSignal(body) || 'Pairs unavailable');
           state.pairs = body.pairs.filter(isRecord); state.pairsReady = true;
           const accepted = new Set(state.pairs.filter(isAcceptedDrivePair).map(pair => pair.mac));
           state.boxDrives = new Map([...state.boxDrives].filter(([mac]) => accepted.has(mac)));
@@ -1584,7 +1584,7 @@ document.currentScript.coronatioFactories.backblaze = function ({
       const { verify, card, hostname, mac, model, size, tooSmall } = box;
       const name = hostname || mac;
       if (verify?.legit === true && tooSmall) return `${model} · ${size} · smaller than your main drive`;
-      switch (verify?.firstMissingSignal) {
+      switch (receiptSignal(verify)) {
         case 'backup-drive-locked': return `Backup drive is locked — unlock it on ${name} first`;
         case 'backup-drive-not-mounted-rw': return `Backup drive is not mounted read-write on ${name}`;
         case 'backup-drive-partlabel-mismatch':
@@ -1697,7 +1697,7 @@ document.currentScript.coronatioFactories.backblaze = function ({
           showBackupToast('Pair request sent. Waiting for the other box.', 'info', binding);
           waitForPair(pair, binding, epoch);
         } else {
-          await reconcilePairAsk(pair, binding, epoch, pairMessage(body?.signal ?? body?.firstMissingSignal, name));
+          await reconcilePairAsk(pair, binding, epoch, pairMessage(body?.signal ?? receiptSignal(body), name));
         }
       } catch (_) {
         await reconcilePairAsk(pair, binding, epoch, 'Request unavailable.');
@@ -1727,7 +1727,7 @@ document.currentScript.coronatioFactories.backblaze = function ({
         if (!current(binding)) return;
         const ok = body?.ok === true && (kind !== 'copy-now' || body.state === 'Queued');
         const cancelAsk = kind === 'revoke' && pair.state === 'asked';
-        const message = ok ? (kind === 'copy-now' ? `Copy started on ${pair.hostname || 'Box'}.` : pair.state === 'asked' ? `Stopped asking ${pair.hostname || pair.mac}.` : 'Backup box removed.') : pairMessage(body?.signal ?? body?.firstMissingSignal, pair.hostname || 'Box');
+        const message = ok ? (kind === 'copy-now' ? `Copy started on ${pair.hostname || 'Box'}.` : pair.state === 'asked' ? `Stopped asking ${pair.hostname || pair.mac}.` : 'Backup box removed.') : pairMessage(body?.signal ?? receiptSignal(body), pair.hostname || 'Box');
         if (ok && kind === 'copy-now') showBackupToast('Copy to the other room queued.', 'info', binding);
         else if (ok && !cancelAsk) showBackupToast('Backup box removed.', 'success', binding);
         else if (!ok && !cancelAsk) showBackupToast(kind === 'copy-now' ? 'Could not start the backup-drive copy.' : 'Could not remove the backup box.', 'error', binding);
@@ -1794,7 +1794,7 @@ document.currentScript.coronatioFactories.backblaze = function ({
       const verify = await readManagedDrive(binding, mac).catch(() => null);
       if (current(binding) && managedMac === mac && backupModal('pair-manage', binding)?.open) {
         const achieved = verify?.ok === true && verify.checks?.partlabel === true && verify.checks?.unlocked === false && verify.checks?.mountedRw === false;
-        const signal = body?.answer?.firstMissingSignal || body?.firstMissingSignal || body?.signal || '';
+        const signal = receiptSignal(body?.answer) || receiptSignal(body) || body?.signal || '';
         const name = pair.hostname || pair.mac;
         modalResult('pair-manage', achieved ? 'Drive ejected safely.' : signal === 'backup-drive-passphrase-required' ? `Unlock on ${name}'s Backups screen once to save its password` : 'Could not confirm the drive state. Try again.', binding);
         showBackupToast(achieved ? 'Backup drive ejected safely.' : 'Could not confirm that the backup drive was ejected.', achieved ? 'success' : 'error', binding);

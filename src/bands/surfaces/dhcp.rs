@@ -315,7 +315,7 @@ fn numbers_payload(reply: &CaduceusHttpReadback) -> Option<&Value> {
     [body, payload, result].into_iter().all(|part| {
         !["ok", "success", "accepted", "converged"].iter().any(|key| part[key] == false)
             && !matches!(part["outcome"].as_str(), Some("failed" | "refused"))
-            && !part["firstMissingSignal"].as_str().is_some_and(|signal| signal != "none" && !signal.is_empty())
+            && crate::bands::caduceus::caduceus_body_signal(part).is_none()
     }).then_some(result)
 }
 

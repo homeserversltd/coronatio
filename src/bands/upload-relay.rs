@@ -109,8 +109,7 @@ pub(crate) fn upload_response_ok(status: axum::http::StatusCode, value: Option<&
 
 pub(crate) fn upload_refusal_signal(value: Option<&serde_json::Value>) -> String {
     value
-        .and_then(|value| value.get("firstMissingSignal"))
-        .and_then(serde_json::Value::as_str)
+        .and_then(crate::bands::caduceus::caduceus_body_signal)
         .unwrap_or("caduceus-upload-relay-refused")
         .to_string()
 }

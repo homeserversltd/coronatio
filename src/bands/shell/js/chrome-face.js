@@ -1,6 +1,7 @@
 (() => {
   const script = document.currentScript;
   const factories = script.coronatioFactories;
+  const { receiptSignal } = factories.receiptReader;
   delete script.coronatioFactories;
 
   window.initializeCoronatioFace = window.initializeCoronatioFace || function () {
@@ -584,7 +585,7 @@
       if (!data) return;
       internetState.status = data.status || 'unavailable';
       internetState.publicIp = headerState.isAdmin && typeof data.publicIp === 'string' ? data.publicIp : undefined;
-      internetState.firstMissingSignal = readSignal(data, 'firstMissingSignal', 'first_missing_signal');
+      internetState.firstMissingSignal = receiptSignal(data);
       if (internetIndicator) {
         internetIndicator.classList.remove('ok', 'warn', 'error', 'loading');
         if (internetState.status === 'connected') internetIndicator.classList.add('ok');
@@ -849,7 +850,7 @@
         ok: false,
         success: false,
         status: 'unavailable',
-        firstMissingSignal: readSignal(data, 'firstMissingSignal', 'first_missing_signal') || fallback
+        firstMissingSignal: receiptSignal(data) || fallback
       };
     }
     function routeUnavailableSignal(route) {
@@ -867,7 +868,7 @@
     function routeReadLabel(route, data) {
       if (route === '/api/status/services') return servicesStatusLabel(data);
       const ok = data && (data.ok === true || data.success === true);
-      const signal = readSignal(data, 'firstMissingSignal', 'first_missing_signal');
+      const signal = receiptSignal(data);
       const missing = signal ? ' · ' + signal : '';
       if (route === '/api/status') {
         setInternetIndicatorState(data);
@@ -877,6 +878,7 @@
       return ok ? 'Internet status: ' + String(data.status || 'unavailable') + missing : (signal || 'Internet status unavailable');
     }
     const powerMeter = factories.powerMeter({
+      receiptSignal,
       infoBody,
       isAdmin: () => headerState.isAdmin,
       isInfoModalOpen,
@@ -1202,7 +1204,7 @@
         const response = await fetch(`/api/status/tailscale/${action}`, { method: 'POST', cache: 'no-store' });
         const receipt = await response.json().catch(() => ({}));
         if (!isCurrent()) return;
-        const signal = readSignal(receipt, 'firstMissingSignal', 'first_missing_signal', 'error', 'refusal');
+        const signal = receiptSignal(receipt) || readSignal(receipt, 'error', 'refusal');
         const explicitSuccess = receipt?.ok === true || receipt?.accepted === true || receipt?.success === true;
         const success = response.ok && explicitSuccess && receipt?.ok !== false && receipt?.accepted !== false
           && receipt?.success !== false && receipt?.refused !== true && !signal;
@@ -1276,7 +1278,7 @@
         });
         const receipt = await response.json().catch(() => ({}));
         if (!isCurrent()) return;
-        const signal = readSignal(receipt, 'firstMissingSignal', 'first_missing_signal');
+        const signal = receiptSignal(receipt);
         const success = !routeReadWasRefused(response, receipt) && receipt.accepted !== false && !signal
           && (receipt.ok === true || receipt.success === true);
         if (success) {
@@ -1678,12 +1680,12 @@
           if (isSpeedTest ? !speedTestPanelIsCurrent() : !isCurrent()) return;
           if (isSpeedTest) {
             const validMetric = value => typeof value === 'number' && Number.isFinite(value) && value >= 0;
-            if (response.ok && parsed?.ok === true && !readSignal(parsed, 'firstMissingSignal', 'first_missing_signal') &&
+            if (response.ok && parsed?.ok === true && !receiptSignal(parsed) &&
                 ['download', 'upload', 'latency'].every(key => validMetric(parsed[key]))) {
               internetState.speedTestResults = { download: parsed.download, upload: parsed.upload, latency: parsed.latency };
               showCoronatioToast('Speed test finished.', 'success');
             } else {
-              internetState.speedTestError = readSignal(parsed, 'firstMissingSignal', 'first_missing_signal') || 'Speed test result unavailable.';
+              internetState.speedTestError = receiptSignal(parsed) || 'Speed test result unavailable.';
               showCoronatioToast('Could not complete the speed test.', 'error');
             }
             internetState.isSpeedTesting = false;
@@ -1692,13 +1694,13 @@
           }
           if (isVpnSettingsSave) {
             const saved = !routeReadWasRefused(response, parsed) && parsed.ok === true &&
-              !readSignal(parsed, 'firstMissingSignal', 'first_missing_signal') && parsed.vpn?.protocol === protocol.value;
+              !receiptSignal(parsed) && parsed.vpn?.protocol === protocol.value;
             if (saved) renderTransmissionVpnSettings(requestModal, parsed);
             showCoronatioToast(saved ? 'VPN protocol saved. It applies on the next start.' : 'Could not save the VPN protocol.', saved ? 'success' : 'error');
             showOutput(saved ? 'VPN settings saved. They apply on the next start.' : vpnUnconfirmedMessage);
           } else if (isVpnAction) {
             const success = !routeReadWasRefused(response, parsed) && parsed.accepted !== false &&
-              !readSignal(parsed, 'firstMissingSignal', 'first_missing_signal') &&
+              !receiptSignal(parsed) &&
               (parsed.ok === true || (isTransmissionKeysMutation ? parsed.accepted === true : parsed.success === true));
             if (isTransmissionServiceAction) renderTransmissionServiceStatus(requestModal, success ? parsed : null);
             showOutput(success
@@ -1709,7 +1711,7 @@
               void hydrateTransmissionAdminReads(requestGeneration, requestModal, false);
             }
           } else if (isTailscaleAction) {
-            const refusalSignal = readSignal(parsed, 'firstMissingSignal', 'first_missing_signal');
+            const refusalSignal = receiptSignal(parsed);
             const explicitSuccess = parsed?.ok === true || parsed?.accepted === true || parsed?.success === true;
             const success = response.ok && explicitSuccess && parsed?.ok !== false && parsed?.accepted !== false && parsed?.success !== false && parsed?.refused !== true && !refusalSignal;
             const action = route.split('/').pop() || 'action';
@@ -1919,9 +1921,7 @@
       if (response.status === 401) return 'Invalid PIN';
       if (!jsonValid) return "Crown can't reach Caduceus";
       if (!response.ok) {
-        return typeof result?.firstMissingSignal === 'string' && result.firstMissingSignal
-          ? result.firstMissingSignal
-          : 'PIN check unavailable';
+        return receiptSignal(result) || 'PIN check unavailable';
       }
       return null;
     }
@@ -1983,7 +1983,7 @@
         if (!changeCurrentPinInput.value || !newPinInput.value || !confirmPinInput.value) { showPinFailure('Fill in all PIN fields.'); return; }
         if (newPinInput.value !== confirmPinInput.value) { showPinFailure('The new PINs do not match.'); return; }
         try { const response = await fetch('/api/v1/attendance/change-pin', { method: 'POST', headers: { 'Content-Type': 'application/json' }, cache: 'no-store', body: JSON.stringify({ currentPin: changeCurrentPinInput.value, newPin: newPinInput.value }) }); const result = await response.json().catch(() => ({}));
-          if (!response.ok || result.ok !== true) { const returnedError = result?.error || result?.message || (result?.firstMissingSignal !== 'none' ? result?.firstMissingSignal : ''); showPinFailure(returnedError || 'Failed to change PIN', 'Could not change the Admin PIN.'); return; }
+          if (!response.ok || result.ok !== true) { const returnedError = result?.error || result?.message || receiptSignal(result); showPinFailure(returnedError || 'Failed to change PIN', 'Could not change the Admin PIN.'); return; }
         } catch (_) { showPinFailure('Could not change the Admin PIN.'); return; }
         closePinModal();
         showCoronatioToast('Admin PIN changed.', 'success');
@@ -2191,7 +2191,7 @@
         'services.status': 'services-status-unavailable',
         [powerMeter.topicId]: powerMeter.unavailableSignal
       })[topicId] || 'core-status-unavailable';
-      const firstMissingSignal = readSignal(envelope, 'firstMissingSignal', 'first_missing_signal') || readSignal(snapshotData, 'firstMissingSignal', 'first_missing_signal') || fallbackSignal;
+      const firstMissingSignal = receiptSignal(envelope) || receiptSignal(snapshotData) || fallbackSignal;
       const data = snapshot
         ? snapshotData
         : { ok: false, success: false, status: 'unavailable', firstMissingSignal };
@@ -2648,7 +2648,7 @@
             let signals = [message];
             try {
               const error = JSON.parse(body);
-              signals = [error.firstMissingSignal, error.error, error.message].filter(value => typeof value === 'string' && value && value !== 'none');
+              signals = [receiptSignal(error), error.error, error.message].filter(value => typeof value === 'string' && value && value !== 'none');
               message = signals[0] || `Failed to toggle visibility for ${id}`;
             } catch (_) {
               const parsed = new DOMParser().parseFromString(body, 'text/html');
@@ -2865,7 +2865,7 @@
       };
       const uploadFailure = (status, text, start = false) => {
         let msg = 'Upload failed with status ' + status; let signal = '';
-        try { const payload = JSON.parse(text || '{}'); signal = payload.firstMissingSignal || ''; if (payload.error) msg = payload.error; } catch (_) {}
+        try { const payload = JSON.parse(text || '{}'); signal = receiptSignal(payload); if (payload.error) msg = payload.error; } catch (_) {}
         const error = new Error(msg);
         if (start && ['exousia-pin-required', 'exousia-pin-wrong', 'exousia-pin-not-yet-provisioned'].includes(signal)) error.uploadPinSignal = signal;
         return error;
@@ -3172,7 +3172,7 @@
           if (message) message.textContent = 'The PIN check isn\'t available right now.'; input?.focus(); return;
         }
         if (result.verified === false) {
-          if (message) message.textContent = result.firstMissingSignal === 'exousia-pin-not-yet-provisioned' ? 'This house has no PIN set yet' : "That PIN isn't right."; input?.focus(); return;
+          if (message) message.textContent = receiptSignal(result) === 'exousia-pin-not-yet-provisioned' ? 'This house has no PIN set yet' : "That PIN isn't right."; input?.focus(); return;
         }
         showCoronatioToast('PIN Verified.', 'success');
         closeUploadModal(modal, { resumeUpload: true });
@@ -3185,7 +3185,7 @@
       }
     }
     function refreshUploadTree(path = uploadCurrentPath()) { const binding = uploadBinding(), tree = binding?.root.querySelector('[data-upload-tree][data-scaffold-slot="upload-tree"]'); if (!binding || !uploadCurrent(binding) || !tree) return false; return window.htmx?.ajax('GET', '/admit/upload/tree?path=%2Fmnt%2Fnas&depth=0&selected=' + encodeURIComponent(path), { source: tree, target: tree, swap: 'innerHTML' }); }
-    async function postUploadDirectoryAction(url, successMessage) { const binding = uploadBinding(); if (!binding || !uploadCurrent(binding) || !headerState.isAdmin) return null; try { const response = await fetch(url, { method: 'POST', headers: uploadAdminHeaders(true), body: JSON.stringify({ directory: uploadState.currentPath }) }); const data = await response.json().catch(() => ({})); if (!uploadCurrent(binding)) return null; if (!response.ok || !(data.success ?? data.ok)) throw new Error(data.message || data.error || data.firstMissingSignal || `Request failed with status ${response.status}`); showCoronatioToast(successMessage, 'success'); return data; } catch (error) { if (uploadCurrent(binding)) showCoronatioToast(error?.message || 'Request failed', 'error'); return null; } }
+    async function postUploadDirectoryAction(url, successMessage) { const binding = uploadBinding(); if (!binding || !uploadCurrent(binding) || !headerState.isAdmin) return null; try { const response = await fetch(url, { method: 'POST', headers: uploadAdminHeaders(true), body: JSON.stringify({ directory: uploadState.currentPath }) }); const data = await response.json().catch(() => ({})); if (!uploadCurrent(binding)) return null; if (!response.ok || !(data.success ?? data.ok)) throw new Error(data.message || data.error || receiptSignal(data) || `Request failed with status ${response.status}`); showCoronatioToast(successMessage, 'success'); return data; } catch (error) { if (uploadCurrent(binding)) showCoronatioToast(error?.message || 'Request failed', 'error'); return null; } }
     async function toggleUploadPin(input) {
       const binding = uploadBinding(), previous = uploadState.pinRequired;
       if (!binding || !uploadCurrent(binding) || !headerState.isAdmin || !uploadState.policyReady || uploadState.policyStale) { input.checked = previous; return; }
@@ -3219,7 +3219,7 @@
       try {
         const response = await fetch('/api/upload/clobber-status', { method: 'POST', headers: uploadAdminHeaders(true), body: JSON.stringify({ clobber: next }) });
         const data = await response.json();
-        if (!response.ok || data.ok !== true || data.clobber !== next) throw new Error(data.firstMissingSignal || `Request failed (${response.status})`);
+        if (!response.ok || data.ok !== true || data.clobber !== next) throw new Error(receiptSignal(data) || `Request failed (${response.status})`);
         saved = true;
         if (uploadCurrent(binding)) {
           uploadState.clobber = next;
@@ -4119,7 +4119,7 @@
           if (response.status >= 500) { portalAddError(form, "Your box couldn't save it just now. Try again in a moment."); return; }
           const body = await response.json();
           if (!isCurrent()) return;
-          const signal = body?.firstMissingSignal || body?.first_missing_signal || body?.signal || body?.error;
+          const signal = receiptSignal(body) || body?.signal || body?.error;
           if (signal === 'caduceus-portals-slug-exists') setPortalFormError(form, 'name', 'A portal with that name is already here. Pick another name.');
           else if (signal === 'coronatio-portal-store-unavailable') portalAddError(form, "Your box couldn't save it just now. Try again in a moment.");
           else portalAddError(form, "Your box couldn't save this portal. Check the addresses and try again.");
@@ -4356,10 +4356,10 @@
       const submit = event.submitter ?? [...form.elements].find(control => control.type === 'submit');
       if (!submit || submit.disabled) return;
       submit.disabled = true;
-      try { const response = await fetch('/api/v1/cartridges/admit', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, title, url, guest_class: 'iframe', admin_only: Boolean(document.querySelector('[data-add-tab-admin-only]')?.checked) }) }); const payload = await response.json().catch(() => ({})); if (!response.ok || payload.ok === false) throw new Error(payload.firstMissingSignal || 'Could not add tab'); form.reset(); closeAddTabModal(); showCoronatioToast(`Added ${title}`, 'success'); await refreshCartridgeTabs(); }
+      try { const response = await fetch('/api/v1/cartridges/admit', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, title, url, guest_class: 'iframe', admin_only: Boolean(document.querySelector('[data-add-tab-admin-only]')?.checked) }) }); const payload = await response.json().catch(() => ({})); if (!response.ok || payload.ok === false) throw new Error(receiptSignal(payload) || 'Could not add tab'); form.reset(); closeAddTabModal(); showCoronatioToast(`Added ${title}`, 'success'); await refreshCartridgeTabs(); }
       catch (error) { showCoronatioToast(error.message || 'Could not add tab', 'error'); } finally { submit.disabled = false; } }
     async function removeCartridge(id, lane) { if (!id || !['web', 'made'].includes(lane)) return;
-      try { const response = await fetch(lane === 'made' ? '/api/v1/xenia-tabs/remove' : '/api/v1/cartridges/remove', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id }) }); const payload = await response.json().catch(() => ({})); if (!response.ok || payload.ok === false) throw new Error(payload.firstMissingSignal || 'Could not remove tab'); showCoronatioToast(`Removed ${id}`, 'success'); await loadCartridgeManagement(); await refreshCartridgeTabs(); }
+      try { const response = await fetch(lane === 'made' ? '/api/v1/xenia-tabs/remove' : '/api/v1/cartridges/remove', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id }) }); const payload = await response.json().catch(() => ({})); if (!response.ok || payload.ok === false) throw new Error(receiptSignal(payload) || 'Could not remove tab'); showCoronatioToast(`Removed ${id}`, 'success'); await loadCartridgeManagement(); await refreshCartridgeTabs(); }
       catch (error) { showCoronatioToast(error.message || 'Could not remove tab', 'error'); } }
     function resetTabGuide(modal) {
       const slot = modal.querySelector('[data-tab-guide]');
@@ -4427,7 +4427,7 @@
     }
     window.addEventListener('coronatio:privileged-state-retired', () => closeAddTabModal());
     function portalServiceFailureMessage(result, fallback = 'Service action failed') {
-      const signal = result?.firstMissingSignal || result?.first_missing_signal;
+      const signal = receiptSignal(result);
       const expiredAttendanceSignals = new Set(['caduceus-attendance-refused', 'caduceus-attendance-pin-refused', 'exousia-pin-required', 'exousia-pin-wrong', 'caduceus-attendance-not-current', 'caduceus-attendance-invalid', 'caduceus-attendance-required', 'caduceus-stale-incarnation', 'caduceus-attendance-stale-incarnation']);
       const unreachableSignals = new Set(['caduceus-unreachable', 'caduceus-upstream-failed', 'caduceus-attendance-connect-refused', 'caduceus-attendance-connect-failed', 'caduceus-attendance-timeout', 'caduceus-attendance-socket-config-failed', 'caduceus-attendance-write-failed', 'caduceus-attendance-task-failed']);
       if (expiredAttendanceSignals.has(signal)) return 'Admin session expired. Enter the PIN again.';

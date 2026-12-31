@@ -46,9 +46,19 @@ pub(crate) async fn caduceus_status_route(_headers: axum::http::HeaderMap) -> im
     )
 }
 
+pub(crate) fn caduceus_signal_field(
+    body: &serde_json::Map<String, serde_json::Value>,
+) -> Option<&serde_json::Value> {
+    // A present canonical null is authoritative, not a request for a legacy value.
+    body.get("first_missing_signal").or_else(|| body.get("firstMissingSignal"))
+}
+
+fn named_receipt_signal(value: &serde_json::Value) -> Option<&str> {
+    value.as_str().filter(|signal| !matches!(*signal, "" | "none"))
+}
+
 pub(crate) fn caduceus_body_signal(body: &serde_json::Value) -> Option<&str> {
-    body.get("first_missing_signal").and_then(serde_json::Value::as_str)
-        .or_else(|| body.get("firstMissingSignal").and_then(serde_json::Value::as_str))
+    body.as_object().and_then(caduceus_signal_field).and_then(named_receipt_signal)
 }
 
 pub(super) async fn caduceus_mutation_readback(attendance_cache: &Arc<AttendanceCacheService>, headers: &axum::http::HeaderMap, path: &str) -> CaduceusHttpReadback {
@@ -574,9 +584,8 @@ fn project_caduceus_response(
         "caduceus-http-status-invalid".to_owned()
     } else {
         let door_signal = (!ok)
-            .then(|| body.get("doorSignal").and_then(serde_json::Value::as_str))
-            .flatten()
-            .filter(|signal| *signal != "none");
+            .then(|| body.get("door_signal").or_else(|| body.get("doorSignal")).and_then(named_receipt_signal))
+            .flatten();
         door_signal
             .or_else(|| caduceus_body_signal(&body))
             .unwrap_or(if status < 400 && body_ok { "none" } else { "caduceus-http-not-ok" })

@@ -89,7 +89,7 @@ fn project_power_guest_with_inputs(
     } else {
         (Vec::new(), None)
     };
-    let mut first_missing = block.get("firstMissingSignal").cloned().unwrap_or(serde_json::Value::Null);
+    let mut first_missing = crate::bands::caduceus::caduceus_signal_field(block).cloned().unwrap_or(serde_json::Value::Null);
     if first_missing.as_str().is_none_or(|value| value.is_empty() || value == "none") {
         if let Some(signal) = history_signal.as_ref() { first_missing = serde_json::Value::String(signal.clone()); }
     }
@@ -128,7 +128,7 @@ pub(super) fn project_tailscale_guest(block: &serde_json::Map<String, serde_json
             "status":if valid { raw_status.unwrap_or("unavailable") } else { "unavailable" },
             "interface":if valid { interface.map(serde_json::Value::Bool).unwrap_or(serde_json::Value::Null) } else { serde_json::Value::Null },
             "timestamp":timestamp,"ts":timestamp,
-            "firstMissingSignal":block.get("firstMissingSignal").cloned().unwrap_or(serde_json::Value::Null)
+            "firstMissingSignal":crate::bands::caduceus::caduceus_signal_field(block).cloned().unwrap_or(serde_json::Value::Null)
         }),
         indicator_state: None,
         unavailable_signal: (!valid).then_some(signal),
@@ -145,7 +145,7 @@ pub(super) fn project_internet_guest(block: &serde_json::Map<String, serde_json:
             "ok":valid,"success":valid,
             "status":if valid { raw_status.unwrap_or("unavailable") } else { "unavailable" },
             "timestamp":timestamp,"ts":timestamp,
-            "firstMissingSignal":block.get("firstMissingSignal").cloned().unwrap_or(serde_json::Value::Null)
+            "firstMissingSignal":crate::bands::caduceus::caduceus_signal_field(block).cloned().unwrap_or(serde_json::Value::Null)
         }),
         indicator_state: None,
         unavailable_signal: (!valid).then_some(signal),
@@ -190,7 +190,7 @@ fn project_services_with_metadata(
         "unavailable"
     } else if all_up { "up" } else if all_down { "down" } else if all_unknown { "unknown" } else { "partial" };
     let timestamp = block.get("ts").cloned().unwrap_or(serde_json::Value::Null);
-    let mut first_missing = block.get("firstMissingSignal").and_then(serde_json::Value::as_str)
+    let mut first_missing = crate::bands::caduceus::caduceus_signal_field(block).and_then(serde_json::Value::as_str)
         .filter(|signal| !signal.is_empty() && *signal != "none").map(str::to_owned);
     if first_missing.is_none() { first_missing = metadata_signal.clone(); }
     let unavailable_signal = if rows.is_none() {
@@ -247,7 +247,7 @@ fn project_service_rows(
             projected.insert("status".to_owned(), serde_json::Value::String(status.to_owned()));
             projected.insert(
                 "firstMissingSignal".to_owned(),
-                row.get("firstMissingSignal")
+                row.as_object().and_then(crate::bands::caduceus::caduceus_signal_field)
                     .cloned()
                     .unwrap_or(serde_json::Value::Null),
             );
@@ -337,7 +337,7 @@ pub(super) fn project_vpn_guest(block: &serde_json::Map<String, serde_json::Valu
             "transmissionStatus":transmission,
             "timestamp":block.get("ts").cloned().unwrap_or(serde_json::Value::Null),
             "ts":block.get("ts").cloned().unwrap_or(serde_json::Value::Null),
-            "firstMissingSignal":block.get("firstMissingSignal").cloned().unwrap_or(serde_json::Value::Null)
+            "firstMissingSignal":crate::bands::caduceus::caduceus_signal_field(block).cloned().unwrap_or(serde_json::Value::Null)
         }),
         indicator_state: Some(if valid { indicator_state } else { "unavailable" }),
         unavailable_signal: (!valid).then_some(signal),
@@ -348,8 +348,7 @@ fn stats_signal_from_object(
     block: &serde_json::Map<String, serde_json::Value>,
     fallback: &str,
 ) -> String {
-    block
-        .get("firstMissingSignal")
+    crate::bands::caduceus::caduceus_signal_field(block)
         .and_then(serde_json::Value::as_str)
         .filter(|signal| !signal.is_empty() && *signal != "none")
         .unwrap_or(fallback)

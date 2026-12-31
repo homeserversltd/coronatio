@@ -180,6 +180,7 @@ const CROWN_FACTORIES: &str = "document.currentScript.coronatioFactories = Objec
 fn build_crown_admin_js() -> String {
     [
         CROWN_FACTORIES,
+        include_str!("js/receipt-reader.js"),
         include_str!("js/linker-client.js"),
         include_str!("js/update-manager-client.js"),
         include_str!("js/dhcp-client.js"),
@@ -198,6 +199,7 @@ fn build_crown_chrome_js() -> String {
     [
         xenia_kit::style::TOAST_SCRIPT,
         CROWN_FACTORIES,
+        include_str!("js/receipt-reader.js"),
         include_str!("js/pane-structure-owner-client.js"),
         include_str!("js/native-htmx-owner-client.js"),
         include_str!("js/immortal-floor-owner-client.js"),

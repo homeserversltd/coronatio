@@ -1,6 +1,6 @@
 document.currentScript.coronatioFactories.disk = function ({
   caduceusReceiptMatchesPath, closeCrownDialog, currentAttendance, headerState,
-  immortalFloorGuestSlot, morphLivePane, openCrownDialog, scaffoldRegistry,
+  immortalFloorGuestSlot, morphLivePane, openCrownDialog, receiptField, receiptSignal, scaffoldRegistry,
   sessionLawfulTab, viewportFamilyAdmitted,
 }, { managerGuideModal, managerKeyModal, managerModal }) {
     const adminDiskSnapshotFamily = Object.freeze({ paneId: 'admin', topics: [], snapshotRoutes: ['/api/v1/storage/disk/census'], authClass: 'admin', timeoutMs: 15000 });
@@ -541,7 +541,8 @@ document.currentScript.coronatioFactories.disk = function ({
       let projection;
       if (result?.schema === 'caduceus.chord.receipt.v1') {
         const failure = result.failure !== undefined && result.failure !== null && result.failure !== false && result.failure !== '';
-        if (result.routine_id !== 'storage/nas/setup' || result.ok !== true || result.success === false || result.converged === false || result.rolledBack === true || failure || (result.failedStage != null && result.failedStage !== '')) return false;
+        const failedStage = receiptField(result, 'failed_stage', 'failedStage');
+        if (result.routine_id !== 'storage/nas/setup' || result.ok !== true || result.success === false || result.converged === false || result.rolledBack === true || failure || (failedStage != null && failedStage !== '' && failedStage !== 'none')) return false;
         projection = result.face;
         if (projection?.schema !== 'caduceus.nas.setup.v1') return false;
       } else {
@@ -677,7 +678,7 @@ document.currentScript.coronatioFactories.disk = function ({
           responseOk = response.ok;
           result = await response.json().catch(() => null);
           const success = nasReceiptSucceeded(result, responseOk);
-          state.textContent = success ? 'NAS is ready.' : driveSignalWords(result?.firstMissingSignal);
+          state.textContent = success ? 'NAS is ready.' : driveSignalWords(receiptSignal(result));
           if (success) {
             confirm.hidden = true;
             dismiss.textContent = 'Done';
@@ -718,11 +719,11 @@ document.currentScript.coronatioFactories.disk = function ({
     function driveReceiptLine(status, body) {
       try {
         if (status === 0) return 'The drive action did not reach the crown.';
-        if (status === 501 && body?.firstMissingSignal === 'coronatio-caduceus-route-translation-required') return 'This drive action is not available yet.';
+        if (status === 501 && receiptSignal(body) === 'coronatio-caduceus-route-translation-required') return 'This drive action is not available yet.';
         if (body?.ok === true && body?.started === true) return typeof body.unit === 'string' ? `Started as ${body.unit}.` : 'Started.';
         if (body?.ok === true) return 'Done.';
-        const signal = typeof body?.firstMissingSignal === 'string' && body.firstMissingSignal ? ` Refused: ${body.firstMissingSignal}.` : '';
-        return `The drive did not answer ok; the receipt is below.${signal}`;
+        const signal = receiptSignal(body);
+        return `The drive did not answer ok; the receipt is below.${signal ? ` Refused: ${signal}.` : ''}`;
       } catch (_) { return 'The drive action did not reach the crown.'; }
     }
     function driveShowReceipt(modal, body) {
@@ -784,10 +785,10 @@ document.currentScript.coronatioFactories.disk = function ({
         let classification = 'unknown';
         try {
           const first = await drivePost('/api/v1/storage/nas/key/probe', { key_role: role, partition: '/dev/' + row.partition });
-          if (String(first.body?.firstMissingSignal || '').includes('partlabel-duplicate')) classification = 'duplicate';
+          if (receiptSignal(first.body).includes('partlabel-duplicate')) classification = 'duplicate';
           else if (first.body?.state === 'key-mismatched') {
             const second = await drivePost('/api/v1/storage/nas/key/probe', { key_role: role === 'primary' ? 'backup' : 'primary', partition: '/dev/' + row.partition });
-            if (String(second.body?.firstMissingSignal || '').includes('partlabel-duplicate')) classification = 'duplicate';
+            if (receiptSignal(second.body).includes('partlabel-duplicate')) classification = 'duplicate';
             else if (second.body?.state === 'key-mismatched') classification = 'foreign';
           }
         } catch (_) { /* an unobserved key leaves today's card unchanged */ }
@@ -851,16 +852,16 @@ document.currentScript.coronatioFactories.disk = function ({
         try {
           const response = await fetch('/api/v1/storage/nas/key/rekey', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: (() => { const json = JSON.stringify({key_role: chosen, partition: '/dev/' + row.partition, oldPassword: password.value, keepOld: modal.querySelector('[data-foreign-keep] input').checked}); password.value = ''; return json; })() });
           const result = await response.json();
-          if (!response.ok || result?.ok !== true) { fail('Unlock', driveSignalWords(result?.firstMissingSignal), 'Could not unlock this drive.'); return; }
+          if (!response.ok || result?.ok !== true) { fail('Unlock', driveSignalWords(receiptSignal(result)), 'Could not unlock this drive.'); return; }
           step('Unlock', 'Done.');
           const target = `homeserver-${chosen}-nas`;
           if (row.label !== target) {
             const assigned = await drivePost('/api/v1/storage/disk/partlabel/assign', {current_label: row.label, label: target});
-            if (!assigned.response.ok || assigned.body?.ok !== true) { fail('Set role', driveSignalWords(assigned.body?.firstMissingSignal), 'Could not set this drive role.'); return; }
+            if (!assigned.response.ok || assigned.body?.ok !== true) { fail('Set role', driveSignalWords(receiptSignal(assigned.body)), 'Could not set this drive role.'); return; }
             step('Set role', 'Done.');
           }
           const attached = await drivePost('/api/v1/storage/nas/attach', {role: chosen});
-          if (!attached.response.ok || attached.body?.ok !== true) { fail('Attach', driveSignalWords(attached.body?.firstMissingSignal), 'Could not attach this drive.'); return; }
+          if (!attached.response.ok || attached.body?.ok !== true) { fail('Attach', driveSignalWords(receiptSignal(attached.body)), 'Could not attach this drive.'); return; }
           step('Attach', 'Done.');
           if (attached.body?.started === true) {
             status.textContent = 'Drive attachment started.';
@@ -938,7 +939,7 @@ document.currentScript.coronatioFactories.disk = function ({
           const restore = await drivePost('/api/v1/storage/backup/forgejo/nas-restore', {});
           if (!current()) return;
           if (!restore.response.ok || restore.body?.ok !== true || restore.body?.status !== 'accepted') {
-            state.textContent = driveSignalWords(restore.body?.firstMissingSignal);
+            state.textContent = driveSignalWords(receiptSignal(restore.body));
             showDriveToast(owner, 'Could not start the Forgejo restore.', 'error', current);
             return;
           }
@@ -1219,9 +1220,9 @@ document.currentScript.coronatioFactories.disk = function ({
         drivePost('/api/v1/storage/nas/prefire', {device: '/dev/' + bareDiskName(name), role: prefireRole}).then(({response, body}) => {
           if (!current()) return;
           if (body?.lockedIn === true) prefireNote.textContent = 'Locked in';
-          else if (body?.firstMissingSignal === 'nas-main-size-unknown') prefireNote.textContent = driveSignalWords(body.firstMissingSignal);
+          else if (receiptSignal(body) === 'nas-main-size-unknown') prefireNote.textContent = driveSignalWords(receiptSignal(body));
           else if (body?.fits === false && Number.isFinite(body?.mainSizeBytes)) prefireNote.textContent = `Too small for your NAS (needs at least ${diskFormatBytes(body.mainSizeBytes * 0.9667)})`;
-          else if (!response.ok || body?.ok !== true) prefireNote.textContent = driveSignalWords(body?.firstMissingSignal || 'nas-prefire-unavailable');
+          else if (!response.ok || body?.ok !== true) prefireNote.textContent = driveSignalWords(receiptSignal(body) || 'nas-prefire-unavailable');
           else {
             const parts = body.blank ? '' : formatPrefireContents(body.contents);
             prefireNote.textContent = `${prefireRole === 'backup' ? 'Fits your NAS. ' : ''}${body.blank ? 'Blank drive.' : (parts || 'This drive holds something.')}`;

@@ -130,9 +130,7 @@ fn transmission_vpn_settings_refusal_signal(readback: &CaduceusHttpReadback) -> 
             && candidate.len() <= 160
             && candidate.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b':'))
     };
-    let body_signal = readback.body.get("firstMissingSignal")
-        .or_else(|| readback.body.get("first_missing_signal"))
-        .and_then(serde_json::Value::as_str);
+    let body_signal = crate::bands::caduceus::caduceus_body_signal(&readback.body);
     body_signal
         .filter(|candidate| is_safe_named_signal(candidate))
         .or_else(|| is_safe_named_signal(&readback.first_missing_signal).then_some(readback.first_missing_signal.as_str()))
@@ -287,9 +285,7 @@ fn transmission_keys_mutation_response(readback: CaduceusHttpReadback, forbidden
 }
 
 fn transmission_named_signal(body: &serde_json::Value, fallback: &str, forbidden: &[&str]) -> String {
-    let candidate = body.get("firstMissingSignal")
-        .or_else(|| body.get("first_missing_signal"))
-        .and_then(serde_json::Value::as_str)
+    let candidate = crate::bands::caduceus::caduceus_body_signal(body)
         .unwrap_or(fallback);
     let named_downstream_signal = ["caduceus-", "transmission-", "agathodaimon-"]
         .iter()

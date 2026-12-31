@@ -329,10 +329,7 @@ fn portal_service_mutation_response(caduceus: CaduceusHttpReadback) -> Response 
             .unwrap_or(caduceus.ok)
     };
     let success = caduceus.ok && semantic_success;
-    let first_missing_signal = body
-        .get("firstMissingSignal")
-        .or_else(|| body.get("first_missing_signal"))
-        .and_then(serde_json::Value::as_str)
+    let first_missing_signal = crate::bands::caduceus::caduceus_body_signal(&body)
         .unwrap_or(caduceus.first_missing_signal.as_str());
     let read_text = |keys: &[&str]| {
         portal_service

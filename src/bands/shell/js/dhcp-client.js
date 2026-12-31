@@ -1,5 +1,5 @@
 document.currentScript.coronatioFactories.dhcp = function ({
-  headerState, networkRosterPrivacy, networkRosterValue, scaffoldReadProjectionAllowed,
+  headerState, networkRosterPrivacy, networkRosterValue, receiptSignal, scaffoldReadProjectionAllowed,
   scaffoldRegistry, showCoronatioToast, viewportFamilyAdmitted,
 }, renderDeviceTiles) {
     // One active binding owns this bounded last-good projection; reads stay independent.
@@ -7,10 +7,10 @@ document.currentScript.coronatioFactories.dhcp = function ({
       get anonymized() { return networkRosterPrivacy.anonymized; },
       set anonymized(value) { networkRosterPrivacy.anonymized = value; },
     };
-    function identityReadRefusal(value, depth = 0) { if (!value || typeof value !== 'object' || depth > 5) return null; const signal = value.firstMissingSignal && value.firstMissingSignal !== 'none' ? value.firstMissingSignal : null; if (value.ok === false || value.success === false || signal) return signal || value.first_failing_boundary || value.error || value.first_missing_signal || 'network-identity-read-refused'; for (const key of ['payload', 'result', 'data', 'receipt', 'readback']) { const refusal = identityReadRefusal(value[key], depth + 1); if (refusal) return refusal; } return null; }
+    function identityReadRefusal(value, depth = 0) { if (!value || typeof value !== 'object' || depth > 5) return null; const signal = receiptSignal(value); if (value.ok === false || value.success === false || signal) return signal || value.first_failing_boundary || value.error || 'network-identity-read-refused'; for (const key of ['payload', 'result', 'data', 'receipt', 'readback']) { const refusal = identityReadRefusal(value[key], depth + 1); if (refusal) return refusal; } return null; }
     function identityResult(body) { const refusal = identityReadRefusal(body); if (refusal) throw new Error(refusal); if (!body || typeof body !== 'object') throw new Error('Network identity response is incomplete'); return body; }
     function identityArray(body) { const result = identityResult(body); if (!Array.isArray(result)) throw new Error('Network identity array is unavailable'); return result; }
-    function identityJson(route, options = {}) { return fetch(route, { cache: 'no-store', headers: options.body ? {'content-type':'application/json'} : {}, ...options }).then(async response => { const body = await response.json().catch(() => ({})); if (!response.ok) throw new Error(body.first_failing_boundary || body.firstMissingSignal || body.error || `Request failed (${response.status})`); return body; }); }
+    function identityJson(route, options = {}) { return fetch(route, { cache: 'no-store', headers: options.body ? {'content-type':'application/json'} : {}, ...options }).then(async response => { const body = await response.json().catch(() => ({})); if (!response.ok) throw new Error(body.first_failing_boundary || receiptSignal(body) || body.error || `Request failed (${response.status})`); return body; }); }
     function identityCurrent(binding = identityState.binding) { return Boolean(binding && identityState.binding === binding && headerState.isAdmin && binding.guest === 'devices' && window.scaffoldRegistry?.current(binding)); }
     function identityHas(binding, keys) { return identityCurrent(binding) && keys.every(key => identityState.ready[key] === true); }
     function identityMutationSlot(binding) { return binding?.root?.querySelector('[data-scaffold-slot="identity-mutation"]') || binding?.root?.querySelector('[data-scaffold-slot="identity-roster"]') || null; }
@@ -96,7 +96,7 @@ document.currentScript.coronatioFactories.dhcp = function ({
         const response = await fetch(route, { cache: 'no-store', credentials: 'same-origin', signal: ctx.signal, headers: options.body ? {'content-type':'application/json'} : {}, ...options });
         const receipt = await response.json().catch(() => ({}));
         const refusal = identityReadRefusal(receipt);
-        if (!response.ok || refusal) throw new Error(refusal || receipt.first_failing_boundary || receipt.firstMissingSignal || receipt.error || `Request failed (${response.status})`);
+        if (!response.ok || refusal) throw new Error(refusal || receipt.first_failing_boundary || receiptSignal(receipt) || receipt.error || `Request failed (${response.status})`);
         if (!ctx.current() || !identityCurrent(binding) || !headerState.isAdmin || !accept(receipt)) return false;
         ctx.ready(slot); return receipt;
         } catch (error) { failure = error; throw error; }

@@ -32,7 +32,7 @@ pub(crate) use keyman::{
 };
 pub(crate) use redaction::{redact_receipt, ReceiptRedaction, REDACTED};
 pub(crate) use transport::{
-    caduceus_body_signal,
+    caduceus_body_signal, caduceus_signal_field,
     caduceus_attendance_exchange, caduceus_config_set, caduceus_http, caduceus_http_json,
     caduceus_http_json_with_attendance_and_document,
     caduceus_http_json_with_attendance_and_document_timeout, caduceus_http_timeout,

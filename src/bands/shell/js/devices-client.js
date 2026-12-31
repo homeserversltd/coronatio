@@ -1,6 +1,6 @@
 document.currentScript.coronatioFactories.devices = function ({
   canonicalNetworkNoteMac, closeCrownDialog, identityLastActivityView, morphLivePane,
-  openCrownDialog, scaffoldRegistry, showCoronatioToast,
+  openCrownDialog, receiptSignal, scaffoldRegistry, showCoronatioToast,
 }, {
   dhcpIpNumber, dhcpMasked, identityAddressAvailable, identityAdopt, identityCurrent,
   identityHas, identityMutationSlot, identityReservation, identitySetControls,
@@ -16,9 +16,9 @@ document.currentScript.coronatioFactories.devices = function ({
     }
     function firewallMac(row) { return String(typeof row === 'string' ? row : row?.mac || row?.macAddress || row?.['hw-address'] || row?.hwAddress || '').trim().toUpperCase(); }
     function firewallMessage(payload) {
-      const p = payload?.payload?.firstMissingSignal ? payload.payload : payload;
+      const p = receiptSignal(payload?.payload) ? payload.payload : payload;
       const words = { 'firewall-allowlist-empty': 'Add at least one website.', 'firewall-hostname-global-zone-conflict': 'Home names are always allowed; remove it from the list.', 'firewall-revision-conflict': 'This list changed elsewhere; it was reloaded.', 'firewall-mac-not-observed': 'This device is not on the network right now.' };
-      return words[p?.firstMissingSignal] || p?.message || p?.error || 'Firewall controls are unavailable.';
+      return words[receiptSignal(p)] || p?.message || p?.error || 'Firewall controls are unavailable.';
     }
     function firewallRefusal(body) { return !body || body.ok === false || body.success === false || body.payload?.ok === false || body.payload?.success === false; }
     function firewallAcceptArray(body, key) {
@@ -606,7 +606,7 @@ document.currentScript.coronatioFactories.devices = function ({
           if (!ctx.current() || !identityHas(binding, ['roster','dns']) || binding.guest !== 'devices') return false;
           const response = await fetch(route, {method:'POST', cache:'no-store', credentials:'same-origin', signal:ctx.signal, headers:{'content-type':'application/json'}, body:JSON.stringify(body)});
           const receipt = await response.json().catch(() => null), refusal = dnsRefusal(receipt);
-          if (!response.ok || !receipt || refusal) throw new Error(refusal || receipt?.first_failing_boundary || receipt?.firstMissingSignal || receipt?.error || `Request failed (${response.status})`);
+          if (!response.ok || !receipt || refusal) throw new Error(refusal || receipt?.first_failing_boundary || receiptSignal(receipt) || receipt?.error || `Request failed (${response.status})`);
           dnsRequireAccepted(receipt);
           if (!ctx.current() || !identityCurrent(binding)) return false;
           ctx.ready(slot); return receipt;
@@ -784,7 +784,7 @@ document.currentScript.coronatioFactories.devices = function ({
       if (failure && !success) {
         const message = results.every(Boolean) ? firewallMessage(failure) : 'The setting may have changed. Refresh to see its current state.';
         deviceInternet.errors.set(mac, message);
-        const signal = failure?.firstMissingSignal || failure?.payload?.firstMissingSignal;
+        const signal = receiptSignal(failure) || receiptSignal(failure?.payload);
         if (signal === 'firewall-revision-conflict' && deviceInternet.sheet?.mac === mac) { await openDeviceSites(binding, mac, null, true); if (deviceInternetCurrent(binding)) deviceSitesError(binding, firewallMessage(failure)); }
         else if (deviceInternet.sheet?.mac === mac) deviceSitesError(binding, message);
       }

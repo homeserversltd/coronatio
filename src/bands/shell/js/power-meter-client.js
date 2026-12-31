@@ -1,6 +1,6 @@
 document.currentScript.coronatioFactories.powerMeter = function ({
   infoBody, isAdmin, isInfoModalOpen, modalGeneration, modalResponseIsCurrent,
-  readSignal, routeReadWasRefused, unavailableReadData,
+  readSignal, receiptSignal, routeReadWasRefused, unavailableReadData,
   showCoronatioToast = window.showCoronatioToast,
 }) {
     const modalKind = 'power-meter';
@@ -54,7 +54,7 @@ document.currentScript.coronatioFactories.powerMeter = function ({
     function setPowerUsage(data) {
       if (!data || typeof data !== 'object') return;
       powerState.usage = data;
-      powerState.usageSignal = readSignal(data, 'firstMissingSignal');
+      powerState.usageSignal = receiptSignal(data);
       powerState.historySignal = readSignal(data, 'historyFirstMissingSignal');
       const factor = data.calibration;
       if (!powerState.calibrationReadbackConfirmed && !powerState.previewInvalid && powerState.previewFactor === null && validPowerFactor(factor)) {
@@ -77,7 +77,7 @@ document.currentScript.coronatioFactories.powerMeter = function ({
       button.style.color = color;
       button.querySelector('.indicator-icon')?.style.setProperty('color', color);
       button.querySelector('.power-value-small')?.style.setProperty('color', color);
-      const signal = readSignal(powerState.usage, 'firstMissingSignal');
+      const signal = receiptSignal(powerState.usage);
       button.title = display === null ? `Power readback unavailable${signal ? ': ' + signal : ''}` : `Power: ${display.toFixed(1)}W`;
       button.setAttribute('aria-label', display === null ? 'Power readback unavailable' : `Power Usage ${display.toFixed(1)} Watts`);
     }
@@ -190,7 +190,7 @@ document.currentScript.coronatioFactories.powerMeter = function ({
     }
     function calibrationReadSucceeded(response, data) {
       const factor = data?.factor;
-      return response.ok && data?.ok === true && !readSignal(data, 'firstMissingSignal') && validPowerFactor(factor);
+      return response.ok && data?.ok === true && !receiptSignal(data) && validPowerFactor(factor);
     }
     async function loadPowerCalibration(generation, modal) {
       if (powerResetPending || !powerModalIsCurrent(generation, modal, true)) return;
@@ -212,7 +212,7 @@ document.currentScript.coronatioFactories.powerMeter = function ({
           powerState.minimum = null;
           powerState.maximum = null;
           syncPowerCalibrationControls(modal, undefined, !hasPreview());
-          powerState.calibrationSignal = readSignal(data, 'firstMissingSignal') || 'power-calibration-read-unavailable';
+          powerState.calibrationSignal = receiptSignal(data) || 'power-calibration-read-unavailable';
           const message = 'Saved calibration read unavailable: ' + powerState.calibrationSignal;
           if (hasPreview()) preservePreviewStatus(message);
           else setPowerCalibrationStatus(modal, message, 'error');
@@ -264,7 +264,7 @@ document.currentScript.coronatioFactories.powerMeter = function ({
       const controller = new AbortController();
       powerSaveController = controller;
       const isCurrent = () => epoch === powerSaveEpoch && revision === powerCalibrationRevision && powerModalIsCurrent(generation, modal, true);
-      const signal = receipt => readSignal(receipt, 'firstMissingSignal', 'first_missing_signal');
+      const signal = receipt => receiptSignal(receipt);
       try {
         if (revision === powerCalibrationRevision) setPowerCalibrationStatus(modal, 'Saving calibration…', 'pending');
         const response = await fetch('/api/status/power/calibration', {
@@ -323,7 +323,7 @@ document.currentScript.coronatioFactories.powerMeter = function ({
           method: 'POST', headers: { 'Content-Type': 'application/json' }, cache: 'no-store', body: JSON.stringify({})
         });
         const receipt = await response.json().catch(() => ({}));
-        const signal = readSignal(receipt, 'firstMissingSignal', 'first_missing_signal');
+        const signal = receiptSignal(receipt);
         const actual = receipt?.factor;
         if (!response.ok || receipt?.ok !== true || signal || receipt?.accepted === false || receipt?.success === false || receipt?.refused === true || !confirmsProcessorPowerDefault(receipt)) {
           const refusal = signal || receipt?.error || 'power-calibration-reset-not-confirmed';

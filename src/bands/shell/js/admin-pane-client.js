@@ -1,5 +1,5 @@
 document.currentScript.coronatioFactories.adminPane = function ({
-  closeCrownDialog, currentAttendance, headerState, showCoronatioToast, switchScopedTabs,
+  closeCrownDialog, currentAttendance, headerState, receiptSignal, showCoronatioToast, switchScopedTabs,
 }) {
     const adminUserKeysPath = '/admit/admin/user-keys';
     const adminServiceCredentialsPath = `${adminUserKeysPath}/service`;
@@ -552,7 +552,7 @@ document.currentScript.coronatioFactories.adminPane = function ({
           return;
         }
         const result = await response.json();
-        const signal = result?.firstMissingSignal || result?.first_missing_signal;
+        const signal = receiptSignal(result);
         if (response.ok && result?.ok === true) {
           message = 'Certificate renewal initiated.';
         } else if (result?.changed === true || ['caduceus-read-timeout', 'caduceus-read-failed', 'caduceus-empty-response', 'caduceus-response-invalid', 'agathodaimon-house-ca-timeout'].includes(signal)) {

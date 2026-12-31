@@ -118,7 +118,7 @@ fn indicator_projection_response(path: &str, topic: &str, session: Session, samp
             }
         }
         if let Some(signal) = unavailable.as_ref() {
-            let existing = object.get("firstMissingSignal").and_then(serde_json::Value::as_str);
+            let existing = crate::bands::caduceus::caduceus_signal_field(object).and_then(serde_json::Value::as_str);
             if existing.is_none_or(|value| value.is_empty() || value == "none") {
                 object.insert("firstMissingSignal".to_owned(), serde_json::Value::String(signal.clone()));
             } else if session == Session::Admin {

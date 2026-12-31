@@ -73,8 +73,8 @@ struct HestiaUpstreamResponse {
 #[derive(Deserialize)]
 struct HestiaBundleReceipt {
     ok: bool,
-    #[serde(rename = "firstMissingSignal")]
-    first_missing_signal: String,
+    #[serde(flatten)]
+    receipt_fields: serde_json::Value,
     filename: String,
     mime_type: String,
     content_base64: String,
@@ -239,9 +239,16 @@ pub(crate) async fn hestia_bundle_download_route(Query(query): Query<HestiaBundl
     let Ok(receipt) = serde_json::from_slice::<HestiaBundleReceipt>(&upstream.body) else {
         return hestia_public_failure(StatusCode::BAD_GATEWAY, "caduceus-response-invalid");
     };
+    let signal = receipt.receipt_fields.as_object()
+        .and_then(crate::bands::caduceus::caduceus_signal_field);
+    let unblocked = match signal {
+        Some(serde_json::Value::Null) => true,
+        Some(serde_json::Value::String(signal)) => matches!(signal.as_str(), "" | "none"),
+        _ => false,
+    };
     if status != StatusCode::OK
         || !receipt.ok
-        || receipt.first_missing_signal != "none"
+        || !unblocked
         || receipt.mime_type != "application/x-x509-ca-cert"
         || receipt.filename != platform.filename()
     {

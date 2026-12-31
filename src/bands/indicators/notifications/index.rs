@@ -539,7 +539,8 @@ async fn notifications_copy_route(attendance_cache: &Arc<AttendanceCacheService>
         let reply = caduceus_actuate_json_with_timeout(
             &mutation_authority(attendance_cache), &headers, PATH, serde_json::json!({"mac":mac}), Duration::from_secs(45)
         ).await;
-        let signal = reply.body.get("signal").or_else(|| reply.body.get("firstMissingSignal")).and_then(serde_json::Value::as_str).unwrap_or(&reply.first_missing_signal);
+        let signal = reply.body.get("signal").and_then(serde_json::Value::as_str)
+            .or_else(|| crate::bands::caduceus::caduceus_body_signal(&reply.body)).unwrap_or(&reply.first_missing_signal);
         let ok = reply.ok && reply.body.get("ok").and_then(serde_json::Value::as_bool) == Some(true) && reply.body.get("state").and_then(serde_json::Value::as_str) == Some("Queued");
         let message = if ok { format!("Copy started on {tag}.") } else { match signal {
             "backup-copy-night-running" => "Tonight's backup is running. Try again when it's done.".into(),
@@ -623,9 +624,8 @@ async fn notifications_action_route(
     }.await;
     let ok = readback.ok && readback.body.get("ok").and_then(serde_json::Value::as_bool) == Some(true)
         && (!unattended || caduceus_receipt_matches_path(&readback.body, &readback.path));
-    let signal = readback.body.get("signal").or_else(|| readback.body.get("firstMissingSignal"))
-        .or_else(|| readback.body.get("first_missing_signal"))
-        .and_then(serde_json::Value::as_str).unwrap_or(&readback.first_missing_signal);
+    let signal = readback.body.get("signal").and_then(serde_json::Value::as_str)
+        .or_else(|| crate::bands::caduceus::caduceus_body_signal(&readback.body)).unwrap_or(&readback.first_missing_signal);
     let message = if ok {
         match action.as_str() { "accept" => "Request accepted", "dismiss" => "Request dismissed", "hide" => "Hidden", _ => "Back on your bell" }
     } else { notifications_message(signal) };

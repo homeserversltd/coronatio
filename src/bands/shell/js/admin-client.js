@@ -7,14 +7,15 @@
   script.installCrownAdminClients = function (context) {
     const { refresh: refreshLinker } = factories.linker();
     factories.updateManager(context);
+    const receiptContext = { ...context, ...factories.receiptReader };
     // Identity reads refresh the Devices view after all clients are installed.
-    const identity = factories.dhcp(context, binding => renderDeviceTiles(binding));
-    const dns = factories.unbound(identity);
-    const { hydrateBackblaze } = factories.backblaze(context);
-    const { hydrateDevices, renderDeviceTiles } = factories.devices(context, identity, dns);
-    const { clearAdminUserKeysDialog, localizeAdminLogTimes } = factories.adminPane(context);
-    const keyman = factories.keyman(context, () => disk);
-    const disk = factories.disk(context, keyman);
+    const identity = factories.dhcp(receiptContext, binding => renderDeviceTiles(binding));
+    const dns = factories.unbound(identity, receiptContext);
+    const { hydrateBackblaze } = factories.backblaze(receiptContext);
+    const { hydrateDevices, renderDeviceTiles } = factories.devices(receiptContext, identity, dns);
+    const { clearAdminUserKeysDialog, localizeAdminLogTimes } = factories.adminPane(receiptContext);
+    const keyman = factories.keyman(receiptContext, () => disk);
+    const disk = factories.disk(receiptContext, keyman);
     const { retireAdminDiskSnapshot, reconcileAdminDiskSnapshot } = disk;
     const { identityState } = identity;
 

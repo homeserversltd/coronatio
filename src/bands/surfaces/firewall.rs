@@ -95,7 +95,7 @@ fn firewall_staff_response(readback: CaduceusHttpReadback, path: &str) -> Respon
         return (StatusCode::OK, Json(readback.body)).into_response();
     }
     if readback.body.get("ok").and_then(serde_json::Value::as_bool) == Some(false) {
-        if let Some(signal) = readback.body.get("firstMissingSignal").and_then(serde_json::Value::as_str) {
+        if let Some(signal) = crate::bands::caduceus::caduceus_body_signal(&readback.body) {
             let status = if signal == "firewall-revision-conflict" {
                 StatusCode::CONFLICT
             } else {

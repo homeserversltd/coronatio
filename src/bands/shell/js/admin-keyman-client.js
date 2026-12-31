@@ -1,4 +1,4 @@
-document.currentScript.coronatioFactories.keyman = function ({ closeCrownDialog, openOwnedCrownDialog, showCoronatioToast }, getDiskClient) {
+document.currentScript.coronatioFactories.keyman = function ({ closeCrownDialog, openOwnedCrownDialog, receiptSignal, showCoronatioToast }, getDiskClient) {
     // Key Management is carried by the attended Crown-to-Caduceus membrane.
     function managerModal(kind, opener) {
       const template = document.querySelector(`template[data-manager-dialog-template="${CSS.escape(kind)}"]`);
@@ -97,8 +97,7 @@ document.currentScript.coronatioFactories.keyman = function ({ closeCrownDialog,
       return shown;
     }
     function keymanFailureReason(result) {
-      const signal = [result?.firstMissingSignal, result?.receipt?.firstMissingSignal, result?.receipt?.first_missing_signal]
-        .find(value => typeof value === 'string' && value && value !== 'none');
+      const signal = receiptSignal(result) || receiptSignal(result?.receipt);
       switch (signal) {
         case 'caduceus-unreachable': case 'caduceus-connect-timeout': case 'caduceus-read-timeout': case 'caduceus-write-timeout':
         case 'caduceus-upstream-failed': case 'caduceus-empty-response': case 'caduceus-read-failed': case 'caduceus-write-failed':

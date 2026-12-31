@@ -29,15 +29,13 @@ async fn power_usage_response(attendance_cache: &Arc<AttendanceCacheService>, he
         object.insert("path".to_owned(), serde_json::Value::String(path.to_owned()));
         object.insert("family".to_owned(), serde_json::Value::String("power-monitor".to_owned()));
         object.insert("authority".to_owned(), serde_json::Value::String("Caduceus appliance stats and raw stats history".to_owned()));
-        let has_signal = object.get("firstMissingSignal")
+        let signal = crate::bands::caduceus::caduceus_signal_field(object)
             .and_then(serde_json::Value::as_str)
-            .is_some_and(|signal| !signal.is_empty() && signal != "none");
-        if !has_signal {
-            object.insert(
-                "firstMissingSignal".to_owned(),
-                serde_json::Value::String(unavailable.clone().unwrap_or_else(|| "none".to_owned())),
-            );
-        }
+            .filter(|signal| !matches!(*signal, "" | "none"))
+            .map(str::to_owned)
+            .or_else(|| unavailable.clone())
+            .unwrap_or_else(|| "none".to_owned());
+        object.insert("firstMissingSignal".to_owned(), serde_json::Value::String(signal));
     } else {
         return power_usage_unavailable_response(method, path, "caduceus-stats-power-projection-invalid");
     }
@@ -82,7 +80,7 @@ pub(super) async fn power_calibration_get_route() -> Response {
                 "overridden":metadata("overridden", false.into()),
                 "minimum":readback.body.get("minimum"),
                 "maximum":readback.body.get("maximum"),
-                "firstMissingSignal":readback.body.get("firstMissingSignal")
+                "firstMissingSignal":readback.body.as_object().and_then(crate::bands::caduceus::caduceus_signal_field)
             });
             if let Some(gpu) = readback.body.get("gpu").filter(|value| value.is_object()) {
                 body["gpu"] = gpu.clone();
