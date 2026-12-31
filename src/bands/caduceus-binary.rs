@@ -282,6 +282,10 @@ struct HestiaCertificateStatus {
     root_present: bool,
     ca_fingerprint: Option<String>,
     ca_not_after: Option<String>,
+    ca_days_remaining: Option<i64>,
+    nearest_leaf_identity: Option<String>,
+    nearest_leaf_not_after: Option<String>,
+    nearest_leaf_days_remaining: Option<i64>,
 }
 
 pub(crate) async fn hestia_certificate_status_route() -> impl IntoResponse {
