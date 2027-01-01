@@ -773,7 +773,7 @@ fn render_key_manager_guide() -> maud::Markup {
                 }
                 div class="key-guide-op" {
                     p { strong { "Update Admin Password" } }
-                    p { "Changes the password used to sign in as the HomeServer administrator and the password used for shared folders. It does not change encrypted vault or drive unlock passphrases." }
+                    p { "Changes owner sign-in and shared-folder access and updates your personal vault unlock password (slot 2). The physical Appliance Skeleton Key sticker (slot 0) still works for vault recovery until you flip the breaker. External drive unlock passwords are unchanged." }
                 }
                 div class="key-guide-op" {
                     p { strong { "Sync Vault Key to Drive" } }

@@ -6,7 +6,7 @@ pub(super) fn shell_admin_pane_body(hestia_certificate_opener: maud::Markup) -> 
     use xenia_kit::{
         composite::{InformedBoolean, PaneFrame, PaneTone, ScaleTone},
         fragment::DataSeat,
-        ux::{Button, ButtonTone, Card, CardBody, DialogId, Hx, Size, Swap},
+        ux::{ActionRow, Button, ButtonTone, Card, CardBody, Checkbox, Dialog, DialogId, DialogSeats, DialogSize, Hx, Input, Size, Swap},
     };
 
     let guide = Button {
@@ -154,6 +154,37 @@ pub(super) fn shell_admin_pane_body(hestia_certificate_opener: maud::Markup) -> 
         },
         ..PaneFrame::default()
     };
+    let breaker_dialog = Dialog::new(
+        DialogId::new("manager-flip-breaker-dialog").expect("valid dialog id"),
+        "Flip the Breaker (Remove Factory Sticker)",
+        DialogSize::Medium,
+        html! {
+            p { strong { "Your physical Appliance Skeleton Key sticker will permanently stop working as a device password and vault recovery key." } }
+            p { "HOMESERVER LLC cannot recover your device if you forget your Owner Password." }
+            p { "Update your offline Backblaze disaster-recovery records. This action does not update them for you." }
+            p { "If individual web app accounts (such as Forgejo, FileBrowser, or Calibre-Web) still use the initial sticker password, change it inside each app." }
+            (Input {
+                label: Some("Current Owner Password".into()), kind: Some("password".into()),
+                autocomplete: Some("current-password".into()), size: Some(Size::Medium),
+                seats: vec![seat("data-keyman-breaker-password", None)], ..Input::default()
+            })
+            (Checkbox {
+                label: "I understand that my Appliance Skeleton Key sticker will no longer recover the device and this cannot be undone.".into(),
+                seats: vec![seat("data-keyman-breaker-ack", None)], ..Checkbox::default()
+            })
+            p data-manager-route-state aria-live="polite" hidden {}
+        },
+    ).with_seats(DialogSeats {
+        dialog: vec![seat("data-manager-modal", Some("flip-breaker"))],
+        close: vec![seat("data-manager-close", None)],
+        ..DialogSeats::default()
+    }).with_action_row(ActionRow::new(
+        Button { tone: Some(ButtonTone::Secondary), seats: vec![seat("data-manager-close", None)], ..Button::dismiss("Cancel") },
+        Button {
+            tone: Some(ButtonTone::Danger), button_type: true, disabled: true,
+            seats: vec![seat("data-manager-confirm", None)], ..Button::new("Permanently Remove Factory Sticker")
+        },
+    ));
     let key_frame = PaneFrame {
         tone: PaneTone::Info,
         title: Some("⚿ Key Management".into()),
@@ -169,6 +200,14 @@ pub(super) fn shell_admin_pane_body(hestia_certificate_opener: maud::Markup) -> 
                         div class="key-actions" {
                             @for button in &key_actions { (button) }
                         }
+                        div {
+                            (Button {
+                                tone: Some(ButtonTone::Danger), size: Some(Size::Medium), button_type: true,
+                                seats: vec![seat("data-manager-open", Some("flip-breaker"))],
+                                ..Button::new("Flip the Breaker (Remove Factory Sticker)")
+                            })
+                        }
+                        template data-manager-dialog-template="flip-breaker" { (breaker_dialog) }
                     }
                 }
             }

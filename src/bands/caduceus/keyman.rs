@@ -1,10 +1,11 @@
 use std::sync::Arc;
 use crate::bands::caduceus_access::AttendanceCacheService;
 use axum::extract::State;
+use axum::extract::rejection::JsonRejection;
 use crate::bands::contracts::AppState;
 use super::CaduceusHttpReadback;
 use axum::Json;
-use axum::http::StatusCode;
+use axum::http::{StatusCode, header};
 use axum::response::IntoResponse;
 use crate::bands::mutation_authority::{
     caduceus_actuate_json, caduceus_actuate_json_with_timeout, mutation_authority,
@@ -29,6 +30,10 @@ pub(crate) struct KeymanDoorRequest {
     old_password: Option<String>,
     #[serde(default, alias = "new_password")]
     new_password: Option<String>,
+    #[serde(default, alias = "owner_password")]
+    owner_password: Option<String>,
+    #[serde(default, alias = "confirm_evict_factory_skeleton_key")]
+    confirm_evict_factory_skeleton_key: Option<bool>,
     #[serde(default, alias = "old_vault_password")]
     old_vault_password: Option<String>,
     #[serde(default, alias = "old_device_passwords")]
@@ -133,6 +138,33 @@ pub(crate) async fn caduceus_keyman_admin_password_route(State(state): State<App
         "/api/v1/storage/keyman-vault/set-the-keyman-admin-password-from-an-old-password-to-a-new-password",
         serde_json::json!({"old_password": old_password, "new_password": new_password}),
     ).await)
+}
+
+pub(crate) async fn caduceus_keyman_flip_breaker_route(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+    request: Result<Json<KeymanDoorRequest>, JsonRejection>,
+) -> impl IntoResponse {
+    let (status, body) = match request {
+        Ok(Json(KeymanDoorRequest { owner_password: Some(password), confirm_evict_factory_skeleton_key: Some(true), .. }))
+            if !password.trim().is_empty() => {
+            let readback = keyman_mutation_readback(
+                &state.attendance_cache,
+                headers,
+                "/api/v1/storage/keyman-vault/evict-the-factory-skeleton-key-and-flip-the-ownership-breaker",
+                serde_json::json!({"owner_password": &password, "confirm_evict_factory_skeleton_key": true}),
+            ).await;
+            let (status, Json(mut body)) = keyman_response(readback);
+            // Keep the status classification, but scrub every upstream-controlled field
+            // after projection, including object keys and the two outer strings.
+            for name in ["receipt", "receiptFamily", "firstMissingSignal"] {
+                super::redaction::withhold_echoed_secret(&mut body[name], &password);
+            }
+            (status, Json(body))
+        }
+        _ => keyman_input_error("keyman-breaker-fields-required"),
+    };
+    (status, [(header::CACHE_CONTROL, "no-store")], body)
 }
 
 pub(crate) async fn caduceus_keyman_key_status_route(State(state): State<AppState>, headers: axum::http::HeaderMap, Json(_): Json<KeymanDoorRequest>) -> impl IntoResponse {

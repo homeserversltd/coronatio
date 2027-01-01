@@ -51,10 +51,10 @@ document.currentScript.coronatioFactories.keyman = function ({ closeCrownDialog,
       flexible_addition: ['Add vault key if a slot is free', 'Copies your current vault key onto this drive if an unused slot is available, leaving existing keys unchanged.'],
     };
     const keymanAdminWarnings = [
-      'Changing the administrator password also changes how you sign in to this HomeServer and use SSH password sign-in.',
-      'Keep the new password somewhere safe. If you forget it, you may need physical access to the HomeServer and help to regain access.',
-      'Use a password you can safely keep and retrieve. This password is for administrator access, not for unlocking encrypted drives.',
-      'This does not change your Admin Mode PIN, encrypted vault/drive unlock passphrases (managed separately here), or individual web app accounts (such as FileBrowser, Forgejo, Navidrome, Piwigo, Calibre-Web, Transmission, or Vaultwarden).',
+      'Updating the Admin Password changes owner sign-in on this HomeServer, SSH password sign-in, Samba/NAS shared-folder sign-in, and the Keyman admin key store.',
+      'It also sets or updates your personal vault unlock password (LUKS slot 2).',
+      'Your physical Appliance Skeleton Key sticker (slot 0) still works as a vault recovery fallback unless you separately flip the breaker.',
+      'Your Admin Mode PIN and individual web app accounts stay separate: FileBrowser, Forgejo, Navidrome, Piwigo, Calibre-Web, Transmission, and Vaultwarden.',
     ];
     const keymanActions = {
       'create-key': { busy: 'Setting Key...', success: 'Encryption key set successfully. Remember to securely store this key!', failure: 'Failed to set encryption key' },
@@ -112,6 +112,10 @@ document.currentScript.coronatioFactories.keyman = function ({ closeCrownDialog,
         case 'keyman-vault-password-invalid': return 'The current vault password was not accepted.';
         case 'keyman-current-password-required': return 'Enter the current password for every selected target.';
         case 'keyman-admin-password-invalid': return 'The current admin password was not accepted.';
+        case 'keyman-breaker-owner-password-matches-skeleton': return 'Use a personal Owner Password, not the Appliance Skeleton Key from the sticker. Update your Admin Password first.';
+        case 'keyman-breaker-slot2-not-verified': return 'The Owner Password did not unlock your personal vault slot. Verify your personal vault unlock password before trying again.';
+        case 'keyman-owner-password-invalid': return 'The current Owner Password was not accepted.';
+        case 'keyman-breaker-vault-required': return 'The system vault must be unlocked before you can flip the breaker.';
         default:
           if (signal && (/^(?:caduceus-attendance-|exousia-pin-)/.test(signal) || ['caduceus-access-refused', 'caduceus-stale-incarnation'].includes(signal))) {
             return 'Admin Mode has ended. Enter Admin Mode and try again.';
@@ -163,7 +167,55 @@ document.currentScript.coronatioFactories.keyman = function ({ closeCrownDialog,
       if (reason) lines.push(reason);
       keymanLines(modal.querySelector('[data-manager-route-state]'), lines);
     }
+    let breakerSending = false;
+    function managerBreakerModal(opener) {
+      if (breakerSending) {
+        showCoronatioToast('The breaker request is still in progress.', 'info');
+        return;
+      }
+      const kind = 'flip-breaker';
+      const modal = managerModal(kind, opener);
+      if (!modal) return;
+      const password = modal.querySelector('[data-keyman-breaker-password]');
+      const ackSeat = modal.querySelector('[data-keyman-breaker-ack]');
+      const confirmation = ackSeat.matches('input') ? ackSeat : ackSeat.querySelector('input[type="checkbox"]');
+      const action = modal.querySelector('[data-manager-confirm]');
+      const state = modal.querySelector('[data-manager-route-state]');
+      const validate = () => {
+        const ready = !breakerSending && password.value.trim() !== '' && confirmation.checked;
+        action.disabled = !ready;
+        return ready;
+      };
+      password.addEventListener('input', validate);
+      confirmation.addEventListener('change', validate);
+      action.addEventListener('click', async () => {
+        if (!modal.isConnected || !validate()) return;
+        const payload = { owner_password: password.value, confirm_evict_factory_skeleton_key: confirmation.checked };
+        password.value = '';
+        breakerSending = true;
+        password.disabled = confirmation.disabled = true;
+        validate();
+        keymanLines(state, ['Removing the factory sticker as a recovery key…']);
+        try {
+          await submitKeyman(modal, kind, payload, {
+            success: 'Breaker flipped. The factory sticker no longer works for device recovery.',
+            failure: 'Could not confirm that the breaker was flipped.',
+          });
+        } finally {
+          password.value = '';
+          confirmation.checked = false;
+          password.disabled = confirmation.disabled = false;
+          breakerSending = false;
+          validate();
+          if (modal.isConnected) password.focus();
+        }
+      });
+      validate();
+      password.focus();
+      return modal;
+    }
     function managerKeyModal(kind, opener) {
+      if (kind === 'flip-breaker') return managerBreakerModal(opener);
       if (!Object.hasOwn(keymanActions, kind)) return;
       const { adminDiskSnapshotCurrent, bareDiskName, getAdminDiskSnapshotOwner } = getDiskClient();
       const copy = keymanActions[kind], create = kind === 'create-key', update = kind === 'update-key';
