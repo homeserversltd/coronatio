@@ -356,7 +356,7 @@ async fn upload_browse_hierarchical_response(query: UploadBrowseQuery, admin_hea
                 "parent": null,
                 "hasChildren": false,
                 "error": "Invalid directory",
-                "firstMissingSignal": "invalid-upload-path"
+                "first_missing_signal": "invalid-upload-path"
             })),
         )
             .into_response();
@@ -366,7 +366,7 @@ async fn upload_browse_hierarchical_response(query: UploadBrowseQuery, admin_hea
         Ok(entries) => entries,
         Err(signal) if signal == "upload-path-blacklisted" => return (StatusCode::FORBIDDEN, Json(serde_json::json!({
             "ok":false,"success":false,
-            "entries":[],"firstMissingSignal":"upload-path-blacklisted"
+            "entries":[],"first_missing_signal":"upload-path-blacklisted"
         }))).into_response(),
         Err(signal) if signal == "agathodaimon-nas-list-path-invalid" => return invalid(),
         Err(signal) => return Json(serde_json::json!({
@@ -378,7 +378,7 @@ async fn upload_browse_hierarchical_response(query: UploadBrowseQuery, admin_hea
             "entries": [],
             "parent": null,
             "hasChildren": false,
-            "firstMissingSignal": "upload-path-absent"
+            "first_missing_signal": "upload-path-absent"
         })).into_response(),
     };
     Json(serde_json::json!({
@@ -390,7 +390,7 @@ async fn upload_browse_hierarchical_response(query: UploadBrowseQuery, admin_hea
         "parent": if real_path == root { serde_json::Value::Null } else { serde_json::Value::String(upload_display_path(&root, &display_root, real_path.parent().unwrap_or(&root))) },
         "hasChildren": !entries.is_empty(),
         "expanded": expand,
-        "firstMissingSignal": "none"
+        "first_missing_signal": null
     }))
     .into_response()
 }
@@ -422,49 +422,49 @@ async fn upload_blacklist() -> Vec<String> {
 pub(super) async fn upload_default_directory_route() -> impl IntoResponse {
     let value = upload_config_value().await;
     let path = upload_data(&value).and_then(|data| data.get("default-directory").or_else(|| data.get("defaultDirectory"))).and_then(serde_json::Value::as_str).unwrap_or("/mnt/nas");
-    Json(serde_json::json!({"ok":true,"defaultPath":path,"firstMissingSignal":"none"}))
+    Json(serde_json::json!({"ok":true,"defaultPath":path,"first_missing_signal":null}))
 }
 
 pub(super) async fn upload_default_directory_update_route(State(state): State<AppState>, headers: axum::http::HeaderMap, Json(body): Json<serde_json::Value>) -> Response {
     let Some(path) = body.get("directory").or_else(|| body.get("path")).or_else(|| body.get("defaultPath")).and_then(serde_json::Value::as_str) else { return (StatusCode::BAD_REQUEST, "default-directory-missing").into_response(); };
     let caduceus = caduceus_config_set(&state.attendance_cache, &headers, "tabs.upload.data.default-directory", serde_json::json!(path)).await;
-    (if caduceus.ok { StatusCode::OK } else { mutation_response_status(&caduceus) }, Json(serde_json::json!({"success":caduceus.ok,"directory":path,"ok":caduceus.ok,"defaultPath":path,"firstMissingSignal":if caduceus.ok { "none".to_string() } else { caduceus.first_missing_signal }}))).into_response()
+    (if caduceus.ok { StatusCode::OK } else { mutation_response_status(&caduceus) }, Json(serde_json::json!({"success":caduceus.ok,"directory":path,"ok":caduceus.ok,"defaultPath":path,"first_missing_signal":(!caduceus.ok).then_some(&caduceus.first_missing_signal)}))).into_response()
 }
 
 pub(super) async fn upload_blacklist_admin_route(State(state): State<AppState>, headers: axum::http::HeaderMap) -> Response {
     if session_projection_from_headers(&state.attendance_cache, &headers).await != Session::Admin { return upload_admin_read_refusal_response("/api/upload/blacklist/list"); }
-    Json(serde_json::json!({"ok":true,"blacklist":upload_blacklist().await,"firstMissingSignal":"none"})).into_response()
+    Json(serde_json::json!({"ok":true,"blacklist":upload_blacklist().await,"first_missing_signal":null})).into_response()
 }
 
 pub(super) async fn upload_blacklist_update(attendance_cache: &Arc<AttendanceCacheService>, headers: &axum::http::HeaderMap, body: serde_json::Value) -> Response {
     let Some(list) = body.get("blacklist").or_else(|| body.get("paths")).and_then(serde_json::Value::as_array) else { return (StatusCode::BAD_REQUEST, "upload-blacklist-missing").into_response(); };
     if list.iter().any(|value| value.as_str().is_none()) { return (StatusCode::BAD_REQUEST, "upload-blacklist-invalid").into_response(); }
     let caduceus = caduceus_config_set(attendance_cache, headers, "tabs.upload.data.blacklist", serde_json::Value::Array(list.clone())).await;
-    (if caduceus.ok { StatusCode::OK } else { mutation_response_status(&caduceus) }, Json(serde_json::json!({"ok":caduceus.ok,"blacklist":list,"firstMissingSignal":if caduceus.ok { "none".to_string() } else { caduceus.first_missing_signal }}))).into_response()
+    (if caduceus.ok { StatusCode::OK } else { mutation_response_status(&caduceus) }, Json(serde_json::json!({"ok":caduceus.ok,"blacklist":list,"first_missing_signal":(!caduceus.ok).then_some(&caduceus.first_missing_signal)}))).into_response()
 }
 
 pub(super) async fn upload_pin_required_route() -> impl IntoResponse {
     let required = upload_pin_required().await;
-    Json(serde_json::json!({"ok":true,"isPinRequired":required,"firstMissingSignal":"none"}))
+    Json(serde_json::json!({"ok":true,"isPinRequired":required,"first_missing_signal":null}))
 }
 
 pub(super) async fn upload_pin_required_update(attendance_cache: &Arc<AttendanceCacheService>, headers: &axum::http::HeaderMap, body: serde_json::Value) -> Response {
     let Some(required) = body.get("isPinRequired").or_else(|| body.get("required")).and_then(serde_json::Value::as_bool) else { return (StatusCode::BAD_REQUEST, "upload-pin-required-missing").into_response(); };
     let caduceus = caduceus_config_set(attendance_cache, headers, "tabs.upload.data.isPinRequired", serde_json::json!(required)).await;
-    (if caduceus.ok { StatusCode::OK } else { mutation_response_status(&caduceus) }, Json(serde_json::json!({"ok":caduceus.ok,"isPinRequired":required,"firstMissingSignal":if caduceus.ok { "none".to_string() } else { caduceus.first_missing_signal }}))).into_response()
+    (if caduceus.ok { StatusCode::OK } else { mutation_response_status(&caduceus) }, Json(serde_json::json!({"ok":caduceus.ok,"isPinRequired":required,"first_missing_signal":(!caduceus.ok).then_some(&caduceus.first_missing_signal)}))).into_response()
 }
 
 pub(super) async fn upload_clobber_route() -> impl IntoResponse {
     let value = upload_config_value().await;
     let clobber = upload_data(&value).and_then(|data| data.get("clobber"))
         .and_then(serde_json::Value::as_bool).unwrap_or(false);
-    Json(serde_json::json!({"ok":true,"clobber":clobber,"firstMissingSignal":"none"}))
+    Json(serde_json::json!({"ok":true,"clobber":clobber,"first_missing_signal":null}))
 }
 
 pub(super) async fn upload_clobber_update(attendance_cache: &Arc<AttendanceCacheService>, headers: &axum::http::HeaderMap, body: serde_json::Value) -> Response {
     let Some(clobber) = body.get("clobber").and_then(serde_json::Value::as_bool) else { return (StatusCode::BAD_REQUEST, "upload-clobber-missing").into_response(); };
     let caduceus = caduceus_config_set(attendance_cache, headers, "tabs.upload.data.clobber", serde_json::json!(clobber)).await;
-    (if caduceus.ok { StatusCode::OK } else { mutation_response_status(&caduceus) }, Json(serde_json::json!({"ok":caduceus.ok,"clobber":clobber,"firstMissingSignal":if caduceus.ok { "none".to_string() } else { caduceus.first_missing_signal }}))).into_response()
+    (if caduceus.ok { StatusCode::OK } else { mutation_response_status(&caduceus) }, Json(serde_json::json!({"ok":caduceus.ok,"clobber":clobber,"first_missing_signal":(!caduceus.ok).then_some(&caduceus.first_missing_signal)}))).into_response()
 }
 
 const MULTIPART_UPLOAD_CHUNK_SIZE: u64 = 4 * 1024 * 1024;
@@ -567,11 +567,7 @@ fn upload_submit_response(
     } else {
         status
     };
-    let signal = if ok {
-        "none".to_string()
-    } else {
-        upload_refusal_signal(Some(&caduceus))
-    };
+    let signal = (!ok).then(|| upload_refusal_signal(Some(&caduceus)));
     (
         status,
         Json(serde_json::json!({
@@ -582,7 +578,7 @@ fn upload_submit_response(
             "destination": destination,
             "authority": "Coronatio Rust upload route to Caduceus",
             "caduceus": caduceus,
-            "firstMissingSignal": signal
+            "first_missing_signal": signal
         })),
     )
         .into_response()
@@ -604,7 +600,7 @@ pub(super) async fn upload_file_route(headers: axum::http::HeaderMap, mut multip
                     Json(serde_json::json!({
                         "ok": false,
                         "error": error.to_string(),
-                        "firstMissingSignal": "upload-form-read-failed"
+                        "first_missing_signal": "upload-form-read-failed"
                     })),
                 )
                     .into_response();
@@ -630,7 +626,7 @@ pub(super) async fn upload_file_route(headers: axum::http::HeaderMap, mut multip
                         StatusCode::INTERNAL_SERVER_ERROR,
                         Json(serde_json::json!({
                             "ok": false,
-                            "firstMissingSignal": signal
+                            "first_missing_signal": signal
                         })),
                     )
                         .into_response();
@@ -647,7 +643,7 @@ pub(super) async fn upload_file_route(headers: axum::http::HeaderMap, mut multip
                             Json(serde_json::json!({
                                 "ok": false,
                                 "error": error.to_string(),
-                                "firstMissingSignal": "upload-form-read-failed"
+                                "first_missing_signal": "upload-form-read-failed"
                             })),
                         )
                             .into_response();
@@ -658,7 +654,7 @@ pub(super) async fn upload_file_route(headers: axum::http::HeaderMap, mut multip
                         StatusCode::INTERNAL_SERVER_ERROR,
                         Json(serde_json::json!({
                             "ok": false,
-                            "firstMissingSignal": "upload-spool-write-failed"
+                            "first_missing_signal": "upload-spool-write-failed"
                         })),
                     )
                         .into_response();
@@ -668,7 +664,7 @@ pub(super) async fn upload_file_route(headers: axum::http::HeaderMap, mut multip
                         StatusCode::BAD_REQUEST,
                         Json(serde_json::json!({
                             "ok": false,
-                            "firstMissingSignal": "upload-size-overflow"
+                            "first_missing_signal": "upload-size-overflow"
                         })),
                     )
                         .into_response();
@@ -680,7 +676,7 @@ pub(super) async fn upload_file_route(headers: axum::http::HeaderMap, mut multip
                     StatusCode::INTERNAL_SERVER_ERROR,
                     Json(serde_json::json!({
                         "ok": false,
-                        "firstMissingSignal": "upload-spool-flush-failed"
+                        "first_missing_signal": "upload-spool-flush-failed"
                     })),
                 )
                     .into_response();
@@ -697,7 +693,7 @@ pub(super) async fn upload_file_route(headers: axum::http::HeaderMap, mut multip
             Json(serde_json::json!({
                 "ok": false,
                 "error": "file field is empty or missing",
-                "firstMissingSignal": "upload-file-missing"
+                "first_missing_signal": "upload-file-missing"
             })),
         )
             .into_response();
@@ -723,13 +719,11 @@ pub(super) async fn upload_file_route(headers: axum::http::HeaderMap, mut multip
             &filename,
             byte_count,
             &destination,
-            serde_json::json!({"ok":false,"firstMissingSignal":"upload-start-response-invalid"}),
+            serde_json::json!({"ok":false,"first_missing_signal":"upload-start-response-invalid"}),
         );
     };
     let upload_id = start_readback
         .get("upload_id")
-        .or_else(|| start_readback.get("uploadId"))
-        .or_else(|| start_readback.get("id"))
         .and_then(serde_json::Value::as_str)
         .map(str::to_string);
     let Some(upload_id) = upload_id else {
@@ -739,7 +733,7 @@ pub(super) async fn upload_file_route(headers: axum::http::HeaderMap, mut multip
             &filename,
             byte_count,
             &destination,
-            serde_json::json!({"ok":false,"firstMissingSignal":"upload-start-id-missing"}),
+            serde_json::json!({"ok":false,"first_missing_signal":"upload-start-id-missing"}),
         );
     };
 
@@ -764,7 +758,7 @@ pub(super) async fn upload_file_route(headers: axum::http::HeaderMap, mut multip
                     &filename,
                     byte_count,
                     &destination,
-                    serde_json::json!({"ok":false,"firstMissingSignal":signal}),
+                    serde_json::json!({"ok":false,"first_missing_signal":signal}),
                 );
             }
         };
@@ -792,7 +786,7 @@ pub(super) async fn upload_file_route(headers: axum::http::HeaderMap, mut multip
                 &destination,
                 chunk_readback.unwrap_or_else(|| serde_json::json!({
                     "ok": false,
-                    "firstMissingSignal": "upload-chunk-response-invalid"
+                    "first_missing_signal": "upload-chunk-response-invalid"
                 })),
             );
         }
@@ -811,7 +805,7 @@ pub(super) async fn upload_file_route(headers: axum::http::HeaderMap, mut multip
     let complete_status = complete_response.status();
     let complete_readback = complete_readback.unwrap_or_else(|| serde_json::json!({
         "ok": false,
-        "firstMissingSignal": "upload-complete-response-invalid"
+        "first_missing_signal": "upload-complete-response-invalid"
     }));
     let ok = complete_status.is_success()
         && complete_readback.get("ok").and_then(serde_json::Value::as_bool) == Some(true);
@@ -826,7 +820,7 @@ pub(super) async fn upload_file_route(headers: axum::http::HeaderMap, mut multip
 }
 
 fn upload_admin_read_refusal_response(path: &str) -> Response {
-    (StatusCode::UNAUTHORIZED, Json(serde_json::json!({"success": false, "accepted": false, "family": "file-ingress", "error": "admin-session-required", "firstMissingSignal": "admin-session-required", "path": path}))).into_response()
+    (StatusCode::UNAUTHORIZED, Json(serde_json::json!({"success": false, "accepted": false, "family": "file-ingress", "error": "admin-session-required", "first_missing_signal": "admin-session-required", "path": path}))).into_response()
 }
 
 pub(super) async fn upload_history_admin_route(State(state): State<AppState>, headers: axum::http::HeaderMap) -> Response {
@@ -878,7 +872,7 @@ pub(super) async fn upload_admin_mutation_route(State(state): State<AppState>, h
             "family": homeserver_route_family(path),
             "authority": "Caduceus staff transition membrane",
             "caduceus": caduceus,
-            "firstMissingSignal": caduceus.first_missing_signal,
+            "first_missing_signal": crate::bands::caduceus::wire_receipt_signal(&caduceus.first_missing_signal),
         }))).into_response();
     }
     if path == "/api/upload/history/clear" {

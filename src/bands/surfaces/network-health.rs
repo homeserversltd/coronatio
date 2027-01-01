@@ -121,14 +121,14 @@ pub(super) async fn network_health_route(State(state): State<AppState>, headers:
     }
     (StatusCode::OK, Json(serde_json::json!({
         "ok": true,
-        "askedAt": asked_at, "bodies": bodies, "firstMissingSignal": "none"
+        "askedAt": asked_at, "bodies": bodies, "first_missing_signal": null
     }))).into_response()
 }
 
 fn network_health_failure(asked_at: u64, signal: &str) -> Response {
     (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
         "ok": false,
-        "askedAt": asked_at, "bodies": {}, "firstMissingSignal": signal
+        "askedAt": asked_at, "bodies": {}, "first_missing_signal": signal
     }))).into_response()
 }
 

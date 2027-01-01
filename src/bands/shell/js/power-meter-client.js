@@ -10,12 +10,12 @@ document.currentScript.coronatioFactories.powerMeter = function ({
 
     function unavailablePowerUsage(data, fallback, firstMissingSignal = '') {
       const unavailable = unavailableReadData(data, fallback);
-      if (firstMissingSignal) unavailable.firstMissingSignal = firstMissingSignal;
+      if (firstMissingSignal) unavailable.first_missing_signal = firstMissingSignal;
       const factor = data?.calibration;
       unavailable.calibration = validPowerFactor(factor)
         ? factor
         : powerState.calibrationFactor;
-      unavailable.historyFirstMissingSignal = readSignal(data, 'historyFirstMissingSignal', 'history_first_missing_signal') || unavailable.firstMissingSignal;
+      unavailable.historyFirstMissingSignal = readSignal(data, 'historyFirstMissingSignal', 'history_first_missing_signal') || unavailable.first_missing_signal;
       return unavailable;
     }
 

@@ -212,7 +212,7 @@ fn agent_receipt_from_attendance(call: &crate::bands::caduceus_access::Attendanc
         "redacted": true,
         "ok": call.receipt.ok,
         "status": call.receipt.status,
-        "firstMissingSignal": safe_access_code(&call.receipt.code),
+        "first_missing_signal": crate::bands::caduceus::wire_receipt_signal(&safe_access_code(&call.receipt.code)),
     })
 }
 
@@ -228,7 +228,7 @@ fn agent_service_refusal(
         "ok": false,
         "success": false,
         "active": false,
-        "firstMissingSignal": safe_access_code(signal),
+        "first_missing_signal": crate::bands::caduceus::wire_receipt_signal(&safe_access_code(signal)),
     });
     if let Some(service) = service { body["service"] = serde_json::Value::String(service.to_string()); }
     if let Some(action) = action { body["action"] = serde_json::Value::String(action.to_string()); }
@@ -243,7 +243,7 @@ fn redacted_agent_service_receipt(readback: &CaduceusHttpReadback) -> serde_json
         "ok": readback.ok,
         "status": readback.status,
         "active": body.get("active").and_then(serde_json::Value::as_bool).unwrap_or(false),
-        "firstMissingSignal": safe_access_code(&readback.first_missing_signal),
+        "first_missing_signal": crate::bands::caduceus::wire_receipt_signal(&safe_access_code(&readback.first_missing_signal)),
     })
 }
 
@@ -275,7 +275,7 @@ fn agent_service_response(
         "service": service,
         "action": action,
         "active": action_readback.body.get("active").and_then(serde_json::Value::as_bool).unwrap_or(false),
-        "firstMissingSignal": signal,
+        "first_missing_signal": crate::bands::caduceus::wire_receipt_signal(&signal),
         "receipt": redacted_agent_service_receipt(&action_readback),
     });
     (status, Json(body)).into_response()
@@ -287,7 +287,7 @@ pub(crate) async fn caduceus_agent_posture_route() -> Response {
     let mut body = serde_json::json!({
         "schema": "coronatio.exousia.agent.posture.v1",
         "ok": readback.ok,
-        "firstMissingSignal": safe_access_code(&readback.first_missing_signal),
+        "first_missing_signal": crate::bands::caduceus::wire_receipt_signal(&safe_access_code(&readback.first_missing_signal)),
     });
     if let Some(bound) = source.get("bound").and_then(serde_json::Value::as_bool) {
         body["bound"] = serde_json::Value::Bool(bound);

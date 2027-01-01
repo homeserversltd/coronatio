@@ -266,7 +266,7 @@ pub(crate) fn translation_debt_readback(
         "ok": false,
         "method": method,
         "path": path,
-        "firstMissingSignal": "coronatio-caduceus-route-translation-required",
+        "first_missing_signal": "coronatio-caduceus-route-translation-required",
     });
     if let Some(target) = historical_target {
         body["historicalTarget"] = serde_json::Value::String(target.to_string());
@@ -303,7 +303,7 @@ async fn authorize_portal_mutation(
                 "family": homeserver_route_family(path),
                 "authority": "Caduceus staff transition membrane",
                 "caduceus": caduceus,
-                "firstMissingSignal": caduceus.first_missing_signal,
+                "first_missing_signal": crate::bands::caduceus::wire_receipt_signal(&caduceus.first_missing_signal),
             })),
         ).into_response()
     })
@@ -312,7 +312,7 @@ async fn authorize_portal_mutation(
 fn portal_mutation_error(status: StatusCode, signal: &str) -> Response {
     (status, Json(serde_json::json!({
         "ok": false,
-        "firstMissingSignal": signal,
+        "first_missing_signal": signal,
     }))).into_response()
 }
 
@@ -327,7 +327,7 @@ fn portal_mutation_readback_response(readback: CaduceusHttpReadback) -> Response
         mutation_response_status(&readback)
     };
     let body = if readback.status == 0 {
-        serde_json::json!({"ok": false, "firstMissingSignal": readback.first_missing_signal})
+        serde_json::json!({"ok": false, "first_missing_signal": crate::bands::caduceus::wire_receipt_signal(&readback.first_missing_signal)})
     } else {
         readback.body
     };

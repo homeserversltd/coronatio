@@ -86,7 +86,7 @@ fn hestia_public_failure(status: StatusCode, signal: &'static str) -> Response {
         Json(serde_json::json!({
             "ok": false,
             "message": "The household certificate bundle is unavailable.",
-            "firstMissingSignal": signal,
+            "first_missing_signal": signal,
         })),
     )
         .into_response()
@@ -317,7 +317,7 @@ pub(crate) async fn hestia_refresh_root_route(State(state): State<AppState>, hea
             (StatusCode::OK, Json(readback.body))
         } else {
             (StatusCode::BAD_GATEWAY, Json(serde_json::json!({
-                "ok": false, "firstMissingSignal": "caduceus-response-invalid",
+                "ok": false, "first_missing_signal": "caduceus-response-invalid",
             })))
         };
     }
@@ -330,7 +330,7 @@ pub(crate) async fn hestia_refresh_root_route(State(state): State<AppState>, hea
     let body = if reply_ok == Some(false) {
         readback.body
     } else {
-        serde_json::json!({"ok": false, "firstMissingSignal": signal})
+        serde_json::json!({"ok": false, "first_missing_signal": signal})
     };
     (status, Json(body))
 }

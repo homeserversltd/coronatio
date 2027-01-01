@@ -20,7 +20,7 @@ use super::OptionalJson;
 fn device_identity_refusal(path: &str) -> Response {
     (StatusCode::UNAUTHORIZED, Json(serde_json::json!({
         "ok": false,
-        "error": "admin-session-required", "firstMissingSignal": "admin-session-required", "path": path
+        "error": "admin-session-required", "first_missing_signal": "admin-session-required", "path": path
     }))).into_response()
 }
 
@@ -86,7 +86,7 @@ async fn device_identity_read(attendance_cache: &Arc<AttendanceCacheService>, pa
     }
     (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
         "ok": false, "path": path,
-        "authority": "Caduceus network identity", "firstMissingSignal": readback.first_missing_signal
+        "authority": "Caduceus network identity", "first_missing_signal": crate::bands::caduceus::wire_receipt_signal(&readback.first_missing_signal)
     }))).into_response()
 }
 

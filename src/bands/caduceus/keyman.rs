@@ -24,19 +24,19 @@ pub(crate) struct KeymanDoorRequest {
     strategy: Option<String>,
     #[serde(default)]
     password: Option<String>,
-    #[serde(default, alias = "current_password")]
+    #[serde(default)]
     current_password: Option<String>,
-    #[serde(default, alias = "old_password")]
+    #[serde(default)]
     old_password: Option<String>,
-    #[serde(default, alias = "new_password")]
+    #[serde(default)]
     new_password: Option<String>,
-    #[serde(default, alias = "owner_password")]
+    #[serde(default)]
     owner_password: Option<String>,
-    #[serde(default, alias = "confirm_evict_factory_skeleton_key")]
+    #[serde(default)]
     confirm_evict_factory_skeleton_key: Option<bool>,
-    #[serde(default, alias = "old_vault_password")]
+    #[serde(default)]
     old_vault_password: Option<String>,
-    #[serde(default, alias = "old_device_passwords")]
+    #[serde(default)]
     old_device_passwords: Option<std::collections::BTreeMap<String, String>>,
 }
 
@@ -53,14 +53,14 @@ fn keyman_response(readback: CaduceusHttpReadback) -> (StatusCode, Json<serde_js
     let ok = readback.ok;
     let first_missing_signal = readback.first_missing_signal.clone();
     let receipt = redact_keyman_receipt(readback.body);
-    let receipt_family = receipt.get("receiptFamily").or_else(|| receipt.get("receipt_family")).cloned();
+    let receipt_family = receipt.get("schema").and_then(serde_json::Value::as_str);
     (
         status,
         Json(serde_json::json!({
             "ok": ok,
             "receipt": receipt,
             "receiptFamily": receipt_family,
-            "firstMissingSignal": first_missing_signal,
+            "first_missing_signal": crate::bands::caduceus::wire_receipt_signal(&first_missing_signal),
         })),
     )
 }
@@ -70,7 +70,7 @@ fn keyman_input_error(signal: &str) -> (StatusCode, Json<serde_json::Value>) {
         StatusCode::BAD_REQUEST,
         Json(serde_json::json!({
             "ok": false,
-            "firstMissingSignal": signal,
+            "first_missing_signal": signal,
         })),
     )
 }
@@ -157,7 +157,7 @@ pub(crate) async fn caduceus_keyman_flip_breaker_route(
             let (status, Json(mut body)) = keyman_response(readback);
             // Keep the status classification, but scrub every upstream-controlled field
             // after projection, including object keys and the two outer strings.
-            for name in ["receipt", "receiptFamily", "firstMissingSignal"] {
+            for name in ["receipt", "receiptFamily", "first_missing_signal"] {
                 super::redaction::withhold_echoed_secret(&mut body[name], &password);
             }
             (status, Json(body))

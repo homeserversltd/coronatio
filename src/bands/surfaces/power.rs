@@ -35,7 +35,7 @@ async fn power_usage_response(attendance_cache: &Arc<AttendanceCacheService>, he
             .map(str::to_owned)
             .or_else(|| unavailable.clone())
             .unwrap_or_else(|| "none".to_owned());
-        object.insert("firstMissingSignal".to_owned(), serde_json::Value::String(signal));
+        object.insert("first_missing_signal".to_owned(), serde_json::json!(crate::bands::caduceus::wire_receipt_signal(&signal)));
     } else {
         return power_usage_unavailable_response(method, path, "caduceus-stats-power-projection-invalid");
     }
@@ -54,7 +54,7 @@ fn power_usage_unavailable_response(method: &str, path: &str, signal: &str) -> R
             "authority":"Caduceus appliance stats and raw stats history",
             "current":null,"historical":[],"averages":{"5s":null,"30s":null,"60s":null},
             "calibration":1.0,"unit":"W","timestamp":null,"status":"unavailable",
-            "firstMissingSignal":signal
+            "first_missing_signal":signal
         })),
     ).into_response()
 }
@@ -80,7 +80,7 @@ pub(super) async fn power_calibration_get_route() -> Response {
                 "overridden":metadata("overridden", false.into()),
                 "minimum":readback.body.get("minimum"),
                 "maximum":readback.body.get("maximum"),
-                "firstMissingSignal":readback.body.as_object().and_then(crate::bands::caduceus::caduceus_signal_field)
+                "first_missing_signal":crate::bands::caduceus::caduceus_body_signal(&readback.body)
             });
             if let Some(gpu) = readback.body.get("gpu").filter(|value| value.is_object()) {
                 body["gpu"] = gpu.clone();
@@ -90,7 +90,7 @@ pub(super) async fn power_calibration_get_route() -> Response {
         _ => serde_json::json!({
             "ok":false,"factor":1.0,
             "default":null,"processor":"","known":false,"overridden":false,
-            "minimum":null,"maximum":null,"firstMissingSignal":"power-calibration-config-unavailable"
+            "minimum":null,"maximum":null,"first_missing_signal":"power-calibration-config-unavailable"
         }),
     };
     (StatusCode::OK, Json(body)).into_response()
@@ -119,14 +119,14 @@ pub(super) async fn power_calibration_post_route(State(state): State<AppState>, 
     if session_projection_from_headers(&state.attendance_cache, &headers).await != Session::Admin {
         return (StatusCode::UNAUTHORIZED, Json(serde_json::json!({
             "ok":false,"accepted":false,
-            "firstMissingSignal":"admin-session-required"
+            "first_missing_signal":"admin-session-required"
         }))).into_response();
     }
     let payload = match serde_json::from_slice::<serde_json::Value>(&body) {
         Ok(value) => value,
         Err(_) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({
             "ok":false,"accepted":false,
-            "firstMissingSignal":"power-calibration-payload-invalid"
+            "first_missing_signal":"power-calibration-payload-invalid"
         }))).into_response(),
     };
     let door_payload = match payload.get("factor") {
@@ -149,7 +149,7 @@ pub(super) async fn power_calibration_post_route(State(state): State<AppState>, 
         Ok(readback) => readback,
         Err(_) => return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
             "ok":false,"accepted":false,
-            "firstMissingSignal":"caduceus-config-set-task-failed"
+            "first_missing_signal":"caduceus-config-set-task-failed"
         }))).into_response(),
     };
     if readback.ok { indicators::invalidate_indicator_household_config(); }
@@ -161,7 +161,7 @@ pub(super) async fn power_calibration_reset_route(State(state): State<AppState>,
     if session_projection_from_headers(&state.attendance_cache, &headers).await != Session::Admin {
         return (StatusCode::UNAUTHORIZED, Json(serde_json::json!({
             "ok":false,"accepted":false,
-            "firstMissingSignal":"admin-session-required"
+            "first_missing_signal":"admin-session-required"
         }))).into_response();
     }
     let readback = actuate_power_calibration_write(
@@ -174,7 +174,7 @@ pub(super) async fn power_calibration_reset_route(State(state): State<AppState>,
         Ok(readback) => readback,
         Err(_) => return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
             "ok":false,"accepted":false,
-            "firstMissingSignal":"power-calibration-reset-task-failed"
+            "first_missing_signal":"power-calibration-reset-task-failed"
         }))).into_response(),
     };
     if readback.ok { indicators::invalidate_indicator_household_config(); }

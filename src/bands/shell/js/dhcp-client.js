@@ -7,7 +7,12 @@ document.currentScript.coronatioFactories.dhcp = function ({
       get anonymized() { return networkRosterPrivacy.anonymized; },
       set anonymized(value) { networkRosterPrivacy.anonymized = value; },
     };
-    function identityReadRefusal(value, depth = 0) { if (!value || typeof value !== 'object' || depth > 5) return null; const signal = receiptSignal(value); if (value.ok === false || value.success === false || signal) return signal || value.first_failing_boundary || value.error || 'network-identity-read-refused'; for (const key of ['payload', 'result', 'data', 'receipt', 'readback']) { const refusal = identityReadRefusal(value[key], depth + 1); if (refusal) return refusal; } return null; }
+    function identityReadRefusal(value) {
+      if (!value || typeof value !== 'object') return null;
+      const signal = receiptSignal(value);
+      return value.ok === false || value.success === false || signal
+        ? signal || value.first_failing_boundary || value.error || 'network-identity-read-refused' : null;
+    }
     function identityResult(body) { const refusal = identityReadRefusal(body); if (refusal) throw new Error(refusal); if (!body || typeof body !== 'object') throw new Error('Network identity response is incomplete'); return body; }
     function identityArray(body) { const result = identityResult(body); if (!Array.isArray(result)) throw new Error('Network identity array is unavailable'); return result; }
     function identityJson(route, options = {}) { return fetch(route, { cache: 'no-store', headers: options.body ? {'content-type':'application/json'} : {}, ...options }).then(async response => { const body = await response.json().catch(() => ({})); if (!response.ok) throw new Error(body.first_failing_boundary || receiptSignal(body) || body.error || `Request failed (${response.status})`); return body; }); }
@@ -86,7 +91,11 @@ document.currentScript.coronatioFactories.dhcp = function ({
       return Promise.all(reads);
     }
     function dhcpMasked(value, kind) { return networkRosterValue(value, kind, identityState.anonymized); }
-    function identityReservation(row) { const reservation = row?.declared_reservation; if (!reservation || typeof reservation !== 'object') return null; const id = reservation.id || reservation.reservationId || reservation.reservation_id || row.reservation_id || row.reservationId || row.mac; return id ? { id: String(id), ip: reservation.ip || reservation['ip-address'] || reservation.ipAddress || '' } : null; }
+    function identityReservation(row) {
+      const reservation = row?.declared_reservation;
+      if (!reservation || typeof reservation.ip !== 'string' || typeof row.mac !== 'string' || !row.mac) return null;
+      return { id: row.mac, ip: reservation.ip };
+    }
     function identityWrite(binding, key, route, options, dependencies, accept = () => true) {
       const slot = identityMutationSlot(binding); if (!slot) return Promise.resolve(false);
       let failure = null;

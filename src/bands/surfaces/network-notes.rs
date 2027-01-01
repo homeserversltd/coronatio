@@ -58,7 +58,7 @@ pub(super) async fn network_notes_read_route() -> Response {
                 "ok": true,
                 "notes": notes,
                 "authority": "Caduceus durable notes map",
-                "firstMissingSignal": "none"
+                "first_missing_signal": null
             })),
         )
             .into_response(),
@@ -68,7 +68,7 @@ pub(super) async fn network_notes_read_route() -> Response {
                 "ok": false,
                 "notes": {},
                 "authority": "Caduceus durable notes map",
-                "firstMissingSignal": readback.first_missing_signal
+                "first_missing_signal": crate::bands::caduceus::wire_receipt_signal(&readback.first_missing_signal)
             })),
         )
             .into_response(),
@@ -121,7 +121,7 @@ fn network_note_invalid_payload_response() -> Response {
             "ok": false,
             "accepted": false,
             "error": "network-note-payload-invalid",
-            "firstMissingSignal": "network-note-payload-invalid"
+            "first_missing_signal": "network-note-payload-invalid"
         })),
     )
         .into_response()
@@ -143,7 +143,7 @@ fn network_note_write_response(readback: CaduceusHttpReadback, completed: bool) 
             "completed": completed,
             "notes": if completed { readback.body.get("notes").cloned().unwrap_or_else(|| serde_json::json!({})) } else { serde_json::json!({}) },
             "authority": "Caduceus durable notes map",
-            "firstMissingSignal": if completed { "none".to_string() } else { readback.first_missing_signal }
+            "first_missing_signal": (!completed).then_some(&readback.first_missing_signal)
         })),
     )
         .into_response()

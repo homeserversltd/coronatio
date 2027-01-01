@@ -4,7 +4,6 @@ use crate::bands::caduceus_access::safe_access_code;
 pub(crate) const UPLOAD_CHUNK_BODY_LIMIT: usize = 8_454_144;
 const UPLOAD_RELAY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(3);
 const UPLOAD_RELAY_ANSWER_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(300);
-const UPLOAD_START_BODY_LIMIT: usize = 2_097_152;
 const UPLOAD_COMPLETION_BODY_CAPTURE_LIMIT: usize = 2 * 1024;
 pub(crate) const UPLOAD_RESPONSE_BODY_CAPTURE_LIMIT: usize = 64 * 1024;
 
@@ -122,7 +121,7 @@ fn authorize_upload(
         .filter(|value| !value.trim().is_empty());
     if document.is_none() {
         return Err((axum::http::StatusCode::BAD_REQUEST, axum::Json(serde_json::json!({
-            "ok": false, "firstMissingSignal": "caduceus-attendance-document-required"
+            "ok": false, "first_missing_signal": "caduceus-attendance-document-required"
         }))).into_response());
     }
     Ok(())
@@ -196,7 +195,7 @@ fn upload_relay_failure_response(error: &str) -> axum::response::Response {
             "ok": false,
             "accepted": false,
             "error": "caduceus-upload-relay-unavailable",
-            "firstMissingSignal": safe_access_code(error)
+            "first_missing_signal": safe_access_code(error)
         })),
     )
         .into_response()
@@ -215,49 +214,13 @@ async fn upload_relay_response(
     }
 }
 
-fn normalize_upload_start(bytes: &[u8]) -> Option<axum::body::Body> {
-    let mut body: serde_json::Map<String, serde_json::Value> = serde_json::from_slice(bytes).ok()?;
-    let mut changed = false;
-    for (canonical, aliases) in [
-        ("total_size", &["totalSize", "bytes", "size"][..]),
-        ("target_dir", &["targetDir", "destination"][..]),
-    ] {
-        let explicit = body.contains_key(canonical);
-        let mut selected = None;
-        for alias in aliases {
-            if let Some(value) = body.remove(*alias) {
-                changed = true;
-                if !explicit {
-                    // Do not pick between conflicting spellings by iteration order.
-                    if selected.as_ref().is_some_and(|previous| previous != &value) {
-                        return None;
-                    }
-                    selected = Some(value);
-                }
-            }
-        }
-        if let Some(value) = selected {
-            body.insert(canonical.to_owned(), value);
-        }
-    }
-    changed.then(|| axum::body::Body::from(serde_json::Value::Object(body).to_string()))
-}
-
 pub(crate) async fn upload_start_route(
-    mut headers: axum::http::HeaderMap,
+    headers: axum::http::HeaderMap,
     body: axum::body::Body,
 ) -> axum::response::Response {
     let attendance = match authorize_upload(&headers) {
         Ok(attendance) => attendance,
         Err(response) => return response,
-    };
-    let (body, captured) = capture_upload_body(body, UPLOAD_START_BODY_LIMIT).await;
-    let body = match captured.as_deref().and_then(normalize_upload_start) {
-        Some(normalized) => {
-            headers.remove(axum::http::header::CONTENT_LENGTH);
-            normalized
-        }
-        None => body,
     };
     upload_relay_response(
         "POST",

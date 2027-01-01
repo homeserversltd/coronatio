@@ -37,7 +37,7 @@ fn dns_refusal(path: &str, readback: CaduceusHttpReadback) -> Response {
             "accepted": false,
             "path": path,
             "error": readback.first_missing_signal,
-            "firstMissingSignal": readback.first_missing_signal,
+            "first_missing_signal": crate::bands::caduceus::wire_receipt_signal(&readback.first_missing_signal),
         })),
     )
         .into_response()

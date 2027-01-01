@@ -62,7 +62,7 @@ pub(super) async fn homeserver_logs_hyalos_route(State(state): State<AppState>, 
                     "events": events,
                     "authority": "Caduceus Hyalos tail membrane",
                     "caduceus": readback,
-                    "firstMissingSignal": if ok { "none" } else { readback.first_missing_signal.as_str() }
+                    "first_missing_signal": (!ok).then(|| readback.first_missing_signal.as_str()).and_then(crate::bands::caduceus::wire_receipt_signal)
                 })),
             )
                 .into_response()
@@ -72,7 +72,7 @@ pub(super) async fn homeserver_logs_hyalos_route(State(state): State<AppState>, 
             Json(serde_json::json!({
                 "ok": false,
                 "success": false,
-                "firstMissingSignal": "caduceus-attendance-admin-scope-required",
+                "first_missing_signal": "caduceus-attendance-admin-scope-required",
             })),
         )
             .into_response(),
@@ -85,7 +85,7 @@ pub(super) async fn indicator_read_route(State(state): State<AppState>, headers:
         "/api/status/services" => "services.status",
         "/api/status/tailscale" => "tailscale.status",
         "/api/status/vpn/pia" => "vpn.status",
-        _ => return (StatusCode::NOT_FOUND, Json(serde_json::json!({"firstMissingSignal":"coronatio-indicator-route-unknown"}))).into_response(),
+        _ => return (StatusCode::NOT_FOUND, Json(serde_json::json!({"first_missing_signal":"coronatio-indicator-route-unknown"}))).into_response(),
     };
     let (session, sample) = collect_indicator_topic_for_request(&state.attendance_cache, topic, &headers).await;
     indicator_projection_response(path, topic, session, sample)
@@ -120,12 +120,12 @@ fn indicator_projection_response(path: &str, topic: &str, session: Session, samp
         if let Some(signal) = unavailable.as_ref() {
             let existing = crate::bands::caduceus::caduceus_signal_field(object).and_then(serde_json::Value::as_str);
             if existing.is_none_or(|value| value.is_empty() || value == "none") {
-                object.insert("firstMissingSignal".to_owned(), serde_json::Value::String(signal.clone()));
+                object.insert("first_missing_signal".to_owned(), serde_json::Value::String(signal.clone()));
             } else if session == Session::Admin {
                 object.insert("adminFirstMissingSignal".to_owned(), serde_json::Value::String(signal.clone()));
             }
         }
-        object.entry("firstMissingSignal".to_owned()).or_insert(serde_json::Value::String("none".to_owned()));
+        object.entry("first_missing_signal".to_owned()).or_insert(serde_json::Value::Null);
     }
     (
         if unavailable.is_some() { StatusCode::SERVICE_UNAVAILABLE } else { StatusCode::OK },
@@ -142,7 +142,7 @@ async fn tailscale_config_read_response(attendance_cache: &Arc<AttendanceCacheSe
     if session != Session::Admin {
         return (StatusCode::UNAUTHORIZED, Json(serde_json::json!({
             "ok":false,"tailnet":null,
-            "firstMissingSignal":sample.unavailable_signal.unwrap_or_else(|| "caduceus-attendance-admin-scope-required".to_owned())
+            "first_missing_signal":sample.unavailable_signal.unwrap_or_else(|| "caduceus-attendance-admin-scope-required".to_owned())
         }))).into_response();
     }
     let signal = sample.unavailable_signal;
@@ -152,7 +152,7 @@ async fn tailscale_config_read_response(attendance_cache: &Arc<AttendanceCacheSe
         if ok { StatusCode::OK } else { StatusCode::SERVICE_UNAVAILABLE },
         Json(serde_json::json!({
             "ok":ok,"tailnet":tailnet,
-            "firstMissingSignal":signal.unwrap_or_else(|| if tailnet.is_null() { "caduceus-stats-tailscale-tailnet-unavailable".to_owned() } else { "none".to_owned() })
+            "first_missing_signal":signal.as_deref().and_then(crate::bands::caduceus::wire_receipt_signal).or_else(|| tailnet.is_null().then_some("caduceus-stats-tailscale-tailnet-unavailable"))
         })),
     ).into_response()
 }
@@ -169,7 +169,7 @@ pub(super) async fn tailscale_mutation_route(State(state): State<AppState>, head
                 Ok(value) => value,
                 Err(_) => return tailscale_mutation_refusal("tailscale-authkey-payload-invalid"),
             };
-            let key = payload.get("authKey").or_else(|| payload.get("key")).and_then(serde_json::Value::as_str);
+            let key = payload.get("key").and_then(serde_json::Value::as_str);
             let Some(key) = key.filter(|value| !value.is_empty()) else { return tailscale_mutation_refusal("tailscale-authkey-required"); };
             authkey_for_redaction = Some(key.to_owned());
             ("authkey", "/api/v1/network/tailscaled/connect-the-tailscaled-link-to-the-tailnet-with-an-auth-key-read-from-stdin", Some(serde_json::json!({"key":key})))
@@ -179,8 +179,7 @@ pub(super) async fn tailscale_mutation_route(State(state): State<AppState>, head
                 Ok(value) => value,
                 Err(_) => return tailscale_mutation_refusal("tailscale-tailnet-payload-invalid"),
             };
-            let name = payload.get("tailnetName").and_then(serde_json::Value::as_str).filter(|value| !value.trim().is_empty())
-                .or_else(|| payload.get("name").and_then(serde_json::Value::as_str).filter(|value| !value.trim().is_empty()));
+            let name = payload.get("name").and_then(serde_json::Value::as_str).filter(|value| !value.trim().is_empty());
             let request = match name {
                 Some(name) => serde_json::json!({"name":name}),
                 None => serde_json::json!({}),
@@ -223,7 +222,7 @@ pub(super) async fn tailscale_mutation_route(State(state): State<AppState>, head
         let policy = ReceiptRedaction::TailscaleAuthkey(key);
         let body = redact_receipt(readback.body, policy);
         if !ok && !body.is_object() {
-            serde_json::json!({"ok":false,"receipt":body,"firstMissingSignal":redact_receipt(serde_json::Value::String(real_signal), policy)})
+            serde_json::json!({"ok":false,"receipt":body,"first_missing_signal":redact_receipt(serde_json::Value::String(real_signal), policy)})
         } else {
             body
         }
@@ -236,7 +235,7 @@ pub(super) async fn tailscale_mutation_route(State(state): State<AppState>, head
 fn tailscale_mutation_refusal(signal: &str) -> Response {
     (
         StatusCode::BAD_REQUEST,
-        Json(serde_json::json!({"ok":false,"success":false,"firstMissingSignal":signal})),
+        Json(serde_json::json!({"ok":false,"success":false,"first_missing_signal":signal})),
     ).into_response()
 }
 
@@ -263,7 +262,7 @@ pub(super) async fn uptime_route() -> impl IntoResponse {
             "path": "/api/uptime",
             "uptime": uptime,
             "uptimeSeconds": uptime_seconds,
-            "firstMissingSignal": first_missing_signal
+            "first_missing_signal": crate::bands::caduceus::wire_receipt_signal(&first_missing_signal)
         })),
     )
         .into_response()

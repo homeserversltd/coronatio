@@ -6,32 +6,26 @@ document.currentScript.coronatioFactories.devices = function ({
   identityHas, identityMutationSlot, identityReservation, identitySetControls,
   identityState, identityWrite, startIdentityReads,
 }, {
-  dnsArray, dnsCompareAddress, dnsEnvelopeNodes, dnsNameRows, dnsNormalizeBareLabel,
-  dnsReadRoot, dnsRefusal, dnsRequireAccepted,
+  dnsArray, dnsCompareAddress, dnsNameRows, dnsNormalizeBareLabel, dnsRefusal, dnsRequireAccepted,
 }) {
     function firewallRows(payload, key) {
-      for (const item of [payload, payload?.payload?.result, payload?.payload, payload?.result, payload?.data, payload?.receipt]) if (Array.isArray(item?.[key])) return item[key];
-      if (key === 'hostnames') return payload?.device?.whitelist || payload?.payload?.device?.whitelist || payload?.receipt?.device?.whitelist || null;
-      return null;
+      const rows = key === 'observed' ? payload?.observed?.devices : payload?.[key];
+      return Array.isArray(rows) ? rows : null;
     }
-    function firewallMac(row) { return String(typeof row === 'string' ? row : row?.mac || row?.macAddress || row?.['hw-address'] || row?.hwAddress || '').trim().toUpperCase(); }
+    function firewallMac(row) { return String(typeof row === 'string' ? row : row?.mac ?? '').trim().toUpperCase(); }
     function firewallMessage(payload) {
-      const p = receiptSignal(payload?.payload) ? payload.payload : payload;
       const words = { 'firewall-allowlist-empty': 'Add at least one website.', 'firewall-hostname-global-zone-conflict': 'Home names are always allowed; remove it from the list.', 'firewall-revision-conflict': 'This list changed elsewhere; it was reloaded.', 'firewall-mac-not-observed': 'This device is not on the network right now.' };
-      return words[receiptSignal(p)] || p?.message || p?.error || 'Firewall controls are unavailable.';
+      return words[receiptSignal(payload)] || payload?.message || 'Firewall controls are unavailable.';
     }
-    function firewallRefusal(body) { return !body || body.ok === false || body.success === false || body.payload?.ok === false || body.payload?.success === false; }
+    function firewallRefusal(body) { return body?.ok !== true; }
     function firewallAcceptArray(body, key) {
       if (firewallRefusal(body)) throw new Error(firewallMessage(body));
-      const devices = key === 'observed'
-        ? [body.observed?.devices, body.payload?.result?.observed?.devices, body.payload?.observed?.devices].find(Array.isArray)
-        : undefined;
-      const rows = devices ?? firewallRows(body, key);
-      if (!rows || rows.some(row => !firewallMac(row))) throw new Error(`Invalid ${key} data`);
-      return rows.map(row => typeof row === 'string' ? { mac: firewallMac(row) } : { mac: firewallMac(row), hostname: typeof row.hostname === 'string' ? row.hostname : '', ip: typeof row.ip === 'string' ? row.ip : '', registered: row.registered === true, hostnames: Array.isArray(row.hostnames) ? row.hostnames : null, enforcement: row.enforcement, way: row.way, revision: row.revision });
+      const rows = firewallRows(body, key);
+      if (!rows || rows.some(row => !row || typeof row !== 'object' || !firewallMac(row))) throw new Error(`Invalid ${key} data`);
+      return rows.map(row => ({ mac: firewallMac(row), hostname: typeof row.hostname === 'string' ? row.hostname : '', ip: typeof row.ip === 'string' ? row.ip : '', registered: row.registered === true, hostnames: Array.isArray(row.hostnames) ? row.hostnames : null, enforcement: row.enforcement, way: row.way, revision: row.revision }));
     }
     function firewallLanIp(row) { const ip = String(row?.ip || '').trim(); const parts = ip.split('.'); return parts.length === 4 && parts.every(part => /^\d{1,3}$/.test(part) && Number(part) <= 255) ? ip : ''; }
-    function firewallWay(row) { return row?.way === 'blocked' ? 'blocked' : row?.way === 'allowlist' || row?.way === 'only' ? 'only' : 'open'; }
+    function firewallWay(row) { return row?.way === 'blocked' ? 'blocked' : row?.way === 'allowlist' ? 'only' : 'open'; }
     // The roster owns known devices; both firewall lists must answer before adding heard devices.
     // Actions use current observations; tiles may show the last good lists while reads restart.
     let deviceRosterBinding = null;
@@ -324,14 +318,14 @@ document.currentScript.coronatioFactories.devices = function ({
       list.replaceChildren();
       if (!ready) { const empty = binding.root.querySelector('template[data-device-names-empty]'); if (empty) list.appendChild(empty.content.cloneNode(true)); return; }
       const rows = [];
-      dnsArray(dnsReadRoot(answer).devices).forEach(device => {
+      dnsArray(answer?.devices).forEach(device => {
         dnsArray(device.a_records).forEach(record => {
           if (record.where !== 'owned') rows.push({name: device.name, address: record.address, kind: record.where});
         });
       });
-      dnsEnvelopeNodes(answer).forEach(node => dnsArray(node.aliases).forEach(alias => {
-        rows.push({name: alias.name || alias.alias, address: alias.target || alias.cname || alias.address, kind: 'nickname'});
-      }));
+      dnsArray(answer?.aliases).forEach(alias => {
+        rows.push({name: alias.name, address: alias.target, kind: 'nickname'});
+      });
       rows.sort((a, b) => String(a.name).localeCompare(String(b.name)) || dnsCompareAddress(a.address, b.address));
       // The serve answers one record per config line; a name, address and kind are listed once.
       const listed = new Set(), once = rows.filter(row => { const key = [row.name, row.address, row.kind].join('\u0000'); return listed.has(key) ? false : (listed.add(key), true); });
@@ -701,8 +695,8 @@ document.currentScript.coronatioFactories.devices = function ({
       try {
         const receipt = await identityWrite(binding, 'device-note', '/api/network/notes', {method:'PUT', body:JSON.stringify({mac:row.mac, note})}, ['roster']);
         if (receipt && identityCurrent(binding)) {
-          if (receipt.notes && typeof receipt.notes === 'object' && !Array.isArray(receipt.notes)) identityState.notes = receipt.notes;
-          else { const mac = canonicalNetworkNoteMac(row.mac); if (mac) identityState.notes[mac] = note; }
+          if (!receipt.notes || typeof receipt.notes !== 'object' || Array.isArray(receipt.notes)) throw new Error('Device note readback is unavailable');
+          identityState.notes = receipt.notes;
           field.dataset.saved = note; paintDeviceNoteField(field, note); showCoronatioToast('Device note saved.', 'success');
         } else if (identityCurrent(binding)) {
           showCoronatioToast('Device note could not be saved.', 'error');
@@ -750,7 +744,7 @@ document.currentScript.coronatioFactories.devices = function ({
         try {
           const response = await fetch(`/api/firewall/children/${encodeURIComponent(mac)}/whitelist`, {cache:'no-store', credentials:'same-origin'});
           const body = await response.json(); if (!response.ok || firewallRefusal(body)) throw body;
-          const hosts = firewallRows(body, 'hostnames'), revision = body.revision ?? body.payload?.revision ?? body.payload?.result?.revision;
+          const hosts = firewallRows(body, 'hostnames'), revision = body.revision;
           if (!hosts || revision == null) throw new Error('Website list is unavailable.');
           if (!deviceInternetCurrent(binding) || deviceInternet.sheet !== state || !dialog.open) return;
           state.hosts = hosts.slice(); state.revision = revision; state.ready = true; renderDeviceSites(binding);

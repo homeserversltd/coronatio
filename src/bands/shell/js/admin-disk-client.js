@@ -44,7 +44,7 @@ document.currentScript.coronatioFactories.disk = function ({
       return `${diskFormatBytes(availableBytes)} free of ${diskFormatBytes(sizeBytes)}`;
     }
     function diskNameCanNormalize(name) { const bare = name.startsWith('/dev/') ? name.slice(5) : name; return bare !== '.' && bare !== '..' && /^[A-Za-z0-9_.-]+$/.test(bare); }
-    function diskRowMounted(device) { return (typeof device?.mountpoint === 'string' && device.mountpoint.length > 0) || device?.mounted === true || device?.isMounted === true; }
+    function diskRowMounted(device) { return typeof device?.mountpoint === 'string' && device.mountpoint.length > 0; }
     function bareDiskName(name) { return typeof name === 'string' ? (name.startsWith('/dev/') ? name.slice(5) : name) : ''; }
     function diskIdentity(name) { return bareDiskName(name); }
     function mountedNameSharesParent(mounted, device) {
@@ -60,11 +60,7 @@ document.currentScript.coronatioFactories.disk = function ({
       return digits.length > 0 && [...digits].every(digit => digit >= '0' && digit <= '9');
     }
     function diskMetadataProtected(device, { protectNasLabels = true } = {}) {
-      const metadata = [device, device?.device, device?.metadata, device?.partitionMetadata].filter(value => value && typeof value === 'object');
-      const protectedFlags = ['protected', 'isProtected', 'is_protected', 'system', 'isSystem', 'is_system', 'isSystemDevice', 'isSystemDisk', 'isRoot', 'is_root', 'root', 'rootDevice', 'root_device', 'isVault', 'is_vault', 'vault', 'vaultDevice', 'vault_device', 'isBoot', 'is_boot', 'boot', 'bootDevice', 'boot_device'];
-      if (metadata.some(item => protectedFlags.some(flag => item[flag] === true))) return true;
-      const identities = metadata.flatMap(item => ['name', 'label', 'path', 'device', 'role', 'id', 'identity'].map(key => item[key]));
-      const text = [device?.name, device?.label, device?.device, device?.path, ...identities]
+      const text = [device?.name, device?.label, device?.partition]
         .filter(value => typeof value === 'string').join(' ').toLowerCase();
       if (/(^|[^a-z0-9])(system|root|vault|boot|efi)([^a-z0-9]|$)/.test(text)) return true;
       if (protectNasLabels && (/homeserver-(primary|backup)-nas/.test(text) || /(^|[^a-z0-9])nas([^a-z0-9]|$)/.test(String(device?.label || '').toLowerCase()))) return true;
@@ -76,7 +72,7 @@ document.currentScript.coronatioFactories.disk = function ({
       for (const device of devices) {
         const name = diskCensusDeviceName(device);
         if (!name) continue;
-        if (diskRowMounted(device) || diskMetadataProtected(device)) protectedParents.add(diskIdentity(name));
+        if (diskRowMounted(device) || device.diskMounted === true || diskMetadataProtected(device)) protectedParents.add(diskIdentity(name));
         const mountedName = diskCensusDeviceName(device);
         if (diskRowMounted(device) && mountedName) {
           for (const candidate of devices) {
@@ -352,15 +348,6 @@ document.currentScript.coronatioFactories.disk = function ({
       if (typeof value === 'number' && Number.isFinite(value)) return value;
       return null;
     }
-    const diskCensusProtectionFlags = ['protected', 'isProtected', 'is_protected', 'system', 'isSystem', 'is_system', 'isSystemDevice', 'isSystemDisk', 'isRoot', 'is_root', 'root', 'rootDevice', 'root_device', 'isVault', 'is_vault', 'vault', 'vaultDevice', 'vault_device', 'isBoot', 'is_boot', 'boot', 'bootDevice', 'boot_device'];
-    const diskCensusIdentityFields = ['name', 'label', 'path', 'device', 'role', 'id', 'identity'];
-    function diskCensusMetadata(value) {
-      if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
-      const normalized = {};
-      diskCensusProtectionFlags.forEach(key => { if (value[key] === true) normalized[key] = true; });
-      diskCensusIdentityFields.forEach(key => { if (typeof value[key] === 'string') normalized[key] = value[key]; });
-      return normalized;
-    }
     function diskCensusDevices(payload) {
       if (!Array.isArray(payload?.devices)) throw new Error('Available devices could not be read: device list missing.');
       return payload.devices.map(device => {
@@ -369,30 +356,22 @@ document.currentScript.coronatioFactories.disk = function ({
         const space = device.space && typeof device.space === 'object' && !Array.isArray(device.space) ? device.space : null;
         const normalized = {
           name: typeof device.name === 'string' ? device.name : '', label: diskCensusScalar(device.label),
-          partition: typeof device.partition === 'string' ? device.partition : diskCensusMetadata(device.partition),
+          partition: typeof device.partition === 'string' ? device.partition : null,
           foreign: diskCensusScalar(device.foreign), fstype: diskCensusScalar(device.fstype), sizeBytes: diskCensusScalar(device.sizeBytes),
           blank: diskCensusScalar(device.blank), model: diskCensusScalar(device.model), transport: diskCensusScalar(device.transport),
           serial: diskCensusScalar(device.serial), sizeHuman: diskCensusScalar(device.sizeHuman),
-          mountpoint: diskCensusScalar(device.mountpoint), mounted: device.mounted === true, isMounted: device.isMounted === true, diskMounted: device.diskMounted === true,
+          mountpoint: diskCensusScalar(device.mountpoint), diskMounted: device.diskMounted === true,
           encryption: { state: diskCensusScalar(encryption.state), mapper: diskCensusScalar(encryption.mapper) },
-          space: space ? { availableBytes: diskCensusScalar(space.availableBytes), sizeBytes: diskCensusScalar(space.sizeBytes) } : diskCensusScalar(device.space),
-          device: typeof device.device === 'string' ? device.device : diskCensusMetadata(device.device),
-          metadata: diskCensusMetadata(device.metadata), partitionMetadata: diskCensusMetadata(device.partitionMetadata)
+          space: space ? { availableBytes: diskCensusScalar(space.availableBytes), sizeBytes: diskCensusScalar(space.sizeBytes) } : null
         };
-        diskCensusProtectionFlags.forEach(key => { if (device[key] === true) normalized[key] = true; });
-        diskCensusIdentityFields.forEach(key => { if (typeof device[key] === 'string') normalized[key] = device[key]; });
         return normalized;
       });
     }
     function copyDiskCensusDevices(devices) {
       return devices.map(device => ({
         ...device,
-        partition: device.partition && typeof device.partition === 'object' ? { ...device.partition } : device.partition,
-        encryption: { ...(device.encryption || {}) },
-        space: device.space && typeof device.space === 'object' ? { ...device.space } : device.space,
-        device: device.device && typeof device.device === 'object' ? { ...device.device } : device.device,
-        metadata: device.metadata ? { ...device.metadata } : device.metadata,
-        partitionMetadata: device.partitionMetadata ? { ...device.partitionMetadata } : device.partitionMetadata
+        encryption: { ...device.encryption },
+        space: device.space ? { ...device.space } : null
       }));
     }
     function adminDiskCensusRank(device) {

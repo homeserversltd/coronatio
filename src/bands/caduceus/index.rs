@@ -39,12 +39,12 @@ pub(crate) use transport::{
     caduceus_http_with_attendance_and_document, caduceus_http_with_attendance_and_document_timeout,
     caduceus_receipt_matches_path, caduceus_socket_path, caduceus_status_route,
     caduceus_tab_visibility_lkg_clear, caduceus_tab_visibility_lkg_read,
-    caduceus_tab_visibility_lkg_set, CaduceusHttpReadback, CADUCEUS_STAFF_RECEIPT_SCHEMA,
+    caduceus_tab_visibility_lkg_set, wire_receipt_signal, CaduceusHttpReadback, CADUCEUS_STAFF_RECEIPT_SCHEMA,
 };
 pub(crate) use update_manager::{
     caduceus_update_check_route, caduceus_update_now_route,
     caduceus_update_service_status_route, caduceus_update_service_toggle_route,
     update_manager_history, update_manager_interactable, update_manager_interactables,
-    update_manager_module, update_manager_module_mode, update_manager_modules,
+    update_manager_module, update_manager_module_mode_read, update_manager_module_mode_set, update_manager_modules,
     update_manager_named_read, update_manager_schedule, update_manager_status,
 };

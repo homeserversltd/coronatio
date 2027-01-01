@@ -149,7 +149,7 @@ fn failed_stats_observation(signal: &str, last_good: Option<&CaduceusStatsReadba
         CaduceusStatsReadback {
             ok: false,
             status: 503,
-            body: serde_json::json!({"ok":false,"firstMissingSignal":signal}),
+            body: serde_json::json!({"ok":false,"first_missing_signal":signal}),
             first_missing_signal: signal.to_owned(),
             sampled_at: None,
             sampled_at_unix_ms: None,

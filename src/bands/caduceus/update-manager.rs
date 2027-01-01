@@ -50,7 +50,7 @@ pub(crate) async fn caduceus_update_service_status_route(State(state): State<App
         Json(serde_json::json!({
             "ok": ok,
             "readback": readback,
-            "firstMissingSignal": first_missing_signal,
+            "first_missing_signal": crate::bands::caduceus::wire_receipt_signal(&first_missing_signal),
         })),
     )
 }
@@ -77,7 +77,7 @@ pub(crate) async fn caduceus_update_service_toggle_route(
             "accepted": ok,
             "route": "update_service_toggle",
             "readback": readback,
-            "firstMissingSignal": first_missing_signal,
+            "first_missing_signal": crate::bands::caduceus::wire_receipt_signal(&first_missing_signal),
         })),
     )
 }
@@ -130,32 +130,42 @@ pub(crate) async fn update_manager_module(State(state): State<AppState>, headers
     update_manager_mutation(&state.attendance_cache, &headers, "/api/v1/appliance/harmonia-module-profile/set-one-module-enabled-state-by-its-id", Some(serde_json::json!({"id":id,"state":if enabled { "on" } else { "off" }}))).await
 }
 
-pub(crate) async fn update_manager_module_mode(
+pub(crate) async fn update_manager_module_mode_read(
     State(state): State<AppState>,
     headers: axum::http::HeaderMap,
     Json(body): Json<serde_json::Value>,
 ) -> (StatusCode, Json<serde_json::Value>) {
-    let valid = match body.as_object() {
-        Some(fields) if fields.is_empty() => true,
-        Some(fields) if fields.len() == 2 => {
-            let module = fields.get("module").and_then(serde_json::Value::as_str);
-            let mode = fields.get("mode").and_then(serde_json::Value::as_str);
-            // Module IDs follow the Caduceus update/module-mode seat.
-            module.is_some_and(|id| {
-                id.len() <= 64
-                    && id.as_bytes().first().is_some_and(u8::is_ascii_lowercase)
-                    && id.bytes().all(|b| matches!(b, b'a'..=b'z' | b'0'..=b'9' | b'-'))
-            }) && matches!(mode, Some("safe" | "developer"))
-        }
-        _ => false,
-    };
+    if !body.as_object().is_some_and(|fields| fields.is_empty()) {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"ok": false})));
+    }
+    if matches!(face_stage_async().await, FaceStage::Vault) {
+        return (StatusCode::LOCKED, Json(serde_json::json!({"code": "face-stage-vault"})));
+    }
+    update_manager_mutation(&state.attendance_cache, &headers, "/api/v1/update/module-mode/read", Some(body)).await
+}
+
+pub(crate) async fn update_manager_module_mode_set(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+    Json(body): Json<serde_json::Value>,
+) -> (StatusCode, Json<serde_json::Value>) {
+    let valid = body.as_object().is_some_and(|fields| {
+        if fields.len() != 2 { return false; }
+        let module = fields.get("module").and_then(serde_json::Value::as_str);
+        let mode = fields.get("mode").and_then(serde_json::Value::as_str);
+        module.is_some_and(|id| {
+            id.len() <= 64
+                && id.as_bytes().first().is_some_and(u8::is_ascii_lowercase)
+                && id.bytes().all(|b| matches!(b, b'a'..=b'z' | b'0'..=b'9' | b'-'))
+        }) && matches!(mode, Some("safe" | "developer"))
+    });
     if !valid {
         return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"ok": false})));
     }
     if matches!(face_stage_async().await, FaceStage::Vault) {
         return (StatusCode::LOCKED, Json(serde_json::json!({"code": "face-stage-vault"})));
     }
-    update_manager_mutation(&state.attendance_cache, &headers, "/api/v1/update/module-mode", Some(body)).await
+    update_manager_mutation(&state.attendance_cache, &headers, "/api/v1/update/module-mode/set", Some(body)).await
 }
 
 pub(crate) async fn update_manager_schedule(
@@ -209,7 +219,7 @@ fn caduceus_mutation_response(route: &str, readback: CaduceusHttpReadback) -> (S
             "accepted": readback.ok,
             "route": route,
             "readback": readback,
-            "firstMissingSignal": readback.first_missing_signal
+            "first_missing_signal": crate::bands::caduceus::wire_receipt_signal(&readback.first_missing_signal)
         })),
     )
 }

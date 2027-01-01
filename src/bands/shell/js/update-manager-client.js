@@ -431,7 +431,7 @@ document.currentScript.coronatioFactories.updateManager = function ({
         const [status, history, interactables, modules, modeState, service, stats, scheduleState] = await Promise.all([
           read('update/status'), read('update/history'), read('interactables'),
           selected === 'Modules' || selected === 'History' ? read('update/modules') : null,
-          selected === 'Modules' ? read('update/module-mode', {method:'POST', headers:{'Content-Type':'application/json'}, body:'{}'}) : null,
+          selected === 'Modules' ? read('update/module-mode/read', {method:'POST', headers:{'Content-Type':'application/json'}, body:'{}'}) : null,
           selected === 'Schedule' ? read('update/service/status') : null,
           selected === 'Overview' ? read('appliance/stats') : null,
           selected === 'Schedule' ? read('update/schedule', {method:'POST', headers:{'Content-Type':'application/json'}, body:'{}'}) : null
@@ -664,7 +664,7 @@ document.currentScript.coronatioFactories.updateManager = function ({
         } else if (view === 'Modules' && input.matches('[data-update-safe-breaker]') && !input.disabled && !breakerPending) {
           breakerPending = true;
           paintSwitch(input, input.checked, true);
-          await post('update/module-mode', {module: 'harmonia', mode: input.checked ? 'safe' : 'developer'}, input.checked ? 'Safe mode enabled.' : 'Developer mode enabled.');
+          await post('update/module-mode/set', {module: 'harmonia', mode: input.checked ? 'safe' : 'developer'}, input.checked ? 'Safe mode enabled.' : 'Developer mode enabled.');
           breakerPending = false;
           if (view === 'Modules') await render();
         }

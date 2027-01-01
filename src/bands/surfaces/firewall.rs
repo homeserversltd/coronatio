@@ -24,7 +24,7 @@ fn firewall_guest_refusal(path: &str) -> Response {
             "ok": false,
             "path": path,
             "error": "admin-session-required",
-            "firstMissingSignal": "admin-session-required"
+            "first_missing_signal": "admin-session-required"
         })),
     )
         .into_response()
@@ -48,7 +48,7 @@ fn firewall_payload(
                 "ok": false,
                 "path": crown_path,
                 "error": "firewall-payload-invalid",
-                "firstMissingSignal": "firewall-payload-invalid"
+                "first_missing_signal": "firewall-payload-invalid"
             })),
         )
             .into_response());
@@ -116,7 +116,7 @@ fn firewall_staff_response(readback: CaduceusHttpReadback, path: &str) -> Respon
             "message": "Child-device controls are unavailable because the seated Caduceus door did not answer.",
             "authority": "Caduceus staff child-device",
             "caduceusStatus": readback.status,
-            "firstMissingSignal": readback.first_missing_signal
+            "first_missing_signal": crate::bands::caduceus::wire_receipt_signal(&readback.first_missing_signal)
         })),
     )
         .into_response()

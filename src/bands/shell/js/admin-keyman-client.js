@@ -128,7 +128,7 @@ document.currentScript.coronatioFactories.keyman = function ({ closeCrownDialog,
         const response = await fetch(`/api/caduceus/keyman/${verb}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
         return { httpOk: response.ok, result: await response.json().catch(() => null) };
       } catch (_) {
-        return { httpOk: false, result: { firstMissingSignal: 'caduceus-unreachable' } };
+        return { httpOk: false, result: { first_missing_signal: 'caduceus-unreachable' } };
       }
     }
     function keymanDeviceName(device) {
@@ -190,7 +190,7 @@ document.currentScript.coronatioFactories.keyman = function ({ closeCrownDialog,
       confirmation.addEventListener('change', validate);
       action.addEventListener('click', async () => {
         if (!modal.isConnected || !validate()) return;
-        const payload = { owner_password: password.value, confirm_evict_factory_skeleton_key: confirmation.checked };
+        const payload = { ownerPassword: password.value, confirmEvictFactorySkeletonKey: confirmation.checked };
         password.value = '';
         breakerSending = true;
         password.disabled = confirmation.disabled = true;

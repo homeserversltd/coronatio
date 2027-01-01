@@ -200,14 +200,12 @@ pub(crate) async fn subscribe_core_stream(
             let sample = collect_stats_indicator_topic_from_readbacks(
                 entry.topic_id, live.session, current, admin, admin_signal, live.fallback_signal.clone(),
             ).await;
-            let mut envelope = serde_json::json!({
+            let envelope = serde_json::json!({
                 "topicId":entry.topic_id,
                 "status":if sample.unavailable_signal.is_some() { "unavailable" } else { "snapshot" },
-                "snapshot":sample.snapshot
+                "snapshot":sample.snapshot,
+                "first_missing_signal":sample.unavailable_signal
             });
-            if let Some(signal) = sample.unavailable_signal {
-                envelope["firstMissingSignal"] = serde_json::Value::String(signal);
-            }
             let payload = envelope.to_string();
             if !core_live_projection(&state.service, &state.stream_id).is_some_and(|current| current.generation == live.generation && current.session == live.session) {
                 state.last_payload.clear();
@@ -281,11 +279,9 @@ pub(crate) async fn subscribe_core_stream(
                     let mut envelope = serde_json::json!({
                         "topicId":entry.topic_id,
                         "status":if unavailable.is_some() { "unavailable" } else { "snapshot" },
-                        "snapshot":sample.snapshot
+                        "snapshot":sample.snapshot,
+                        "first_missing_signal":unavailable
                     });
-                    if let Some(signal) = unavailable {
-                        envelope["firstMissingSignal"] = serde_json::Value::String(signal);
-                    }
                     if let Some(indicator_state) = sample.indicator_state {
                         envelope["indicatorState"] = serde_json::Value::String(
                             if envelope["status"] == "unavailable" {
@@ -301,7 +297,7 @@ pub(crate) async fn subscribe_core_stream(
                     let mut envelope = serde_json::json!({
                         "topicId":entry.topic_id,
                         "status":"unavailable",
-                        "firstMissingSignal":signal
+                        "first_missing_signal":signal
                     });
                     if entry.topic_id == "vpn.status" {
                         envelope["indicatorState"] = serde_json::Value::String("unavailable".to_owned());
@@ -326,7 +322,7 @@ pub(crate) async fn subscribe_core_stream(
             let mut envelope = serde_json::json!({
                 "topicId":entry.topic_id,
                 "status":"unavailable",
-                "firstMissingSignal":"caduceus-attendance-session-transitioned",
+                "first_missing_signal":"caduceus-attendance-session-transitioned",
                 "snapshot":sample.snapshot
             });
             if let Some(indicator_state) = sample.indicator_state {
@@ -626,7 +622,7 @@ mod routes {
                 Json(serde_json::json!({
                     "streamId":query.stream_id,
                     "status":"attendance-refused",
-                    "firstMissingSignal":signal
+                    "first_missing_signal":signal
                 })),
             )
                 .into_response(),

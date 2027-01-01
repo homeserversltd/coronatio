@@ -41,7 +41,7 @@ fn dhcp_guest_refusal(path: &str) -> Response {
             "success": false,
             "path": path,
             "error": "admin-session-required",
-            "firstMissingSignal": "admin-session-required"
+            "first_missing_signal": "admin-session-required"
         })),
     )
         .into_response()
@@ -85,6 +85,7 @@ fn strip_dhcp_identity(value: &serde_json::Value) -> serde_json::Value {
                             | "hwAddress"
                             | "ip"
                             | "ipAddress"
+                            | "ip-address"
                             | "clientId"
                             | "reservationId"
                             | "leases"
@@ -141,7 +142,7 @@ pub(super) async fn dhcp_read_route(State(state): State<AppState>, headers: axum
                 "path": path,
                 "authority": "Caduceus network dhcp",
                 "caduceusStatus": readback.status,
-                "firstMissingSignal": readback.first_missing_signal
+                "first_missing_signal": crate::bands::caduceus::wire_receipt_signal(&readback.first_missing_signal)
             })),
         )
             .into_response();
@@ -195,7 +196,7 @@ fn dhcp_mutation_result_response(
             "path": path,
             "authority": "Caduceus DHCP staff execution",
             "caduceusStatus": readback.status,
-            "firstMissingSignal": readback.first_missing_signal
+            "first_missing_signal": crate::bands::caduceus::wire_receipt_signal(&readback.first_missing_signal)
         })),
     )
         .into_response()
@@ -309,10 +310,11 @@ fn numbers_payload(reply: &CaduceusHttpReadback) -> Option<&Value> {
         && !caduceus_receipt_matches_path(body, &reply.path)) {
         return None;
     }
-    // The named DHCP stops can return either a result or a native payload.result.
-    let payload = body.get("payload").unwrap_or(body);
-    let result = body.get("result").or_else(|| payload.get("result")).unwrap_or(payload);
-    [body, payload, result].into_iter().all(|part| {
+    // Native reservations use their network-read envelope; the staff stops
+    // publish a top-level result.
+    let envelope = if reply.path == LIST_RESERVATIONS { body.get("payload")? } else { body };
+    let result = envelope.get("result")?;
+    [body, envelope, result].into_iter().all(|part| {
         !["ok", "success", "accepted", "converged"].iter().any(|key| part[key] == false)
             && !matches!(part["outcome"].as_str(), Some("failed" | "refused"))
             && crate::bands::caduceus::caduceus_body_signal(part).is_none()
@@ -346,7 +348,6 @@ struct NumbersBoundary {
 
 #[derive(Deserialize)]
 struct NumbersReservation {
-    #[serde(rename = "ip-address", alias = "ip", alias = "ipAddress")]
     ip: Ipv4Addr,
     hostname: Option<String>,
 }

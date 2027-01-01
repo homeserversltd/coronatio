@@ -108,7 +108,7 @@ fn storage_project_local_mutation_refusal(readback: &mut CaduceusHttpReadback) {
     {
         if let Some(body) = readback.body.as_object_mut() {
             body.insert(
-                "firstMissingSignal".to_string(),
+                "first_missing_signal".to_string(),
                 serde_json::Value::String(first_missing_signal),
             );
         }
@@ -175,7 +175,7 @@ pub(super) async fn storage_vault_unlock_route(
             StatusCode::BAD_REQUEST,
             Json(serde_json::json!({
                 "ok": false,
-                "firstMissingSignal": "vault-password-required"
+                "first_missing_signal": "vault-password-required"
             })),
         )
             .into_response();
@@ -202,7 +202,7 @@ pub(super) async fn storage_vault_unlock_route(
         && matches!(readback.first_missing_signal.as_str(), "caduceus-connect-timeout" | "caduceus-write-timeout" | "caduceus-read-timeout")
         && readback.body == serde_json::json!({ "error": "caduceus-upstream-failed" })
     {
-        readback.body["firstMissingSignal"] = serde_json::Value::String(readback.first_missing_signal.clone());
+        readback.body["first_missing_signal"] = serde_json::Value::String(readback.first_missing_signal.clone());
     }
     let receipt_ok = readback.ok
         && storage_receipt_reports_success(&readback.body)
@@ -292,7 +292,7 @@ pub(super) async fn storage_nas_setup_route(
             StatusCode::BAD_REQUEST,
             Json(serde_json::json!({
                 "ok": false,
-                "firstMissingSignal": "nas-device-confirmation-mismatch"
+                "first_missing_signal": "nas-device-confirmation-mismatch"
             })),
         )
             .into_response();
@@ -302,7 +302,7 @@ pub(super) async fn storage_nas_setup_route(
             StatusCode::BAD_REQUEST,
             Json(serde_json::json!({
                 "ok": false,
-                "firstMissingSignal": "nas-device-name-invalid"
+                "first_missing_signal": "nas-device-name-invalid"
             })),
         )
             .into_response();
@@ -312,7 +312,7 @@ pub(super) async fn storage_nas_setup_route(
             StatusCode::BAD_REQUEST,
             Json(serde_json::json!({
                 "ok": false,
-                "firstMissingSignal": "nas-role-invalid"
+                "first_missing_signal": "nas-role-invalid"
             })),
         )
             .into_response();
@@ -334,7 +334,7 @@ pub(super) async fn storage_nas_setup_route(
 fn storage_drive_refusal(signal: &str) -> Response {
     (StatusCode::BAD_REQUEST, Json(serde_json::json!({
         "ok": false,
-        "firstMissingSignal": signal
+        "first_missing_signal": signal
     }))).into_response()
 }
 
@@ -351,7 +351,7 @@ async fn storage_forward_staff_door(
             StatusCode::NOT_IMPLEMENTED,
             Json(serde_json::json!({
                 "ok": false,
-                "firstMissingSignal": "coronatio-caduceus-route-translation-required",
+                "first_missing_signal": "coronatio-caduceus-route-translation-required",
                 "path": path
             })),
         ).into_response(),
@@ -380,7 +380,7 @@ pub(super) fn storage_strip_envelopes(value: &mut serde_json::Value) {
 async fn storage_forward_secret_door(attendance_cache: &Arc<AttendanceCacheService>, headers: axum::http::HeaderMap, path: &'static str, body: serde_json::Value) -> Response {
     let readback = storage_actuate_json_timeout(&mutation_authority(attendance_cache), &headers, path, body, VAULT_UNLOCK_UPSTREAM_TIMEOUT).await;
     match readback {
-        readback if matches!(readback.status, 404 | 405) => (StatusCode::NOT_IMPLEMENTED, Json(serde_json::json!({"ok":false,"firstMissingSignal":"coronatio-caduceus-route-translation-required","path":path}))).into_response(),
+        readback if matches!(readback.status, 404 | 405) => (StatusCode::NOT_IMPLEMENTED, Json(serde_json::json!({"ok":false,"first_missing_signal":"coronatio-caduceus-route-translation-required","path":path}))).into_response(),
         mut readback => {
             let receipt_ok = readback.ok && readback.body.get("ok").and_then(serde_json::Value::as_bool) == Some(true)
                 && matches!(readback.first_missing_signal.as_str(), "" | "none") && !storage_receipt_has_failure(&readback.body);
@@ -440,7 +440,7 @@ pub(super) async fn storage_pin_verify_route(mut headers: axum::http::HeaderMap,
     headers.insert(axum::http::header::CONTENT_TYPE, axum::http::HeaderValue::from_static("application/json"));
     let body = Body::from(serde_json::json!({"pin": request.pin}).to_string());
     let unavailable = |signal: &str| (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
-        "verified": false, "unavailable": true, "firstMissingSignal": signal
+        "verified": false, "unavailable": true, "first_missing_signal": signal
     }))).into_response();
     match tokio::time::timeout(VAULT_UNLOCK_UPSTREAM_TIMEOUT, async {
         match relay_upload_body("POST", "/api/v1/exousia/verify", &headers, &(), body).await {

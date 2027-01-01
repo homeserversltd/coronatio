@@ -413,7 +413,8 @@
       "storage/shares/converge",
       "storage/vault-unlock/open-the-vault-by-its-passphrase-and-mount-it",
       "storage/vault-unlock/set-vault-auto-unlock-posture-on-or-off",
-      "update/module-mode",
+      "update/module-mode/read",
+      "update/module-mode/set",
       "update/schedule",
       "update/service/status",
       "update/service/toggle"

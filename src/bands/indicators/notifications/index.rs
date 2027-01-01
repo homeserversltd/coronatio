@@ -641,7 +641,7 @@ async fn notifications_action_route(
     let event = serde_json::json!({"actor":"coronatio","verb":action,"target":"notification",
         "id":id.chars().take(128).collect::<String>(),"outcome":if ok {"ok"} else {"refused"},
         "durationMs":started.elapsed().as_millis(),"signal":deed_signal,
-        "firstMissingField":if matches!(signal, "link-up-name-invalid" | "link-up-name-taken") { Some("names") } else { None }});
+        "first_missing_field":if matches!(signal, "link-up-name-invalid" | "link-up-name-taken") { Some("names") } else { None }});
     if ok {
         tracing::info!("{event}");
     } else {

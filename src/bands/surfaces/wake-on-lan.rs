@@ -17,7 +17,7 @@ fn wake_on_lan_error(path: &str, error: &str, signal: &str, ip: Option<&str>) ->
             "awake": false,
             "rtt_ms": serde_json::Value::Null,
             "error": error,
-            "firstMissingSignal": signal,
+            "first_missing_signal": signal,
         })),
     )
         .into_response()

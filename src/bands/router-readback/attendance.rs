@@ -26,11 +26,11 @@ pub(crate) async fn session_projection_from_headers(attendance_cache: &Arc<Atten
 pub(super) const CADUCEUS_SESSION_BODY_MAX: usize = 4 * 1024;
 
 fn session_projection(call: crate::bands::caduceus_access::AttendanceCall) -> serde_json::Value {
-    serde_json::json!({"ok":call.receipt.ok,"admin":call.receipt.ok,"attendance":call.proof.map(|proof| proof.0),"firstMissingSignal":call.receipt.code})
+    serde_json::json!({"ok":call.receipt.ok,"admin":call.receipt.ok,"attendance":call.proof.map(|proof| proof.0),"first_missing_signal":crate::bands::caduceus::wire_receipt_signal(&call.receipt.code)})
 }
 
 fn guest_session_projection(signal: &str) -> serde_json::Value {
-    serde_json::json!({"ok":false,"admin":false,"firstMissingSignal":crate::bands::caduceus_access::safe_access_code(signal)})
+    serde_json::json!({"ok":false,"admin":false,"first_missing_signal":crate::bands::caduceus::wire_receipt_signal(&crate::bands::caduceus_access::safe_access_code(signal))})
 }
 
 async fn document_admission_projection(xenia_status: &XeniaStatusService, call: crate::bands::caduceus_access::AttendanceCall) -> serde_json::Value {
@@ -90,7 +90,7 @@ fn attendance_projection_response(
     projection: serde_json::Value,
     document: Option<&str>,
 ) -> Response {
-    let code = projection.get("firstMissingSignal").and_then(serde_json::Value::as_str).unwrap_or("none");
+    let code = projection.get("first_missing_signal").and_then(serde_json::Value::as_str).unwrap_or("none");
     let origin = headers.get(header::ORIGIN).and_then(|value| value.to_str().ok());
     let event = serde_json::json!({
         "event": "coronatio.attendance.projection",

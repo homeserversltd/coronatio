@@ -259,7 +259,7 @@ pub(super) async fn portal_service_control_route(State(state): State<AppState>, 
                     "ok": false,
                     "accepted": false,
                     "error": "Invalid service name",
-                    "firstMissingSignal": "invalid-service-name"
+                    "first_missing_signal": "invalid-service-name"
                 })),
             )
                 .into_response();
@@ -276,7 +276,7 @@ pub(super) async fn portal_service_control_route(State(state): State<AppState>, 
                     "accepted": false,
                     "service": service,
                     "error": "Invalid action",
-                    "firstMissingSignal": "invalid-service-action"
+                    "first_missing_signal": "invalid-service-action"
                 })),
             )
                 .into_response();
@@ -361,7 +361,7 @@ fn portal_service_mutation_response(caduceus: CaduceusHttpReadback) -> Response 
             "output": output,
             "active": active,
             "enabled": enabled,
-            "firstMissingSignal": first_missing_signal
+            "first_missing_signal": crate::bands::caduceus::wire_receipt_signal(&first_missing_signal)
         })),
     )
         .into_response()
@@ -376,7 +376,7 @@ fn portal_service_allowlist_refusal_response(service: &str, signal: String) -> R
             "accepted": false,
             "service": service,
             "error": "portal-service-not-allowlisted",
-            "firstMissingSignal": signal
+            "first_missing_signal": signal
         })),
     )
         .into_response()
@@ -402,7 +402,7 @@ fn services_mutation_context_refusal_response(method: &str, path: &str, refusal:
             "path": path,
             "family": "portal-service",
             "error": signal,
-            "firstMissingSignal": signal
+            "first_missing_signal": signal
         })),
     ).into_response()
 }

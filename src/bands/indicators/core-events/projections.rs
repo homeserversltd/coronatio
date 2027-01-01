@@ -89,10 +89,8 @@ fn project_power_guest_with_inputs(
     } else {
         (Vec::new(), None)
     };
-    let mut first_missing = crate::bands::caduceus::caduceus_signal_field(block).cloned().unwrap_or(serde_json::Value::Null);
-    if first_missing.as_str().is_none_or(|value| value.is_empty() || value == "none") {
-        if let Some(signal) = history_signal.as_ref() { first_missing = serde_json::Value::String(signal.clone()); }
-    }
+    let first_missing = crate::bands::caduceus::caduceus_signal_field(block).and_then(serde_json::Value::as_str).and_then(crate::bands::caduceus::wire_receipt_signal)
+        .or(history_signal.as_deref());
     let averages = block.get("averages").filter(|value| value.is_object()).cloned().unwrap_or_else(null_power_averages);
     let calibrated_averages = block.get("calibratedAverages").filter(|value| value.is_object()).cloned().unwrap_or_else(null_power_averages);
     let calibration = block.get("calibration");
@@ -107,7 +105,7 @@ fn project_power_guest_with_inputs(
             "calibratedWatts":block.get("calibratedWatts").cloned().unwrap_or(serde_json::Value::Null),
             "calibratedAverages":calibrated_averages,
             "unit":"W","timestamp":timestamp,"watts":current,"sources":sources,"ts":timestamp,
-            "firstMissingSignal":first_missing,
+            "first_missing_signal":first_missing,
             "historyFirstMissingSignal":history_signal.map(serde_json::Value::String).unwrap_or(serde_json::Value::Null)
         }),
         indicator_state: None,
@@ -128,7 +126,7 @@ pub(super) fn project_tailscale_guest(block: &serde_json::Map<String, serde_json
             "status":if valid { raw_status.unwrap_or("unavailable") } else { "unavailable" },
             "interface":if valid { interface.map(serde_json::Value::Bool).unwrap_or(serde_json::Value::Null) } else { serde_json::Value::Null },
             "timestamp":timestamp,"ts":timestamp,
-            "firstMissingSignal":crate::bands::caduceus::caduceus_signal_field(block).cloned().unwrap_or(serde_json::Value::Null)
+            "first_missing_signal":crate::bands::caduceus::caduceus_signal_field(block).and_then(serde_json::Value::as_str).and_then(crate::bands::caduceus::wire_receipt_signal)
         }),
         indicator_state: None,
         unavailable_signal: (!valid).then_some(signal),
@@ -145,7 +143,7 @@ pub(super) fn project_internet_guest(block: &serde_json::Map<String, serde_json:
             "ok":valid,"success":valid,
             "status":if valid { raw_status.unwrap_or("unavailable") } else { "unavailable" },
             "timestamp":timestamp,"ts":timestamp,
-            "firstMissingSignal":crate::bands::caduceus::caduceus_signal_field(block).cloned().unwrap_or(serde_json::Value::Null)
+            "first_missing_signal":crate::bands::caduceus::caduceus_signal_field(block).and_then(serde_json::Value::as_str).and_then(crate::bands::caduceus::wire_receipt_signal)
         }),
         indicator_state: None,
         unavailable_signal: (!valid).then_some(signal),
@@ -208,7 +206,7 @@ fn project_services_with_metadata(
             "ok":unavailable_signal.is_none(),"success":unavailable_signal.is_none(),
             "status":status,"services":projected,"rows":projected,
             "counts":counts,"hiddenCount":hidden_count,"allHidden":all_hidden,"timestamp":timestamp,"ts":timestamp,
-            "firstMissingSignal":first_missing
+            "first_missing_signal":first_missing
         }),
         indicator_state: None,
         unavailable_signal,
@@ -246,10 +244,8 @@ fn project_service_rows(
             projected.insert("type".to_owned(), link_metadata.map(|portal| serde_json::Value::String(portal.r#type.clone())).unwrap_or(serde_json::Value::Null));
             projected.insert("status".to_owned(), serde_json::Value::String(status.to_owned()));
             projected.insert(
-                "firstMissingSignal".to_owned(),
-                row.as_object().and_then(crate::bands::caduceus::caduceus_signal_field)
-                    .cloned()
-                    .unwrap_or(serde_json::Value::Null),
+                "first_missing_signal".to_owned(),
+                serde_json::json!(crate::bands::caduceus::caduceus_body_signal(row)),
             );
             if !guest {
                 let unit_names = row
@@ -337,7 +333,7 @@ pub(super) fn project_vpn_guest(block: &serde_json::Map<String, serde_json::Valu
             "transmissionStatus":transmission,
             "timestamp":block.get("ts").cloned().unwrap_or(serde_json::Value::Null),
             "ts":block.get("ts").cloned().unwrap_or(serde_json::Value::Null),
-            "firstMissingSignal":crate::bands::caduceus::caduceus_signal_field(block).cloned().unwrap_or(serde_json::Value::Null)
+            "first_missing_signal":crate::bands::caduceus::caduceus_signal_field(block).and_then(serde_json::Value::as_str).and_then(crate::bands::caduceus::wire_receipt_signal)
         }),
         indicator_state: Some(if valid { indicator_state } else { "unavailable" }),
         unavailable_signal: (!valid).then_some(signal),

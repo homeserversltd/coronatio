@@ -85,7 +85,7 @@ pub(super) fn backups_pair_response(mut reply: CaduceusHttpReadback) -> Response
     if !reply.ok && reply.body.get("signal").is_none() && reply.body.as_object().and_then(crate::bands::caduceus::caduceus_signal_field).is_none() {
         if let Some(fields) = reply.body.as_object_mut() {
             fields.insert("ok".into(), false.into());
-            fields.insert("firstMissingSignal".into(), reply.first_missing_signal.into());
+            fields.insert("first_missing_signal".into(), reply.first_missing_signal.into());
         }
     }
     (status, Json(reply.body)).into_response()
@@ -268,7 +268,7 @@ async fn backup_schedule_read(id: &str, fresh: bool) -> Result<ScheduleRead, Cad
     let payload = &receipt.body;
     let envelope = payload.pointer("/schedule/envelope").filter(|value| value.is_object()).cloned();
     let paused = envelope.as_ref().and_then(|value| value.pointer("/schedule/paused")).filter(|value| value.is_object()).cloned();
-    let row = if payload.get("schedule") == Some(&serde_json::Value::Null) { None } else if let Some(schedule) = payload.get("schedule").and_then(serde_json::Value::as_object) { let field = |name: &str| schedule.get(name).cloned().unwrap_or(serde_json::Value::Null); let fire = payload.get("last_fire").filter(|v|v.is_object()).map(|v|serde_json::json!({"state":v.get("state"),"trigger":v.get("trigger"),"started_at":v.get("started_at"),"finished_at":v.get("finished_at"),"duration_ms":v.get("duration_ms"),"first_missing_signal":v.as_object().and_then(crate::bands::caduceus::caduceus_signal_field),"reason":v.get("reason")})); Some(serde_json::json!({"schedule":{"enabled":field("enabled"),"frequency":field("frequency"),"time":field("time"),"weekday":field("weekday"),"calendar":field("calendar"),"paused":paused},"next_fire":payload.get("next_fire"),"last_fire":fire})) } else { return Err(CaduceusHttpReadback {ok:false,status:503,path:receipt.path,body:serde_json::json!({"ok":false,"reason":"schedule status unavailable"}),first_missing_signal:"schedule status unavailable".into()}); };
+    let row = if payload.get("schedule") == Some(&serde_json::Value::Null) { None } else if let Some(schedule) = payload.get("schedule").and_then(serde_json::Value::as_object) { let field = |name: &str| schedule.get(name).cloned().unwrap_or(serde_json::Value::Null); let fire = payload.get("last_fire").filter(|v|v.is_object()).map(|v|serde_json::json!({"state":v.get("state"),"trigger":v.get("trigger"),"started_at":v.get("started_at"),"finished_at":v.get("finished_at"),"duration_ms":v.get("duration_ms"),"first_missing_signal":crate::bands::caduceus::caduceus_body_signal(v),"reason":v.get("reason")})); Some(serde_json::json!({"schedule":{"enabled":field("enabled"),"frequency":field("frequency"),"time":field("time"),"weekday":field("weekday"),"calendar":field("calendar"),"paused":paused},"next_fire":payload.get("next_fire"),"last_fire":fire})) } else { return Err(CaduceusHttpReadback {ok:false,status:503,path:receipt.path,body:serde_json::json!({"ok":false,"reason":"schedule status unavailable"}),first_missing_signal:"schedule status unavailable".into()}); };
     let read = (row, envelope);
     let mut cache = backblaze_cache().lock().await;
     if cache.generation == generation {

@@ -36,11 +36,11 @@ pub(super) async fn attendance_limit_get_route() -> Response {
         readback if (200..300).contains(&readback.status) => serde_json::json!({
             "ok":readback.body.get("ok"),
             "seconds":readback.body.get("seconds"),
-            "firstMissingSignal":crate::bands::caduceus::caduceus_body_signal(&readback.body)
+            "first_missing_signal":crate::bands::caduceus::caduceus_body_signal(&readback.body)
         }),
         _ => serde_json::json!({
             "ok":false,"seconds":null,
-            "firstMissingSignal":"attendance-limit-unavailable"
+            "first_missing_signal":"attendance-limit-unavailable"
         }),
     };
     let positive_limit = body.get("seconds").and_then(serde_json::Value::as_u64)

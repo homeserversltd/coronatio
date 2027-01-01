@@ -11,7 +11,7 @@ use crate::bands::caduceus::{
     caduceus_update_check_route, caduceus_update_now_route,
     caduceus_update_service_status_route, caduceus_update_service_toggle_route,
     update_manager_history, update_manager_interactable, update_manager_interactables,
-    update_manager_module, update_manager_module_mode, update_manager_modules,
+    update_manager_module, update_manager_module_mode_read, update_manager_module_mode_set, update_manager_modules,
     update_manager_schedule, update_manager_status, KeymanDoorRequest,
 };
 use crate::bands::contracts::{
@@ -232,8 +232,12 @@ fn stage_bypass_update_routes() -> Router<AppState> {
         .layer(axum::middleware::from_fn(face_stage_route_gate));
     Router::new()
         .route(
-            "/api/caduceus/update/module-mode",
-            gated_method_fallback.clone().post(update_manager_module_mode),
+            "/api/caduceus/update/module-mode/read",
+            gated_method_fallback.clone().post(update_manager_module_mode_read),
+        )
+        .route(
+            "/api/caduceus/update/module-mode/set",
+            gated_method_fallback.clone().post(update_manager_module_mode_set),
         )
         .route(
             "/api/caduceus/update/schedule",

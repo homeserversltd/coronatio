@@ -850,7 +850,7 @@
         ok: false,
         success: false,
         status: 'unavailable',
-        firstMissingSignal: receiptSignal(data) || fallback
+        first_missing_signal: receiptSignal(data) || fallback || null
       };
     }
     function routeUnavailableSignal(route) {
@@ -2194,7 +2194,7 @@
       const firstMissingSignal = receiptSignal(envelope) || receiptSignal(snapshotData) || fallbackSignal;
       const data = snapshot
         ? snapshotData
-        : { ok: false, success: false, status: 'unavailable', firstMissingSignal };
+        : { ok: false, success: false, status: 'unavailable', first_missing_signal: firstMissingSignal || null };
       // The core stream can replay a cached sample after a newer action read.
       if (topicId === 'services.status' && Number.isFinite(data.ts) && data.ts < crownStore.latest(topicId)?.ts) return;
       crownStore.set(topicId, data);
@@ -2878,7 +2878,7 @@
           if (removed()) { reject(Object.assign(new Error('Upload removed'), { uploadRemoved: true })); return; }
           if (xhr.status < 200 || xhr.status >= 300) { reject(uploadFailure(xhr.status, xhr.responseText, true)); return; }
           let result = {}; try { result = JSON.parse(xhr.responseText || '{}'); } catch (_) {}
-          const uploadId = result.upload_id || result.uploadId || result.id;
+          const uploadId = result.upload_id;
           if (!uploadId) { reject(new Error('Upload start response did not include an upload ID')); return; }
           resolve(String(uploadId));
         };
@@ -3782,7 +3782,6 @@
       if (headerState.isAdmin) adminClients?.acceptStatsRoster(roster, notes);
       renderStatsNetworkRoster(binding, { roster, notes });
     }
-    function normalizeNetworkNotes(payload) { const notes = payload?.networkNotes || payload?.notes || payload?.data?.networkNotes || payload?.data?.notes || payload; return notes && typeof notes === 'object' && !Array.isArray(notes) ? notes : {}; }
     function canonicalNetworkNoteMac(value) { const raw = String(value ?? ''), match = raw.match(/^([0-9a-f]{2})([:-])(?:[0-9a-f]{2}\2){4}[0-9a-f]{2}$/i); return match ? raw.split(match[2]).map(octet => octet.toUpperCase()).join(':') : null; }
     const noteModal = document.querySelector('dialog#edit-note-modal');
     let noteEditor = null;
@@ -4198,14 +4197,9 @@
       return body.stop?.noun === (split < 0 ? stop : stop.slice(0, split)) && body.stop?.verb === (split < 0 ? '' : stop.slice(split + 1));
     }
     function cartridgeRows(payload, path) {
-      const body = payload?.cartridges ?? payload ?? {};
-      // The local proxy carries Caduceus's complete answer under cartridges.
-      const receipt = payload?.schema === caduceusStaffReceiptSchema ? payload : body;
-      if (receipt?.schema === caduceusStaffReceiptSchema) {
-        if (!caduceusReceiptMatchesPath(receipt, path)) return [];
-        if (Array.isArray(receipt.result)) return receipt.result;
-      }
-      return Array.isArray(body) ? body : (body.cartridges || body.rows || []);
+      const receipt = payload?.cartridges;
+      if (receipt?.schema === caduceusStaffReceiptSchema && !caduceusReceiptMatchesPath(receipt, path)) return [];
+      return Array.isArray(receipt?.cartridges) ? receipt.cartridges : [];
     }
     const addTabDialogSelector = 'dialog.crown-dialog[data-add-tab-modal]';
     const addTabListRequests = new WeakMap();
@@ -4324,8 +4318,8 @@
     function showTabVerdict(payload, fallback) {
       showCoronatioToast(fallback, 'error');
       const output = document.querySelector('[data-tab-refusals]'); if (!output) return;
-      const rows = Array.isArray(payload?.refusals) ? payload.refusals : (Array.isArray(payload?.errors) ? payload.errors : (payload?.check || payload?.field || payload?.message ? [payload] : []));
-      output.innerHTML = rows.length ? rows.map(row => `<div><span>${escapeHtml(row.message || fallback)}</span>${row.suggestion ? ` <span>${escapeHtml(row.suggestion)}</span>` : ''} <small>${escapeHtml([row.check, row.field].filter(Boolean).join(' · '))}</small></div>`).join('') : `<div>${escapeHtml(fallback)}</div>`;
+      const row = payload || {};
+      output.innerHTML = `<div><span>${escapeHtml(row.message || fallback)}</span>${row.suggestion ? ` <span>${escapeHtml(row.suggestion)}</span>` : ''} <small>${escapeHtml([row.check, row.field].filter(Boolean).join(' · '))}</small></div>`;
     }
     async function postMadeTab(path, repo, adminOnly) { const body = typeof adminOnly === 'boolean' ? { repo, admin_only: adminOnly } : { repo }; const response = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); const payload = await response.json().catch(() => ({})); return { response, payload }; }
     async function checkMadeTab(repo) {
@@ -4432,7 +4426,7 @@
       const unreachableSignals = new Set(['caduceus-unreachable', 'caduceus-upstream-failed', 'caduceus-attendance-connect-refused', 'caduceus-attendance-connect-failed', 'caduceus-attendance-timeout', 'caduceus-attendance-socket-config-failed', 'caduceus-attendance-write-failed', 'caduceus-attendance-task-failed']);
       if (expiredAttendanceSignals.has(signal)) return 'Admin session expired. Enter the PIN again.';
       if (unreachableSignals.has(signal)) return 'The appliance service controller is unreachable.';
-      return result?.message || result?.error || result?.output || result?.stdout || fallback;
+      return result?.message || result?.error || fallback;
     }
     function portalStatusReadout(dialog) { return dialog?.querySelector('[data-service-status-content] [data-log-content]'); }
     function showPortalServiceStatus(results, opener) {
@@ -4441,9 +4435,9 @@
       const content = portalStatusReadout(dialog);
       if (!content) return;
       content.textContent = results.map(result => {
-        const header = `=== ${result.service || 'service'} ===`; const decoratedError = result.decoratedError || (result.error ? portalServiceFailureMessage(result, result.error) : ''); const status = decoratedError || result.output || result.message || result.stdout || result.raw || 'No status available';
+        const header = `=== ${result.service || 'service'} ===`; const decoratedError = result.decoratedError || (result.error ? portalServiceFailureMessage(result, result.error) : ''); const status = decoratedError || result.output || 'No status available';
         if (decoratedError) return `${header}\n⚠️ Error State:\n${status}`;
-        const isActive = result.active !== undefined ? result.active : result.success;
+        const isActive = result.active === true;
         return `${header}\n${!isActive ? '⚠️ Service Inactive/Failed:\n' : ''}${status}`;
       }).join('\n\n');
       openOwnedCrownDialog(dialog, options => closePortalModal(dialog, options), opener);
@@ -4669,8 +4663,9 @@
         });
         const html = await response.text();
         if (!response.ok) {
-          let message = `Failed to toggle visibility for ${elementId}`, refusal = html.includes('data-element-visibility-refusal="admin-session-required"') ? 'admin-session-required' : '';
-          try { const error = JSON.parse(html); refusal = error.refusal || error.error || error.code || refusal; message = error.message || error.error || message; } catch (_) {}
+          const parsed = new DOMParser().parseFromString(html, 'text/html');
+          const refusal = parsed.querySelector('[data-element-visibility-refusal]')?.dataset.elementVisibilityRefusal;
+          const message = parsed.body.textContent.trim() || `Failed to toggle visibility for ${elementId}`;
           if (refusal === 'admin-session-required') { showCoronatioToast('Admin session expired — re-enter PIN', 'error'); setAdminMode(false); openPinModal('enter'); return; }
           showCoronatioToast(message, 'error'); return;
         }
@@ -4816,7 +4811,6 @@
     }
     const testLanIpState = { start: 100, end: 163, taken: new Map([[103, 'Media server'], [120, 'Garden tablet']]), selected: 100, page: 0, live: false, hasCatalog: false, catalogStarted: false, catalogStale: false, binding: null, cycle: 0, startedCycle: 0, reads: { boundary: { state: 'unknown' }, leases: { state: 'unknown' }, reservations: { state: 'unknown' } } };
     const testUpstreamProviders = Object.freeze({ quad9: ['9.9.9.9', '149.112.112.112'], cloudflare: ['1.1.1.1', '1.0.0.1'], google: ['8.8.8.8', '8.8.4.4'] });
-    const testDhcpRows = payload => Array.isArray(payload) ? payload : (payload?.leases || payload?.reservations || payload?.data || payload?.items || []);
     const testLanIpPageSize = 32;
     const testLanIpReadRoutes = Object.freeze({ boundary: '/api/network/dhcp/boundary', leases: '/api/network/dhcp/leases', reservations: '/api/network/dhcp/reservations' });
     const testLanIpReadKeys = Object.freeze({ boundary: 'test-network-boundary', leases: 'test-network-leases', reservations: 'test-network-reservations' });
@@ -4862,23 +4856,20 @@
       renderTestLanIpCalendar();
     }
     function testLanIpCurrent(binding, context, cycle) { return Boolean(context.current() && scaffoldRegistry.current(binding) && viewportFamilyAdmitted('test') && headerState.isAdmin && testLanIpState.cycle === cycle); }
-    function testLanIpEnvelopeRows(payload) {
-      if (!payload || payload.ok !== true || !payload.payload || payload.payload.ok !== true || !Array.isArray(payload.payload.result)) throw new Error('Network catalog response is incomplete');
-      return payload.payload.result;
-    }
-    function testLanIpProjectRead(name, rows) {
+    function testLanIpProjectRead(name, payload) {
       if (name === 'boundary') {
-        if (rows.length !== 1 || !rows[0] || typeof rows[0] !== 'object' || Array.isArray(rows[0])) throw new Error('Network boundary is unavailable');
-        const start = testLanOctet(rows[0].start), end = testLanOctet(rows[0].end);
+        if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw new Error('Network boundary is unavailable');
+        const start = testLanOctet(payload.start), end = testLanOctet(payload.end);
         if (!Number.isInteger(start) || !Number.isInteger(end) || start > end) throw new Error('Network boundary is invalid');
         return { start, end };
       }
-      for (const row of rows) {
+      if (!Array.isArray(payload)) throw new Error(`DHCP ${name} list is unavailable`);
+      for (const row of payload) {
         if (!row || typeof row !== 'object' || Array.isArray(row)) throw new Error(`DHCP ${name} row is invalid`);
-        const octet = testLanOctet(row.ip || row['ip-address'] || row.ipAddress);
+        const octet = testLanOctet(row.ip);
         if (octet === null) throw new Error(`DHCP ${name} row has no valid address`);
       }
-      return testDhcpRows(rows);
+      return payload;
     }
     function applyTestLanIpCatalog(binding, context, cycle) {
       if (!testLanIpCurrent(binding, context, cycle)) return false;
@@ -4886,7 +4877,7 @@
       if (!['boundary', 'leases', 'reservations'].every(name => reads[name]?.state === 'ready')) return true;
       const boundary = reads.boundary.value, leaseRows = reads.leases.value, reservationRows = reads.reservations.value;
       const taken = new Map();
-      [...leaseRows, ...reservationRows].forEach(row => { const octet = testLanOctet(row.ip || row['ip-address'] || row.ipAddress); const holder = String(row.hostname || row.device_name || row.name || 'Reserved device'); if (octet !== null) taken.set(octet, holder); });
+      [...leaseRows, ...reservationRows].forEach(row => { const octet = testLanOctet(row.ip); const holder = String(row.hostname || 'Reserved device'); if (octet !== null) taken.set(octet, holder); });
       if (!testLanIpCurrent(binding, context, cycle)) return false;
       const previousSelected = testLanIpState.selected, previousPage = testLanIpState.page;
       const selectedStillFree = Number.isInteger(previousSelected) && previousSelected >= boundary.start && previousSelected <= boundary.end && !taken.has(previousSelected);
@@ -4912,7 +4903,7 @@
         renderTestLanIpCalendar();
         const payload = await context.fetchJson(testLanIpReadRoutes[name]);
         if (!testLanIpCurrent(binding, context, cycle)) return false;
-        const value = testLanIpProjectRead(name, testLanIpEnvelopeRows(payload));
+        const value = testLanIpProjectRead(name, payload);
         if (!testLanIpCurrent(binding, context, cycle)) return false;
         testLanIpState.reads[name] = { state: 'ready', value };
         if (!applyTestLanIpCatalog(binding, context, cycle)) return false;

@@ -45,7 +45,7 @@ use crate::bands::shell::{
     FaceStage, is_safe_tab_id, render_crown_shell, render_stage_document, shell_ux_css,
 };
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::time::Duration;
 
 pub(crate) async fn crown_shell_route(State(state): State<AppState>) -> Response {
@@ -218,7 +218,8 @@ pub(crate) async fn api_root_route(State(state): State<AppState>) -> impl IntoRe
             "/api/caduceus/update/status".to_string(),
             "/api/caduceus/update/modules".to_string(),
             "/api/caduceus/update/modules/:id".to_string(),
-            "/api/caduceus/update/module-mode".to_string(),
+            "/api/caduceus/update/module-mode/read".to_string(),
+            "/api/caduceus/update/module-mode/set".to_string(),
             "/api/caduceus/update/schedule".to_string(),
             "/api/caduceus/update/history".to_string(),
             "/api/caduceus/interactables".to_string(),
@@ -284,7 +285,7 @@ pub(crate) async fn stats_current_route() -> Response {
         "sampledAt": current.sampled_at_unix_ms,
         "sampleAgeMs": current.age.map(|age| age.as_millis().min(u64::MAX as u128) as u64),
         "stale": current.stale || !current.ok,
-        "firstMissingSignal": first_missing_signal,
+        "first_missing_signal": first_missing_signal,
         "sample": sample,
         "indicators": projections,
     });
@@ -328,7 +329,7 @@ pub(crate) async fn stats_roster_route() -> Response {
     let payload = serde_json::json!({
         "ok": !stale,
         "stale": stale,
-        "firstMissingSignal": first_missing_signal,
+        "first_missing_signal": first_missing_signal,
         "identityRoster": identity_entries.clone(),
         "entries": identity_entries,
         "identityStatus": roster.status,
@@ -352,7 +353,7 @@ pub(crate) async fn indicator_admin_route(State(state): State<AppState>, headers
     if session_projection_from_headers(&state.attendance_cache, &headers).await != Session::Admin {
         return (StatusCode::UNAUTHORIZED, Json(serde_json::json!({
             "ok": false,
-            "firstMissingSignal": "caduceus-attendance-required",
+            "first_missing_signal": "caduceus-attendance-required",
             "sample": null,
             "sampleId": null,
         }))).into_response();
@@ -360,7 +361,7 @@ pub(crate) async fn indicator_admin_route(State(state): State<AppState>, headers
     let Some(document) = crate::bands::caduceus_access::document_incarnation_from_headers(&headers) else {
         return (StatusCode::BAD_REQUEST, Json(serde_json::json!({
             "ok": false,
-            "firstMissingSignal": "caduceus-attendance-document-required",
+            "first_missing_signal": "caduceus-attendance-document-required",
             "sample": null,
             "sampleId": null,
         }))).into_response();
@@ -368,7 +369,7 @@ pub(crate) async fn indicator_admin_route(State(state): State<AppState>, headers
     let Some(attendance) = crate::bands::caduceus_access::attendance_from_headers(&headers) else {
         return (StatusCode::UNAUTHORIZED, Json(serde_json::json!({
             "ok": false,
-            "firstMissingSignal": "caduceus-attendance-required",
+            "first_missing_signal": "caduceus-attendance-required",
             "sample": null,
             "sampleId": null,
         }))).into_response();
@@ -381,7 +382,7 @@ pub(crate) async fn indicator_admin_route(State(state): State<AppState>, headers
     (status, Json(serde_json::json!({
         "ok": readback.ok,
         "status": readback.status,
-        "firstMissingSignal": readback.first_missing_signal,
+        "first_missing_signal": crate::bands::caduceus::wire_receipt_signal(&readback.first_missing_signal),
         "stale": readback.stale,
         "sample": if readback.ok { Some(readback.body) } else { None },
         "sampleId": readback.sample_id,
@@ -463,19 +464,16 @@ pub(crate) async fn get_starred_tab_route(State(state): State<AppState>) -> impl
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct TabVisibilityRequest {
-    tab: Option<String>,
-    tab_id: Option<String>,
-    id: Option<String>,
-    visible: Option<bool>,
-    visibility: Option<bool>,
+    tab: String,
+    visible: bool,
 }
 
 pub(crate) async fn tab_visibility_route(State(state): State<AppState>, headers: axum::http::HeaderMap, Json(request): Json<TabVisibilityRequest>) -> impl IntoResponse {
     if let Some(refusal) = mutation_context_refusal(&headers) {
         return caduceus_config_failure_response(mutation_refusal_readback("/api/v1/appliance/household-config/set-one-household-config-value-by-its-path", refusal));
     }
-    let tab = normalize_tab_id(&request.tab.or(request.tab_id).or(request.id).unwrap_or_default());
-    let visible = request.visible.or(request.visibility).unwrap_or(true);
+    let tab = normalize_tab_id(&request.tab);
+    let visible = request.visible;
     let (_source, facts) = match load_iris_facts(&state.xenia_status).await {
         Ok(value) => value,
         Err(error) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"success": false, "error": error}))).into_response(),
@@ -574,8 +572,6 @@ pub(crate) struct CartridgeMutationRequest {
     guest_class: String,
     #[serde(default)]
     admin_only: bool,
-    #[serde(flatten)]
-    _extra: BTreeMap<String, serde_json::Value>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -612,20 +608,17 @@ async fn admin_tab_attendance(attendance_cache: &Arc<AttendanceCacheService>, he
        .map_err(|refusal| mutation_refusal_readback(route, refusal))
 }
 
-async fn forward_tab_mutation(route: &str, body: serde_json::Value, attendance: &MutationAttendance) -> CaduceusHttpReadback {
-   let door = match resolve_cartridge_door("POST", route).await {
-       Ok(door) => door,
-       Err(CartridgeRouteFailure::Unmapped) => return mutation_refusal_readback(route, MutationRefusal { code: "coronatio-caduceus-door-unmapped".to_string(), status: 0 }),
-       Err(CartridgeRouteFailure::Unavailable) => return mutation_refusal_readback(route, MutationRefusal { code: "caduceus-doors-unavailable".to_string(), status: 0 }),
-   };
-   let timeout = match door.path.as_str() {
-       "/api/v1/appliance/xenia-guest-register/verify-one-guest-xenos-manifest-admissible-without-writing-by-its-manifest-id" => Some(Duration::from_secs(60)),
-       "/api/v1/appliance/xenia-guest-register/admit-one-guest-xenos-by-its-manifest-id" | "/api/v1/appliance/xenia-guest-register/uninstall-one-guest-xenos-and-drop-its-register-and-tab-rows-by-its-id" => Some(Duration::from_secs(330)),
-       _ => None,
-   };
+const CARTRIDGE_LIST: &str = "/api/v1/appliance/guest-cartridge-registry/list-all-guest-cartridges-from-the-registry-file";
+const CARTRIDGE_ADMIT: &str = "/api/v1/appliance/guest-cartridge-registry/add-one-guest-cartridge-by-its-id";
+const CARTRIDGE_REMOVE: &str = "/api/v1/appliance/guest-cartridge-registry/remove-one-guest-cartridge-by-its-id";
+const XENIA_VALIDATE: &str = "/api/v1/appliance/xenia-guest-register/verify-one-guest-xenos-manifest-admissible-without-writing-by-its-manifest-id";
+const XENIA_ADMIT: &str = "/api/v1/appliance/xenia-guest-register/admit-one-guest-xenos-by-its-manifest-id";
+const XENIA_REMOVE: &str = "/api/v1/appliance/xenia-guest-register/uninstall-one-guest-xenos-and-drop-its-register-and-tab-rows-by-its-id";
+
+async fn forward_tab_mutation(path: &str, body: serde_json::Value, attendance: &MutationAttendance, timeout: Option<Duration>) -> CaduceusHttpReadback {
    match timeout {
-       Some(timeout) => caduceus_http_json_with_attendance_and_document_timeout(&door.method, &door.path, body, Some(&attendance.proof), Some(&attendance.document), timeout).await,
-       None => caduceus_http_json_with_attendance_and_document(&door.method, &door.path, body, Some(&attendance.proof), Some(&attendance.document)).await,
+       Some(timeout) => caduceus_http_json_with_attendance_and_document_timeout("POST", path, body, Some(&attendance.proof), Some(&attendance.document), timeout).await,
+       None => caduceus_http_json_with_attendance_and_document("POST", path, body, Some(&attendance.proof), Some(&attendance.document)).await,
    }
 }
 
@@ -637,7 +630,7 @@ fn xenia_tab_response(readback: CaduceusHttpReadback) -> Response {
 
 fn xenia_tab_refusal(readback: CaduceusHttpReadback) -> Response {
    let status = StatusCode::from_u16(readback.status).unwrap_or_else(|_| mutation_response_status(&readback));
-   (status, Json(serde_json::json!({"ok": false, "firstMissingSignal": readback.first_missing_signal}))).into_response()
+   (status, Json(serde_json::json!({"ok": false, "first_missing_signal": crate::bands::caduceus::wire_receipt_signal(&readback.first_missing_signal)}))).into_response()
 }
 
 fn valid_xenia_repo(repo: &str) -> bool {
@@ -697,24 +690,24 @@ pub(crate) async fn xenia_tabs_list_route(State(state): State<AppState>, headers
 }
 
 pub(crate) async fn xenia_tabs_validate_route(State(state): State<AppState>, headers: axum::http::HeaderMap, Json(request): Json<XeniaTabRepoRequest>) -> Response {
-   xenia_repo_mutation(&state, headers, request, "/api/v1/xenia/validate", false).await
+   xenia_repo_mutation(&state, headers, request, XENIA_VALIDATE, Duration::from_secs(60), false).await
 }
 
 pub(crate) async fn xenia_tabs_admit_route(State(state): State<AppState>, headers: axum::http::HeaderMap, Json(request): Json<XeniaTabRepoRequest>) -> Response {
-   xenia_repo_mutation(&state, headers, request, "/api/v1/xenia/admit", true).await
+   xenia_repo_mutation(&state, headers, request, XENIA_ADMIT, Duration::from_secs(330), true).await
 }
 
-async fn xenia_repo_mutation(state: &AppState, headers: axum::http::HeaderMap, request: XeniaTabRepoRequest, route: &str, poke: bool) -> Response {
+async fn xenia_repo_mutation(state: &AppState, headers: axum::http::HeaderMap, request: XeniaTabRepoRequest, route: &str, timeout: Duration, poke: bool) -> Response {
    let attendance = match admin_tab_attendance(&state.attendance_cache, &headers, route).await { Ok(attendance) => attendance, Err(refusal) => return xenia_tab_refusal(refusal) };
    let repo = match reduce_xenia_repo(&request.repo) {
        Ok(repo) => repo,
-       Err((message, suggestion)) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"ok": false, "firstMissingSignal": "xenia-tab-repo-invalid", "message": message, "suggestion": suggestion}))).into_response(),
+       Err((message, suggestion)) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"ok": false, "first_missing_signal": "xenia-tab-repo-invalid", "message": message, "suggestion": suggestion}))).into_response(),
    };
    let mut body = serde_json::json!({"source": {"release_repo": repo, "ref": "main"}});
    if let Some(admin_only) = request.admin_only {
        body["admin_only"] = serde_json::json!(admin_only);
    }
-   let readback = forward_tab_mutation(route, body, &attendance).await;
+   let readback = forward_tab_mutation(route, body, &attendance, Some(timeout)).await;
    if poke && readback.ok { pulse::poke(&state.stats_pulse, &state.xenia_status, pulse::PokeTopic::TabsChanged); }
    if readback.status == 0 { return xenia_tab_refusal(readback); }
    xenia_tab_response(readback)
@@ -725,12 +718,12 @@ pub(crate) async fn xenia_tabs_remove_route(State(state): State<AppState>, heade
 }
 
 async fn xenia_remove_mutation(state: &AppState, headers: axum::http::HeaderMap, request: XeniaTabRemoveRequest) -> Response {
-   let route = "/api/v1/xenia/remove";
+   let route = XENIA_REMOVE;
    let attendance = match admin_tab_attendance(&state.attendance_cache, &headers, route).await { Ok(attendance) => attendance, Err(refusal) => return xenia_tab_refusal(refusal) };
    if !is_safe_tab_id(&request.id) {
-       return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"ok": false, "firstMissingSignal": "xenia-tab-id-invalid"}))).into_response();
+       return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"ok": false, "first_missing_signal": "xenia-tab-id-invalid"}))).into_response();
    }
-   let readback = forward_tab_mutation(route, serde_json::json!({"id": request.id}), &attendance).await;
+   let readback = forward_tab_mutation(route, serde_json::json!({"id": request.id}), &attendance, Some(Duration::from_secs(330))).await;
    if readback.ok { pulse::poke(&state.stats_pulse, &state.xenia_status, pulse::PokeTopic::TabsChanged); }
    if readback.status == 0 { return xenia_tab_refusal(readback); }
    xenia_tab_response(readback)
@@ -738,62 +731,11 @@ async fn xenia_remove_mutation(state: &AppState, headers: axum::http::HeaderMap,
 
 fn cartridge_proxy_response(readback: CaduceusHttpReadback) -> Response {
     let status = if readback.ok { StatusCode::OK } else { mutation_response_status(&readback) };
-    (status, Json(serde_json::json!({"ok": readback.ok, "cartridges": readback.body, "firstMissingSignal": readback.first_missing_signal}))).into_response()
-}
-
-#[derive(Clone, Debug)]
-struct CartridgeResolvedRoute {
-    method: String,
-    path: String,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum CartridgeRouteFailure {
-    Unmapped,
-    Unavailable,
-}
-
-// Compatibility is deliberately confined to the already-live cartridge lane.
-// A flat route advertisement supplies reachability, never attendance or admin rights.
-async fn resolve_cartridge_door(method: &str, route: &str) -> Result<CartridgeResolvedRoute, CartridgeRouteFailure> {
-    let advertised = match (method, route) {
-        ("GET", "/api/v1/cartridges") => "/api/v1/appliance/guest-cartridge-registry/list-all-guest-cartridges-from-the-registry-file",
-        ("POST", "/api/v1/cartridges/admit") => "/api/v1/appliance/guest-cartridge-registry/add-one-guest-cartridge-by-its-id",
-        ("POST", "/api/v1/cartridges/remove") => "/api/v1/appliance/guest-cartridge-registry/remove-one-guest-cartridge-by-its-id",
-        ("POST", "/api/v1/xenia/validate") => "/api/v1/appliance/xenia-guest-register/verify-one-guest-xenos-manifest-admissible-without-writing-by-its-manifest-id",
-        ("POST", "/api/v1/xenia/admit") => "/api/v1/appliance/xenia-guest-register/admit-one-guest-xenos-by-its-manifest-id",
-        ("POST", "/api/v1/xenia/remove") => "/api/v1/appliance/xenia-guest-register/uninstall-one-guest-xenos-and-drop-its-register-and-tab-rows-by-its-id",
-        _ => return Err(CartridgeRouteFailure::Unmapped),
-    };
-    let readback = caduceus_http("POST", "/api/v1/appliance/caduceus-doors/read-the-door-route-list-of-the-active-profile").await;
-    if !readback.ok {
-        return Err(CartridgeRouteFailure::Unavailable);
-    }
-    if readback.body.get("schema").and_then(|value| value.as_str()) != Some("caduceus.doors.readback.v1")
-        && !caduceus_receipt_matches_path(&readback.body, &readback.path)
-    {
-        return Err(CartridgeRouteFailure::Unavailable);
-    }
-    let Some(routes) = readback.body.get("routes").and_then(|value| value.as_array()) else {
-        return Err(CartridgeRouteFailure::Unavailable);
-    };
-    if !routes.iter().any(|value| value.as_str() == Some(advertised)) {
-        return Err(CartridgeRouteFailure::Unmapped);
-    }
-    Ok(CartridgeResolvedRoute {
-        method: "POST".to_string(),
-        path: advertised.to_string(),
-    })
+    (status, Json(serde_json::json!({"ok": readback.ok, "cartridges": readback.body, "first_missing_signal": crate::bands::caduceus::wire_receipt_signal(&readback.first_missing_signal)}))).into_response()
 }
 
 pub(crate) async fn cartridges_read_proxy_route() -> Response {
-    let route = "/api/v1/cartridges";
-    let readback = match resolve_cartridge_door("GET", route).await {
-        Ok(door) => caduceus_http(&door.method, &door.path).await,
-        Err(CartridgeRouteFailure::Unmapped) => mutation_refusal_readback(route, MutationRefusal { code: "coronatio-caduceus-door-unmapped".to_string(), status: 0 }),
-        Err(CartridgeRouteFailure::Unavailable) => mutation_refusal_readback(route, MutationRefusal { code: "caduceus-doors-unavailable".to_string(), status: 0 }),
-    };
-    cartridge_proxy_response(readback)
+    cartridge_proxy_response(caduceus_http_json("POST", CARTRIDGE_LIST, serde_json::json!({}), None).await)
 }
 
 pub(crate) async fn cartridges_admit_proxy_route(State(state): State<AppState>, headers: axum::http::HeaderMap, Json(request): Json<CartridgeMutationRequest>) -> Response {
@@ -811,15 +753,13 @@ async fn cartridge_mutation_proxy_response(state: &AppState, headers: axum::http
     };
     let id = if admitting { cartridge_name_slug(&request.title) } else { normalize_tab_id(&request.id) };
     if admitting && id.is_empty() {
-        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"ok": false, "firstMissingSignal": "cartridge-name-has-no-letters"}))).into_response();
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"ok": false, "first_missing_signal": "cartridge-name-has-no-letters"}))).into_response();
     }
     let valid = is_safe_tab_id(&id) && (!admitting || (!request.title.trim().is_empty() && safe_cartridge_url(&request.url).is_some() && request.guest_class == "iframe"));
     if !valid {
-        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"ok": false, "firstMissingSignal": "invalid-cartridge-request"}))).into_response();
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"ok": false, "first_missing_signal": "invalid-cartridge-request"}))).into_response();
     }
-    // Caduceus admits strict raw Json<Cartridge> / Json<CartridgeRemoveBody>
-    // bodies here, not a caduceus.staff.v1 envelope. Coronatio may tolerate
-    // flattened browser extras, but this seam never forwards them upstream.
+    // The Caduceus cartridge doors take the cartridge entry or its id.
     let mut body = serde_json::json!({"id": id});
     if admitting {
         body["title"] = serde_json::json!(request.title.trim());
@@ -827,7 +767,8 @@ async fn cartridge_mutation_proxy_response(state: &AppState, headers: axum::http
         body["guest_class"] = serde_json::json!("iframe");
         body["admin_only"] = serde_json::json!(request.admin_only);
     }
-    let readback = forward_tab_mutation(route, body, &attendance).await;
+    let path = if admitting { CARTRIDGE_ADMIT } else { CARTRIDGE_REMOVE };
+    let readback = forward_tab_mutation(path, body, &attendance, None).await;
     if readback.ok { pulse::poke(&state.stats_pulse, &state.xenia_status, pulse::PokeTopic::TabsChanged); }
     cartridge_proxy_response(readback)
 }
@@ -874,7 +815,6 @@ async fn load_homeserver_json() -> Result<(String, serde_json::Value), String> {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct ApplianceCartridgeRegistry {
-    #[serde(default, alias = "rows")]
     cartridges: Vec<ApplianceCartridge>,
 }
 
@@ -897,7 +837,7 @@ pub(crate) async fn load_appliance_cartridges() -> Vec<ApplianceCartridge> {
 }
 
 pub(crate) async fn read_appliance_cartridges() -> Option<Vec<ApplianceCartridge>> {
-    let path = "/api/v1/appliance/guest-cartridge-registry/list-all-guest-cartridges-from-the-registry-file";
+    let path = CARTRIDGE_LIST;
     let readback = caduceus_http_json("POST", path, serde_json::json!({}), None).await;
     if !readback.ok || !caduceus_receipt_matches_path(&readback.body, path) { return None; }
     let registry = serde_json::from_value::<ApplianceCartridgeRegistry>(readback.body).ok()?;
@@ -1096,7 +1036,7 @@ pub(crate) fn caduceus_config_failure_response(readback: CaduceusHttpReadback) -
     let status = mutation_response_status(&readback);
     (status, Json(serde_json::json!({
         "success": false,
-        "firstMissingSignal": readback.first_missing_signal,
+        "first_missing_signal": crate::bands::caduceus::wire_receipt_signal(&readback.first_missing_signal),
         "caduceus": readback,
     }))).into_response()
 }

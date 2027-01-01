@@ -10,7 +10,7 @@ use crate::bands::load_trace;
 use crate::bands::mutation_authority::{
     caduceus_actuate, caduceus_actuate_json, mutation_authority, mutation_config_set,
 };
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use std::time::{Duration, Instant};
 
 pub(crate) async fn caduceus_status_route(_headers: axum::http::HeaderMap) -> impl IntoResponse {
@@ -41,7 +41,7 @@ pub(crate) async fn caduceus_status_route(_headers: axum::http::HeaderMap) -> im
             "health": health,
             "update": update,
             "staff": staff,
-            "firstMissingSignal": first_missing_signal
+            "first_missing_signal": wire_receipt_signal(&first_missing_signal)
         })),
     )
 }
@@ -51,6 +51,15 @@ pub(crate) fn caduceus_signal_field(
 ) -> Option<&serde_json::Value> {
     // A present canonical null is authoritative, not a request for a legacy value.
     body.get("first_missing_signal").or_else(|| body.get("firstMissingSignal"))
+}
+
+// Coronatio's own wire receipts have no string sentinel for an unblocked signal.
+pub(crate) fn wire_receipt_signal(signal: &str) -> Option<&str> {
+    (!matches!(signal, "" | "none")).then_some(signal)
+}
+
+fn serialize_wire_receipt_signal<S: serde::Serializer>(signal: &str, serializer: S) -> Result<S::Ok, S::Error> {
+    wire_receipt_signal(signal).serialize(serializer)
 }
 
 fn named_receipt_signal(value: &serde_json::Value) -> Option<&str> {
@@ -115,13 +124,13 @@ pub(crate) async fn caduceus_tab_visibility_lkg_clear(attendance_cache: &Arc<Att
 }
 
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 pub(crate) struct CaduceusHttpReadback {
     pub(crate) ok: bool,
     pub(crate) status: u16,
     pub(crate) path: String,
     pub(crate) body: serde_json::Value,
+    #[serde(serialize_with = "serialize_wire_receipt_signal")]
     pub(crate) first_missing_signal: String,
 }
 

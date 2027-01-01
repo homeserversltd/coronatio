@@ -162,7 +162,7 @@ fn failed_stats_readback(signal: &str) -> CaduceusHttpReadback {
         ok: false,
         status: StatusCode::SERVICE_UNAVAILABLE.as_u16(),
         path: CADUCEUS_STATS_ADMIN_PATH.to_owned(),
-        body: serde_json::json!({"ok":false,"firstMissingSignal":signal}),
+        body: serde_json::json!({"ok":false,"first_missing_signal":signal}),
         first_missing_signal: signal.to_owned(),
     }
 }
@@ -256,7 +256,7 @@ fn topic_block_name(topic_id: &str) -> Option<&'static str> {
 
 pub(crate) fn completed_current_indicator_projections(current: CaduceusStatsReadback) -> serde_json::Value {
     let source_stale = current.stale || !current.ok;
-    let source_signal = if current.first_missing_signal.is_empty() { "caduceus-stats-current-not-fresh".to_owned() } else { current.first_missing_signal.clone() };
+    let source_signal = crate::bands::caduceus::wire_receipt_signal(&current.first_missing_signal).unwrap_or("caduceus-stats-current-not-fresh").to_owned();
     let mut topics = serde_json::Map::new();
     for topic_id in ["power.status", "tailscale.status", "internet.status", "services.status", "vpn.status"] {
         let Some(block_name) = topic_block_name(topic_id) else { continue; };
@@ -286,7 +286,7 @@ pub(crate) fn completed_current_indicator_projections(current: CaduceusStatsRead
                 }
             }
             if needs_source_signal {
-                object.insert("firstMissingSignal".to_owned(), serde_json::Value::String(source_signal.clone()));
+                object.insert("first_missing_signal".to_owned(), serde_json::Value::String(source_signal.clone()));
             }
         }
         topics.insert(topic_id.to_owned(), snapshot);
@@ -297,7 +297,7 @@ pub(crate) fn completed_current_indicator_projections(current: CaduceusStatsRead
         "sampledAt":current.sampled_at_unix_ms,
         "sampleAgeMs":current.age.map(|age| age.as_millis().min(u64::MAX as u128) as u64),
         "stale":source_stale,
-        "firstMissingSignal":if source_stale { Some(source_signal) } else { None },
+        "first_missing_signal":if source_stale { Some(source_signal) } else { None },
         "topics":topics
     })
 }
@@ -319,28 +319,28 @@ pub(super) fn unavailable_topic_sample(topic_id: &str, signal: String) -> Indica
                 "calibration":null,"calibrationMinimum":null,"calibrationMaximum":null,
                 "calibratedWatts":null,"calibratedAverages":null_power_averages(),
                 "unit":"W","timestamp":null,"watts":null,"sources":[],"ts":null,
-                "firstMissingSignal":signal
+                "first_missing_signal":signal
             })
         }
         "tailscale.status" => serde_json::json!({
             "ok":false,"success":false,"status":"unavailable","interface":null,
-            "timestamp":null,"ts":null,"firstMissingSignal":signal
+            "timestamp":null,"ts":null,"first_missing_signal":signal
         }),
         "internet.status" => serde_json::json!({
             "ok":false,"success":false,"status":"unavailable",
-            "timestamp":null,"ts":null,"firstMissingSignal":signal
+            "timestamp":null,"ts":null,"first_missing_signal":signal
         }),
         "services.status" => serde_json::json!({
             "ok":false,"success":false,"status":"unavailable","services":[],"rows":[],
             "counts":{"up":0,"total":0},"timestamp":null,"ts":null,
-            "firstMissingSignal":signal
+            "first_missing_signal":signal
         }),
         "vpn.status" => serde_json::json!({
             "ok":false,"success":false,"status":"unavailable",
             "vpnStatus":null,"transmissionStatus":null,"timestamp":null,"ts":null,
-            "firstMissingSignal":signal
+            "first_missing_signal":signal
         }),
-        _ => serde_json::json!({"firstMissingSignal":signal}),
+        _ => serde_json::json!({"first_missing_signal":signal}),
     };
     IndicatorTopicSample {
         snapshot,

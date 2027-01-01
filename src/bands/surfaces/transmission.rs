@@ -26,7 +26,7 @@ pub(super) async fn transmission_vpn_look_route() -> Response {
     };
     (
         StatusCode::SERVICE_UNAVAILABLE,
-        Json(serde_json::json!({"ok": false, "firstMissingSignal": signal})),
+        Json(serde_json::json!({"ok": false, "first_missing_signal": signal})),
     )
         .into_response()
 }
@@ -70,7 +70,7 @@ pub(super) async fn transmission_vpn_settings_get_route(State(state): State<AppS
             StatusCode::UNAUTHORIZED,
             Json(serde_json::json!({
                 "ok": false,
-                "firstMissingSignal": "admin-session-required"
+                "first_missing_signal": "admin-session-required"
             })),
         ).into_response();
     }
@@ -113,9 +113,9 @@ pub(super) async fn transmission_vpn_settings_post_route(State(state): State<App
     let mut body = readback.body;
     if let Some(signal) = failure_signal {
         if let Some(object) = body.as_object_mut() {
-            object.insert("firstMissingSignal".to_string(), serde_json::Value::String(signal));
+            object.insert("first_missing_signal".to_string(), serde_json::Value::String(signal));
         } else {
-            body = serde_json::json!({"readback": body, "firstMissingSignal": signal});
+            body = serde_json::json!({"readback": body, "first_missing_signal": signal});
         }
     }
     (status, Json(body)).into_response()
@@ -144,7 +144,7 @@ fn transmission_vpn_settings_invalid_request_response() -> Response {
         Json(serde_json::json!({
             "ok": false,
             "accepted": false,
-            "firstMissingSignal": "transmission-vpn-settings-request-invalid"
+            "first_missing_signal": "transmission-vpn-settings-request-invalid"
         })),
     ).into_response()
 }
@@ -176,7 +176,7 @@ fn transmission_keys_read_response(readback: CaduceusHttpReadback) -> Response {
         Json(serde_json::json!({
             "ok": ok,
             "presence": {"pia": pia, "transmission": transmission},
-            "firstMissingSignal": signal
+            "first_missing_signal": crate::bands::caduceus::wire_receipt_signal(&signal)
         })),
     ).into_response()
 }
@@ -251,7 +251,7 @@ fn transmission_keys_invalid_request_response() -> Response {
         Json(serde_json::json!({
             "ok": false,
             "accepted": false,
-            "firstMissingSignal": "transmission-keys-request-invalid"
+            "first_missing_signal": "transmission-keys-request-invalid"
         })),
     ).into_response()
 }
@@ -279,7 +279,7 @@ fn transmission_keys_mutation_response(readback: CaduceusHttpReadback, forbidden
         Json(serde_json::json!({
             "ok": ok,
             "accepted": ok,
-            "firstMissingSignal": signal
+            "first_missing_signal": crate::bands::caduceus::wire_receipt_signal(&signal)
         })),
     ).into_response()
 }
