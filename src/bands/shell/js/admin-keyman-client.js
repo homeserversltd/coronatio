@@ -112,10 +112,7 @@ document.currentScript.coronatioFactories.keyman = function ({ closeCrownDialog,
         case 'keyman-vault-password-invalid': return 'The current vault password was not accepted.';
         case 'keyman-current-password-required': return 'Enter the current password for every selected target.';
         case 'keyman-admin-password-invalid': return 'The current admin password was not accepted.';
-        case 'keyman-breaker-owner-password-matches-skeleton': return 'Use a personal Owner Password, not the Appliance Skeleton Key from the sticker. Update your Admin Password first.';
-        case 'keyman-breaker-slot2-not-verified': return 'The Owner Password did not unlock your personal vault slot. Verify your personal vault unlock password before trying again.';
         case 'keyman-owner-password-invalid': return 'The current Owner Password was not accepted.';
-        case 'keyman-breaker-vault-required': return 'The system vault must be unlocked before you can flip the breaker.';
         default:
           if (signal && (/^(?:caduceus-attendance-|exousia-pin-)/.test(signal) || ['caduceus-access-refused', 'caduceus-stale-incarnation'].includes(signal))) {
             return 'Admin Mode has ended. Enter Admin Mode and try again.';
@@ -167,55 +164,7 @@ document.currentScript.coronatioFactories.keyman = function ({ closeCrownDialog,
       if (reason) lines.push(reason);
       keymanLines(modal.querySelector('[data-manager-route-state]'), lines);
     }
-    let breakerSending = false;
-    function managerBreakerModal(opener) {
-      if (breakerSending) {
-        showCoronatioToast('The breaker request is still in progress.', 'info');
-        return;
-      }
-      const kind = 'flip-breaker';
-      const modal = managerModal(kind, opener);
-      if (!modal) return;
-      const password = modal.querySelector('[data-keyman-breaker-password]');
-      const ackSeat = modal.querySelector('[data-keyman-breaker-ack]');
-      const confirmation = ackSeat.matches('input') ? ackSeat : ackSeat.querySelector('input[type="checkbox"]');
-      const action = modal.querySelector('[data-manager-confirm]');
-      const state = modal.querySelector('[data-manager-route-state]');
-      const validate = () => {
-        const ready = !breakerSending && password.value.trim() !== '' && confirmation.checked;
-        action.disabled = !ready;
-        return ready;
-      };
-      password.addEventListener('input', validate);
-      confirmation.addEventListener('change', validate);
-      action.addEventListener('click', async () => {
-        if (!modal.isConnected || !validate()) return;
-        const payload = { ownerPassword: password.value, confirmEvictFactorySkeletonKey: confirmation.checked };
-        password.value = '';
-        breakerSending = true;
-        password.disabled = confirmation.disabled = true;
-        validate();
-        keymanLines(state, ['Removing the factory sticker as a recovery key…']);
-        try {
-          await submitKeyman(modal, kind, payload, {
-            success: 'Breaker flipped. The factory sticker no longer works for device recovery.',
-            failure: 'Could not confirm that the breaker was flipped.',
-          });
-        } finally {
-          password.value = '';
-          confirmation.checked = false;
-          password.disabled = confirmation.disabled = false;
-          breakerSending = false;
-          validate();
-          if (modal.isConnected) password.focus();
-        }
-      });
-      validate();
-      password.focus();
-      return modal;
-    }
     function managerKeyModal(kind, opener) {
-      if (kind === 'flip-breaker') return managerBreakerModal(opener);
       if (!Object.hasOwn(keymanActions, kind)) return;
       const { adminDiskSnapshotCurrent, bareDiskName, getAdminDiskSnapshotOwner } = getDiskClient();
       const copy = keymanActions[kind], create = kind === 'create-key', update = kind === 'update-key';

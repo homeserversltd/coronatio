@@ -8,24 +8,6 @@ pub(crate) enum ReceiptRedaction<'a> {
     TailscaleAuthkey(&'a str),
 }
 
-pub(super) fn withhold_echoed_secret(value: &mut Value, secret: &str) {
-    if secret.is_empty() {
-        return;
-    }
-    match value {
-        Value::String(text) if text.contains(secret) => *value = Value::Null,
-        Value::Array(values) => values.iter_mut().for_each(|value| withhold_echoed_secret(value, secret)),
-        Value::Object(fields) => fields.retain(|name, value| {
-            if name.contains(secret) {
-                return false;
-            }
-            withhold_echoed_secret(value, secret);
-            true
-        }),
-        _ => {},
-    }
-}
-
 fn tailscale_credential_field(name: &str) -> bool {
     let name = name.to_ascii_lowercase();
     let Some(suffix) = name.strip_prefix("auth") else { return name == "key"; };

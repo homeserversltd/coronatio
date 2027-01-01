@@ -26,7 +26,7 @@ pub(crate) use hyalos::{
     hyalos_upload_history_readback,
 };
 pub(crate) use keyman::{
-    caduceus_keyman_admin_password_route, caduceus_keyman_create_key_route, caduceus_keyman_flip_breaker_route,
+    caduceus_keyman_admin_password_route, caduceus_keyman_create_key_route,
     caduceus_keyman_key_status_route, caduceus_keyman_update_key_route, redact_keyman_receipt,
     KeymanDoorRequest,
 };

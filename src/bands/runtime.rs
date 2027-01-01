@@ -6,7 +6,7 @@ use crate::bands::caduceus::{
     admin_logs_fragment_route, admin_logs_level_fragment_route, admin_restart_list_fragment_route,
     admin_restart_service_fragment_route, admin_service_card_fragment_route,
     admin_toggle_fragment_route, caduceus_hyalos_reflect_best_effort,
-    caduceus_keyman_admin_password_route, caduceus_keyman_create_key_route, caduceus_keyman_flip_breaker_route,
+    caduceus_keyman_admin_password_route, caduceus_keyman_create_key_route,
     caduceus_keyman_key_status_route, caduceus_keyman_update_key_route, caduceus_status_route,
     caduceus_update_check_route, caduceus_update_now_route,
     caduceus_update_service_status_route, caduceus_update_service_toggle_route,
@@ -286,7 +286,6 @@ fn face_stage_gated_routes(state: &AppState) -> Router<AppState> {
         )
         .route("/api/caduceus/keyman/update-key", post(caduceus_keyman_update_key_route))
         .route("/api/caduceus/keyman/admin-password", post(caduceus_keyman_admin_password_route))
-        .route("/api/caduceus/keyman/flip-breaker", post(caduceus_keyman_flip_breaker_route))
         .route("/api/caduceus/keyman/key-status", post(caduceus_keyman_key_status_route))
         .route("/api/topics", get(topics_route))
         .route("/api/monitor/pulse", get(monitor_pulse_route))
