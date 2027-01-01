@@ -2,18 +2,11 @@
 // Attendance is the sole content-admission event for this document. This fragment
 // is never part of a fresh crown shell.
 pub(super) fn shell_admin_pane_body(hestia_certificate_opener: maud::Markup) -> maud::Markup {
-    use maud::html;
+    use maud::{html, Render};
     use xenia_kit::{
-        composite::{InformedBoolean, PaneFrame, PaneTone, ScaleTone},
+        composite::{BubbleCard, CollapsibleBubble, ExplainedActionList, ExplainedActionRow, InformedBoolean, PaneFrame, PaneTone, ScaleTone, Switch},
         fragment::DataSeat,
         ux::{Button, ButtonTone, Card, CardBody, DialogId, Hx, Size, Swap},
-    };
-
-    let guide = Button {
-        tone: Some(ButtonTone::Secondary), size: Some(Size::Small), button_type: true,
-        left_icon: Some("ⓘ".into()), aria_label: Some("View Full Guide & Critical Warnings".into()),
-        seats: vec![DataSeat::new("data-manager-open", Some("key-guide".into())).expect("valid seat")],
-        ..Button::new("View Full Guide & Critical Warnings")
     };
 
     let seat = |name, value: Option<&str>| DataSeat::new(name, value.map(str::to_owned)).expect("valid admin seat");
@@ -47,51 +40,49 @@ pub(super) fn shell_admin_pane_body(hestia_certificate_opener: maud::Markup) -> 
             ..Button::new("View Activity")
         },
     ];
-    let key_actions = [
-        Button {
-            tone: Some(ButtonTone::Primary),
-            size: Some(Size::Medium),
-            full_width: true,
-            button_type: true,
-            title: Some("Choose a new encryption password for the system vault, your mounted NAS drives, or both.".into()),
-            seats: vec![DataSeat::new("data-manager-open", Some("create-key".into())).expect("valid seat")],
-            ..Button::new("+ Set New Encryption Key")
-        },
-        Button {
-            tone: Some(ButtonTone::Primary),
-            size: Some(Size::Medium),
-            full_width: true,
-            button_type: true,
-            title: Some("Copy this HomeServer's current NAS key from the vault onto an encrypted drive.".into()),
-            seats: vec![DataSeat::new("data-manager-open", Some("update-key".into())).expect("valid seat")],
-            ..Button::new("⟳ Sync Vault Key to Drive")
-        },
-        Button {
-            tone: Some(ButtonTone::Primary),
-            size: Some(Size::Medium),
-            full_width: true,
-            button_type: true,
-            title: Some("Update the system administrator password".into()),
-            seats: vec![DataSeat::new("data-manager-open", Some("admin-password".into())).expect("valid seat")],
-            ..Button::new("🔒 Admin Password")
-        },
-        Button {
-            tone: Some(ButtonTone::Secondary),
-            size: Some(Size::Medium),
-            full_width: true,
-            button_type: true,
-            crown_dialog_open: Some(DialogId::new("admin-user-keys").expect("valid id")),
-            hx: Hx {
-                get: Some("/admit/admin/user-keys".into()),
-                trigger: Some("click queue:none".into()),
-                target: Some("#admin-user-keys-slot".into()),
-                swap: Some(Swap::InnerHtml),
-                ..Hx::default()
-            },
-            seats: vec![DataSeat::new("data-admin-only", Some("true".into())).expect("valid seat")],
-            ..Button::new("Your Keys")
-        },
-    ];
+    let row = |title: &str, description: &str, button: Button| ExplainedActionRow {
+        title: title.into(), description: description.into(), control: Some(button.render()),
+        ..ExplainedActionRow::default()
+    };
+    let button = |label: &str, title: &str, marker: DataSeat| Button {
+        tone: Some(ButtonTone::Secondary), size: Some(Size::Small), button_type: true,
+        aria_label: Some(title.into()), seats: vec![marker], ..Button::new(label)
+    };
+    let actions = |rows| ExplainedActionList { rows, ..ExplainedActionList::default() };
+    let switch = |label: &str, description: &str, id| Switch {
+        label: label.into(), description: Some(description.into()), disabled: true,
+        seats: vec![seat("data-admin-credential-switch", Some(id))], ..Switch::default()
+    };
+    let sign_in = BubbleCard {
+        title: "Sign-in & Access".into(),
+        body: html! {
+            (actions(vec![
+                row("Owner Password", "Use this password to sign in as the owner.",
+                    button("Change…", "Change Owner Password", seat("data-manager-open", Some("admin-password")))),
+                row("Appliance PIN", "Use this code to enter Admin Mode and confirm sensitive actions.",
+                    button("Change…", "Change Appliance PIN", seat("data-change-pin-button", None))),
+            ]))
+            (switch("Require Appliance PIN", "Require the PIN for appliance admin commands. Web Admin Mode always asks for it.", "require-appliance-pin"))
+            p data-admin-pin-status role="status" { "Checking PIN requirement…" }
+        }, ..BubbleCard::default()
+    };
+    let vault = BubbleCard {
+        title: "Encrypted Vault".into(),
+        body: html! {
+            p data-admin-vault-status role="status" { "Vault Status Unavailable" }
+            (switch("Auto-unlock vault on boot", "Open the vault automatically when the HomeServer starts.", "vault-auto-unlock"))
+            (actions(vec![row("Your Keys", "Manage saved service credentials and personal keys.", Button {
+                tone: Some(ButtonTone::Secondary), size: Some(Size::Small), button_type: true,
+                aria_label: Some("Manage Your Keys".into()),
+                crown_dialog_open: Some(DialogId::new("admin-user-keys").expect("valid id")),
+                hx: Hx {
+                    get: Some("/admit/admin/user-keys".into()), trigger: Some("click queue:none".into()),
+                    target: Some("#admin-user-keys-slot".into()), swap: Some(Swap::InnerHtml), ..Hx::default()
+                },
+                seats: vec![seat("data-admin-only", Some("true"))], ..Button::new("Manage…")
+            })]))
+        }, ..BubbleCard::default()
+    };
     let service = |id: &str, mut pill: InformedBoolean| {
         pill.disabled = true;
         pill.aria_label = Some(format!("{} — state loading", pill.label));
@@ -104,22 +95,34 @@ pub(super) fn shell_admin_pane_body(hestia_certificate_opener: maud::Markup) -> 
             }
         }
     };
-    let services = [service("ssh-password-authentication", InformedBoolean {
-        icon: Some("🔒".into()), active_tone: ScaleTone::Warning,
-        ..InformedBoolean::new("SSH Password Auth", xenia_kit::explain_dot!("SSH Password Auth", "Lets you sign in over SSH with a password instead of a key.", Does, "Turn off when SSH keys are set up."))
-    }), service("ssh-service", InformedBoolean {
-        active_tone: ScaleTone::Success,
-        ..InformedBoolean::new("SSH Service", xenia_kit::explain_dot!("SSH Service", "Turns remote terminal access (SSH) on or off for this HomeServer.", Does, "Existing settings are kept when stopped."))
-    }), service("samba-file-sharing", InformedBoolean {
+    let samba = service("samba-file-sharing", InformedBoolean {
         active_tone: ScaleTone::Success,
         ..InformedBoolean::new("Samba File Sharing", xenia_kit::explain_dot!("Samba File Sharing", "Shares your NAS folders over your local network (SMB).", Does, "Devices on the LAN will lose share access when off."))
-    }), service("passwordless-sudo", InformedBoolean {
-        active_tone: ScaleTone::Warning,
-        ..InformedBoolean::new("Passwordless sudo", xenia_kit::explain_dot!("Passwordless sudo", "Lets the owner use sudo without entering their account password.", Does, "Turn off to require the owner password."))
-    })];
-    let vault = Card {
-        body: CardBody::Markup(html! { div class="status-item" { span class="status-icon secure" { "🛡" } div class="status-details" { p { "This is the key to your vault. When you boot your HOMESERVER and visit home.arpa, this is what unlocks your encrypted storage system - just like unlocking your smartphone. Your /vault partition contains the sensitive keys stored on the device. Unlock the vault and everything HOMESERVER specifically stores is accessible. This is the device's master key." } } } }),
-        footer: vec![guide], ..Card::default()
+    });
+    let advanced = CollapsibleBubble {
+        title: "Advanced".into(), line: "Admin commands, remote access, and NAS drive keys".into(), open: false,
+        body: html! {
+            div class="system-service-controls" {
+                (service("passwordless-sudo", InformedBoolean {
+                    active_tone: ScaleTone::Warning,
+                    ..InformedBoolean::new("Skip password for admin commands", xenia_kit::explain_dot!("Skip password for admin commands", "Lets the owner run admin commands without entering their account password.", Does, "Turn off to require the Owner Password."))
+                }))
+                (service("ssh-service", InformedBoolean {
+                    active_tone: ScaleTone::Success,
+                    ..InformedBoolean::new("SSH Service", xenia_kit::explain_dot!("SSH Service", "Turns remote terminal access (SSH) on or off for this HomeServer.", Does, "Existing settings are kept when stopped."))
+                }))
+                (service("ssh-password-authentication", InformedBoolean {
+                    icon: Some("🔒".into()), active_tone: ScaleTone::Warning,
+                    ..InformedBoolean::new("SSH Password Auth", xenia_kit::explain_dot!("SSH Password Auth", "Lets you sign in over SSH with a password instead of a key.", Does, "Turn off when SSH keys are set up."))
+                }))
+            }
+            (actions(vec![
+                row("NAS Drive Keys", "Add an encryption password to external NAS drives without removing existing passwords.",
+                    button("Manage…", "Manage NAS Drive Keys", seat("data-manager-open", Some("create-key")))),
+                row("Sync Vault Key to Drive", "Copy the current vault key to an encrypted drive you choose.",
+                    button("Sync…", "Sync Vault Key to Drive", seat("data-manager-open", Some("update-key")))),
+            ]))
+        }, ..CollapsibleBubble::default()
     };
     let drive_card = Card {
         seats: vec![DataSeat::new("data-drive-card", None).expect("valid seat")],
@@ -147,30 +150,9 @@ pub(super) fn shell_admin_pane_body(hestia_certificate_opener: maud::Markup) -> 
                     (hestia_certificate_opener)
                 }
                 div class="system-service-controls" data-admin-service-controls {
-                    @for service in &services { (service) }
+                    (samba)
                 }
                 div class="update-status-container" data-admin-action-result data-og-affordance="toast-mapped-to-result-strip" aria-live="polite" {}
-            }
-        },
-        ..PaneFrame::default()
-    };
-    let key_frame = PaneFrame {
-        tone: PaneTone::Info,
-        title: Some("⚿ Key Management".into()),
-        body: html! {
-            div class="key-manager" {
-                div class="key-manager-content" {
-                    div class="key-manager-left" {
-                        div class="security-status" {
-                            (vault)
-                        }
-                    }
-                    div class="key-manager-right" {
-                        div class="key-actions" {
-                            @for button in &key_actions { (button) }
-                        }
-                    }
-                }
             }
         },
         ..PaneFrame::default()
@@ -207,8 +189,12 @@ pub(super) fn shell_admin_pane_body(hestia_certificate_opener: maud::Markup) -> 
             section class="mb-6" {
                 (system_frame)
             }
-            section class="mb-6" {
-                (key_frame)
+            section class="mb-6 admin-credential-sections" data-admin-credential-sections {
+                div hidden data-admin-credential-read hx-get="/admit/admin/credential-posture"
+                    hx-trigger="load" hx-swap="none" {}
+                (sign_in)
+                (vault)
+                (advanced)
             }
             section class="mb-6" {
                 (disk_frame)
@@ -220,7 +206,7 @@ pub(super) fn shell_admin_pane_body(hestia_certificate_opener: maud::Markup) -> 
 
 fn shell_admin_dialogs() -> maud::Markup {
     use maud::html;
-    use xenia_kit::{fragment::DataSeat, ux::{ActionRow, Button, ButtonTone, Dialog, DialogId, DialogSeats, DialogSize, Form, Hx, Swap}};
+    use xenia_kit::{fragment::DataSeat, ux::{ActionRow, Button, ButtonTone, Dialog, DialogId, DialogSeats, DialogSize, Form, Hx, Input, Swap}};
 
     let dialog = |id, title, size, body| {
         Dialog::new(DialogId::new(id).expect("valid Admin dialog id"), title, size, body)
@@ -251,5 +237,19 @@ fn shell_admin_dialogs() -> maud::Markup {
                 dialog: vec![DataSeat::new("data-keys-modal", None).expect("valid seat")],
                 ..DialogSeats::default()
             }))
+        (dialog("admin-vault-auto-unlock-confirm", "Turn off vault auto-unlock?", DialogSize::Small,
+            Form::render_dialog("admin-vault-auto-unlock-form", html! {
+                p { "After restarting, you’ll need a vault password to open the vault. Confirm that you know a password that unlocks it." }
+                div data-dialog-form-fields {
+                    (Input {
+                        label: Some("Current Vault Password".into()), name: Some("passphrase".into()), kind: Some("password".into()),
+                        autocomplete: Some("off".into()), required: true, ..Input::default()
+                    })
+                }
+            }))
+            .with_action_row(ActionRow::new(Button::dismiss("Cancel"), Button {
+                tone: Some(ButtonTone::Primary), form: Some("admin-vault-auto-unlock-form".into()),
+                ..Button::new("Turn off")
+            })))
     }
 }

@@ -237,6 +237,7 @@
       "appliance/exousia-attendance/read-exousia-posture-bound-or-unbound",
       "appliance/exousia-attendance/read-the-attendance-inactivity-limit-in-seconds",
       "appliance/exousia-attendance/reset-the-exousia-attendance-posture-by-ending-the-current-attendance",
+      "appliance/exousia-attendance/set-the-pin-required-flag-by-its-pin-required",
       "appliance/exousia-attendance/status-vault-unlock-and-pin-required-in-one-read",
       "appliance/exousia-attendance/validate-the-current-exousia-attendance-without-touching-it",
       "appliance/guest-cartridge-registry/add-one-guest-cartridge-by-its-id",

@@ -271,7 +271,6 @@
     const tabState = Object.assign({ starredTab: 'stats' }, loadTabState());
     const headerState = { isAdmin: false };
     const adminButton = document.querySelector('[data-admin-button]');
-    const changePinButton = document.querySelector('[data-change-pin-button]');
     const modalBackdrop = document.querySelector('[data-pin-modal-backdrop]');
     const modalTitle = document.getElementById('pin-modal-title');
     const modalMessage = document.querySelector('[data-pin-modal-message]');
@@ -498,7 +497,7 @@
       if (!(modalBackdrop instanceof HTMLDialogElement) || modalBackdrop.open) return;
       pinDialogGeneration++;
       modalMode = mode;
-      modalTitle.textContent = mode === 'change' ? 'Change Admin PIN' : 'Enter Admin Mode';
+      modalTitle.textContent = mode === 'change' ? 'Change Appliance PIN' : 'Enter Admin Mode';
       modalBackdrop.querySelector('[data-pin-enter-panel]').hidden = mode === 'change';
       modalBackdrop.querySelector('[data-pin-change-panel]').hidden = mode !== 'change';
       const enterForm = modalBackdrop.querySelector('[data-pin-enter-form]');
@@ -1914,7 +1913,12 @@
       if (headerState.isAdmin) await clearAdminMode();
       else openPinModal('enter', event.currentTarget);
     });
-    changePinButton?.addEventListener('click', event => openPinModal('change', event.currentTarget));
+    document.body.addEventListener('click', event => {
+      const button = event.target instanceof Element ? event.target.closest('[data-change-pin-button]') : null;
+      if (!button || !headerState.isAdmin) return;
+      event.preventDefault();
+      openPinModal('change', button);
+    });
     modalBackdrop?.querySelectorAll('[data-pin-cancel]').forEach(button => button.addEventListener('click', () => closePinModal()));
     function attendancePinFailureMessage(response, result, jsonValid) {
       if (!response || response.status === 503) return "Crown can't reach Caduceus";
@@ -1980,16 +1984,16 @@
       if (confirmButton) confirmButton.disabled = true;
       try {
       if (modalMode === 'change') {
-        if (!changeCurrentPinInput.value || !newPinInput.value || !confirmPinInput.value) { showPinFailure('Fill in all PIN fields.'); return; }
+        if (!changeCurrentPinInput.value || !newPinInput.value || !confirmPinInput.value) { showPinFailure('Fill in all Appliance PIN fields.'); return; }
         if (newPinInput.value !== confirmPinInput.value) { showPinFailure('The new PINs do not match.'); return; }
         try { const response = await fetch('/api/v1/attendance/change-pin', { method: 'POST', headers: { 'Content-Type': 'application/json' }, cache: 'no-store', body: JSON.stringify({ currentPin: changeCurrentPinInput.value, newPin: newPinInput.value }) }); const result = await response.json().catch(() => ({}));
-          if (!response.ok || result.ok !== true) { const returnedError = result?.error || result?.message || receiptSignal(result); showPinFailure(returnedError || 'Failed to change PIN', 'Could not change the Admin PIN.'); return; }
-        } catch (_) { showPinFailure('Could not change the Admin PIN.'); return; }
+          if (!response.ok || result.ok !== true) { const returnedError = result?.error || result?.message || receiptSignal(result); showPinFailure(returnedError || 'Failed to change PIN', 'Could not change the Appliance PIN.'); return; }
+        } catch (_) { showPinFailure('Could not change the Appliance PIN.'); return; }
         closePinModal();
-        showCoronatioToast('Admin PIN changed.', 'success');
+        showCoronatioToast('Appliance PIN changed.', 'success');
         return;
       }
-      if (modalMode === 'enter' && !currentPinInput.value) { showPinFailure('Enter your Admin PIN.'); return; }
+      if (modalMode === 'enter' && !currentPinInput.value) { showPinFailure('Enter your Appliance PIN.'); return; }
       if (modalMode !== 'enter') return;
       const dialog = modalBackdrop;
       const generation = pinDialogGeneration;
@@ -2013,7 +2017,7 @@
         return;
       }
       const failure = attendancePinFailureMessage(response, result, jsonValid);
-      if (failure) { showPinFailure(failure, response.status === 401 ? 'That Admin PIN was not accepted.' : 'Could not verify the Admin PIN.'); return; }
+      if (failure) { showPinFailure(failure, response.status === 401 ? 'That Appliance PIN was not accepted.' : 'Could not verify the Appliance PIN.'); return; }
       if (response.status !== 200) {
         await failAdminAdmission(openedAttendance, admissionDocument, isCurrent);
         return;

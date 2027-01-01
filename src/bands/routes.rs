@@ -10,14 +10,14 @@ use axum::response::{Html, IntoResponse, Response};
 use axum::routing::{get, post};
 use crate::bands::{indicators, iris, pulse, xenia_discovery};
 use crate::bands::caduceus::{
-    admin_user_keys_attendance_gate, admin_user_keys_auto_unlock_route,
+    admin_user_keys_attendance_gate, admin_credential_posture_route, admin_pin_required_route, admin_vault_auto_unlock_route,
     admin_user_keys_delete_route, admin_user_keys_fragment_route, admin_user_keys_put_route,
     admin_user_keys_service_route, caduceus_config_set,
     caduceus_http_json, caduceus_http_json_with_attendance_and_document,
     caduceus_http_json_with_attendance_and_document_timeout, caduceus_receipt_matches_path,
     caduceus_tab_visibility_lkg_clear, caduceus_tab_visibility_lkg_read,
     caduceus_tab_visibility_lkg_set, CaduceusHttpReadback, update_manager_named_read,
-    AdminServiceCredentials, AdminUserKeyDelete, AdminUserKeyPut, AdminVaultAutoUnlock,
+    AdminServiceCredentials, AdminUserKeyDelete, AdminUserKeyPut, AdminPinRequired, AdminVaultAutoUnlock,
 };
 use crate::bands::contracts::{
     APPLIANCE_CONFIG_JSON, AppState, CoronatioRoot, CoronatioTabContract, FavoriteManifest,
@@ -151,9 +151,14 @@ pub(crate) fn admin_user_keys_routes(state: &AppState) -> Router<AppState> {
             ADMIN_USER_KEYS_SERVICE,
             post::<_, (_, _, Result<Form<AdminServiceCredentials>, FormRejection>), _>(admin_user_keys_service_route),
         )
+        .route("/admit/admin/credential-posture", get(admin_credential_posture_route))
+        .route(
+            "/admit/admin/pin-required",
+            post::<_, (_, _, Result<Json<AdminPinRequired>, JsonRejection>), _>(admin_pin_required_route),
+        )
         .route(
             ADMIN_USER_KEYS_AUTO_UNLOCK,
-            post::<_, (_, _, Result<Json<AdminVaultAutoUnlock>, JsonRejection>), _>(admin_user_keys_auto_unlock_route),
+            post::<_, (_, _, Result<Json<AdminVaultAutoUnlock>, JsonRejection>), _>(admin_vault_auto_unlock_route),
         )
         .route_layer(axum::extract::DefaultBodyLimit::max(8 * 1024))
         .route_layer(axum::middleware::from_fn(face_stage_route_gate))

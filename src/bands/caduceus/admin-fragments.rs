@@ -24,7 +24,7 @@ use crate::bands::router_readback::{
     admin_admission_refusal, expired_attendance_fragment_response,
 };
 use crate::bands::routes::{
-    ADMIN_USER_KEYS_AUTO_UNLOCK, ADMIN_USER_KEYS_DELETE, ADMIN_USER_KEYS_PUT,
+    ADMIN_USER_KEYS_DELETE, ADMIN_USER_KEYS_PUT,
     ADMIN_USER_KEYS_SERVICE,
 };
 use crate::bands::shell::{face_stage_route_gate, CROWN_CONTENT_SECURITY_POLICY};
@@ -72,6 +72,8 @@ fn admin_fragment_with_toast(fragment: String, kind: ToastKind, message: &str) -
 const KEYMAN_USER_KEYS_LIST: &str = "/api/v1/storage/keyman-vault/list-the-user-managed-keys-in-the-secrets-register";
 const KEYMAN_USER_KEYS_PUT: &str = "/api/v1/storage/keyman-vault/set-a-named-value-into-the-keyman-vault-with-an-optional-about-note";
 const KEYMAN_USER_KEYS_DELETE: &str = "/api/v1/storage/keyman-vault/delete-a-user-managed-key-from-the-keyman-vault-and-secrets-register";
+const GATE_STATUS: &str = "/api/v1/appliance/exousia-attendance/status-vault-unlock-and-pin-required-in-one-read";
+const PIN_REQUIRED_POSTURE: &str = "/api/v1/appliance/exousia-attendance/set-the-pin-required-flag-by-its-pin-required";
 const VAULT_AUTO_UNLOCK_POSTURE: &str = "/api/v1/storage/vault-unlock/set-vault-auto-unlock-posture-on-or-off";
 
 pub(crate) async fn admin_user_keys_attendance_gate(
@@ -191,28 +193,109 @@ pub(crate) async fn admin_user_keys_service_route(
     refresh_admin_user_keys(attendance, action).await
 }
 
-pub(crate) async fn admin_user_keys_auto_unlock_route(
+#[derive(serde::Serialize, Default)]
+struct AdminCredentialPosture {
+    pin_required: Option<bool>,
+    vault_mounted: Option<bool>,
+    auto_unlock: Option<bool>,
+}
+
+async fn vault_auto_unlock_gate() -> AdminCredentialPosture {
+    use serde_json::Value;
+    let gate = caduceus_http("POST", GATE_STATUS).await;
+    if !gate.ok || !(200..300).contains(&gate.status) {
+        return AdminCredentialPosture::default();
+    }
+    let read = |path: &str| gate.body.pointer(path).and_then(Value::as_bool);
+    let readable = read("/vault/readable") == Some(true);
+    AdminCredentialPosture {
+        pin_required: read("/pin/pin_required"),
+        vault_mounted: readable.then(|| read("/vault/mounted")).flatten(),
+        auto_unlock: readable.then(|| read("/vault/auto_decrypt_enabled")).flatten(),
+    }
+}
+
+fn admin_credential_reply(posture: AdminCredentialPosture, ok: bool, message: &'static str) -> Response {
+    ([(header::CACHE_CONTROL, "no-store")], Json(serde_json::json!({
+        "posture": posture, "ok": ok, "message": message,
+    }))).into_response()
+}
+
+pub(crate) async fn admin_credential_posture_route() -> Response {
+    admin_credential_reply(vault_auto_unlock_gate().await, true, "")
+}
+
+#[derive(Deserialize)]
+pub(crate) struct AdminPinRequired {
+    pin_required: bool,
+}
+
+pub(crate) async fn admin_pin_required_route(
+    axum::Extension(attendance): axum::Extension<MutationAttendance>,
+    input: Result<Json<AdminPinRequired>, axum::extract::rejection::JsonRejection>,
+) -> Response {
+    let before = vault_auto_unlock_gate().await;
+    let Ok(Json(input)) = input else {
+        return admin_credential_reply(before, false, "Choose a PIN setting.");
+    };
+    if before.pin_required.is_none() {
+        return admin_credential_reply(before, false, "The PIN requirement is unavailable.");
+    }
+    let result = admin_user_keys_call(&attendance, PIN_REQUIRED_POSTURE,
+        serde_json::json!({"pin_required": input.pin_required}), 30).await;
+    if result.status == 401 { return expired_attendance_fragment_response(); }
+    let after = vault_auto_unlock_gate().await;
+    let ok = result.ok && (200..300).contains(&result.status) && after.pin_required == Some(input.pin_required);
+    admin_credential_reply(after, ok, if ok { "PIN requirement updated." } else { "The PIN requirement change could not be confirmed." })
+}
+
+pub(crate) async fn admin_vault_auto_unlock_route(
     axum::Extension(attendance): axum::Extension<MutationAttendance>,
     input: Result<Json<AdminVaultAutoUnlock>, axum::extract::rejection::JsonRejection>,
 ) -> Response {
-    let action = match input {
-        Ok(Json(input)) if input.enabled => Ok(Some(AdminUserKeysAction::AutoUnlock { enabled: true, passphrase: None })),
-        Ok(Json(input)) => Ok(Some(AdminUserKeysAction::AutoUnlock { enabled: false, passphrase: input.passphrase })),
-        Err(_) => Err("Choose an auto-unlock setting."),
+    let before = vault_auto_unlock_gate().await;
+    let Ok(Json(input)) = input else {
+        return admin_credential_reply(before, false, "Choose an auto-unlock setting.");
     };
-    refresh_admin_user_keys(attendance, action).await
+    match (before.vault_mounted, before.auto_unlock) {
+        (Some(true), Some(_)) => {},
+        (Some(false), _) => return admin_credential_reply(before, false, "Unlock the vault first."),
+        _ => return admin_credential_reply(before, false, "The vault auto-unlock status is unavailable."),
+    }
+    let payload = if input.enabled { serde_json::json!({"enabled": true}) }
+        else if let Some(passphrase) = input.passphrase.filter(|value| !value.is_empty()) {
+            serde_json::json!({"enabled": false, "passphrase": passphrase})
+        } else {
+            return admin_credential_reply(before, false, "Enter your current vault password to disable auto-unlock.");
+        };
+    let result = admin_user_keys_call(&attendance, VAULT_AUTO_UNLOCK_POSTURE, payload, 120).await;
+    if result.status == 401 { return expired_attendance_fragment_response(); }
+    let after = vault_auto_unlock_gate().await;
+    let ok = result.ok && (200..300).contains(&result.status)
+        && result.body.get("ok").and_then(serde_json::Value::as_bool) == Some(true)
+        && result.body.get("success").and_then(serde_json::Value::as_bool) == Some(true)
+        && after.auto_unlock == Some(input.enabled);
+    let message = if ok {
+        if input.enabled { "Vault auto-unlock enabled." } else { "Vault auto-unlock disabled." }
+    } else {
+        match super::caduceus_body_signal(&result.body) {
+            Some("vault-auto-decrypt-passphrase-required") => "Enter your current vault password to disable auto-unlock.",
+            Some("vault-auto-decrypt-passphrase-invalid") => "The current vault password was not accepted.",
+            Some("vault-must-be-mounted") => "Unlock the vault first.",
+            _ => "The vault did not confirm the auto-unlock change.",
+        }
+    };
+    admin_credential_reply(after, ok, message)
 }
 
 enum AdminUserKeysAction {
     Put { name: String, about: Option<String>, value: String },
     Delete { name: String },
     Service(AdminServiceCredentials),
-    AutoUnlock { enabled: bool, passphrase: Option<String> },
 }
 
 impl AdminUserKeysAction {
     async fn status(self, attendance: &MutationAttendance) -> Result<&'static str, ()> {
-        use serde_json::Value;
         // Allow the declared Caduceus deadlines to finish. Mutation replies are
         // never rendered, even when upstream returns diagnostic text.
         let (readback, success, unconfirmed) = match self {
@@ -230,29 +313,6 @@ impl AdminUserKeysAction {
                 (admin_user_keys_call(attendance, TRANSMISSION_KEYS_REPLACE_TARGET, payload, 180).await,
                     success, "The service credential update could not be confirmed.")
             }
-            Self::AutoUnlock { enabled, passphrase } => {
-                match vault_auto_unlock_gate().await {
-                    Some((Some(true), Some(_))) => {},
-                    Some((Some(false), _)) => return Ok("The vault must be mounted first."),
-                    _ => return Ok("The vault auto-unlock status is unavailable."),
-                }
-                let payload = if enabled { serde_json::json!({"enabled": true}) }
-                    else if let Some(passphrase) = passphrase { serde_json::json!({"enabled": false, "passphrase": passphrase}) }
-                    else { serde_json::json!({"enabled": false}) };
-                let result = admin_user_keys_call(attendance, VAULT_AUTO_UNLOCK_POSTURE, payload, 120).await;
-                if result.status == 401 { return Err(()); }
-                if result.ok && (200..300).contains(&result.status)
-                    && result.body.get("ok").and_then(Value::as_bool) == Some(true)
-                    && result.body.get("success").and_then(Value::as_bool) == Some(true) {
-                    return Ok(if enabled { "Vault auto-unlock enabled." } else { "Vault auto-unlock disabled." });
-                }
-                return Ok(match super::caduceus_body_signal(&result.body) {
-                    Some("vault-auto-decrypt-passphrase-required") => "Enter your current vault password to disable auto-unlock.",
-                    Some("vault-auto-decrypt-passphrase-invalid") => "The current vault password was not accepted.",
-                    Some("vault-must-be-mounted") => "The vault must be mounted first.",
-                    _ => "The vault did not confirm the auto-unlock change.",
-                });
-            }
         };
         if readback.status == 401 { return Err(()); }
         Ok(if readback.ok && (200..300).contains(&readback.status) && readback.body.get("ok").and_then(|ok| ok.as_bool()) == Some(true) {
@@ -261,16 +321,6 @@ impl AdminUserKeysAction {
             unconfirmed
         })
     }
-}
-
-async fn vault_auto_unlock_gate() -> Option<(Option<bool>, Option<bool>)> {
-    use serde_json::Value;
-    let gate = caduceus_http("POST", "/api/v1/appliance/exousia-attendance/status-vault-unlock-and-pin-required-in-one-read").await;
-    if !gate.ok || !(200..300).contains(&gate.status) || gate.body.pointer("/vault/readable").and_then(Value::as_bool) != Some(true) {
-        return None;
-    }
-    Some((gate.body.pointer("/vault/mounted").and_then(Value::as_bool),
-          gate.body.pointer("/vault/auto_decrypt_enabled").and_then(Value::as_bool)))
 }
 
 async fn refresh_admin_user_keys(
@@ -304,7 +354,7 @@ async fn refresh_admin_user_keys(
         } else {
             (None, None)
         };
-        Ok((render_admin_user_keys(entries.map(Vec::as_slice), presence, status, vault_auto_unlock_gate().await), toast))
+        Ok((render_admin_user_keys(entries.map(Vec::as_slice), presence, status), toast))
     }.await;
     let (markup, toast) = match rendered { Ok(rendered) => rendered, Err(()) => return expired_attendance_fragment_response() };
     let markup = match toast {
@@ -315,13 +365,13 @@ async fn refresh_admin_user_keys(
 }
 
 fn admin_user_keys_status_success(message: &str) -> bool {
-    matches!(message, "Key saved." | "Key deleted." | "PIA VPN credentials updated." | "Transmission credentials updated." | "Vault auto-unlock enabled." | "Vault auto-unlock disabled.")
+    matches!(message, "Key saved." | "Key deleted." | "PIA VPN credentials updated." | "Transmission credentials updated.")
 }
 
-fn render_admin_user_keys(entries: Option<&[serde_json::Value]>, presence: (Option<bool>, Option<bool>), status: Option<&'static str>, vault: Option<(Option<bool>, Option<bool>)>) -> String {
+fn render_admin_user_keys(entries: Option<&[serde_json::Value]>, presence: (Option<bool>, Option<bool>), status: Option<&'static str>) -> String {
     use maud::Render;
     use xenia_kit::fragment::DataSeat;
-    use xenia_kit::keys_modal::{KeyDeleteAction, KeyEntry, KeyEntryState, KeyFormKind, KeyFormTarget, VaultAutoUnlockSection, VaultAutoUnlockState, YourKeysBody};
+    use xenia_kit::keys_modal::{KeyDeleteAction, KeyEntry, KeyEntryState, KeyFormKind, KeyFormTarget, YourKeysBody};
     use xenia_kit::ux::{Hx, Swap};
 
     let seat = |name| DataSeat::new(name, None).expect("static form seat");
@@ -385,23 +435,10 @@ fn render_admin_user_keys(entries: Option<&[serde_json::Value]>, presence: (Opti
     let list_failed = entries.is_none();
     let status_message = status.or(if list_failed { Some("Your keys could not be listed. Close and reopen this window to try again.") } else { None });
     let status_error = status_message.is_some_and(|message| !admin_user_keys_status_success(message));
-    let vault_state = match vault {
-        Some((Some(false), _)) => VaultAutoUnlockState::Unmounted,
-        Some((Some(true), Some(true))) => VaultAutoUnlockState::Enabled,
-        Some((Some(true), Some(false))) => VaultAutoUnlockState::Disabled,
-        _ => VaultAutoUnlockState::Unavailable,
-    };
-    let auto_form = |marker| KeyFormTarget {
-        action: Some(ADMIN_USER_KEYS_AUTO_UNLOCK.into()), seats: vec![seat(marker)], ..KeyFormTarget::default()
-    };
     YourKeysBody {
         blurb: "These are your appliance service credentials and personal vault keys. Values are never shown back to you.".into(),
         status_message: status_message.map(str::to_owned), status_error, entries: keys, add_entry: Some(add),
-        vault_auto_unlock: Some(VaultAutoUnlockSection {
-            state: vault_state, enable_form: Some(auto_form("data-vault-auto-unlock-enable")),
-            disable_form: Some(auto_form("data-vault-auto-unlock-disable")), password_field: "passphrase".into(),
-            ..VaultAutoUnlockSection::default()
-        }), ..YourKeysBody::default()
+        vault_auto_unlock: None, ..YourKeysBody::default()
     }.render().into_string()
 }
 

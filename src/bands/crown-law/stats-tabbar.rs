@@ -34,7 +34,7 @@ pub(crate) fn caduceus_admin_service_state(id: &str, readback: &CaduceusHttpRead
         "ssh-password-authentication" => "SSH Password Authentication",
         "ssh-service" => "SSH Service",
         "samba-file-sharing" => "Samba File Sharing",
-        "passwordless-sudo" => "Passwordless sudo",
+        "passwordless-sudo" => "Skip password for admin commands",
         _ => "Service",
     };
     if !readback.ok {
@@ -170,7 +170,7 @@ fn render_admin_service_card_html(id: &str, readback: Option<&CaduceusHttpReadba
         },
         "passwordless-sudo" => InformedBoolean {
             active_tone: ScaleTone::Warning,
-            ..InformedBoolean::new("Passwordless sudo", xenia_kit::explain_dot!("Passwordless sudo", "Lets the owner use sudo without entering their account password.", Does, "Turn off to require the owner password."))
+            ..InformedBoolean::new("Skip password for admin commands", xenia_kit::explain_dot!("Skip password for admin commands", "Lets the owner use sudo without entering their account password.", Does, "Turn off to require the owner password."))
         },
         _ => {
             let fault = readback.filter(|value| !value.ok).map(|value| value.first_missing_signal.as_str())

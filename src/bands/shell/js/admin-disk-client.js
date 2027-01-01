@@ -2,7 +2,7 @@ document.currentScript.coronatioFactories.disk = function ({
   caduceusReceiptMatchesPath, closeCrownDialog, currentAttendance, headerState,
   immortalFloorGuestSlot, morphLivePane, openCrownDialog, receiptSignal, scaffoldRegistry,
   sessionLawfulTab, viewportFamilyAdmitted,
-}, { managerGuideModal, managerKeyModal, managerModal }) {
+}, { managerKeyModal, managerModal }) {
     const adminDiskSnapshotFamily = Object.freeze({ paneId: 'admin', topics: [], snapshotRoutes: ['/api/v1/storage/disk/census'], authClass: 'admin', timeoutMs: 15000 });
     let adminDiskSnapshotOwner = null;
     let adminDiskSnapshotLastGood = null;
@@ -1251,7 +1251,7 @@ document.currentScript.coronatioFactories.disk = function ({
       const manager = target?.closest('[data-manager-open]');
       if (manager && headerState.isAdmin) {
         const kind = manager.dataset.managerOpen;
-        if (kind === 'key-guide') managerGuideModal(manager); else managerKeyModal(kind, manager);
+        managerKeyModal(kind, manager);
       }
     });
     document.body.addEventListener('keydown', event => {

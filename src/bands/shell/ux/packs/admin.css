@@ -227,74 +227,17 @@ dialog#admin-appliance-logs td:nth-child(2) {
     white-space: normal;
   }
 
-  .admin-tablet [data-manager-open="key-guide"] {
-    min-height: 44px;
-  }
-
 }
 
 /* END OG src/tablets/admin/components/SystemControls.css */
 
-/* BEGIN OG src/tablets/admin/components/KeyManager.css */
-
-.key-manager-content {
-  display: flex;
-  gap: 16px;
+.admin-credential-sections {
+  display: grid;
+  gap: 1rem;
 }
 
-.key-manager-left {
-  flex: 2;
-}
-
-.key-manager-right {
-  flex: 1;
-  min-width: 250px;
-}
-
-.security-status {
-  display: flex;
-  flex-direction: column;
-  gap: 15px;
-}
-
-.status-item {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-}
-.admin-tablet .status-details p { margin: 0; }
-
-.status-icon {
-  font-size: 1.5rem;
-  margin-top: 2px;
-}
-.status-icon.secure {
-  color: var(--success);
-}
-
-
-
-.key-actions {
-  display: flex;
-  flex-direction: column;
-  gap: 15px;
-  position: sticky;
-  top: 20px;
-}
-
-/* Responsive layout */
-@media (max-width: 768px) {
-  .key-manager-content {
-    flex-direction: column;
-  }
-  
-  .key-manager-right {
-    min-width: 100%;
-  }
-  
-  .key-actions {
-    position: static;
-  }
+[data-admin-pin-status]:empty {
+  display: none;
 }
 
 /* Modal form styles (for the extracted components) */
@@ -555,9 +498,4 @@ dialog#admin-appliance-logs td:nth-child(2) {
   .vault-unlock-panel label { grid-column: auto; }
 }
 
-[data-manager-modal="key-guide"] .key-guide-stack { display: grid; gap: 16px; }
-[data-manager-modal="key-guide"] .key-guide-op + .key-guide-op { margin-top: 1rem; }
-[data-manager-modal="key-guide"] .key-guide-op p { margin: 0 0 0.5rem; }
-[data-manager-modal="key-guide"] .key-guide-op p:last-child { margin-bottom: 0; }
-[data-manager-modal="key-guide"] code { padding: 0.1em 0.4em; border-radius: 999px; background: var(--surface-soft); color: var(--text); overflow-wrap: anywhere; }
 .admin-tablet .drive-card-space[hidden], .admin-tablet .drive-card-hint[hidden], .admin-tablet .drive-space-bar[hidden] { display: none; }

@@ -1,5 +1,5 @@
 document.currentScript.coronatioFactories.adminPane = function ({
-  closeCrownDialog, currentAttendance, headerState, receiptSignal, showCoronatioToast, switchScopedTabs,
+  closeCrownDialog, currentAttendance, headerState, openOwnedCrownDialog, receiptSignal, showCoronatioToast, switchScopedTabs,
 }) {
     const adminUserKeysPath = '/admit/admin/user-keys';
     const adminServiceCredentialsPath = `${adminUserKeysPath}/service`;
@@ -43,44 +43,133 @@ document.currentScript.coronatioFactories.adminPane = function ({
       notice.textContent = message;
       slot.replaceChildren(notice);
     }
-    document.addEventListener('submit', async event => {
+    const credentialRoot = '[data-admin-credential-sections]';
+    const credentialPosturePath = '/admit/admin/credential-posture';
+    const vaultConfirmId = 'admin-vault-auto-unlock-confirm';
+    const credentialReads = new WeakMap();
+    const credentialWrites = new WeakSet();
+
+    function adminCredentialRoot(node) {
+      const pane = node?.closest('[data-pane-panel="admin"]');
+      return pane?.querySelector(credentialRoot);
+    }
+    function paintCredentialPosture(root, posture) {
+      for (const [id, value, available] of [
+        ['require-appliance-pin', posture?.pin_required, true],
+        ['vault-auto-unlock', posture?.auto_unlock, posture?.vault_mounted === true],
+      ]) {
+        const input = root.querySelector(`[data-admin-credential-switch="${id}"]`);
+        if (!input) continue;
+        input.defaultChecked = value === true;
+        input.checked = value === true;
+        input.disabled = typeof value !== 'boolean' || !available;
+        input.closest('label')?.classList.toggle('ui-switch--disabled', input.disabled);
+      }
+      root.querySelector('[data-admin-pin-status]').textContent = typeof posture?.pin_required === 'boolean'
+        ? '' : 'PIN requirement unavailable.';
+      root.querySelector('[data-admin-vault-status]').textContent = posture?.vault_mounted === true ? 'Vault Unlocked'
+        : posture?.vault_mounted === false ? 'Vault Locked' : 'Vault Status Unavailable';
+    }
+    document.body.addEventListener('htmx:beforeRequest', event => {
+      const { elt, target, xhr, requestConfig, pathInfo } = event.detail || {};
+      if (requestConfig?.path !== credentialPosturePath) return;
+      const attendance = currentAttendance();
+      const root = adminCredentialRoot(elt);
+      if (!root || elt !== root.querySelector('[data-admin-credential-read]') || target !== elt || !attendance || !xhr
+          || requestConfig.verb !== 'get' || pathInfo?.finalRequestPath !== credentialPosturePath
+          || credentialWrites.has(root)) {
+        event.preventDefault();
+        return;
+      }
+      xhr.timeout = 15000;
+      credentialReads.set(xhr, { root, attendance });
+    });
+    document.body.addEventListener('htmx:afterRequest', event => {
+      const xhr = event.detail?.xhr;
+      const read = xhr && credentialReads.get(xhr);
+      if (!read || !read.root.isConnected || read.attendance !== currentAttendance()
+          || credentialWrites.has(read.root)) return;
+      let posture;
+      if (xhr.status === 200) {
+        try { posture = JSON.parse(xhr.responseText).posture; } catch (_) {}
+      }
+      paintCredentialPosture(read.root, posture);
+    });
+
+    async function writeCredentialPosture(root, path, payload) {
+      const attendance = currentAttendance();
+      if (!headerState.isAdmin || !attendance || credentialWrites.has(root)) return;
+      credentialWrites.add(root);
+      root.querySelectorAll('[data-admin-credential-switch]').forEach(input => { input.disabled = true; });
+      const current = () => root.isConnected && headerState.isAdmin && attendance === currentAttendance();
+      try {
+        const response = await fetch(path, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, cache: 'no-store',
+          body: JSON.stringify(payload), signal: AbortSignal.timeout(150000),
+        });
+        if (!response.ok) throw new Error('credential-posture-request-failed');
+        const result = await response.json();
+        if (!current()) return;
+        paintCredentialPosture(root, result.posture);
+        showCoronatioToast(result.message, result.ok ? 'success' : 'error');
+      } catch (_) {
+        if (!current()) return;
+        paintCredentialPosture(root, null);
+        showCoronatioToast('Could not confirm the setting. Checking again…', 'error');
+        try {
+          const read = await fetch(credentialPosturePath, { cache: 'no-store', signal: AbortSignal.timeout(15000) });
+          const result = read.ok ? await read.json() : null;
+          if (current()) paintCredentialPosture(root, result?.posture);
+        } catch (_) {}
+      } finally {
+        credentialWrites.delete(root);
+      }
+    }
+    function closeVaultConfirmation(dialog, options) {
+      const input = dialog.querySelector('input[name="passphrase"]');
+      if (input) input.value = '';
+      closeCrownDialog(dialog, options);
+    }
+    document.addEventListener('change', event => {
+      const input = event.target;
+      if (!input.matches?.('[data-admin-credential-switch]')) return;
+      const desired = input.checked;
+      // Only the appliance readback changes the displayed posture. Cancel has nothing to undo.
+      input.checked = input.defaultChecked;
+      const root = adminCredentialRoot(input);
+      if (!root?.contains(input) || input.disabled || !headerState.isAdmin || !currentAttendance()
+          || credentialWrites.has(root)) return;
+      if (input.dataset.adminCredentialSwitch === 'require-appliance-pin') {
+        void writeCredentialPosture(root, '/admit/admin/pin-required', { pin_required: desired });
+      } else if (desired) {
+        void writeCredentialPosture(root, `${adminUserKeysPath}/vault-auto-unlock`, { enabled: true });
+      } else {
+        const dialog = input.closest('[data-pane-panel="admin"]').querySelector(`dialog#${vaultConfirmId}`);
+        if (dialog) openOwnedCrownDialog(dialog, options => closeVaultConfirmation(dialog, options), input);
+      }
+    });
+    document.addEventListener('submit', event => {
       const form = event.target;
-      if (!(form instanceof HTMLFormElement) || !form.matches('form[data-vault-auto-unlock-enable], form[data-vault-auto-unlock-disable]')) return;
+      if (!form.matches?.('form#admin-vault-auto-unlock-form')) return;
       event.preventDefault();
-      event.stopPropagation();
+      const dialog = form.closest(`dialog#${vaultConfirmId}:modal`);
+      const root = adminCredentialRoot(form);
       const input = form.querySelector('input[name="passphrase"]');
       const passphrase = input?.value;
       if (input) input.value = '';
-      const enabled = form.hasAttribute('data-vault-auto-unlock-enable');
-      const dialog = form.closest('dialog#admin-user-keys:modal');
-      const slot = dialog?.querySelector(`#${adminUserKeysSlotId}`);
-      const attendance = currentAttendance();
-      if (!slot || !slot.contains(form) || !headerState.isAdmin || !attendance || adminUserKeysRequests.has(slot)) return;
-      const controller = new AbortController();
-      adminUserKeysRequests.set(slot, controller);
-      slot.setAttribute('aria-busy', 'true');
-      try {
-        const response = await fetch(`${adminUserKeysPath}/vault-auto-unlock`, {
-          method: 'POST', headers: { 'Content-Type': 'application/json' }, cache: 'no-store',
-          body: JSON.stringify(enabled ? { enabled: true } : { enabled: false, passphrase }), signal: controller.signal,
-        });
-        const markup = await response.text();
-        if (adminUserKeysRequests.get(slot) !== controller || !dialog.open || !slot.isConnected
-            || !headerState.isAdmin || attendance !== currentAttendance()) return;
-        if (!response.ok) throw new Error('auto-unlock-request-failed');
-        window.htmx.swap(slot, markup, { swapStyle: 'innerHTML' });
-      } catch (_) {
-        if (adminUserKeysRequests.get(slot) === controller && dialog.open && slot.isConnected && headerState.isAdmin) {
-          showAdminUserKeysNotice(slot, 'Your keys could not be refreshed. Close and reopen to try again.');
-          showCoronatioToast('Could not change vault auto-unlock.', 'error');
-        }
-      } finally {
-        if (adminUserKeysRequests.get(slot) === controller) {
-          adminUserKeysRequests.delete(slot);
-          slot.removeAttribute('aria-busy');
-        }
-      }
+      if (!dialog || !root || !passphrase) return;
+      closeVaultConfirmation(dialog);
+      void writeCredentialPosture(root, `${adminUserKeysPath}/vault-auto-unlock`, { enabled: false, passphrase });
     }, true);
+    window.addEventListener('coronatio:native-pane-reset', event => {
+      if (event.detail?.id !== 'admin') return;
+      const dialog = event.detail.pane?.querySelector(`dialog#${vaultConfirmId}`);
+      if (dialog) closeVaultConfirmation(dialog, { restoreFocus: false });
+    });
+    window.addEventListener('coronatio:privileged-state-retired', () => {
+      const dialog = document.getElementById(vaultConfirmId);
+      if (dialog) closeVaultConfirmation(dialog, { restoreFocus: false });
+    });
     document.body.addEventListener('htmx:beforeRequest', event => {
       const { elt: source, target, xhr, requestConfig, pathInfo } = event.detail || {};
       const path = requestConfig?.path;

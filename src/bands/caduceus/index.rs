@@ -16,10 +16,10 @@ pub(crate) use admin_fragments::{
     admin_logs_fragment_route, admin_logs_level_fragment_route, admin_restart_list_fragment_route,
     admin_restart_service_fragment_route, admin_service_card_fragment_route,
     admin_toggle_fragment_route, admin_user_keys_attendance_gate,
-    admin_user_keys_auto_unlock_route, admin_user_keys_delete_route,
+    admin_credential_posture_route, admin_pin_required_route, admin_vault_auto_unlock_route, admin_user_keys_delete_route,
     admin_user_keys_fragment_route, admin_user_keys_put_route, admin_user_keys_service_route,
     AdminMutationResult, AdminServiceCredentials, AdminUserKeyDelete, AdminUserKeyPut,
-    AdminVaultAutoUnlock,
+    AdminPinRequired, AdminVaultAutoUnlock,
 };
 pub(crate) use hyalos::{
     caduceus_hyalos_reflect_best_effort, hyalos_clear_upload_history, hyalos_tail_readback,

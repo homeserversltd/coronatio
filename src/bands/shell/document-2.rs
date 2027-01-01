@@ -140,16 +140,6 @@ fn header_buttons() -> maud::Markup {
             "Current theme: light. Click to switch theme.",
             vec![DataSeat::new("data-theme-button", None).expect("valid theme button seat")],
         ).render())
-        span data-admin-only hidden {
-            (button(
-                "Change PIN",
-                "Change Admin Mode PIN",
-                vec![
-                    DataSeat::new("data-admin-only", None).expect("valid admin seat"),
-                    DataSeat::new("data-change-pin-button", None).expect("valid change PIN seat"),
-                ],
-            ).render())
-        }
         (button(
             "Enter Admin Mode",
             "Enter or exit Admin Mode",
@@ -601,7 +591,7 @@ fn render_edit_note_dialog() -> maud::Markup {
 fn render_manager_dialogs() -> maud::Markup {
     use maud::{html, Markup};
     use xenia_kit::fragment::DataSeat;
-    use xenia_kit::composite::{DangerCallout, DangerCalloutSeats};
+    use xenia_kit::composite::DangerCallout;
     use xenia_kit::ux::{ActionRow, Button, ButtonTone, Checkbox, Dialog, DialogId, DialogSeats, DialogSize, Input, Select, SelectOption, Size};
 
     let manager = |kind: &str, title: &str, size, body: Markup, action: &str| {
@@ -634,28 +624,10 @@ fn render_manager_dialogs() -> maud::Markup {
     };
     let keep = Checkbox { label: "Keep my old password on this drive too".into(), seats: shell_dialog_seats(&["data-foreign-keep"]), ..Checkbox::default() };
     html! {
-        (manager("create-key", "Set New Encryption Key", DialogSize::Medium, html! {
+        (manager("create-key", "NAS Drive Encryption Key", DialogSize::Medium, html! {
             div data-keyman-fields {
                 p data-keyman-create-intro hidden {}
-                div {
-                    (select("Target Device:", "data-manager-target", &[("external", "External Device(s)"), ("vault", "System Vault"), ("both", "Both")], "both"))
-                    p data-keyman-target-line hidden {}
-                }
-                p data-keyman-slots aria-live="polite" hidden {}
-                div {
-                    (select("Key Operation:", "data-manager-strategy", &[("replace_primary", "Replace sticker password"), ("safe_rotation", "Keep old password working too (recommended)"), ("flexible_addition", "Add another password")], "safe_rotation"))
-                    p data-keyman-strategy-line hidden {}
-                    (DangerCallout {
-                        title: "WARNING".into(), hidden: true,
-                        seats: DangerCalloutSeats {
-                            root: shell_dialog_seats(&["data-keyman-replace-inline"]),
-                            body: shell_dialog_seats(&["data-keyman-replace-lines"]),
-                            ..Default::default()
-                        },
-                        ..Default::default()
-                    })
-                }
-                div data-keyman-current-vault hidden { (password("Current Vault Password:", "data-manager-old-vault-password", "current-password", Some("Enter current vault password"))) }
+                p data-keyman-create-devices aria-live="polite" hidden {}
                 div data-keyman-current-devices hidden {}
                 div {
                     (password("New Password:", "data-manager-password", "new-password", None))
@@ -666,21 +638,8 @@ fn render_manager_dialogs() -> maud::Markup {
             }
             section data-keyman-approval hidden {
                 p data-keyman-approval-target {}
-                p data-keyman-permanent {}
-                (DangerCallout {
-                    title: "WARNING".into(), hidden: true,
-                    seats: DangerCalloutSeats {
-                        root: shell_dialog_seats(&["data-keyman-replace-warning-wrap"]),
-                        body: shell_dialog_seats(&["data-keyman-replace-warning"]),
-                        ..Default::default()
-                    },
-                    ..Default::default()
-                })
-                div data-keyman-replace-ack-wrap hidden {
-                    (Checkbox { label: "I understand the device sticker password will no longer unlock the selected target(s) and this cannot be undone.".into(), seats: shell_dialog_seats(&["data-keyman-replace-ack"]), ..Checkbox::default() })
-                }
             }
-        }, "Set New Key"))
+        }, "Add Password"))
         template data-keyman-current-device-template {
             label {
                 span data-keyman-current-device-label {}
@@ -697,31 +656,24 @@ fn render_manager_dialogs() -> maud::Markup {
                 (select("Select Device to Update:", "data-manager-device", &[("", "Select a device")], ""))
                 p data-keyman-devices aria-live="polite" hidden {}
                 div data-keyman-device-password hidden { (password("Current Device Password:", "data-manager-current-password", "current-password", Some("Enter current device password"))) }
-                p data-keyman-slots aria-live="polite" hidden {}
                 div {
-                    (select("Key Management Strategy:", "data-manager-strategy", &[("replace_primary", "Replace sticker password"), ("safe_rotation", "Keep sticker password working too (recommended)"), ("flexible_addition", "Add vault key if a slot is free")], "safe_rotation"))
+                    (select("Key Management Strategy:", "data-manager-strategy", &[("replace_primary", "Replace the old drive password"), ("safe_rotation", "Keep the old drive password too (recommended)"), ("flexible_addition", "Add the vault key if possible")], "safe_rotation"))
                     p data-keyman-strategy-line hidden {}
                 }
             }
         }, "Sync Key to Drive"))
-        (manager("admin-password", "Update Admin Password", DialogSize::Medium, html! {
-            div data-keyman-fields {
-                section class="warning-section" { @for _ in 0..4 { p data-keyman-admin-warning hidden {} } }
-                (password("Current Admin Password:", "data-manager-old-password", "current-password", None))
-                (password("New Admin Password:", "data-manager-new-password", "new-password", None))
-                (password("Confirm New Password:", "data-manager-confirm-password", "new-password", None))
+        (manager("admin-password", "Change Owner Password", DialogSize::Medium, html! {
+            div data-dialog-form-fields data-keyman-fields {
+                p data-keyman-admin-warning hidden {}
+                p data-keyman-admin-warning hidden {}
+                p data-keyman-admin-warning hidden {}
+                p data-keyman-admin-warning hidden {}
+                div { (password("Current Owner Password", "data-manager-old-password", "current-password", None)) }
+                div { (password("New Owner Password", "data-manager-new-password", "new-password", None)) }
+                div { (password("Confirm New Password", "data-manager-confirm-password", "new-password", None)) }
                 p data-keyman-match aria-live="polite" hidden {}
             }
-        }, "Update Password"))
-        template data-manager-dialog-template="key-guide" {
-            (Dialog {
-                actions: Some(html! { (Button { tone: Some(ButtonTone::Secondary), size: Some(Size::Small), seats: shell_dialog_seats(&["data-manager-close"]), ..Button::dismiss("Close") }) }),
-                ..Dialog::new(DialogId::new("manager-key-guide-dialog").expect("valid manager dialog id"), "Key Management Guide", DialogSize::Medium, html! {
-                    div data-manager-content { (render_key_manager_guide()) }
-                    p class="manager-route-state" data-manager-route-state aria-live="polite" {}
-                }).with_seats(DialogSeats { dialog: vec![DataSeat::new("data-manager-modal", Some("key-guide".into())).expect("valid manager seat")], close: shell_dialog_seats(&["data-manager-close"]), ..DialogSeats::default() })
-            })
-        }
+        }, "Change Owner Password"))
         (manager("nas-setup", "Make this my NAS", DialogSize::Medium, html! {
             (DangerCallout {
                 title: "ALL DATA WILL BE PERMANENTLY LOST".into(),
@@ -734,7 +686,7 @@ fn render_manager_dialogs() -> maud::Markup {
                 label: Some("Confirm device name".into()), kind: Some("text".into()), size: Some(Size::Medium),
                 autocomplete: Some("off".into()), seats: shell_dialog_seats(&["data-nas-setup-confirmation"]), ..Input::default()
             })
-            (password("Admin Mode PIN", "data-nas-setup-pin", "off", None))
+            (password("Appliance PIN", "data-nas-setup-pin", "off", None))
             p data-nas-setup-state aria-live="polite" { "Waiting for exact confirmation and PIN." }
         }, "Erase and set up NAS"))
         (manager("nas-foreign-unlock", "Unlock this drive", DialogSize::Medium, html! {
@@ -745,54 +697,9 @@ fn render_manager_dialogs() -> maud::Markup {
         }, "Unlock"))
         (manager("nas-forge-restore", "Restore my Forgejo", DialogSize::Small, html! {
             p { "This replaces this HomeServer's Git server with the copy saved on this drive. If your Git server already holds your own repositories, nothing is replaced." }
-            (password("Admin Mode PIN", "data-restore-pin", "off", None))
+            (password("Appliance PIN", "data-restore-pin", "off", None))
         }, "Restore"))
     }
-}
-
-fn render_key_manager_guide() -> maud::Markup {
-    use maud::html;
-    use xenia_kit::ux::{Card, CardBody, CardState};
-    html! { div class="key-guide-stack" {
-        (Card {
-            state: Some(CardState::Active),
-            header: Some("🛡 Keep old password working too (recommended)".into()),
-            body: CardBody::Markup(html! {
-                p { "When you set a new encryption password with the recommended choice, the new password is added and the sticker password keeps working for the selected vault or drives." }
-            }),
-            ..Card::default()
-        })
-        (Card {
-            header: Some("ⓘ What each choice does".into()),
-            body: CardBody::Markup(html! {
-                div class="key-guide-op" {
-                    p { strong { "Set New Encryption Key" } }
-                    p { "Changes the password for the system vault, selected drives, or both. Choose " strong { "Keep old password working too (recommended)" } " to add your new password without removing the sticker password." }
-                    p { "Add another password keeps the sticker password working and adds one more way to open the selected targets. A drive with no room for another password is left unchanged." }
-                    p { "Replace sticker password makes the new password replace the sticker password on selected targets. Other saved unlock passwords on those targets are removed too." }
-                }
-                div class="key-guide-op" {
-                    p { strong { "Update Admin Password" } }
-                    p { "Changes owner sign-in and shared-folder access and updates your personal vault unlock password (slot 2). The physical Appliance Skeleton Key sticker (slot 0) still works for vault recovery until you flip the breaker. External drive unlock passwords are unchanged." }
-                }
-                div class="key-guide-op" {
-                    p { strong { "Sync Vault Key to Drive" } }
-                    p { "Copies the current vault password to an encrypted drive you select. Use it for a drive that was disconnected when you changed the vault password, or that you added later." }
-                }
-            }),
-            ..Card::default()
-        })
-        (Card {
-            state: Some(CardState::Error),
-            header: Some("⚠ Before changing a drive password".into()),
-            body: CardBody::Markup(html! {
-                div class="warning-section" {
-                    p { "If you replace the sticker password, it will no longer open the selected vault or drives. Check that the new password works before relying on it, and keep it somewhere safe. The recommended choice keeps the sticker password working too." }
-                }
-            }),
-            ..Card::default()
-        })
-    } }
 }
 
 fn render_backups_dialogs() -> String {
@@ -1079,9 +986,9 @@ fn render_admin_pin_dialog() -> String {
         seats: shell_dialog_seats(&["data-pin-change-form"]),
         body: html! {
             div data-dialog-form-fields {
-                (Input { label: Some("Current PIN".into()), disabled: true, ..shell_dialog_pin("data-pin-change-current", "Current PIN", "current-password") })
-                (Input { label: Some("New PIN".into()), disabled: true, ..shell_dialog_pin("data-pin-new", "New PIN", "new-password") })
-                (Input { label: Some("Confirm new PIN".into()), disabled: true, ..shell_dialog_pin("data-pin-confirm", "Confirm new PIN", "new-password") })
+                (Input { label: Some("Current Appliance PIN".into()), disabled: true, ..shell_dialog_pin("data-pin-change-current", "Current Appliance PIN", "current-password") })
+                (Input { label: Some("New Appliance PIN".into()), disabled: true, ..shell_dialog_pin("data-pin-new", "New Appliance PIN", "new-password") })
+                (Input { label: Some("Confirm new Appliance PIN".into()), disabled: true, ..shell_dialog_pin("data-pin-confirm", "Confirm new Appliance PIN", "new-password") })
             }
         },
         ..Form::default()

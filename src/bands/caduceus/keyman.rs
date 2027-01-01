@@ -30,8 +30,6 @@ pub(crate) struct KeymanDoorRequest {
     #[serde(default)]
     new_password: Option<String>,
     #[serde(default)]
-    old_vault_password: Option<String>,
-    #[serde(default)]
     old_device_passwords: Option<std::collections::BTreeMap<String, String>>,
 }
 
@@ -86,23 +84,18 @@ pub(crate) async fn caduceus_keyman_create_key_route(State(state): State<AppStat
     let (Some(target), Some(strategy), Some(password)) = (keyman_text(request.target), keyman_text(request.strategy), request.password.filter(|value| !value.is_empty())) else {
         return keyman_input_error("keyman-create-fields-required");
     };
+    if target != "external" || strategy != "flexible_addition" {
+        return keyman_input_error("keyman-create-scope-not-supported");
+    }
     let mut body = serde_json::json!({"target": target, "strategy": strategy, "password": password});
-    if matches!(target.as_str(), "vault" | "both") {
-        let Some(old_password) = request.old_vault_password.filter(|value| !value.is_empty()) else {
-            return keyman_input_error("keyman-current-password-required");
-        };
-        body["old_vault_password"] = serde_json::Value::String(old_password);
-    }
-    if matches!(target.as_str(), "external" | "both") {
-        let Some(old_passwords) = request.old_device_passwords.filter(|passwords| {
-            !passwords.is_empty() && passwords.iter().all(|(device, password)| {
-                device.starts_with("/dev/") && !password.is_empty()
-            })
-        }) else {
-            return keyman_input_error("keyman-current-password-required");
-        };
-        body["old_device_passwords"] = serde_json::json!(old_passwords);
-    }
+    let Some(old_passwords) = request.old_device_passwords.filter(|passwords| {
+        !passwords.is_empty() && passwords.iter().all(|(device, password)| {
+            device.starts_with("/dev/") && !password.is_empty()
+        })
+    }) else {
+        return keyman_input_error("keyman-current-password-required");
+    };
+    body["old_device_passwords"] = serde_json::json!(old_passwords);
     keyman_response(keyman_mutation_readback(
         &state.attendance_cache,
         headers,
