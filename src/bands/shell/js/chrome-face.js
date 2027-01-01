@@ -4198,7 +4198,10 @@
     }
     function cartridgeRows(payload, path) {
       const receipt = payload?.cartridges;
-      if (receipt?.schema === caduceusStaffReceiptSchema && !caduceusReceiptMatchesPath(receipt, path)) return [];
+      if (receipt?.schema === caduceusStaffReceiptSchema) {
+        if (!caduceusReceiptMatchesPath(receipt, path)) return [];
+        if (Array.isArray(receipt.result)) return receipt.result;
+      }
       return Array.isArray(receipt?.cartridges) ? receipt.cartridges : [];
     }
     const addTabDialogSelector = 'dialog.crown-dialog[data-add-tab-modal]';
