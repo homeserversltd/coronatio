@@ -79,12 +79,12 @@ pub(super) async fn homeserver_logs_hyalos_route(State(state): State<AppState>, 
     }
 }
 
-pub(super) async fn indicator_legacy_read_route(State(state): State<AppState>, headers: axum::http::HeaderMap, uri: Uri) -> Response {
+pub(super) async fn indicator_read_route(State(state): State<AppState>, headers: axum::http::HeaderMap, uri: Uri) -> Response {
     let path = uri.path();
     let topic = match path {
         "/api/status/services" => "services.status",
         "/api/status/tailscale" => "tailscale.status",
-        "/api/status/vpn/pia" | "/api/status/vpn/transmission" => "vpn.status",
+        "/api/status/vpn/pia" => "vpn.status",
         _ => return (StatusCode::NOT_FOUND, Json(serde_json::json!({"firstMissingSignal":"coronatio-indicator-route-unknown"}))).into_response(),
     };
     let (session, sample) = collect_indicator_topic_for_request(&state.attendance_cache, topic, &headers).await;

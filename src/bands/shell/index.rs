@@ -18,8 +18,8 @@ pub(crate) use document_2::{
     upload_pane_body,
 };
 pub(crate) use render::{
-    admin_pane_body, crown_admin_js, crown_chrome_js, crown_theme_js, CROWN_CHROME_SCRIPT_PATH, CROWN_CONTENT_SECURITY_POLICY,
-    CROWN_CSS_PATH, CROWN_HTMX_SCRIPT_PATH, CROWN_THEME_SCRIPT_PATH, devices_pane_body,
+    admin_pane_body, crown_admin_js, crown_chrome_js, crown_theme_js, CROWN_CONTENT_SECURITY_POLICY,
+    CROWN_HTMX_SCRIPT_PATH, devices_pane_body,
     portal_kind_dot, render_admin_document_patch, render_crown_shell, shell_ux_css,
 };
 pub(crate) use runtime::{is_safe_tab_id, shutdown_signal};

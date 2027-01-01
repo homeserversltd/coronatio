@@ -1158,7 +1158,6 @@ fn known_json_observation_path(path: &str) -> bool {
         | "/api/status/services"
         | "/api/status/tailscale"
         | "/api/status/vpn/pia"
-        | "/api/status/vpn/transmission"
         | "/api/status/tailscale/config"
         | "/api/status/power/usage"
         | "/status/power/usage"

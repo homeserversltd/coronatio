@@ -43,9 +43,9 @@ document.currentScript.coronatioFactories.powerMeter = function ({
       return typeof rawWatts === 'number' && Number.isFinite(rawWatts) ? rawWatts * currentPowerFactor() : null;
     }
     function powerStatusColor(displayWatts) {
-      if (displayWatts < 1) return 'var(--statusUp)';
-      if (displayWatts < 5) return 'var(--statusPartial)';
-      return 'var(--statusDown)';
+      if (displayWatts < 1) return 'var(--status-up)';
+      if (displayWatts < 5) return 'var(--status-partial)';
+      return 'var(--status-down)';
     }
     function powerIndicatorState(displayWatts) {
       if (displayWatts === null) return powerState.usage === null ? 'loading' : 'error';
@@ -73,7 +73,7 @@ document.currentScript.coronatioFactories.powerMeter = function ({
       button.classList.remove('ok', 'warn', 'error', 'loading');
       const state = powerIndicatorState(display);
       button.classList.add(state);
-      const color = display === null ? 'var(--statusUnknown)' : powerStatusColor(display);
+      const color = display === null ? 'var(--status-unknown)' : powerStatusColor(display);
       button.style.color = color;
       button.querySelector('.indicator-icon')?.style.setProperty('color', color);
       button.querySelector('.power-value-small')?.style.setProperty('color', color);

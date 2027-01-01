@@ -8,7 +8,7 @@ mod attendance;
 mod exousia;
 
 pub(crate) use panes_and_tabs::{
-    boundary_route, frontend_storage_route, monitor_pulse_route, pane_route,
+    boundary_route, monitor_pulse_route, pane_route,
     tab_manifest_route, tabs_route, topics_route,
 };
 pub(crate) use xenia_admission::{

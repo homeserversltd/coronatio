@@ -1,9 +1,6 @@
 use crate::bands::crown_law::default_element_grant_from_facts;
 use crate::bands::iris::{IrisFacts, RenderState, Session};
 use serde::{Deserialize, Serialize};
-use super::registry::{
-    DebounceLaw, PersistedFieldLaw, PersistedStoreLaw, StaleStateLaw, StateOwnershipLaw,
-};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -133,7 +130,6 @@ pub(crate) fn project_system_stats_admin(raw: &StatsSnapshot) -> SystemStatsAdmi
         transport: StatsTransport {
             snapshot_route: raw.transport.snapshot_route.clone(),
             event_route: raw.transport.event_route.clone(),
-            renew_route: raw.transport.renew_route.clone(),
             stream_status: raw.transport.stream_status.clone(),
             stream_reason: raw.transport.stream_reason.clone(),
         },
@@ -149,7 +145,6 @@ pub(crate) fn project_system_stats_admin(raw: &StatsSnapshot) -> SystemStatsAdmi
         next_routes: StatsNextRoutes {
             snapshot: raw.next_routes.snapshot.clone(),
             events: raw.next_routes.events.clone(),
-            renew: raw.next_routes.renew.clone(),
         },
     }
 }
@@ -159,7 +154,6 @@ pub(crate) fn project_system_stats_admin(raw: &StatsSnapshot) -> SystemStatsAdmi
 pub(crate) struct StatsTransport {
     pub(crate) snapshot_route: String,
     pub(crate) event_route: String,
-    pub(crate) renew_route: String,
     pub(crate) stream_status: String,
     pub(crate) stream_reason: String,
 }
@@ -321,7 +315,6 @@ pub(crate) struct StatsSectionStale {
 pub(crate) struct StatsNextRoutes {
     pub(crate) snapshot: String,
     pub(crate) events: String,
-    pub(crate) renew: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -359,8 +352,6 @@ pub(crate) struct PortalEntry {
     pub(crate) port: Option<u16>,
     #[serde(default, rename = "localURL")]
     pub(crate) local_url: String,
-    #[serde(default, rename = "remoteURL")]
-    remote_url: Option<String>,
     #[serde(default)]
     status: Option<String>,
     #[serde(default = "default_true")]
@@ -383,19 +374,4 @@ pub(crate) struct AdminServiceStateReadback {
     pub(crate) enabled: bool,
     pub(crate) state: String,
     pub(crate) source: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct FrontendStorageReadback {
-    pub(crate) status: String,
-    pub(crate) route: String,
-    pub(crate) persisted_stores: Vec<PersistedStoreLaw>,
-    pub(crate) persistence_fields: Vec<PersistedFieldLaw>,
-    pub(crate) debounce_law: Vec<DebounceLaw>,
-    pub(crate) stale_state_law: Vec<StaleStateLaw>,
-    pub(crate) coronatio_ownership: Vec<StateOwnershipLaw>,
-    pub(crate) migration_path: Vec<String>,
-    pub(crate) forbidden_persistence: Vec<String>,
-    pub(crate) first_missing_live_signal: String,
 }

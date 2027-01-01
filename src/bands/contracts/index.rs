@@ -6,8 +6,6 @@ pub(crate) use core::{
 mod constants;
 #[path = "core.rs"]
 mod core;
-#[path = "registry.rs"]
-mod registry;
 
 pub(crate) use constants::{
     APPLIANCE_CONFIG_JSON, AppState, CoronatioRoot,
@@ -20,12 +18,9 @@ pub(crate) use constants::{
     TopicCatalogReadback, TopicContract, ValidationRule,
 };
 pub(crate) use core::{
-    AdminServiceStateReadback, BoundaryReadback, FrontendStorageReadback, PortalConfigResponse,
+    AdminServiceStateReadback, BoundaryReadback, PortalConfigResponse,
     PortalEntry, PortalFactoryResponse, project_system_stats_admin, project_system_stats_guest,
     StatsDrive, StatsIo, StatsIoDevice, StatsKeaLease, StatsKeaLeases, StatsMemory,
     StatsNetwork, StatsNetworkInterface, StatsProcess, StatsResources, StatsSectionStale,
     StatsService, StatsSnapshot,
-};
-pub(crate) use registry::{
-    DebounceLaw, PersistedFieldLaw, PersistedStoreLaw, StaleStateLaw, StateOwnershipLaw,
 };

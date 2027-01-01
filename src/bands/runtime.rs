@@ -27,7 +27,7 @@ use crate::bands::router_readback::{
     caduceus_agent_service_route, caduceus_attendance_change_pin_route,
     caduceus_attendance_invalidate_route, caduceus_attendance_open_route,
     caduceus_attendance_touch_route, caduceus_attendance_validate_route, faults_route,
-    frontend_storage_route, monitor_pulse_route, pane_route, tab_manifest_route, tabs_route,
+    monitor_pulse_route, pane_route, tab_manifest_route, tabs_route,
     topics_route, xenia_proxy_default_route, xenia_proxy_path_route, xenia_proxy_root_route,
 };
 use crate::bands::routes::{
@@ -286,7 +286,6 @@ fn face_stage_gated_routes(state: &AppState) -> Router<AppState> {
         .route("/api/caduceus/keyman/key-status", post(caduceus_keyman_key_status_route))
         .route("/api/topics", get(topics_route))
         .route("/api/monitor/pulse", get(monitor_pulse_route))
-        .route("/api/frontend/storage", get(frontend_storage_route))
         .route("/api/themes", get(themes_route))
         .route("/api/favorites", get(favorites_route))
         .route("/api/get_starred_tab", get(get_starred_tab_route))
@@ -294,11 +293,9 @@ fn face_stage_gated_routes(state: &AppState) -> Router<AppState> {
         .route("/api/boundary", get(boundary_route))
         .merge(indicators::notifications_routes())
         .route("/api/core/pulse", get(indicators::core_pulse_route))
-        .route("/api/core/pulse/renew", post(indicators::core_pulse_renew_route))
         .route("/api/core/pulse/upgrade", post(indicators::core_pulse_upgrade_route))
         .route("/api/core/pulse/downgrade", post(indicators::core_pulse_downgrade_route))
         .route("/api/stats/pulse", get(pulse::stats_pulse_route))
-        .route("/api/stats/pulse/renew", post(pulse::stats_pulse_renew_route))
         .route("/api/stats/pulse/upgrade", post(pulse::stats_pulse_upgrade_route))
         .route("/api/stats/pulse/downgrade", post(pulse::stats_pulse_downgrade_route))
         .route("/api/stats", get(stats_route))

@@ -295,7 +295,6 @@ pub(crate) fn topic_catalog_readback() -> TopicCatalogReadback {
     TopicCatalogReadback {
         transport: "SSE EventSource".to_string(),
         stream_policy: "open a pane stream only while the pane is active and document is visible; core topics stay independent of active pane".to_string(),
-        renew_policy: "no renewal required; legacy renew routes are no-ops".to_string(),
         core_topics: core_topic_contracts(),
         admin_topics: admin_topic_contracts(),
         tab_topics: vec![
@@ -303,11 +302,10 @@ pub(crate) fn topic_catalog_readback() -> TopicCatalogReadback {
                 pane_id: "stats".to_string(),
                 topics: vec!["stats.tick".to_string()],
                 event_route: "/api/stats/pulse".to_string(),
-                renew_route: "/api/stats/pulse/renew".to_string(),
                 lifecycle: "active pane + visible document".to_string(),
             },
-            TabTopicContract { pane_id: "upload".to_string(), topics: vec![], event_route: "snapshot-only".to_string(), renew_route: "snapshot-only".to_string(), lifecycle: "no live stream yet".to_string() },
-            TabTopicContract { pane_id: "portals".to_string(), topics: vec![], event_route: "snapshot-only".to_string(), renew_route: "snapshot-only".to_string(), lifecycle: "no live stream yet".to_string() },
+            TabTopicContract { pane_id: "upload".to_string(), topics: vec![], event_route: "snapshot-only".to_string(), lifecycle: "no live stream yet".to_string() },
+            TabTopicContract { pane_id: "portals".to_string(), topics: vec![], event_route: "snapshot-only".to_string(), lifecycle: "no live stream yet".to_string() },
         ],
     }
 }

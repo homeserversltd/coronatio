@@ -40,8 +40,8 @@ use crate::bands::mutation_authority::{
 };
 use crate::bands::router_readback::{session_from_headers, session_projection_from_headers};
 use crate::bands::shell::{
-    crown_admin_js, crown_chrome_js, crown_theme_js, CROWN_CHROME_SCRIPT_PATH, CROWN_CONTENT_SECURITY_POLICY, CROWN_CSS_PATH,
-    CROWN_HTMX_SCRIPT_PATH, CROWN_THEME_SCRIPT_PATH, face_stage, face_stage_html_response, face_stage_route_gate,
+    crown_admin_js, crown_chrome_js, crown_theme_js, CROWN_CONTENT_SECURITY_POLICY,
+    CROWN_HTMX_SCRIPT_PATH, face_stage, face_stage_html_response, face_stage_route_gate,
     FaceStage, is_safe_tab_id, render_crown_shell, render_stage_document, shell_ux_css,
 };
 use serde::{Deserialize, Serialize};
@@ -57,31 +57,26 @@ pub(crate) async fn crown_shell_route(State(state): State<AppState>) -> Response
 }
 
 const CROWN_IMMUTABLE_CACHE: &str = "public, max-age=31536000, immutable";
-const CROWN_ALIAS_CACHE: &str = "public, max-age=300";
 const CROWN_SCRIPT_TYPE: &str = "application/javascript; charset=utf-8";
 const CROWN_STYLE_TYPE: &str = "text/css; charset=utf-8";
 
-fn crown_asset_response(body: Bytes, content_type: &'static str, cache: &'static str) -> Response {
-    ([(header::CONTENT_TYPE, content_type), (header::CACHE_CONTROL, cache)], body).into_response()
+fn crown_asset_response(body: Bytes, content_type: &'static str) -> Response {
+    ([(header::CONTENT_TYPE, content_type), (header::CACHE_CONTROL, CROWN_IMMUTABLE_CACHE)], body).into_response()
 }
 
 pub(crate) fn crown_asset_routes() -> Router<AppState> {
     let admin = crown_admin_js();
     let mut router = Router::new().route(&admin.path, get(move || async move {
-        crown_asset_response(admin.body.clone(), CROWN_SCRIPT_TYPE, CROWN_IMMUTABLE_CACHE)
+        crown_asset_response(admin.body.clone(), CROWN_SCRIPT_TYPE)
     }));
-    for (asset, alias, content_type) in [
-        (shell_ux_css(), CROWN_CSS_PATH, CROWN_STYLE_TYPE),
-        (crown_chrome_js(), CROWN_CHROME_SCRIPT_PATH, CROWN_SCRIPT_TYPE),
-        (crown_theme_js(), CROWN_THEME_SCRIPT_PATH, CROWN_SCRIPT_TYPE),
+    for (asset, content_type) in [
+        (shell_ux_css(), CROWN_STYLE_TYPE),
+        (crown_chrome_js(), CROWN_SCRIPT_TYPE),
+        (crown_theme_js(), CROWN_SCRIPT_TYPE),
     ] {
-        router = router
-            .route(&asset.path, get(move || async move {
-                crown_asset_response(asset.body.clone(), content_type, CROWN_IMMUTABLE_CACHE)
-            }))
-            .route(alias, get(move || async move {
-                crown_asset_response(asset.body.clone(), content_type, CROWN_ALIAS_CACHE)
-            }));
+        router = router.route(&asset.path, get(move || async move {
+            crown_asset_response(asset.body.clone(), content_type)
+        }));
     }
 
     // These URLs name pinned vendor bytes; use a new URL when upgrading one.
@@ -96,7 +91,7 @@ pub(crate) fn crown_asset_routes() -> Router<AppState> {
     ];
     for &(path, content_type, body) in VENDOR {
         router = router.route(path, get(move || async move {
-            crown_asset_response(Bytes::from_static(body), content_type, CROWN_IMMUTABLE_CACHE)
+            crown_asset_response(Bytes::from_static(body), content_type)
         }));
     }
     router
@@ -230,15 +225,12 @@ pub(crate) async fn api_root_route(State(state): State<AppState>) -> impl IntoRe
             "/api/caduceus/interactables/:id/:action".to_string(),
             "/api/topics".to_string(),
             "/api/monitor/pulse".to_string(),
-            "/api/frontend/storage".to_string(),
             "/api/themes".to_string(),
             "/api/favorites".to_string(),
             "/api/get_starred_tab".to_string(),
             "/api/boundary".to_string(),
             "/api/core/pulse".to_string(),
-            "/api/core/pulse/renew".to_string(),
             "/api/stats/pulse".to_string(),
-            "/api/stats/pulse/renew".to_string(),
             "/api/stats".to_string(),
             "/api/stats/current".to_string(),
             "/api/stats/roster".to_string(),
@@ -254,8 +246,6 @@ pub(crate) async fn api_root_route(State(state): State<AppState>) -> impl IntoRe
             "/api/tabs".to_string(),
             "/api/tabs/:tab_id/manifest".to_string(),
             "/static/vendor/htmx.min.js".to_string(),
-            "/static/crown/chrome.js".to_string(),
-            "/static/crown/theme.js".to_string(),
             "/static/vendor/chart.umd.min.js".to_string(),
             "/static/vendor/chartjs-plugin-datalabels.min.js".to_string(),
             "/tabs/<tab-id>/static/...".to_string(),

@@ -78,10 +78,17 @@
       setStageMessage('Vault remains locked. Verify its status and try again.', 'error');
       return;
     }
+    const themePath = response.headers.get('x-coronatio-crown-theme');
+    const chromePath = response.headers.get('x-coronatio-crown-chrome');
+    if (!themePath || !chromePath) {
+      const missing = !themePath ? 'x-coronatio-crown-theme' : 'x-coronatio-crown-chrome';
+      setStageMessage(`Could not open Coronatio: missing ${missing} header.`, 'error');
+      return;
+    }
     root.innerHTML = markup;
     window.htmx.process(root);
-    await loadFaceTheme(response.headers.get('x-coronatio-crown-theme') || '/static/crown/theme.js');
-    await loadFaceChrome(response.headers.get('x-coronatio-crown-chrome') || '/static/crown/chrome.js');
+    await loadFaceTheme(themePath);
+    await loadFaceChrome(chromePath);
   }
 
   document.addEventListener('input', event => {

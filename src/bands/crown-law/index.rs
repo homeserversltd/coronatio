@@ -24,7 +24,7 @@ pub(crate) use registry_startup::{
 pub(crate) use service_installer::{
     boundary_readback, stats_caduceus_snapshot, stats_history, stats_snapshot,
 };
-pub(crate) use session_topics_frontend::{frontend_storage_readback, monitor_pulse_readback};
+pub(crate) use session_topics_frontend::monitor_pulse_readback;
 pub(crate) use stats_tabbar::{
     caduceus_admin_service_state, invalidate_shell_presentation, invalidate_stats_identity_roster_cache,
     load_iris_facts_cached_status_sync, load_iris_facts_sync,

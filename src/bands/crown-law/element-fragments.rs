@@ -200,8 +200,7 @@ pub(crate) async fn portals_elements_fragment_route(State(state): State<AppState
 }
 
 fn request_access_host(headers: &axum::http::HeaderMap) -> String {
-    // Legacy UI PortalCard used window.location.hostname. Crown fragment uses request Host
-    // (or X-Forwarded-Host) as the same access-context signal when reverse-proxied.
+    // Use the request’s access host, including when reverse-proxied.
     headers
         .get("x-forwarded-host")
         .or_else(|| headers.get(axum::http::header::HOST))
@@ -533,8 +532,6 @@ fn portal_access_is_remote(host: &str) -> bool {
 }
 
 fn construct_portal_destination(portal: &PortalEntry, host: &str) -> String {
-    // The legacy UI's remoteURL is phased out; derive the destination from localURL/port and the access host.
-    // Stored slash-path remoteURL (e.g. https://home.tail…/jellyfin/) is NOT the product link.
     if !portal_access_is_remote(host) { return portal.local_url.clone(); }
     let hostname = host.split(':').next().unwrap_or(host).trim();
     if portal.r#type == "link" {

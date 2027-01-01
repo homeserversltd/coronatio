@@ -391,11 +391,6 @@ pub(crate) async fn stats_pulse_route(State(state): State<AppState>, Query(query
     ([("x-accel-buffering", "no")], [(header::CACHE_CONTROL, "no-cache")], frames).into_response()
 }
 
-// Retained for legacy callers; the transport owns stream lifetime.
-pub(crate) async fn stats_pulse_renew_route() -> StatusCode {
-    StatusCode::OK
-}
-
 async fn stats_attendance(state: &AppState, headers: &axum::http::HeaderMap) -> Option<StatsAttendance> {
     let document = document_incarnation_from_headers(headers)?;
     let proof = attendance_from_headers(headers)?;

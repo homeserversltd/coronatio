@@ -4,7 +4,7 @@ Provenance: og src/tablets/admin/components/SystemControls.tsx + SystemControls.
 og styles/common/ui/_button.css + _toggle.css, composed through the served library.
 Scope: SystemControls command row and three service-toggle cards only; KeyManager and DiskManager
 remain carried pack bytes, not adopted markup or flows in this slice.
-Token fold: OG --primary -> Crown --primary; --primaryHover -> --primaryHover;
+Token fold: OG --primary -> Crown --primary; --primary-hover uses the Crown theme value;
 --border -> --border; --text -> --text; --success/--warning/--error -> same-named theme tokens.
 */
 /*
@@ -526,7 +526,7 @@ dialog#admin-appliance-logs td:nth-child(2) {
 .disk-item.drive-card { cursor: pointer; }
 .disk-item.drive-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .drive-card-facts, .drive-card-status, .drive-card-hint, .drive-card-space { margin: 0; color: var(--text-secondary); font-size: 0.85rem; }
-.drive-space-bar { display: block; height: 8px; margin-top: 0.25rem; width: 100%; max-width: 24rem; border-radius: 999px; background: var(--primaryHover); overflow: hidden; }
+.drive-space-bar { display: block; height: 8px; margin-top: 0.25rem; width: 100%; max-width: 24rem; border-radius: 999px; background: var(--primary-hover); overflow: hidden; }
 .drive-space-fill { display: block; height: 100%; background: var(--accent); }
 
 .nas-setup-result {

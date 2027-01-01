@@ -17,9 +17,6 @@ use super::document_2::{
 use super::document_4_tail::crown_drive_templates;
 
 pub(crate) const CROWN_HTMX_SCRIPT_PATH: &str = "/static/vendor/htmx.min.js";
-pub(crate) const CROWN_CHROME_SCRIPT_PATH: &str = "/static/crown/chrome.js";
-pub(crate) const CROWN_CSS_PATH: &str = "/static/crown/crown.css";
-pub(crate) const CROWN_THEME_SCRIPT_PATH: &str = "/static/crown/theme.js";
 pub(crate) const CROWN_CONTENT_SECURITY_POLICY: &str = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; base-uri 'self'; frame-ancestors 'self'; frame-src http: https:";
 // Resolve each named kit sheet at compile time as well as at runtime: a missing
 // shared path must fail the build rather than the first page request.

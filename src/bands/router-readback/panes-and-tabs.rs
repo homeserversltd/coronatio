@@ -5,7 +5,6 @@ use axum::response::{IntoResponse, Response};
 use crate::bands::contracts::{AppState, TabList, TabManifest};
 use crate::bands::crown_law::{
     boundary_readback,
-    frontend_storage_readback,
     monitor_pulse_readback,
     native_crown_panes,
     registry_readback,
@@ -22,10 +21,6 @@ pub(crate) async fn topics_route() -> impl IntoResponse {
 
 pub(crate) async fn monitor_pulse_route() -> impl IntoResponse {
     Json(monitor_pulse_readback())
-}
-
-pub(crate) async fn frontend_storage_route() -> impl IntoResponse {
-    Json(frontend_storage_readback())
 }
 
 pub(crate) async fn boundary_route() -> impl IntoResponse {

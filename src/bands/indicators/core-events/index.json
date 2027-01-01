@@ -6,7 +6,6 @@
     "projections.rs"
   ],
   "routes": [
-    "/api/core/pulse",
-    "/api/core/pulse/renew"
+    "/api/core/pulse"
   ]
 }

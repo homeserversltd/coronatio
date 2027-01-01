@@ -6,7 +6,7 @@ mod collector;
 mod projections;
 
 pub(crate) use stream::{
-    core_pulse_downgrade_route, core_pulse_renew_route, core_pulse_route,
+    core_pulse_downgrade_route, core_pulse_route,
     CoreStreamService, core_pulse_upgrade_route, downgrade_core_document,
 };
 pub(crate) use collector::{

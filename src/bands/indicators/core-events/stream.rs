@@ -551,7 +551,7 @@ fn core_live_projection(service: &CoreStreamService, stream_id: &str) -> Option<
 }
 
 pub(crate) use routes::{
-    core_pulse_downgrade_route, core_pulse_renew_route, core_pulse_route, core_pulse_upgrade_route,
+    core_pulse_downgrade_route, core_pulse_route, core_pulse_upgrade_route,
 };
 
 mod routes {
@@ -589,11 +589,6 @@ mod routes {
         }))
         .keep_alive(KeepAlive::new().interval(Duration::from_secs(10)).text("core.keepalive"));
         ([("x-accel-buffering", "no")], [(header::CACHE_CONTROL, "no-cache")], frames).into_response()
-    }
-
-    // Retained for legacy callers; the transport owns stream lifetime.
-    pub(crate) async fn core_pulse_renew_route() -> StatusCode {
-        StatusCode::OK
     }
 
     pub(crate) async fn core_pulse_upgrade_route(

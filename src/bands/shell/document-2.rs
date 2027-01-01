@@ -851,7 +851,7 @@ fn render_backups_dialogs() -> String {
     };
 
     let pair_ask = dialog("pair-ask", "Add a drive in another room", DialogSize::Medium, html! {
-        (StepStrip { items: [("pick", 1, "Pick drive"), ("pin", 2, "Box PIN"), ("wait", 3, "Waiting for Yes"), ("done", 4, "In the pool")].into_iter().enumerate().map(|(index, (id, number, label))| StepItem { id, number, label: label.into(), state: if index == 0 { StepState::Active } else { StepState::Pending } }).collect(), seats: StepStripSeats { root: Some("data-pair-steps") } })
+        (StepStrip { items: [("pick", 1, "Pick drive"), ("pin", 2, "Box PIN"), ("wait", 3, "Waiting for Yes"), ("done", 4, "In the pool")].into_iter().enumerate().map(|(index, (id, number, label))| StepItem { id, number, label: label.into(), state: if index == 0 { StepState::Active } else { StepState::Pending } }).collect(), seats: StepStripSeats { root: Some(DataSeat::new("data-pair-steps", None).expect("valid pairing step strip seat")) } })
         div data-pair-picker-step {
             p { "A second copy on a drive in another room helps keep your files if one room is lost. Plug a drive into the other device, then choose it below." }
             (button("Refresh", "data-pair-refresh-picker"))

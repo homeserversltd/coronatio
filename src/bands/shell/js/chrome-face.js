@@ -262,7 +262,7 @@
       if (window.immortalFloor?.isAdmissionRequest(xhr) && window.immortalFloor?.admissionOwner(xhr)?.pane === panel) panel.dataset.viewportFaulted = 'false';
     });
     const fallbackTab = 'admin';
-    const storageKey = 'coronatio.flask-react-tabbar.v1';
+    const storageKey = 'coronatio.tabbar.v1';
     const loadTabState = () => {
       try { return JSON.parse(localStorage.getItem(storageKey) || '{}'); }
       catch (_) { return {}; }
@@ -5204,9 +5204,9 @@
       const computed = getComputedStyle(document.documentElement);
       const tokens = [
         ['--primary', 'dark.json primary #323840'],
-        ['--primaryHover', 'dark.json primaryHover #6B7280'],
+        ['--primary-hover', 'Xenia Kit theme catalog'],
         ['--success', 'dark.json success #10B981'],
-        ['--status-up', 'dark.json statusUp #10B981'],
+        ['--status-up', 'Xenia Kit theme catalog'],
         ['--accent', 'dark.json accent #A78BFA'],
         ['--theme-control-height', 'theme sizing token'],
         ['--theme-font-family', 'theme font token']
