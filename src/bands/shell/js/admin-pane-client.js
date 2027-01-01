@@ -607,7 +607,13 @@ document.currentScript.coronatioFactories.adminPane = function ({
         dialog.querySelector('[data-hestia-root-expiry]').textContent = status.root_present
           ? (status.ca_not_after ? `expires ${status.ca_not_after}` : 'Expiry not reported.')
           : 'No household root certificate reported.';
-        dialog.querySelector('[data-hestia-leaf-expiry]').textContent = 'No service certificate reported.';
+        const leaf = dialog.querySelector('[data-hestia-leaf-expiry]');
+        const expiry = status.nearest_leaf_not_after;
+        const identity = status.nearest_leaf_identity;
+        const days = status.nearest_leaf_days_remaining;
+        leaf.textContent = expiry
+          ? `${identity ? `${identity} · ` : ''}expires ${expiry}${Number.isInteger(days) ? ` (${days} ${days === 1 ? 'day' : 'days'} remaining)` : ''}`
+          : 'No service certificate reported.';
         note.hidden = true;
         facts.hidden = false;
       } catch (_) {

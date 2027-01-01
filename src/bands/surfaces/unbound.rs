@@ -124,7 +124,7 @@ async fn dns_mutation(attendance_cache: &Arc<AttendanceCacheService>, headers: &
         }
         _ => path,
     };
-    if let Some(timeout) = timeout {
+    let readback = if let Some(timeout) = timeout {
         if target == "/api/v1/network/unbound-dns-blocklist/converge-the-unbound-blocklist-from-its-declared-sources-now" {
             caduceus_actuate_with_timeout(&mutation_authority(attendance_cache), headers, target, timeout).await
         } else {
@@ -132,7 +132,11 @@ async fn dns_mutation(attendance_cache: &Arc<AttendanceCacheService>, headers: &
         }
     } else {
         caduceus_actuate_json(&mutation_authority(attendance_cache), headers, target, body).await
+    };
+    if readback.ok && path != "/api/v1/network/identity/device/plan" {
+        crate::bands::crown_law::invalidate_stats_identity_roster_cache();
     }
+    readback
 }
 
 pub(crate) async fn devices_dns_gate(State(state): State<AppState>, request: Request, next: Next) -> Response {

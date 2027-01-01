@@ -16,6 +16,7 @@ mod services;
 mod power_meter;
 #[path = "notifications/index.rs"]
 mod notifications;
+pub(crate) use notifications::invalidate_notifications_cache;
 
 pub(crate) use core_events::{
     collect_indicator_topic_for_request, completed_current_indicator_projections,

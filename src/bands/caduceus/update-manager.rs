@@ -3,6 +3,7 @@ use std::time::Duration;
 use crate::bands::caduceus_access::AttendanceCacheService;
 use axum::extract::State;
 use crate::bands::contracts::AppState;
+use crate::bands::indicators::{invalidate_caduceus_stats_sample, invalidate_notifications_cache};
 use super::transport::CaduceusHttpReadback;
 use axum::Json;
 use axum::body::Bytes;
@@ -26,6 +27,10 @@ pub(crate) async fn caduceus_update_check_route(State(state): State<AppState>, h
         "/api/v1/appliance/harmonia-update-engine/verify-whether-a-harmonia-update-is-available-and-record-the-check",
         HARMONIA_ACTION_TIMEOUT,
     ).await;
+    if readback.ok {
+        invalidate_caduceus_stats_sample();
+        invalidate_notifications_cache().await;
+    }
     caduceus_mutation_response("update_check", readback)
 }
 
@@ -36,6 +41,10 @@ pub(crate) async fn caduceus_update_now_route(State(state): State<AppState>, hea
         "/api/v1/appliance/harmonia-update-engine/converge-this-appliance-to-the-latest-harmonia-sources-now",
         HARMONIA_ACTION_TIMEOUT,
     ).await;
+    if readback.ok {
+        invalidate_caduceus_stats_sample();
+        invalidate_notifications_cache().await;
+    }
     caduceus_mutation_response("update_now", readback)
 }
 

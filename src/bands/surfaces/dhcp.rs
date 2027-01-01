@@ -168,6 +168,9 @@ async fn dhcp_mutation_response(
         return dhcp_guest_refusal(path);
     }
     let readback = admin_fragment_caduceus_json_request(attendance_cache, headers, "POST", target, metadata).await;
+    if readback.ok && target != SET_POOL_BOUNDARY {
+        crate::bands::crown_law::invalidate_stats_identity_roster_cache();
+    }
     dhcp_mutation_result_response(method, path, readback)
 }
 

@@ -136,6 +136,7 @@ pub(super) async fn device_claim_route(
         serde_json::Value::Object(claim),
     ).await;
     if readback.ok {
+        crate::bands::crown_law::invalidate_stats_identity_roster_cache();
         return (StatusCode::OK, Json(device_identity_payload(readback.body))).into_response();
     }
     (mutation_response_status(&readback), Json(readback.body)).into_response()

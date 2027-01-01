@@ -101,6 +101,7 @@ async fn backups_pair_forward(attendance_cache: &Arc<AttendanceCacheService>, he
     }
     if act {
         if reply.ok {
+            invalidate_backblaze_cache().await;
             tracing::info!("coronatio {path} ok");
         } else {
             tracing::warn!("coronatio {path} refused");
@@ -247,7 +248,7 @@ fn backblaze_redact_credentials(value: &mut serde_json::Value, key: &str, secret
     }
 }
 
-async fn backblaze_invalidate() {
+pub(crate) async fn invalidate_backblaze_cache() {
     let mut cache = backblaze_cache().lock().await;
     *cache = BackblazeCache { generation: cache.generation.wrapping_add(1), ..Default::default() };
 }
@@ -355,7 +356,7 @@ async fn backup_schedule_save(attendance_cache: &Arc<AttendanceCacheService>, he
 }
 async fn backblaze_act(attendance_cache: &Arc<AttendanceCacheService>, headers: &axum::http::HeaderMap, path: &str, body: serde_json::Value) -> CaduceusHttpReadback {
     let result = caduceus_actuate_json(&mutation_authority(attendance_cache), headers, path, body).await;
-    if result.ok { backblaze_invalidate().await; }
+    if result.ok { invalidate_backblaze_cache().await; }
     result
 }
 fn backblaze_bucket_identifier(row: &serde_json::Value) -> Result<&str, String> {

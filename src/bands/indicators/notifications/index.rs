@@ -16,6 +16,7 @@ use crate::bands::mutation_authority::{
     caduceus_actuate_json, caduceus_actuate_json_with_timeout, mutation_authority,
 };
 use crate::bands::router_readback::session_projection_from_headers;
+use crate::bands::surfaces::invalidate_backblaze_cache;
 use xenia_kit::ux::{Toast, ToastKind};
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
@@ -56,22 +57,29 @@ pub(super) struct NotificationsView {
     available: bool,
 }
 
+#[derive(Default)]
 struct NotificationsCache {
     observed: Option<(Instant, NotificationsView)>,
     revision: u64,
+    invalidated: bool,
 }
 
 static NOTIFICATIONS_CACHE: OnceLock<tokio::sync::Mutex<NotificationsCache>> = OnceLock::new();
 
 fn notifications_cache() -> &'static tokio::sync::Mutex<NotificationsCache> {
-    NOTIFICATIONS_CACHE.get_or_init(|| tokio::sync::Mutex::new(NotificationsCache { observed: None, revision: 0 }))
+    NOTIFICATIONS_CACHE.get_or_init(Default::default)
+}
+
+pub(crate) async fn invalidate_notifications_cache() {
+    // Keep the prior view for revision comparison, but never serve it as fresh.
+    notifications_cache().lock().await.invalidated = true;
 }
 
 // One bounded, recomputable view, never the upstream body or a notification ledger.
 // The lock coalesces simultaneous viewers; the Caduceus client bounds I/O and bytes.
 pub(super) async fn notifications_snapshot(invalidate: bool) -> (NotificationsView, u64) {
     let mut cache = notifications_cache().lock().await;
-    if !invalidate {
+    if !invalidate && !cache.invalidated {
         if let Some((at, view)) = &cache.observed {
             if at.elapsed() < NOTIFICATIONS_TTL {
                 return (view.clone(), cache.revision);
@@ -84,6 +92,7 @@ pub(super) async fn notifications_snapshot(invalidate: bool) -> (NotificationsVi
         cache.revision = cache.revision.wrapping_add(1);
     }
     cache.observed = Some((Instant::now(), view.clone()));
+    cache.invalidated = false;
     (view, cache.revision)
 }
 
@@ -156,7 +165,7 @@ fn render_notifications_indicator(_ctx: IndicatorRenderContext) -> String {
     let mut seats = indicator_chip_seats("notifications", "Notifications");
     let badge = notifications_cache().try_lock().ok().and_then(|cache| {
         let (at, view) = cache.observed.as_ref()?;
-        (at.elapsed() < NOTIFICATIONS_TTL).then(|| (notifications_badge(view), cache.revision))
+        (!cache.invalidated && at.elapsed() < NOTIFICATIONS_TTL).then(|| (notifications_badge(view), cache.revision))
     });
     let icon = if let Some((markup, revision)) = badge {
         seats.push(DataSeat::new("data-notifications-revision", Some(revision.to_string())).expect("static seat"));
@@ -525,7 +534,7 @@ async fn notifications_update_route(attendance_cache: &Arc<AttendanceCacheServic
 async fn notifications_copy_route(attendance_cache: &Arc<AttendanceCacheService>, headers: axum::http::HeaderMap, id: String, query: std::collections::HashMap<String, String>) -> Response {
     let hidden = query.get("view").is_some_and(|value| value == "hidden");
     let session = session_projection_from_headers(attendance_cache, &headers).await;
-    let (view, _) = notifications_snapshot(true).await;
+    let (mut view, _) = notifications_snapshot(false).await;
     let item = view.items.iter().filter(|item| item.id == id).find_map(|item| {
         let act = item.act.as_ref().filter(|act| act.verb == "copy-now")?;
         Some((item, act))
@@ -550,6 +559,8 @@ async fn notifications_copy_route(attendance_cache: &Arc<AttendanceCacheService>
             _ => signal.to_owned(),
         }};
         if ok {
+            invalidate_backblaze_cache().await;
+            view = notifications_snapshot(true).await.0;
             tracing::info!("coronatio {PATH} ok");
         } else {
             tracing::warn!("coronatio {PATH} refused");

@@ -16,6 +16,7 @@ mod wake_on_lan;
 mod linker;
 #[path = "backblaze.rs"]
 mod backblaze;
+pub(crate) use backblaze::invalidate_backblaze_cache;
 #[path = "storage.rs"]
 mod storage;
 #[path = "network-notes.rs"]
