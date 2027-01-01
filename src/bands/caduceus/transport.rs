@@ -49,8 +49,7 @@ pub(crate) async fn caduceus_status_route(_headers: axum::http::HeaderMap) -> im
 pub(crate) fn caduceus_signal_field(
     body: &serde_json::Map<String, serde_json::Value>,
 ) -> Option<&serde_json::Value> {
-    // A present canonical null is authoritative, not a request for a legacy value.
-    body.get("first_missing_signal").or_else(|| body.get("firstMissingSignal"))
+    body.get("first_missing_signal")
 }
 
 // Coronatio's own wire receipts have no string sentinel for an unblocked signal.
@@ -63,7 +62,7 @@ fn serialize_wire_receipt_signal<S: serde::Serializer>(signal: &str, serializer:
 }
 
 fn named_receipt_signal(value: &serde_json::Value) -> Option<&str> {
-    value.as_str().filter(|signal| !matches!(*signal, "" | "none"))
+    value.as_str().filter(|signal| !signal.is_empty())
 }
 
 pub(crate) fn caduceus_body_signal(body: &serde_json::Value) -> Option<&str> {
@@ -593,7 +592,7 @@ fn project_caduceus_response(
         "caduceus-http-status-invalid".to_owned()
     } else {
         let door_signal = (!ok)
-            .then(|| body.get("door_signal").or_else(|| body.get("doorSignal")).and_then(named_receipt_signal))
+            .then(|| body.get("door_signal").and_then(named_receipt_signal))
             .flatten();
         door_signal
             .or_else(|| caduceus_body_signal(&body))

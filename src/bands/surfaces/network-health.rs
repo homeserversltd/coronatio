@@ -138,9 +138,9 @@ pub(super) async fn internet_speedtest_route(State(state): State<AppState>, head
         return refusal;
     }
     // Caduceus answers the named POST speedtest door with caduceus.network.speedtest.v1:
-    // ok, download and upload in Mbps, latency in ms, mutationPerformed false,
-    // firstMissingSignal. The face reads exactly download, upload, latency and
-    // firstMissingSignal, so the receipt passes through unchanged. Coronatio's
+    // ok, download and upload in Mbps, latency in ms, mutation_performed false,
+    // first_missing_signal. The face reads download, upload, latency and
+    // first_missing_signal, so the receipt passes through unchanged. Coronatio's
     // own door stays POST behind the admin session; the downstream verb is
     // the actuator's, not a reason to relax the caller's gate.
     let readback = async {

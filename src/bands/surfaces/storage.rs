@@ -231,9 +231,9 @@ fn storage_nas_receipt_ok(body: &serde_json::Value) -> bool {
             if body.get("routine_id").and_then(serde_json::Value::as_str) != Some("storage/nas/setup")
                 || body.get("ok").and_then(serde_json::Value::as_bool) != Some(true)
                 || storage_receipt_has_failure(body)
-                || match body.get("failed_stage").or_else(|| body.get("failedStage")) {
+                || match body.get("failed_stage") {
                     None | Some(serde_json::Value::Null) => false,
-                    Some(serde_json::Value::String(stage)) => !matches!(stage.as_str(), "" | "none"),
+                    Some(serde_json::Value::String(stage)) => !stage.is_empty(),
                     Some(_) => true,
                 }
             {

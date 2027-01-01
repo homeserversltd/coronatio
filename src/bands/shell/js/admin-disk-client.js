@@ -1,6 +1,6 @@
 document.currentScript.coronatioFactories.disk = function ({
   caduceusReceiptMatchesPath, closeCrownDialog, currentAttendance, headerState,
-  immortalFloorGuestSlot, morphLivePane, openCrownDialog, receiptField, receiptSignal, scaffoldRegistry,
+  immortalFloorGuestSlot, morphLivePane, openCrownDialog, receiptSignal, scaffoldRegistry,
   sessionLawfulTab, viewportFamilyAdmitted,
 }, { managerGuideModal, managerKeyModal, managerModal }) {
     const adminDiskSnapshotFamily = Object.freeze({ paneId: 'admin', topics: [], snapshotRoutes: ['/api/v1/storage/disk/census'], authClass: 'admin', timeoutMs: 15000 });
@@ -520,8 +520,8 @@ document.currentScript.coronatioFactories.disk = function ({
       let projection;
       if (result?.schema === 'caduceus.chord.receipt.v1') {
         const failure = result.failure !== undefined && result.failure !== null && result.failure !== false && result.failure !== '';
-        const failedStage = receiptField(result, 'failed_stage', 'failedStage');
-        if (result.routine_id !== 'storage/nas/setup' || result.ok !== true || result.success === false || result.converged === false || result.rolledBack === true || failure || (failedStage != null && failedStage !== '' && failedStage !== 'none')) return false;
+        const failedStage = result?.failed_stage;
+        if (result.routine_id !== 'storage/nas/setup' || result.ok !== true || result.success === false || result.converged === false || result.rolledBack === true || failure || (failedStage != null && failedStage !== '')) return false;
         projection = result.face;
         if (projection?.schema !== 'caduceus.nas.setup.v1') return false;
       } else {
