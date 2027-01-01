@@ -12,7 +12,7 @@ use crate::bands::{indicators, iris, pulse, xenia_discovery};
 use crate::bands::caduceus::{
     admin_user_keys_attendance_gate, admin_user_keys_auto_unlock_route,
     admin_user_keys_delete_route, admin_user_keys_fragment_route, admin_user_keys_put_route,
-    admin_user_keys_service_route, caduceus_config_set, caduceus_http,
+    admin_user_keys_service_route, caduceus_config_set,
     caduceus_http_json, caduceus_http_json_with_attendance_and_document,
     caduceus_http_json_with_attendance_and_document_timeout, caduceus_receipt_matches_path,
     caduceus_tab_visibility_lkg_clear, caduceus_tab_visibility_lkg_read,
